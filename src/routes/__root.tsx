@@ -18,6 +18,14 @@ import { ThemeProvider } from "../lib/theme";
 import { AuthProvider } from "../lib/auth";
 import { SettingsProvider } from "../lib/settings";
 import { SystemNotices } from "../components/system-notices";
+import {
+  DEFAULT_DESCRIPTION,
+  DEFAULT_OG_IMAGE,
+  DEFAULT_TITLE,
+  GOOGLE_SITE_VERIFICATION,
+  SITE_NAME,
+  buildSiteStructuredData,
+} from "../lib/seo";
 
 import { Toaster } from "@/components/ui/sonner";
 
@@ -91,27 +99,28 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "theme-color", content: "#0b2e20" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
-      { name: "apple-mobile-web-app-title", content: "MarketMitra" },
+      { name: "apple-mobile-web-app-title", content: SITE_NAME },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { title: "MarketMitra" },
+      { title: DEFAULT_TITLE },
       {
         name: "description",
-        content:
-          "AI-powered mandi intelligence for farmers: compare market prices, transport cost and net profit before you sell.",
+        content: DEFAULT_DESCRIPTION,
       },
-      { name: "author", content: "MarketMitra" },
+      { name: "author", content: SITE_NAME },
       {
         name: "google-site-verification",
-        content: "1WmbQBM_xvrAO1A1KXxibywQY6_0oWBaRFtLk0XpIFY",
+        content: GOOGLE_SITE_VERIFICATION,
       },
+      { property: "og:site_name", content: SITE_NAME },
+      { property: "og:locale", content: "en_IN" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:title", content: "MarketMitra" },
-      { name: "twitter:title", content: "MarketMitra" },
-      { property: "og:description", content: "AI-powered mandi intelligence for farmers: compare market prices, transport cost and net profit before you sell." },
-      { name: "twitter:description", content: "AI-powered mandi intelligence for farmers: compare market prices, transport cost and net profit before you sell." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/13be7300-a74f-4f0a-a7cb-67d19efe24b4/id-preview-b696cdf0--1f0dfdaa-c120-4ff4-aa20-ea74627b101b.lovable.app-1785830020583.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/13be7300-a74f-4f0a-a7cb-67d19efe24b4/id-preview-b696cdf0--1f0dfdaa-c120-4ff4-aa20-ea74627b101b.lovable.app-1785830020583.png" },
+      { property: "og:title", content: DEFAULT_TITLE },
+      { name: "twitter:title", content: DEFAULT_TITLE },
+      { property: "og:description", content: DEFAULT_DESCRIPTION },
+      { name: "twitter:description", content: DEFAULT_DESCRIPTION },
+      { property: "og:image", content: DEFAULT_OG_IMAGE },
+      { name: "twitter:image", content: DEFAULT_OG_IMAGE },
     ],
     links: [
       {
@@ -134,30 +143,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     scripts: [
       {
         type: "application/ld+json",
-        children: JSON.stringify({
-          "@context": "https://schema.org",
-          "@graph": [
-            {
-              "@type": "Organization",
-              "@id": "https://marketmitra.app/#organization",
-              name: "Market Mitra",
-              url: "https://marketmitra.app",
-              logo: "https://marketmitra.app/icon-512.png",
-              email: "hello.marketmitra@gmail.com",
-              telephone: "+91-9209517171",
-              description:
-                "Agriculture-focused digital technology platform for Indian farmers: official APMC mandi prices, farm weather, crop guidance and government scheme information.",
-            },
-            {
-              "@type": "WebSite",
-              "@id": "https://marketmitra.app/#website",
-              name: "Market Mitra",
-              url: "https://marketmitra.app",
-              inLanguage: ["en", "mr", "hi"],
-              publisher: { "@id": "https://marketmitra.app/#organization" },
-            },
-          ],
-        }),
+        children: JSON.stringify(buildSiteStructuredData()),
       },
     ],
 

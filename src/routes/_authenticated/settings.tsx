@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { AndroidAppDownload } from "@/components/android-app-download";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -226,35 +227,14 @@ function NumberSetting({
 export const Route = createFileRoute(
   "/_authenticated/settings",
 )({
-  head: () => ({
-    meta: [
-      {
-        title: "Settings — MarketMitra",
-      },
-      {
-        name: "description",
-        content:
-          "Manage your MarketMitra profile, alerts, farming preferences, accessibility and account settings.",
-      },
-      {
-        property: "og:title",
-        content: "Settings — MarketMitra",
-      },
-      {
-        property: "og:description",
-        content:
-          "Manage your MarketMitra profile, alerts, farming preferences, accessibility and account settings.",
-      },
-      {
-        property: "og:type",
-        content: "website",
-      },
-      {
-        name: "twitter:card",
-        content: "summary_large_image",
-      },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Settings | MarketMitra",
+      description:
+        "Manage your MarketMitra profile, alerts, farming preferences, accessibility, and account settings.",
+      path: "/settings",
+      robots: "noindex, nofollow",
+    }),
   component: SettingsPage,
 });
 

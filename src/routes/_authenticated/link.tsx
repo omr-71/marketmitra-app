@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { Reveal } from "@/components/reveal";
 import { useAuth } from "@/lib/auth";
 import { useLocationContext } from "@/lib/location";
@@ -58,27 +59,13 @@ import {
 } from "@/lib/link.functions";
 
 export const Route = createFileRoute("/_authenticated/link")({
-  head: () => ({
-    meta: [
-      { title: "Mitra Link — your local farm resource network" },
-      {
-        name: "description",
-        content:
-          "Ask for a tractor, harvester, crates or tools nearby, or share what you own. Verified farmers, real prices, honest availability.",
-      },
-      {
-        property: "og:title",
-        content: "Mitra Link — your local farm resource network",
-      },
-      {
-        property: "og:description",
-        content:
-          "Need it or have it — coordinate machines and farm resources with verified neighbours.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Mitra Link — Local Farm Resource Network | MarketMitra",
+      description:
+        "Coordinate tractors, harvesters, crates, and farm equipment with nearby farmers on Mitra Link.",
+      path: "/link",
+    }),
   component: LinkPage,
 });
 

@@ -16,7 +16,7 @@ import { createContext, useContext, memo } from "react";
 import { useLang } from "@/lib/i18n";
 import { usePageTracking } from "@/lib/analytics";
 import { featureKeyForPath, MaintenanceNotice, useFeature } from "@/lib/features";
-import { BrandLockup, LogoMark, Wordmark } from "./brand";
+import { BrandLockup, LogoMark, PoweredByViOnly, Wordmark } from "./brand";
 
 type ShellContextValue = {
   hasOuterShell: boolean;
@@ -266,10 +266,13 @@ export function TopBar({
 /** Minimal, elegant site footer. */
 export function SiteFooter() {
   return (
-    <footer className="mt-16 hidden border-t border-border/60 pb-8 pt-7 text-center lg:block">
-      <p className="text-[11px] font-medium tracking-[0.01em] text-muted-foreground/80">
-        © 2026 MarketMitra. All rights reserved.
-      </p>
+    <footer className="mt-10 border-t border-border/60 pb-4 pt-5 lg:mt-16 lg:pb-8 lg:pt-7">
+      <div className="flex flex-col items-center justify-center gap-2 text-center">
+        <PoweredByViOnly variant="footer" />
+        <p className="text-[11px] font-medium tracking-[0.01em] text-muted-foreground/80">
+          © 2026 MarketMitra. All rights reserved.
+        </p>
+      </div>
     </footer>
   );
 }

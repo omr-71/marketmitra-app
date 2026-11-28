@@ -19,6 +19,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { getOAuthCallbackUrl, getPostAuthRedirect } from "@/lib/auth-redirect";
+import { buildPageHead } from "@/lib/seo";
 import marketMitraLogo from "@/assets/marketmitra-logo-256.png";
 
 const PENDING_AUTH_REDIRECT_KEY = "marketmitra.auth.post-auth-redirect";
@@ -40,6 +41,14 @@ function clearPendingAuthRedirect(): void {
 }
 
 export const Route = createFileRoute("/auth")({
+  head: () =>
+    buildPageHead({
+      title: "Sign in | MarketMitra",
+      description:
+        "Sign in or create your MarketMitra account to access mandi prices, farm weather, crop tools, and agricultural schemes.",
+      path: "/auth",
+      robots: "noindex, follow",
+    }),
   validateSearch: (search: Record<string, unknown>) => ({
     redirect: typeof search["redirect"] === "string" ? search["redirect"] : undefined,
   }),

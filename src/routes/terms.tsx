@@ -25,22 +25,19 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 
-const TITLE = "Terms & Conditions — Market Mitra";
+const TITLE = "Terms & Conditions | MarketMitra";
 const DESC =
-  "Terms of use for Market Mitra: market information, weather guidance, crop assistance and farmer-to-farmer resource coordination.";
+  "Terms of use for MarketMitra: agricultural market information, weather updates, crop guidance, and farmer-to-farmer resource coordination.";
 
 export const Route = createFileRoute("/terms")({
-  head: () => ({
-    meta: [
-      { title: TITLE },
-      { name: "description", content: DESC },
-      { property: "og:title", content: TITLE },
-      { property: "og:description", content: DESC },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: TITLE,
+      description: DESC,
+      path: "/terms",
+    }),
   component: TermsPage,
 });
 

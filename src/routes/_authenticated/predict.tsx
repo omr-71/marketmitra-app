@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { BrandLoader } from "@/components/brand-loader";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
@@ -42,23 +43,13 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute("/_authenticated/predict")({
   validateSearch: searchSchema,
-  head: () => ({
-    meta: [
-      { title: "Price prediction — MarketMitra" },
-      {
-        name: "description",
-        content:
-          "A short-term mandi price outlook built from the recorded price history of the market you selected.",
-      },
-      { property: "og:title", content: "Price prediction — MarketMitra" },
-      {
-        property: "og:description",
-        content: "Sell-or-hold guidance with a confidence score and the reasoning behind it.",
-      },
-      { property: "og:url", content: "https://marketmitra.app/predict" },
-    ],
-    links: [{ rel: "canonical", href: "https://marketmitra.app/predict" }],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Mandi Price Outlook | MarketMitra",
+      description:
+        "Short-term mandi price outlook built from recorded APMC price history to support selling decisions.",
+      path: "/predict",
+    }),
   component: PredictPage,
 });
 

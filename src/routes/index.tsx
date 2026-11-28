@@ -3,44 +3,16 @@ import field from "@/assets/field.jpg";
 import fieldWebp from "@/assets/field.webp";
 import { LogoMark } from "@/components/brand";
 import { useLang } from "@/lib/i18n";
+import { buildPageHead, DEFAULT_DESCRIPTION, DEFAULT_TITLE } from "@/lib/seo";
 import { ArrowRight, BarChart3, CloudSun, Landmark } from "lucide-react";
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "MarketMitra — Sell smarter at the right mandi" },
-      {
-        name: "description",
-        content:
-          "Latest reported APMC mandi prices, transport cost and net profit comparison plus real Open-Meteo farm weather, in English, Marathi and Hindi.",
-      },
-      { property: "og:title", content: "MarketMitra — Sell smarter at the right mandi" },
-      {
-        property: "og:description",
-        content:
-          "Compare reported mandi prices, transport cost and net profit before you sell, with live weather for your farm.",
-      },
-      { property: "og:url", content: "https://marketmitra.app/" },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-    links: [{ rel: "canonical", href: "https://marketmitra.app/" }],
-    scripts: [
-      {
-        type: "application/ld+json",
-        children: JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "WebSite",
-          "@id": "https://marketmitra.app/#website",
-          name: "MarketMitra",
-          url: "https://marketmitra.app/",
-          description:
-            "Compare the latest published official APMC mandi prices, transport cost and net profit, with live farm weather, in English, Marathi and Hindi.",
-          inLanguage: ["en", "mr", "hi"],
-        }),
-      },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: DEFAULT_TITLE,
+      description: DEFAULT_DESCRIPTION,
+      path: "/",
+    }),
   component: Splash,
 });
 
@@ -138,9 +110,17 @@ function Splash() {
           />
         </div>
 
-        <p className="mt-10 text-xs text-[oklch(0.75_0.02_145)]">
-          Official mandi data · English · मराठी · हिंदी
-        </p>
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-[oklch(0.75_0.02_145)] lg:justify-start">
+          <span>Official mandi data · English · मराठी · हिंदी</span>
+          <span aria-hidden="true">·</span>
+          <Link to="/about" className="underline-offset-4 transition-colors hover:text-white hover:underline">
+            About MarketMitra
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link to="/terms" className="underline-offset-4 transition-colors hover:text-white hover:underline">
+            Terms &amp; Conditions
+          </Link>
+        </div>
       </div>
     </div>
   );

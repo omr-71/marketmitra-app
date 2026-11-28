@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops } from "@/lib/crops";
@@ -36,26 +37,13 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/diagnose")({
-  head: () => ({
-    meta: [
-      { title: "Crop disease identifier — MarketMitra" },
-      {
-        name: "description",
-        content:
-          "Photograph a leaf and get an AI reading of the visible crop condition, with farmer-friendly, label-driven guidance in English, Marathi or Hindi.",
-      },
-      { property: "og:title", content: "Crop disease identifier — MarketMitra" },
-      {
-        property: "og:description",
-        content:
-          "Camera or gallery photo, image-quality check, transparent confidence, no invented pesticide advice.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:url", content: "https://marketmitra.app/diagnose" },
-    ],
-    links: [{ rel: "canonical", href: "https://marketmitra.app/diagnose" }],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Crop Disease Identifier | MarketMitra",
+      description:
+        "Photograph a crop leaf to identify visible crop conditions and review practical management guidance in English, Marathi, or Hindi.",
+      path: "/diagnose",
+    }),
   component: DiagnosePage,
 });
 

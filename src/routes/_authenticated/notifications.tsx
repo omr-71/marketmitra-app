@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Bell, CheckCheck, ChevronRight, Trash2 } from "lucide-react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -16,6 +17,13 @@ type NotificationItem = {
 };
 
 export const Route = createFileRoute("/_authenticated/notifications")({
+  head: () =>
+    buildPageHead({
+      title: "Notifications | MarketMitra",
+      description: "View your MarketMitra price, weather, and scheme alerts.",
+      path: "/notifications",
+      robots: "noindex, nofollow",
+    }),
   component: NotificationsPage,
 });
 

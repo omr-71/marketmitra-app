@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
 
 import { Screen } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { BrandLoader } from "@/components/brand-loader";
 import { LocationCard } from "@/components/location-card";
 import { UnavailableState } from "@/components/market-meta";
@@ -40,34 +41,13 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/home")({
-  head: () => ({
-    meta: [
-      { title: "Dashboard — MarketMitra" },
-      {
-        name: "description",
-        content:
-          "Live mandi prices, local weather and market guidance for your district, updated from official sources.",
-      },
-      {
-        property: "og:title",
-        content: "Dashboard — MarketMitra",
-      },
-      {
-        property: "og:description",
-        content: "Live APMC prices and weather for your district in one place.",
-      },
-      {
-        property: "og:url",
-        content: "https://marketmitra.app/home",
-      },
-    ],
-    links: [
-      {
-        rel: "canonical",
-        href: "https://marketmitra.app/home",
-      },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Dashboard | MarketMitra",
+      description:
+        "Live APMC mandi prices, local farm weather, and market guidance for your district in one place.",
+      path: "/home",
+    }),
   component: HomePage,
 });
 

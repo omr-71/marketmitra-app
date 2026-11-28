@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { FeedbackCentre } from "@/components/feedback-centre";
 import { LocationDialog } from "@/components/location-dialog";
 import { Button } from "@/components/ui/button";
@@ -20,43 +21,13 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/profile")({
-  head: () => ({
-    meta: [
-      { title: "Profile — MarketMitra" },
-      {
-        name: "description",
-        content:
-          "Manage your MarketMitra profile and farming location.",
-      },
-      {
-        property: "og:title",
-        content: "Profile — MarketMitra",
-      },
-      {
-        property: "og:description",
-        content:
-          "Your MarketMitra profile, location and farming experience.",
-      },
-      {
-        property: "og:type",
-        content: "website",
-      },
-      {
-        name: "twitter:card",
-        content: "summary_large_image",
-      },
-      {
-        property: "og:url",
-        content: "https://marketmitra.app/profile",
-      },
-    ],
-    links: [
-      {
-        rel: "canonical",
-        href: "https://marketmitra.app/profile",
-      },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Profile | MarketMitra",
+      description: "Manage your MarketMitra profile and farming location.",
+      path: "/profile",
+      robots: "noindex, nofollow",
+    }),
   component: ProfilePage,
 });
 

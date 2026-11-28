@@ -10,25 +10,17 @@ import { crops } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { marketPricesQuery } from "@/lib/market-queries";
 import { inr } from "@/lib/format";
+import { buildPageHead } from "@/lib/seo";
 import { ArrowRight, Check, Minus, Plus } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/crops")({
-  head: () => ({
-    meta: [
-      { title: "Select your crop — MarketMitra" },
-      {
-        name: "description",
-        content: "Choose a crop and quantity to compare live APMC prices and your net realisation.",
-      },
-      { property: "og:title", content: "Select your crop — MarketMitra" },
-      {
-        property: "og:description",
-        content: "Onion, tomato, wheat, cotton, soybean, gram and more — live mandi rates.",
-      },
-      { property: "og:url", content: "https://marketmitra.app/crops" },
-    ],
-    links: [{ rel: "canonical", href: "https://marketmitra.app/crops" }],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Select Crop & Mandi Rates | MarketMitra",
+      description:
+        "Choose a crop and quantity to compare official APMC mandi prices and estimate your net return.",
+      path: "/crops",
+    }),
   component: CropsPage,
 });
 

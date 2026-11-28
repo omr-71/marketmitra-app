@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Screen, TopBar } from "@/components/app-shell";
-import { LogoMark } from "@/components/brand";
+import { LogoMark, PoweredByViOnly } from "@/components/brand";
 import { Reveal } from "@/components/reveal";
+import { buildPageHead } from "@/lib/seo";
 import {
   ArrowRight,
   BarChart3,
@@ -15,32 +16,13 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/about")({
-  head: () => ({
-    meta: [
-      { title: "About MarketMitra — Sell Smarter. Earn Better." },
-      {
-        name: "description",
-        content:
-          "MarketMitra brings market prices, weather, crop guidance and agricultural information together to help farmers make clearer decisions.",
-      },
-      { property: "og:title", content: "About MarketMitra" },
-      {
-        property: "og:description",
-        content:
-          "The story behind MarketMitra and why we are building simpler agricultural decision tools for farmers.",
-      },
-      {
-        property: "og:url",
-        content: "https://marketmitra.app/about",
-      },
-    ],
-    links: [
-      {
-        rel: "canonical",
-        href: "https://marketmitra.app/about",
-      },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "About MarketMitra | Agriculture Intelligence Platform",
+      description:
+        "Learn about MarketMitra, powered by viONLY AI — bringing mandi prices, weather updates, crop guidance, and agricultural tools together for farmers.",
+      path: "/about",
+    }),
   component: AboutPage,
 });
 
@@ -436,6 +418,10 @@ function AboutPage() {
                   platform created to make useful agricultural information
                   easier to understand and act on.
                 </p>
+
+                <div className="mt-6 border-t border-border/60 pt-5">
+                  <PoweredByViOnly variant="card" />
+                </div>
               </div>
 
               <div className="flex flex-1 flex-col justify-center bg-muted/40 p-7 lg:p-10">

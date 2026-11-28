@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { BrandLoader } from "@/components/brand-loader";
 import { LocationCard } from "@/components/location-card";
 import { CardSkeleton, StatSkeleton } from "@/components/skeletons";
@@ -51,23 +52,13 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/weather")({
-  head: () => ({
-    meta: [
-      { title: "Farm weather — MarketMitra" },
-      {
-        name: "description",
-        content:
-          "Live temperature, humidity, wind, rain probability, UV index, air pressure, sunrise, sunset and a 7-day outlook for your farm location.",
-      },
-      { property: "og:title", content: "Farm weather — MarketMitra" },
-      {
-        property: "og:description",
-        content: "Plan harvesting and transport around real rainfall probability and UV.",
-      },
-      { property: "og:url", content: "https://marketmitra.app/weather" },
-    ],
-    links: [{ rel: "canonical", href: "https://marketmitra.app/weather" }],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Farm Weather Forecast | MarketMitra",
+      description:
+        "Live temperature, humidity, wind, rain probability, UV index, and a 7-day agricultural weather outlook for your farm location.",
+      path: "/weather",
+    }),
   component: WeatherPage,
 });
 

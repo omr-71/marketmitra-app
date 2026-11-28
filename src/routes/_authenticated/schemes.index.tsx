@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import {
   Dialog,
   DialogContent,
@@ -40,6 +41,13 @@ const categories = [
 ] as const;
 
 export const Route = createFileRoute("/_authenticated/schemes/")({
+  head: () =>
+    buildPageHead({
+      title: "Government Agricultural Schemes | MarketMitra",
+      description:
+        "Explore central and state government schemes for Indian farmers, including income support, crop insurance, irrigation, and machinery subsidies.",
+      path: "/schemes",
+    }),
   component: SchemesPage,
 });
 

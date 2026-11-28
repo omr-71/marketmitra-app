@@ -4,26 +4,18 @@ import { useEffect, useState } from "react";
 
 import { LogoMark, Wordmark } from "@/components/brand";
 import { supabase } from "@/integrations/supabase/client";
+import { buildPageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/reset-password")({
   ssr: false,
-  head: () => ({
-    meta: [
-      { title: "Set a new password — MarketMitra" },
-      {
-        name: "description",
-        content: "Choose a new password for your MarketMitra account and get back to your mandi intelligence dashboard.",
-      },
-      { property: "og:title", content: "Set a new password — MarketMitra" },
-      {
-        property: "og:description",
-        content: "Choose a new password for your MarketMitra account.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Set a new password | MarketMitra",
+      description:
+        "Choose a new password for your MarketMitra account.",
+      path: "/reset-password",
+      robots: "noindex, nofollow",
+    }),
   component: ResetPasswordPage,
 });
 

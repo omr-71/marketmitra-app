@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion, AnimatePresence } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import { UnavailableState } from "@/components/market-meta";
 import { Reveal } from "@/components/reveal";
 import {
@@ -51,35 +52,13 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute("/_authenticated/markets")({
   validateSearch: searchSchema,
-  head: () => ({
-    meta: [
-      { title: "Best market comparison — MarketMitra" },
-      {
-        name: "description",
-        content:
-          "Compare official AGMARKNET mandi rates with your estimated transport cost and commission to find the best available price.",
-      },
-      {
-        property: "og:title",
-        content: "Best market comparison — MarketMitra",
-      },
-      {
-        property: "og:description",
-        content:
-          "Rank mandis by net money in hand using government-reported prices.",
-      },
-      {
-        property: "og:url",
-        content: "https://marketmitra.app/markets",
-      },
-    ],
-    links: [
-      {
-        rel: "canonical",
-        href: "https://marketmitra.app/markets",
-      },
-    ],
-  }),
+  head: () =>
+    buildPageHead({
+      title: "Mandi Prices & Market Comparison | MarketMitra",
+      description:
+        "Compare official AGMARKNET mandi prices, transport costs, and estimated net returns across nearby APMC markets.",
+      path: "/markets",
+    }),
   component: MarketsPage,
 });
 

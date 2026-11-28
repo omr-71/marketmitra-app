@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Screen, TopBar } from "@/components/app-shell";
+import { buildPageHead } from "@/lib/seo";
 import {
   Accordion,
   AccordionContent,
@@ -23,6 +24,18 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/schemes/$schemeId")({
+  head: ({ params }) => {
+    const scheme = schemes.find((item) => item.id === params.schemeId);
+    const schemeTitle = scheme ? `${scheme.name} | MarketMitra` : "Government Scheme Details | MarketMitra";
+    const schemeDescription = scheme?.summary
+      ? scheme.summary
+      : "Eligibility, benefits, required documents, and application details for this agricultural government scheme.";
+    return buildPageHead({
+      title: schemeTitle,
+      description: schemeDescription,
+      path: `/schemes/${params.schemeId}`,
+    });
+  },
   component: SchemeDetailsPage,
 });
 
