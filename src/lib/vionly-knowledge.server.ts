@@ -22,8 +22,8 @@ export type CompanyKnowledgeSyncResult = {
   updatedRoutes: string[];
   persistedToDatabase: boolean;
   warnings: string[];
-  error?: string;
-  snapshot?: ViOnlyKnowledgeSnapshot;
+  error?: string | undefined;
+  snapshot?: ViOnlyKnowledgeSnapshot | undefined;
 };
 
 export type CompanyKnowledgeLookupResult =
@@ -56,10 +56,10 @@ export type CompanyKnowledgeQueryTopic =
   | "website";
 
 export type CompanyKnowledgeQueryInput = {
-  topic?: CompanyKnowledgeQueryTopic;
-  productName?: string | null;
-  query?: string | null;
-  forceRefresh?: boolean;
+  topic?: CompanyKnowledgeQueryTopic | undefined;
+  productName?: string | null | undefined;
+  query?: string | null | undefined;
+  forceRefresh?: boolean | undefined;
 };
 
 type CachedKnowledgeState = {
@@ -400,7 +400,7 @@ export async function getCompanyKnowledge(
   // 2. Synchronize from the official website
   const syncResult = await syncCompanyKnowledge({
     ...options,
-    force: options.forceRefresh,
+    force: Boolean(options.forceRefresh),
   });
 
   if (syncResult.ok && syncResult.snapshot) {

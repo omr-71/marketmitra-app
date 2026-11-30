@@ -38,30 +38,30 @@ export type ViOnlyDiscoveredProduct = {
   slug: string;
   name: string;
   category: string;
-  roleLabel?: string;
+  roleLabel?: string | undefined;
   purpose: string;
   shortDescription: string;
-  problemSolved?: string;
-  howItWorks?: string;
-  audience?: string;
+  problemSolved?: string | undefined;
+  howItWorks?: string | undefined;
+  audience?: string | undefined;
   features: string[];
   problemPoints: ViOnlyProductPoint[];
   clarityPoints: ViOnlyProductPoint[];
   aiCapabilities: string[];
   technologies: string[];
-  officialWebsite?: string;
-  displayUrl?: string;
+  officialWebsite?: string | undefined;
+  displayUrl?: string | undefined;
   internalUrl: string;
-  status?: string;
-  logoUrl?: string;
+  status?: string | undefined;
+  logoUrl?: string | undefined;
   imageUrls: string[];
   sourceUrls: string[];
 };
 
 export type ViOnlyTechnologyLayer = {
-  index?: string;
+  index?: string | undefined;
   name: string;
-  headline?: string;
+  headline?: string | undefined;
   summary: string;
   points: string[];
 };
@@ -76,15 +76,15 @@ export type ViOnlyKnowledgeSnapshot = {
     officialWebsite: string;
     tagline: string;
     positioning: string;
-    heroSupportingText?: string;
-    mission?: string;
-    vision?: string;
+    heroSupportingText?: string | undefined;
+    mission?: string | undefined;
+    vision?: string | undefined;
     founder: string;
-    contactEmail?: string;
-    logoUrl?: string;
+    contactEmail?: string | undefined;
+    logoUrl?: string | undefined;
     focusAreas: string[];
     engineeringPrinciples: ViOnlyProductPoint[];
-    technologySummary?: string;
+    technologySummary?: string | undefined;
     technologyLayers: ViOnlyTechnologyLayer[];
     announcements: string[];
   };
@@ -469,9 +469,9 @@ type SpaBundleExtraction = {
   companyConfig: Record<string, string>;
   routes: { path: string; title: string; description: string; pageType: ViOnlyPageType }[];
   products: ViOnlyDiscoveredProduct[];
-  mission?: string;
-  vision?: string;
-  technologySummary?: string;
+  mission?: string | undefined;
+  vision?: string | undefined;
+  technologySummary?: string | undefined;
   technologyLayers: ViOnlyTechnologyLayer[];
   engineeringPrinciples: ViOnlyProductPoint[];
   focusAreas: string[];
@@ -756,8 +756,8 @@ function mergeJsonLdProducts(
   products: ViOnlyDiscoveredProduct[],
   origin: string,
 ): {
-  orgDescription?: string;
-  orgSlogan?: string;
+  orgDescription?: string | undefined;
+  orgSlogan?: string | undefined;
   products: ViOnlyDiscoveredProduct[];
 } {
   let orgDescription: string | undefined;
@@ -768,23 +768,25 @@ function mergeJsonLdProducts(
 
   for (const block of jsonLdBlocks) {
     if (block["@type"] === "Organization") {
-      if (typeof block.description === "string") orgDescription = block.description.trim();
-      if (typeof block.slogan === "string") orgSlogan = block.slogan.trim();
-      const offers = Array.isArray(block.makesOffer) ? block.makesOffer : [];
+      if (typeof block["description"] === "string") orgDescription = block["description"].trim();
+      if (typeof block["slogan"] === "string") orgSlogan = block["slogan"].trim();
+      const offers = Array.isArray(block["makesOffer"]) ? block["makesOffer"] : [];
       for (const offer of offers) {
         if (!offer || typeof offer !== "object") continue;
-        const item = (offer as Record<string, unknown>).itemOffered;
+        const item = (offer as Record<string, unknown>)["itemOffered"];
         if (!item || typeof item !== "object") continue;
         const app = item as Record<string, unknown>;
-        const name = typeof app.name === "string" ? app.name.trim() : "";
+        const name = typeof app["name"] === "string" ? app["name"].trim() : "";
         if (!name) continue;
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         const existing = bySlug.get(slug);
-        const url = typeof app.url === "string" ? app.url.trim() : undefined;
+        const url = typeof app["url"] === "string" ? app["url"].trim() : undefined;
         const category =
-          typeof app.applicationCategory === "string" ? app.applicationCategory.trim() : undefined;
+          typeof app["applicationCategory"] === "string"
+            ? app["applicationCategory"].trim()
+            : undefined;
         const description =
-          typeof app.description === "string" ? app.description.trim() : undefined;
+          typeof app["description"] === "string" ? app["description"].trim() : undefined;
 
         if (existing) {
           if (!existing.officialWebsite && url) existing.officialWebsite = url;
@@ -996,8 +998,8 @@ export async function crawlViOnlyWebsite(
   const homePageTextParts = [
     homeTitle,
     homeDescription,
-    spaData?.companyConfig.tagline,
-    spaData?.companyConfig.heroSupportingText,
+    spaData?.companyConfig["tagline"],
+    spaData?.companyConfig["heroSupportingText"],
     homeVisibleText,
   ].filter(Boolean);
   const homePageText = homePageTextParts.join("\n").trim();
@@ -1172,10 +1174,10 @@ export async function crawlViOnlyWebsite(
 
   // 5. Merge products from SPA bundle + JSON-LD
   const merged = mergeJsonLdProducts(jsonLdBlocks, spaData?.products ?? [], origin);
-  const logoSrc = spaData?.companyConfig.logoSrc;
+  const logoSrc = spaData?.companyConfig["logoSrc"];
   const logoUrl = logoSrc ? resolveAnyHttpUrl(logoSrc, origin) ?? undefined : homeImages[0];
-  const contactEmail = spaData?.companyConfig.contactEmail?.includes("@")
-    ? spaData.companyConfig.contactEmail
+  const contactEmail = spaData?.companyConfig["contactEmail"]?.includes("@")
+    ? spaData.companyConfig["contactEmail"]
     : undefined;
 
   const pages = [...pagesByUrl.values()];
@@ -1191,16 +1193,16 @@ export async function crawlViOnlyWebsite(
     sourceOrigin: origin,
     discoveryMethods: [...discoveryMethods],
     company: {
-      name: spaData?.companyConfig.companyName || VIONLY_AI_NAME,
+      name: spaData?.companyConfig["companyName"] || VIONLY_AI_NAME,
       officialWebsite: origin,
       tagline:
-        spaData?.companyConfig.tagline ||
+        spaData?.companyConfig["tagline"] ||
         merged.orgSlogan ||
         "Intelligence that moves ideas forward.",
       positioning:
         merged.orgDescription ||
         "An AI technology company building AI-powered products and intelligent software solutions.",
-      heroSupportingText: spaData?.companyConfig.heroSupportingText,
+      heroSupportingText: spaData?.companyConfig["heroSupportingText"],
       mission: spaData?.mission,
       vision: spaData?.vision,
       founder: VIONLY_VERIFIED_FOUNDER,

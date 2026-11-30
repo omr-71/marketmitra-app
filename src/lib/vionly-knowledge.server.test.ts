@@ -169,9 +169,9 @@ test("live crawl of https://vionly-ai.web.app discovers complete published ecosy
     { skipDatabase: true },
   );
   assert.equal(live.verified, true);
-  if (!live.verified) return;
+  if (!live.verified || !("company" in live) || !live.company || !live.products) return;
   assert.equal(live.officialWebsite, "https://vionly-ai.web.app");
-  assert.ok(live.totalPublishedProducts >= 2, "Expected at least MarketMitra and CeePlay");
+  assert.ok((live.totalPublishedProducts ?? 0) >= 2, "Expected at least MarketMitra and CeePlay");
   const names = live.products.map((p) => p.name);
   assert.ok(names.includes("MarketMitra"));
   assert.ok(names.includes("CeePlay"));
