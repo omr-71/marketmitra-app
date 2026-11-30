@@ -33,6 +33,7 @@ import { Route as AuthenticatedMarketMarketIdRouteImport } from './routes/_authe
 import { Route as AuthenticatedSchemesIndexRouteImport } from './routes/_authenticated/schemes.index'
 import { Route as AuthenticatedSchemesSchemeIdRouteImport } from './routes/_authenticated/schemes.$schemeId'
 import { Route as ApiNotificationsRunRouteImport } from './routes/api/notifications/run'
+import { Route as ApiVionlyKnowledgeSyncRouteImport } from './routes/api/vionly-knowledge/sync'
 import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
 
 const IndexRoute = IndexRouteImport.update({
@@ -159,6 +160,11 @@ const ApiNotificationsRunRoute = ApiNotificationsRunRouteImport.update({
   path: '/api/notifications/run',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiVionlyKnowledgeSyncRoute = ApiVionlyKnowledgeSyncRouteImport.update({
+  id: '/api/vionly-knowledge/sync',
+  path: '/api/vionly-knowledge/sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LovableEmailTransactionalPreviewRoute =
   LovableEmailTransactionalPreviewRouteImport.update({
     id: '/lovable/email/transactional/preview',
@@ -189,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
+  '/api/vionly-knowledge/sync': typeof ApiVionlyKnowledgeSyncRoute
   '/schemes/': typeof AuthenticatedSchemesIndexRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
@@ -214,6 +221,7 @@ export interface FileRoutesByTo {
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
+  '/api/vionly-knowledge/sync': typeof ApiVionlyKnowledgeSyncRoute
   '/schemes': typeof AuthenticatedSchemesIndexRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
@@ -242,6 +250,7 @@ export interface FileRoutesById {
   '/_authenticated/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/_authenticated/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
+  '/api/vionly-knowledge/sync': typeof ApiVionlyKnowledgeSyncRoute
   '/_authenticated/schemes/': typeof AuthenticatedSchemesIndexRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
@@ -270,6 +279,7 @@ export interface FileRouteTypes {
     | '/market/$marketId'
     | '/schemes/$schemeId'
     | '/api/notifications/run'
+    | '/api/vionly-knowledge/sync'
     | '/schemes/'
     | '/lovable/email/transactional/preview'
   fileRoutesByTo: FileRoutesByTo
@@ -295,6 +305,7 @@ export interface FileRouteTypes {
     | '/market/$marketId'
     | '/schemes/$schemeId'
     | '/api/notifications/run'
+    | '/api/vionly-knowledge/sync'
     | '/schemes'
     | '/lovable/email/transactional/preview'
   id:
@@ -322,6 +333,7 @@ export interface FileRouteTypes {
     | '/_authenticated/market/$marketId'
     | '/_authenticated/schemes/$schemeId'
     | '/api/notifications/run'
+    | '/api/vionly-knowledge/sync'
     | '/_authenticated/schemes/'
     | '/lovable/email/transactional/preview'
   fileRoutesById: FileRoutesById
@@ -337,6 +349,7 @@ export interface RootRouteChildren {
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiNotificationsRunRoute: typeof ApiNotificationsRunRoute
+  ApiVionlyKnowledgeSyncRoute: typeof ApiVionlyKnowledgeSyncRoute
   LovableEmailTransactionalPreviewRoute: typeof LovableEmailTransactionalPreviewRoute
 }
 
@@ -510,6 +523,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiNotificationsRunRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/vionly-knowledge/sync': {
+      id: '/api/vionly-knowledge/sync'
+      path: '/api/vionly-knowledge/sync'
+      fullPath: '/api/vionly-knowledge/sync'
+      preLoaderRoute: typeof ApiVionlyKnowledgeSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lovable/email/transactional/preview': {
       id: '/lovable/email/transactional/preview'
       path: '/lovable/email/transactional/preview'
@@ -577,6 +597,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiChatRoute: ApiChatRoute,
   ApiNotificationsRunRoute: ApiNotificationsRunRoute,
+  ApiVionlyKnowledgeSyncRoute: ApiVionlyKnowledgeSyncRoute,
   LovableEmailTransactionalPreviewRoute: LovableEmailTransactionalPreviewRoute,
 }
 export const routeTree = rootRouteImport

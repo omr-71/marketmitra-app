@@ -7,7 +7,7 @@ export const DEFAULT_DESCRIPTION =
   "MarketMitra brings agricultural information, mandi prices, weather updates, and useful tools together to help farmers make informed decisions.";
 
 export const VIONLY_AI_NAME = "viONLY AI";
-export const VIONLY_AI_URL = "https://www.viOnlyai.com";
+export const VIONLY_AI_URL = "https://vionly-ai.web.app";
 export const VIONLY_AI_LOGO_PATH = "/vionly-ai-logo.jpg";
 export const VIONLY_AI_LOGO_URL = `${SITE_URL}${VIONLY_AI_LOGO_PATH}`;
 

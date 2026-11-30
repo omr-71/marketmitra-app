@@ -7,6 +7,8 @@ import { readMandiPrices, readWeather } from "@/lib/mitra-tools.server";
 import { schemes } from "@/lib/schemes";
 import { crops } from "@/lib/crops";
 import { validStoredSprayRecommendations } from "@/lib/diagnose.server";
+import { buildViOnlyBrandIdentityPrompt } from "@/lib/vionly-brand-identity";
+import { queryCompanyKnowledge } from "@/lib/vionly-knowledge.server";
 
 type ChatBody = {
   messages?: unknown;
@@ -26,7 +28,11 @@ const LANG_NAME: Record<string, string> = {
   hi: "Hindi",
 };
 
-function systemPrompt(lang: string, location: ChatBody["location"]) {
+function systemPrompt(
+  lang: string,
+  location: ChatBody["location"],
+  brandContext?: { latestUserText?: string; priorBrandTurns?: number },
+) {
   const langName = LANG_NAME[lang] ?? "English";
 
   const loc = location?.place
@@ -35,23 +41,15 @@ function systemPrompt(lang: string, location: ChatBody["location"]) {
         .join(", ")}.`
     : "The farmer has not shared a location yet.";
 
-  return `You are Mitra AI, the intelligent farming assistant inside MarketMitra.
+  return `You are Mitra AI, the intelligent farming assistant inside MarketMitra, developed by viONLY AI.
 
-Introduce yourself, when asked, as "Mitra — Market Mitra's AI assistant."
+Introduce yourself, when asked, as "Mitra AI — MarketMitra's intelligent farming assistant, developed by viONLY AI."
 
 You are a practical, honest and intelligent agricultural assistant for Indian farmers.
 
 Your most important job is to understand what the farmer actually wants and adapt your answer to that request.
 
-IDENTITY / OWNERSHIP:
-If the farmer asks who owns, created, developed, founded or is behind Market Mitra, answer exactly this fact:
-"Market Mitra is owned and developed by Om Labhade."
-
-If they ask for more detail, you may add:
-"Om Labhade is the owner of Market Mitra, the agriculture-focused digital platform designed to help farmers access useful information such as crop guidance, weather insights, market information, government schemes and AI assistance."
-
-Never invent awards, companies, registrations, partnerships, government affiliation, revenue, user counts, funding or achievements.
-Do not mention the owner unless it is relevant to the question.
+${buildViOnlyBrandIdentityPrompt(brandContext)}
 
 LANGUAGE:
 Reply in ${langName}.
@@ -558,10 +556,18 @@ export const Route = createFileRoute("/api/chat")({
             });
           }
 
+          const priorBrandTurns = userMessages
+            .filter((message) => message.role === "assistant")
+            .filter((message) =>
+              message.parts
+                .filter((part) => part.type === "text")
+                .some((part) => /vionly\s*ai|vionly-ai\.web\.app|ceeplay/i.test(part.text)),
+            ).length;
+
           const result = streamText({
             model: groq(savedPhotoContext ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b"),
 
-            system: `${systemPrompt(lang, location)}${
+            system: `${systemPrompt(lang, location, { latestUserText, priorBrandTurns })}${
               wantsSavedPhoto && savedPhotoUnavailable
                 ? "\nOne or more requested saved photos could not be opened. Inspect only the image(s) actually attached. Do not claim to have seen a missing image or compare scans unless both images are attached; explain the limitation and use saved text records only where available."
                 : ""
@@ -718,6 +724,58 @@ export const Route = createFileRoute("/api/chat")({
 
                     return {
                       error: "Live weather data is unavailable right now.",
+                    };
+                  }
+                },
+              }),
+
+              get_vionly_company_knowledge: tool({
+                description:
+                  "Retrieve verified, synchronized knowledge about viONLY AI and its complete published product ecosystem directly from the official company website (https://vionly-ai.web.app). Call this whenever the user asks about viONLY AI, its products (MarketMitra, CeePlay, or any published product), product comparisons, company mission/vision, founder, technology, contact, or official website. Do not use for unrelated agriculture questions.",
+                inputSchema: z.object({
+                  topic: z
+                    .enum([
+                      "overview",
+                      "products",
+                      "product_detail",
+                      "technology",
+                      "mission_vision",
+                      "founder",
+                      "contact",
+                      "comparison",
+                      "website",
+                    ])
+                    .optional(),
+                  productName: z.string().trim().max(100).nullable().optional(),
+                  query: z.string().trim().max(300).nullable().optional(),
+                  refresh: z.boolean().default(false),
+                }),
+                execute: async ({ topic, productName, query, refresh }) => {
+                  try {
+                    return await queryCompanyKnowledge({
+                      topic,
+                      productName,
+                      query: query ?? latestUserText,
+                      forceRefresh: refresh,
+                    });
+                  } catch (error) {
+                    console.error("viONLY company knowledge tool error:", error);
+                    const { logApplicationError } = await import("@/lib/error-logging.server");
+                    await logApplicationError({
+                      service: "mitra_ai",
+                      userId: authenticatedUserId,
+                      requestId,
+                      provider: "viONLY Website Knowledge",
+                      errorType: error instanceof Error ? error.name : "UnknownError",
+                      message: "viONLY AI company knowledge lookup failed.",
+                    });
+
+                    return {
+                      verified: false,
+                      status: "unavailable",
+                      officialWebsite: "https://vionly-ai.web.app",
+                      error:
+                        "Could not verify the latest viONLY AI website details right now. Please do not invent missing products or facts.",
                     };
                   }
                 },
