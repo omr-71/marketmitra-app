@@ -11,6 +11,7 @@ import { AnimatedNumber } from "@/components/motion/animated-number";
 import { RowSkeleton, Shimmer } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { AndroidAppDownload } from "@/components/android-app-download";
+import { LogoMark } from "@/components/brand";
 import { openMitraAI, preloadMitraAI } from "@/components/mitra-ai-launcher";
 import { MitraAiLogo } from "@/components/mitra-ai-logo";
 
@@ -172,7 +173,7 @@ function HomePage() {
             HEADER / WELCOME
         ===================================================== */}
         <Reveal>
-          <header className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-3.5 md:mb-5 md:pb-4">
+          <header className="mb-4 flex items-center justify-between gap-3 border-b border-border/60 pb-3.5 md:mb-5 md:flex-wrap md:items-end md:pb-4">
             <div className="min-w-0 flex-1">
               {profileLoading && !profile?.full_name ? (
                 <div className="space-y-1.5">
@@ -199,6 +200,19 @@ function HomePage() {
                 </>
               )}
             </div>
+
+            {/* Mobile-only (< 768px) compact tactile 3D MarketMitra (MM) brand badge */}
+            <Link
+              to="/about"
+              aria-label={t("aboutMarketMitra")}
+              className="press relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-emerald-950/12 bg-gradient-to-b from-white to-[#edf4ef] p-1.5 shadow-[0_6px_14px_-5px_rgba(16,56,38,0.22),0_2px_5px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.98)] transition-transform duration-150 active:scale-95 dark:border-white/12 dark:from-card dark:to-emerald-950/30 md:hidden"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-1.5 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-white/25"
+              />
+              <LogoMark priority className="size-full" />
+            </Link>
 
             <div className="hidden max-w-full flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground md:flex">
               <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-[11px] font-bold text-foreground shadow-xs">
@@ -961,23 +975,15 @@ const PriceRange = memo(function PriceRange({
   const position = Math.min(100, Math.max(0, ((modal - min) / range) * 100));
 
   return (
-    <div>
-      <div className="relative h-2 w-full rounded-full bg-muted shadow-inner">
-        <div
-          className="absolute inset-y-0 left-0 rounded-full bg-primary"
-          style={{ width: `${position}%` }}
-        />
-        <div
-          className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-primary shadow-xs"
-          style={{ left: `${position}%` }}
-        />
-      </div>
-
-      <div className="mt-1.5 flex items-center justify-between text-[10px] font-bold text-muted-foreground tabular-nums">
-        <span>Min: {inr(min)}</span>
-        <span className="text-primary font-extrabold">Modal: {inr(modal)}</span>
-        <span>Max: {inr(max)}</span>
-      </div>
+    <div className="relative h-2 w-full rounded-full bg-muted shadow-inner">
+      <div
+        className="absolute inset-y-0 left-0 rounded-full bg-primary"
+        style={{ width: `${position}%` }}
+      />
+      <div
+        className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-primary shadow-xs"
+        style={{ left: `${position}%` }}
+      />
     </div>
   );
 });

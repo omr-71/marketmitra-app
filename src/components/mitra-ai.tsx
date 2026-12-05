@@ -65,7 +65,6 @@ import {
   createThread,
   deleteThread,
   listUserConversations,
-  loadLatestThread,
   loadThread,
   saveMessage,
   titleThread,
@@ -77,6 +76,31 @@ import { MitraAiLogo } from "./mitra-ai-logo";
 const ORB_STORAGE_KEY = "market-mitra-mitra-orb-v2";
 const PANEL_STORAGE_KEY = "market-mitra-mitra-panel-v2";
 const PANEL_SIZE_STORAGE_KEY = "market-mitra-mitra-panel-size-v1";
+const SESSION_CHAT_STORAGE_PREFIX = "mm-mitra-session-chat:";
+
+function readSessionChatId(userId: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const id = window.sessionStorage.getItem(`${SESSION_CHAT_STORAGE_PREFIX}${userId}`);
+    return id && id.trim().length > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionChatId(userId: string, conversationId: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    const key = `${SESSION_CHAT_STORAGE_PREFIX}${userId}`;
+    if (conversationId) {
+      window.sessionStorage.setItem(key, conversationId);
+    } else {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore sessionStorage restrictions in private browsing.
+  }
+}
 
 const PANEL_DEFAULT_WIDTH = 520;
 const PANEL_DEFAULT_HEIGHT = 700;
@@ -1249,7 +1273,10 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
   /*
    * ---------------------------------------------------------
-   * Restore saved conversation
+   * Session-scoped conversation initialization (sessionStorage)
+   * - New app / browser session -> always starts a brand-new empty chat
+   * - Same active session -> seamlessly stays in the ongoing session chat
+   * - Past conversations remain accessible in the chat history sidebar
    * ---------------------------------------------------------
    */
 
@@ -1258,6 +1285,16 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       conversationIdRef.current = null;
       setCurrentConversationId(null);
       savedIdsRef.current = new Set();
+      setMessages([]);
+      return;
+    }
+
+    const activeSessionChatId = readSessionChatId(user.id);
+    if (!activeSessionChatId) {
+      conversationIdRef.current = null;
+      setCurrentConversationId(null);
+      savedIdsRef.current = new Set();
+      setMessages([]);
       return;
     }
 
@@ -1265,18 +1302,25 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
     void (async () => {
       try {
-        const thread = await loadLatestThread(user.id);
+        const thread = await loadThread(activeSessionChatId, user.id);
 
-        if (cancelled || !thread) return;
+        if (cancelled) return;
+
+        if (!thread) {
+          writeSessionChatId(user.id, null);
+          conversationIdRef.current = null;
+          setCurrentConversationId(null);
+          savedIdsRef.current = new Set();
+          setMessages([]);
+          return;
+        }
 
         conversationIdRef.current = thread.id;
         setCurrentConversationId(thread.id);
-
         savedIdsRef.current = new Set(thread.messages.map((message) => message.id));
-
         setMessages(thread.messages);
       } catch (cause) {
-        console.error("Unable to load your saved chat", cause);
+        console.error("Unable to restore active session chat", cause);
       }
     })();
 
@@ -1314,6 +1358,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
           if (!conversationIdRef.current) {
             conversationIdRef.current = await createThread(user.id, lang);
             setCurrentConversationId(conversationIdRef.current);
+            writeSessionChatId(user.id, conversationIdRef.current);
           }
 
           await saveMessage({
@@ -1391,6 +1436,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
   const handleNewChat = useCallback(() => {
     speech.stop();
+    if (user) {
+      writeSessionChatId(user.id, null);
+    }
     conversationIdRef.current = null;
     setCurrentConversationId(null);
     savedIdsRef.current = new Set();
@@ -1402,7 +1450,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
-  }, [speech, setMessages, isDesktop]);
+  }, [user, speech, setMessages, isDesktop]);
 
   const handleSelectSession = useCallback(
     async (sessionId: string) => {
@@ -1413,6 +1461,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
         if (!thread) return;
         conversationIdRef.current = thread.id;
         setCurrentConversationId(thread.id);
+        writeSessionChatId(user.id, thread.id);
         savedIdsRef.current = new Set(thread.messages.map((m) => m.id));
         setMessages(thread.messages);
         if (!isDesktop) {
