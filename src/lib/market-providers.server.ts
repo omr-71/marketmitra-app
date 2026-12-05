@@ -123,7 +123,8 @@ type Provider = {
   fetch: (filters: MarketFilters, deadlineAtMs?: number) => Promise<ProviderResult>;
 };
 
-const DATA_GOV_REQUEST_BUDGET_MS = 45_000;
+const DATA_GOV_REQUEST_BUDGET_MS = 2_500;
+const EXTERNAL_PROVIDER_TIMEOUT_MS = 2_500;
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -452,9 +453,9 @@ export function normalizeRows(
 
 async function getJson(url: URL, deadlineAtMs?: number) {
   const method = "GET";
-  const timeoutMs = 15_000;
-  const retryDelayMs = 300;
-  const maxAttempts = 2;
+  const timeoutMs = EXTERNAL_PROVIDER_TIMEOUT_MS;
+  const retryDelayMs = 150;
+  const maxAttempts = 1;
   const startedAt = Date.now();
   const requestDeadlineAtMs = deadlineAtMs ?? startedAt + DATA_GOV_REQUEST_BUDGET_MS;
   const cacheUrl = new URL(url);
@@ -1066,7 +1067,7 @@ const cedaAgmarknet: Provider = {
     const response = await fetch(`${CEDA_BASE}/prices`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(EXTERNAL_PROVIDER_TIMEOUT_MS),
       body: JSON.stringify({
         state_id: stateMatch.id,
         commodity_id: commMatch.id,
@@ -1146,11 +1147,11 @@ async function loadCedaLookup(): Promise<CedaLookup> {
   const [statesRes, commoditiesRes] = await Promise.all([
     fetch(`${CEDA_BASE}/states`, {
       headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(6_000),
+      signal: AbortSignal.timeout(2_000),
     }),
     fetch(`${CEDA_BASE}/commodities`, {
       headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(6_000),
+      signal: AbortSignal.timeout(2_000),
     }),
   ]);
 
@@ -1189,20 +1190,27 @@ async function loadCedaLookup(): Promise<CedaLookup> {
 }
 
 type CedaDistrict = { id: number; name: string };
+const cedaDistrictsCache = new Map<number, { at: number; value: CedaDistrict[] }>();
 
 async function loadCedaDistricts(stateId: number): Promise<CedaDistrict[]> {
+  const cached = cedaDistrictsCache.get(stateId);
+  if (cached && Date.now() - cached.at < 6 * 3600_000) return cached.value;
+
   const response = await fetch(`${CEDA_BASE}/districts?state_id=${stateId}`, {
     headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(2_000),
   });
   if (!response.ok) throw new Error(`CEDA district lookup failed (HTTP ${response.status})`);
 
-  return payloadRows(await response.json())
+  const value = payloadRows(await response.json())
     .map((row) => ({
       id: numericValue(pick(row, "census_district_id", "district_id", "id")),
       name: pick(row, "census_district_name", "district_name", "name"),
     }))
     .filter((row): row is CedaDistrict => row.id != null && Boolean(row.name));
+
+  cedaDistrictsCache.set(stateId, { at: Date.now(), value });
+  return value;
 }
 
 export function normalizeCedaPriceRecords(
@@ -1474,12 +1482,31 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
     }
   }
 
+  const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      promise.finally(() => {
+        if (timer) clearTimeout(timer);
+      }),
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new DataGovRequestError("timeout", `${label} timed out after ${ms}ms`)),
+          ms,
+        );
+      }),
+    ]);
+  };
+
   await Promise.all(
     runnable.map(async (provider) => {
       const started = Date.now();
 
       try {
-        const rawResult = await provider.fetch(filters, providerDeadlineAtMs);
+        const rawResult = await withTimeout(
+          provider.fetch(filters, providerDeadlineAtMs),
+          EXTERNAL_PROVIDER_TIMEOUT_MS,
+          provider.id,
+        );
 
         const result = {
           ...rawResult,
@@ -1552,7 +1579,11 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
     }),
   );
 
-  await logAttempts(attempts, filters);
+  // Don't let slow diagnostic DB logging stall the user's mandi response.
+  await Promise.race([
+    logAttempts(attempts, filters),
+    new Promise<void>((resolve) => setTimeout(resolve, 250)),
+  ]);
 
   // Combine live and stored official rows; the per-market selection below
   // prefers the newest eligible date and higher-priority source.
@@ -1656,7 +1687,11 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
   const primary =
     [...onLatest].sort((a, b) => a.provider.priority - b.provider.priority)[0] ?? pool[0]!;
 
-  await persist(records);
+  // Persist in background with a brief grace window so responses stay instant.
+  await Promise.race([
+    persist(records),
+    new Promise<void>((resolve) => setTimeout(resolve, 250)),
+  ]);
 
   const corroboratedBy = onLatest
 

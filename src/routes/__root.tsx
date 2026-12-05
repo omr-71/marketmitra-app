@@ -17,6 +17,7 @@ import { LocationProvider } from "../lib/location";
 import { ThemeProvider } from "../lib/theme";
 import { AuthProvider } from "../lib/auth";
 import { SettingsProvider } from "../lib/settings";
+import { isNativeAndroidApp } from "../lib/native-notifications";
 import {
   DEFAULT_DESCRIPTION,
   DEFAULT_OG_IMAGE,
@@ -682,6 +683,55 @@ function RootComponent() {
 
     document.addEventListener("contextmenu", preventAppUiContextMenu);
     return () => document.removeEventListener("contextmenu", preventAppUiContextMenu);
+  }, []);
+
+  // Lock pinch-zoom and browser-like zoom strictly inside the installed Android APK.
+  // Desktop and mobile web browsers keep normal zoom behavior untouched.
+  useEffect(() => {
+    if (!isNativeAndroidApp()) return;
+
+    const APK_VIEWPORT =
+      "width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover";
+
+    const enforceApkViewport = () => {
+      document.documentElement.setAttribute("data-apk", "true");
+      let meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+      if (!meta) {
+        meta = document.createElement("meta");
+        meta.name = "viewport";
+        document.head.appendChild(meta);
+      }
+      if (meta.content !== APK_VIEWPORT) {
+        meta.content = APK_VIEWPORT;
+      }
+    };
+
+    enforceApkViewport();
+
+    const observer = new MutationObserver(() => enforceApkViewport());
+    observer.observe(document.head, { childList: true, subtree: true, attributes: true });
+
+    const blockPinch = (event: TouchEvent) => {
+      if (event.touches.length > 1) {
+        event.preventDefault();
+      }
+    };
+    const blockGesture = (event: Event) => {
+      event.preventDefault();
+    };
+
+    document.addEventListener("touchstart", blockPinch, { passive: false });
+    document.addEventListener("touchmove", blockPinch, { passive: false });
+    document.addEventListener("gesturestart", blockGesture, { passive: false });
+    document.addEventListener("gesturechange", blockGesture, { passive: false });
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("touchstart", blockPinch);
+      document.removeEventListener("touchmove", blockPinch);
+      document.removeEventListener("gesturestart", blockGesture);
+      document.removeEventListener("gesturechange", blockGesture);
+    };
   }, []);
 
   return (

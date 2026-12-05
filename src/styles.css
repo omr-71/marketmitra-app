@@ -6424,3 +6424,15 @@ html[data-motion="reduced"] .mm-loading-sweep {
 html[data-motion="reduced"] .mm-loading-track {
   display: none;
 }
+
+/* Native Android APK feel: prevent browser-like pinch/double-tap zoom and rubber-band overscroll */
+html[data-apk="true"] {
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html[data-apk="true"] body {
+  touch-action: pan-x pan-y;
+  overscroll-behavior: none;
+}

@@ -7,11 +7,30 @@ import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { MitraAiLogo } from "@/components/mitra-ai-logo";
 
+const loadMitraAIModule = () => import("@/components/mitra-ai");
+
 const DeferredMitraAI = lazy(() =>
-  import("@/components/mitra-ai").then((module) => ({
+  loadMitraAIModule().then((module) => ({
     default: module.MitraAI,
   })),
 );
+
+export const OPEN_MITRA_AI_EVENT = "marketmitra:open-mitra-ai";
+
+/** Preload the Mitra AI chunk on pointerDown / idle so mobile launch feels instantaneous. */
+export function preloadMitraAI() {
+  if (typeof window === "undefined") return;
+  void loadMitraAIModule().catch(() => {
+    // Ignore preload cancellations or transient network errors.
+  });
+}
+
+/** Programmatically launch the existing Mitra AI chat experience from in-page triggers. */
+export function openMitraAI() {
+  if (typeof window === "undefined") return;
+  preloadMitraAI();
+  window.dispatchEvent(new CustomEvent(OPEN_MITRA_AI_EVENT));
+}
 
 const ORB_STORAGE_KEY = "market-mitra-mitra-orb-v2";
 const ORB_SIZE_DESKTOP = 56;
@@ -120,7 +139,7 @@ function LauncherOrb({
           : undefined
       }
       className={[
-        "group fixed bottom-24 right-4 z-[38] grid place-items-center lg:bottom-6 lg:right-6",
+        "group fixed bottom-24 right-4 z-[38] hidden place-items-center md:grid lg:bottom-6 lg:right-6",
         "size-12 lg:size-14",
         "touch-none select-none",
         "cursor-grab active:cursor-grabbing",
@@ -216,6 +235,16 @@ export function MitraAILauncher() {
     return () => window.removeEventListener("resize", handleResize);
   }, [hasBottomNav]);
 
+  useEffect(() => {
+    const handleOpenRequest = () => {
+      track("mitra_ai_opened");
+      setActivated(true);
+    };
+
+    window.addEventListener(OPEN_MITRA_AI_EVENT, handleOpenRequest);
+    return () => window.removeEventListener(OPEN_MITRA_AI_EVENT, handleOpenRequest);
+  }, []);
+
   if (!session || !user || pathname.startsWith("/admin") || flag?.enabled === false) return null;
 
   if (activated) {
@@ -223,6 +252,10 @@ export function MitraAILauncher() {
       <Suspense
         fallback={
           <>
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 z-[70] bg-white/85 backdrop-blur-xl transition-opacity duration-200 md:hidden"
+            />
             <LauncherOrb
               position={position}
               hideOrb={keyboardInset > 0}

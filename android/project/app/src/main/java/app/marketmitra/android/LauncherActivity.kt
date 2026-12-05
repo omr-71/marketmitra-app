@@ -92,11 +92,12 @@ class LauncherActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            setSupportZoom(true)
-            builtInZoomControls = true
+            setSupportZoom(false)
+            builtInZoomControls = false
             displayZoomControls = false
+            textZoom = 100
             useWideViewPort = true
-            loadWithOverviewMode = false
+            loadWithOverviewMode = true
         }
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         webView.isVerticalScrollBarEnabled = true
@@ -122,13 +123,37 @@ class LauncherActivity : Activity() {
                 view.evaluateJavascript(
                     """
                     (function () {
-                      var style = document.createElement('style');
-                      style.textContent = 'img, picture, svg { -webkit-user-drag: none; } button, a, [role="button"], nav { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }';
-                      document.head.appendChild(style);
-                      document.addEventListener('contextmenu', function(e) {
-                        var tag = e.target && e.target.tagName;
-                        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.target.closest('[data-selectable="true"]')) e.preventDefault();
-                      });
+                      document.documentElement.setAttribute('data-apk', 'true');
+                      var meta = document.querySelector('meta[name="viewport"]');
+                      if (!meta) {
+                        meta = document.createElement('meta');
+                        meta.setAttribute('name', 'viewport');
+                        document.head.appendChild(meta);
+                      }
+                      meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover');
+
+                      if (!document.getElementById('mm-apk-native-lock')) {
+                        var style = document.createElement('style');
+                        style.id = 'mm-apk-native-lock';
+                        style.textContent = 'html, body { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } img, picture, svg { -webkit-user-drag: none; } button, a, [role="button"], nav { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }';
+                        document.head.appendChild(style);
+                      }
+
+                      if (!window.__mmApkZoomLocked) {
+                        window.__mmApkZoomLocked = true;
+                        document.addEventListener('touchstart', function(e) {
+                          if (e.touches && e.touches.length > 1) e.preventDefault();
+                        }, { passive: false });
+                        document.addEventListener('touchmove', function(e) {
+                          if (e.touches && e.touches.length > 1) e.preventDefault();
+                        }, { passive: false });
+                        document.addEventListener('gesturestart', function(e) { e.preventDefault(); }, { passive: false });
+                        document.addEventListener('gesturechange', function(e) { e.preventDefault(); }, { passive: false });
+                        document.addEventListener('contextmenu', function(e) {
+                          var tag = e.target && e.target.tagName;
+                          if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.target.closest('[data-selectable="true"]')) e.preventDefault();
+                        });
+                      }
                     })();
                     """.trimIndent(),
                     null

@@ -27,12 +27,12 @@ self.addEventListener('push', (event) => {
   const title =
     notification.title ||
     customData.title ||
-    'MarketMitra APMC Price Alert';
+    'MarketMitra Update';
 
   const body =
     notification.body ||
     customData.body ||
-    'Real-time mandi price alert for your tracked crops.';
+    'New market or weather update for your farm.';
 
   const icon =
     notification.icon ||
@@ -48,13 +48,19 @@ self.addEventListener('push', (event) => {
     customData.url ||
     notification.click_action ||
     data.fcmOptions?.link ||
-    '/markets';
+    '/home';
 
   const tag =
     notification.tag ||
     customData.dedupeKey ||
     customData.notification_id ||
-    'marketmitra-price-alert';
+    'marketmitra-alert';
+
+  const actionLabel = url.includes('/weather')
+    ? 'View Weather'
+    : url.includes('/markets') || url.includes('/market/')
+      ? 'View Mandi Rates'
+      : 'Open MarketMitra';
 
   const options = {
     body,
@@ -67,11 +73,11 @@ self.addEventListener('push', (event) => {
       ...customData,
     },
     vibrate: [150, 60, 150],
-    requireInteraction: true,
+    requireInteraction: false,
     actions: [
       {
-        action: 'view_market',
-        title: 'View Mandi Prices',
+        action: 'open_update',
+        title: actionLabel,
       },
       {
         action: 'dismiss',
@@ -93,14 +99,19 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  const targetUrl = event.notification.data?.url || '/markets';
+  const targetUrl = event.notification.data?.url || '/home';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       // If a tab with MarketMitra is already open, focus it and navigate
       for (const client of clientList) {
         if ('focus' in client) {
-          if (client.url.includes(targetUrl) || client.url.includes('/markets') || client.url.includes('/dashboard')) {
+          if (
+            client.url.includes(self.location.origin) ||
+            client.url.includes('/home') ||
+            client.url.includes('/markets') ||
+            client.url.includes('/weather')
+          ) {
             client.focus();
             if ('navigate' in client && targetUrl) {
               return client.navigate(targetUrl);

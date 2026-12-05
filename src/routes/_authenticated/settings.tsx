@@ -1,25 +1,23 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Accessibility,
   Bell,
   BellRing,
   Check,
   ChevronRight,
-  Clock3,
+  CloudRain,
   Globe,
   Info,
-  Leaf,
   Loader2,
   LogOut,
+  MapPin,
   RotateCcw,
   Shield,
-  Sparkles,
   Sprout,
-  TrendingDown,
+  Sun,
   TrendingUp,
   Volume2,
-  Zap,
 } from "lucide-react";
 
 import { Screen, TopBar } from "@/components/app-shell";
@@ -31,6 +29,7 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { useAuth } from "@/lib/auth";
 import { useSession } from "@/lib/session";
+import { useLocationContext } from "@/lib/location";
 import { useSettings } from "@/lib/settings";
 import { supabase } from "@/integrations/supabase/client";
 import { MITRA_VOICES } from "@/lib/voices";
@@ -40,6 +39,7 @@ import { langNames, useLang } from "@/lib/i18n";
 import { crops, type Lang } from "@/lib/crops";
 import { toast } from "sonner";
 import {
+  canUseApkNotifications,
   isNativeAndroidApp,
   getNativeNotificationPermissionStatus,
   openNativeNotificationSettings,
@@ -50,10 +50,10 @@ import {
 } from "@/lib/native-notifications";
 import { saveNotificationIntelligencePreferences } from "@/lib/notification-intelligence.functions";
 import {
-  isWebPushSupported,
-  getWebPushPermission,
-  requestAndRegisterWebPush,
-  displayLocalPriceAlert,
+  DEFAULT_ESSENTIAL_ALERTS,
+  type EssentialAlertPreferences,
+  readDeviceAlertPreferences,
+  writeDeviceAlertPreferences,
 } from "@/lib/web-push";
 import { sendUserPriceAlertTest } from "@/lib/notification.functions";
 
@@ -81,47 +81,6 @@ const previewCopy = {
   },
 } as const;
 
-type AlertPreferences = {
-  priceRise: boolean;
-  priceFall: boolean;
-  dailyMarket: boolean;
-  heavyRain: boolean;
-  extremeTemperature: boolean;
-  strongWind: boolean;
-  mitraLink: boolean;
-  quietHours: boolean;
-  dailyBrief: boolean;
-  quietFrom: string;
-  quietTo: string;
-  priceRiseThreshold: number;
-  priceFallThreshold: number;
-  rainThreshold: number;
-  temperatureHigh: number;
-  temperatureLow: number;
-  briefTime: string;
-};
-
-const DEFAULT_ALERTS: AlertPreferences = {
-  priceRise: true,
-  priceFall: true,
-  dailyMarket: false,
-  heavyRain: true,
-  extremeTemperature: true,
-  strongWind: false,
-  mitraLink: true,
-  quietHours: true,
-  dailyBrief: false,
-  quietFrom: "22:00",
-  quietTo: "06:00",
-  priceRiseThreshold: 10,
-  priceFallThreshold: 10,
-  rainThreshold: 30,
-  temperatureHigh: 38,
-  temperatureLow: 10,
-  briefTime: "07:00",
-};
-
-const ALERT_STORAGE_KEY = "marketmitra-alert-preferences";
 const DAILY_SUMMARY_TIME = "07:00";
 
 function Section({
@@ -183,44 +142,53 @@ function Toggle({
   );
 }
 
-function NumberSetting({
+function AlertToggleRow({
+  icon: Icon,
+  iconClassName,
   label,
-  value,
-  min,
-  max,
-  suffix,
+  hint,
+  checked,
+  disabled = false,
   onChange,
 }: {
+  icon: typeof Bell;
+  iconClassName: string;
   label: string;
-  value: number;
-  min: number;
-  max: number;
-  suffix: string;
-  onChange: (value: number) => void;
+  hint: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card px-3 py-2.5 md:gap-4 md:rounded-2xl md:px-4 md:py-3">
-      <span className="text-sm font-semibold">
-        {label}
-      </span>
-
-      <span className="flex items-center gap-2">
-        <input
-          type="number"
-          min={min}
-          max={max}
-          value={value}
-          onChange={(e) =>
-            onChange(Number(e.currentTarget.value))
-          }
-          className="h-9 w-20 rounded-xl border border-border bg-background px-2 text-center text-sm font-bold outline-none focus:ring-2 focus:ring-primary/20"
-        />
-
-        <span className="text-xs font-semibold text-muted-foreground">
-          {suffix}
+    <div
+      className={`flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 md:gap-4 md:py-3 ${
+        disabled ? "opacity-60" : ""
+      }`}
+    >
+      <div className="flex min-w-0 items-start gap-2.5 md:gap-3">
+        <span
+          className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl border ${iconClassName}`}
+        >
+          <Icon className="size-4" />
         </span>
-      </span>
-    </label>
+
+        <div className="min-w-0 space-y-0.5">
+          <Label className="block text-[13.5px] font-bold leading-snug text-foreground md:text-sm">
+            {label}
+          </Label>
+          <p className="text-[11px] leading-snug text-muted-foreground md:text-xs md:leading-relaxed">
+            {hint}
+          </p>
+        </div>
+      </div>
+
+      <Switch
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+        className="shrink-0"
+      />
+    </div>
   );
 }
 
@@ -239,7 +207,7 @@ export const Route = createFileRoute(
 });
 
 function SettingsPage() {
-  const { signOut } = useAuth();
+  const { user, session, signOut } = useAuth();
 
   const { t, lang, setLang } = useLang();
   const { setTheme } = useTheme();
@@ -253,6 +221,7 @@ function SettingsPage() {
   } = useSettings();
 
   const { profile, updateProfile } = useSession();
+  const { location } = useLocationContext();
 
   const preview = useMitraSpeech(
     {
@@ -264,87 +233,43 @@ function SettingsPage() {
     lang,
   );
 
-  const [permission, setPermission] =
-    useState<
-      NotificationPermission | "unsupported" | "global-disabled"
-    >("default");
-  const [fcmRegistered, setFcmRegistered] = useState(false);
-  const [registrationDiagnostics, setRegistrationDiagnostics] = useState({
-    auth: "Not attempted" as "Available" | "Missing" | "Not attempted",
-    token: "Missing" as "Available" | "Missing",
-    bridge: "Not connected" as "Connected" | "Not connected" | "Web Push (FCM)",
-    registration: "Not attempted" as "Success" | "Failed" | "Not attempted",
-    code: "",
-    message: "",
-  });
+  const isAuthenticated = Boolean(session && user);
+  const isAndroidApk = isNativeAndroidApp();
+  const canEnableNotifications = canUseApkNotifications(isAuthenticated);
 
-  const [alerts, setAlerts] =
-    useState<AlertPreferences>(
-      DEFAULT_ALERTS,
-    );
-
-  const [showAdvancedAlerts, setShowAdvancedAlerts] =
-    useState(false);
+  const [permission, setPermission] = useState<
+    NotificationPermission | "unsupported" | "global-disabled"
+  >(() => (isAndroidApk ? getNativeNotificationPermissionStatus() : "unsupported"));
+  const [enablingAlerts, setEnablingAlerts] = useState(false);
+  const [alerts, setAlerts] = useState<EssentialAlertPreferences>(DEFAULT_ESSENTIAL_ALERTS);
   const saved = useMemo(() => profile.saved_crops ?? [], [profile.saved_crops]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const stored =
-      window.localStorage.getItem(
-        ALERT_STORAGE_KEY,
-      );
-
-    if (!stored) return;
-
-    try {
-      const parsed =
-        JSON.parse(
-          stored,
-        ) as Partial<AlertPreferences>;
-
-      setAlerts({
-        ...DEFAULT_ALERTS,
-        ...parsed,
-        briefTime: DAILY_SUMMARY_TIME,
-      });
-    } catch {
-      window.localStorage.removeItem(
-        ALERT_STORAGE_KEY,
-      );
-    }
+    setAlerts(readDeviceAlertPreferences());
   }, []);
 
+  // Strictly restrict notification permission checks and FCM device sync
+  // to signed-in users running inside the installed MarketMitra Android APK.
   useEffect(() => {
-    if (!isNativeAndroidApp()) return;
-    const synchronizeRegistration = async () => {
-      const bridgeConnected = isNativeAndroidApp();
+    if (!canEnableNotifications) {
+      setPermission("unsupported");
+      return;
+    }
+
+    const synchronizeNative = async () => {
       const native = window.MarketMitraAndroidNotifications;
-      const tokenAvailable = Boolean(native?.getFcmToken());
-      const { data } = await supabase.auth.getSession();
-      setRegistrationDiagnostics((current) => ({
-        ...current,
-        bridge: bridgeConnected ? "Connected" : "Not connected",
-        token: tokenAvailable ? "Available" : "Missing",
-        auth: data.session?.user ? "Available" : "Missing",
-      }));
-      if (!tokenAvailable) {
-        return syncNativeFcmToken().then((registered) => setFcmRegistered(registered));
+      const token = native?.getFcmToken();
+      if (!token) {
+        await syncNativeFcmToken();
+        return;
       }
-      const result = await registerNativeFcmToken(native?.getFcmToken() ?? "");
-      const success = result.status === "success";
-      setFcmRegistered(success);
-      setRegistrationDiagnostics((current) => ({
-        ...current,
-        registration: success ? "Success" : "Failed",
-        code: result.status === "failed" ? result.reason : "",
-        message: result.status === "failed" && "message" in result ? result.message : "",
-      }));
+      await registerNativeFcmToken(token);
     };
-    void synchronizeRegistration();
+
+    void synchronizeNative();
     const tokenListener = (event: Event) => {
       const token = (event as CustomEvent<{ token?: string }>).detail?.token;
-      if (token) void synchronizeRegistration();
+      if (token) void synchronizeNative();
     };
     const permissionListener = (event: Event) => {
       const state = (event as CustomEvent<{ state?: string }>).detail?.state;
@@ -352,68 +277,33 @@ function SettingsPage() {
         setPermission(state);
       }
     };
-    window.addEventListener("marketmitra:fcm-token", tokenListener);
-    window.addEventListener("marketmitra:notification-permission", permissionListener);
     const refreshPermission = () => {
       setPermission(getNativeNotificationPermissionStatus());
       if (document.visibilityState === "visible") void syncNativeFcmToken();
     };
+
+    window.addEventListener("marketmitra:fcm-token", tokenListener);
+    window.addEventListener("marketmitra:notification-permission", permissionListener);
     refreshPermission();
     document.addEventListener("visibilitychange", refreshPermission);
     window.addEventListener("focus", refreshPermission);
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
-        void synchronizeRegistration();
+        void synchronizeNative();
       }
     });
-    const retryTimer = window.setInterval(() => {
-      void synchronizeRegistration();
-    }, 15000);
+
     return () => {
       window.removeEventListener("marketmitra:fcm-token", tokenListener);
       window.removeEventListener("marketmitra:notification-permission", permissionListener);
       document.removeEventListener("visibilitychange", refreshPermission);
       window.removeEventListener("focus", refreshPermission);
       authListener.subscription.unsubscribe();
-      window.clearInterval(retryTimer);
     };
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (isNativeAndroidApp()) {
-      setPermission(getNativeNotificationPermissionStatus());
-      return;
-    }
-
-    if (!isWebPushSupported()) {
-      setPermission("unsupported");
-      return;
-    }
-
-    const currentPerm = getWebPushPermission();
-    setPermission(currentPerm);
-
-    if (currentPerm === "granted") {
-      void requestAndRegisterWebPush().then((res) => {
-        if (res.status === "success") {
-          setFcmRegistered(true);
-          setRegistrationDiagnostics({
-            auth: "Available",
-            token: "Available",
-            bridge: "Web Push (FCM)",
-            registration: "Success",
-            code: "",
-            message: "",
-          });
-        }
-      });
-    }
-  }, []);
+  }, [canEnableNotifications]);
 
   const sendPriceAlert = useServerFn(sendUserPriceAlertTest);
   const [testPushLoading, setTestPushLoading] = useState(false);
-  const [testCropSelected, setTestCropSelected] = useState<"onion" | "soybean">("onion");
   const [showDebugTools, setShowDebugTools] = useState(false);
 
   useEffect(() => {
@@ -422,136 +312,149 @@ function SettingsPage() {
     setShowDebugTools(params.get("debug") === "1");
   }, []);
 
-  const handleTestPriceAlert = async (cropChoice = testCropSelected) => {
+  const syncAlertsToBackend = useCallback(
+    async (next: EssentialAlertPreferences, cropIds: string[]) => {
+      // Only sync notification preferences for signed-in users inside the Android APK.
+      if (!canEnableNotifications) return;
+
+      const anyEnabled = next.morningUpdate || next.rateChange || next.weatherAlert;
+
+      void syncNotificationPreference({
+        enabled: anyEnabled,
+        market_updates: next.rateChange || next.morningUpdate,
+        weather_alerts: next.weatherAlert,
+        government_schemes: false,
+        app_updates: next.morningUpdate,
+      });
+
+      try {
+        await saveNotificationIntelligencePreferences({
+          data: {
+            enabled: anyEnabled,
+            marketUpdates: next.rateChange || next.morningUpdate,
+            weatherAlerts: next.weatherAlert,
+            dailySummary: next.morningUpdate,
+            cropAlerts: next.rateChange,
+            summaryTime: DAILY_SUMMARY_TIME,
+            priceThreshold: 10,
+            selectedCrops: cropIds,
+            preferredState: location?.state ?? profile.state,
+            preferredDistrict: location?.district ?? profile.district,
+            preferredMarket: null,
+            quietHours: true,
+            quietFrom: "22:00",
+            quietTo: "06:00",
+          },
+        });
+      } catch {
+        // Keep local APK alert preferences intact if temporarily offline.
+      }
+    },
+    [canEnableNotifications, location?.district, location?.state, profile.district, profile.state],
+  );
+
+  const persistAlerts = useCallback(
+    (next: EssentialAlertPreferences, cropIds = saved) => {
+      setAlerts(next);
+      writeDeviceAlertPreferences(next);
+      setNotifications({
+        market: next.rateChange || next.morningUpdate,
+        priceMovement: next.rateChange,
+        weather: next.weatherAlert,
+        updates: next.morningUpdate,
+      });
+      void syncAlertsToBackend(next, cropIds);
+    },
+    [saved, setNotifications, syncAlertsToBackend],
+  );
+
+  const requestNotificationPermission = async () => {
+    if (enablingAlerts) return;
+    if (!canEnableNotifications) {
+      toast.info(
+        !isAndroidApk ? t("alertsApkOnlyHint") : t("alertsSignInRequiredHint"),
+      );
+      return;
+    }
+
+    setEnablingAlerts(true);
+    try {
+      if (permission === "denied" || permission === "global-disabled") {
+        openNativeNotificationSettings();
+        toast.info("Opened Android notification settings.");
+      } else {
+        requestNativeNotificationPermission();
+      }
+      window.setTimeout(() => {
+        const nextStatus = getNativeNotificationPermissionStatus();
+        setPermission(nextStatus);
+        if (nextStatus === "granted") {
+          void syncNativeFcmToken();
+          void syncAlertsToBackend(alerts, saved);
+        }
+      }, 800);
+    } finally {
+      setEnablingAlerts(false);
+    }
+  };
+
+  const toggleEssentialAlert = async (
+    key: keyof EssentialAlertPreferences,
+    value: boolean,
+  ) => {
+    if (!canEnableNotifications) {
+      toast.info(
+        !isAndroidApk ? t("alertsApkOnlyHint") : t("alertsSignInRequiredHint"),
+      );
+      return;
+    }
+
+    const next: EssentialAlertPreferences = {
+      ...alerts,
+      [key]: value,
+    };
+    persistAlerts(next);
+
+    if (!value) return;
+
+    if (permission === "default") {
+      await requestNotificationPermission();
+    } else if (permission === "denied" || permission === "global-disabled") {
+      toast.info("Alerts are off in phone settings. Tap Open Settings to allow notifications.");
+    }
+  };
+
+  const handleTestAlert = async () => {
+    if (!canEnableNotifications) {
+      toast.info(!isAndroidApk ? t("alertsApkOnlyHint") : t("alertsSignInRequiredHint"));
+      return;
+    }
+
     if (permission !== "granted") {
       await requestNotificationPermission();
-      if (typeof Notification !== "undefined" && Notification.permission !== "granted") {
-        toast.info("Please allow alerts first.");
-        return;
-      }
+      return;
     }
 
     setTestPushLoading(true);
-    const testData =
-      cropChoice === "onion"
-        ? {
-            crop: "Onion",
-            mandi: "Lasalgaon APMC",
-            percent: 18.5,
-            current: 2450,
-            previous: 2065,
-            direction: "increased",
-          }
-        : {
-            crop: "Soybean",
-            mandi: "Pimpalgaon APMC",
-            percent: -12.4,
-            current: 4120,
-            previous: 4700,
-            direction: "decreased",
-          };
-
     try {
-      // 1. Send via server firebase-admin
-      const serverResult = await sendPriceAlert({
+      await sendPriceAlert({
         data: {
-          crop: testData.crop,
-          mandi: testData.mandi,
-          priceChangePercent: testData.percent,
-          currentPrice: testData.current,
-          previousPrice: testData.previous,
+          crop: "Onion",
+          mandi: location?.district ? `${location.district} APMC` : "Lasalgaon APMC",
+          priceChangePercent: 14.5,
+          currentPrice: 2450,
+          previousPrice: 2140,
         },
       });
-
-      // 2. Trigger native/local notification so it appears right now on screen
-      await displayLocalPriceAlert({
-        title: `Price Alert: ${testData.crop} ${testData.direction} ${Math.abs(testData.percent)}%`,
-        body: `${testData.crop} modal price at ${testData.mandi} moved to ₹${testData.current}/q (was ₹${testData.previous}/q). Tap to compare nearby mandis.`,
-        url: `/markets?crop=${testData.crop.toLowerCase()}&market=${encodeURIComponent(testData.mandi)}`,
-        crop: testData.crop,
-        mandi: testData.mandi,
-      });
-
-      if (
-        serverResult &&
-        "diagnosticCode" in serverResult &&
-        serverResult.diagnosticCode === "FIREBASE_CONFIG_MISSING"
-      ) {
-        toast.success(`Sample price alert shown for ${testData.crop} at ${testData.mandi}.`);
-      } else {
-        toast.success(`Price alert sent for ${testData.crop} at ${testData.mandi}!`);
-      }
+      toast.success("Sample alert sent to your MarketMitra app.");
     } catch {
-      // Fallback
-      await displayLocalPriceAlert({
-        title: `Price Alert: ${testData.crop} ${testData.direction} ${Math.abs(testData.percent)}%`,
-        body: `${testData.crop} modal price at ${testData.mandi} moved to ₹${testData.current}/q. Check live mandi prices.`,
-        url: `/markets`,
-      });
-      toast.success(`Price alert shown for ${testData.crop}.`);
+      toast.error("Could not dispatch sample APK alert.");
     } finally {
       setTestPushLoading(false);
     }
   };
 
-  const saveAlerts = (
-    next: AlertPreferences,
-  ) => {
-    setAlerts(next);
-
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(
-        ALERT_STORAGE_KEY,
-        JSON.stringify(next),
-      );
-    }
-    if (isNativeAndroidApp()) {
-      void syncNotificationPreference({
-        enabled: settings.notifications.market || settings.notifications.weather || settings.notifications.updates,
-        market_updates: settings.notifications.market,
-        weather_alerts: settings.notifications.weather,
-        government_schemes: settings.notifications.updates,
-        app_updates: settings.notifications.updates,
-        quiet_hours_enabled: next.quietHours,
-        quiet_from: next.quietFrom,
-        quiet_to: next.quietTo,
-      });
-    }
-    void saveNotificationIntelligencePreferences({
-      data: {
-        enabled: settings.notifications.market || settings.notifications.weather || settings.notifications.updates,
-        marketUpdates: settings.notifications.market,
-        weatherAlerts: settings.notifications.weather,
-        dailySummary: next.dailyMarket,
-        cropAlerts: next.priceRise || next.priceFall,
-        summaryTime: DAILY_SUMMARY_TIME,
-        priceThreshold: Math.max(next.priceRiseThreshold, next.priceFallThreshold),
-        selectedCrops: saved,
-        preferredState: profile.state,
-        preferredDistrict: profile.district,
-        preferredMarket: null,
-        quietHours: next.quietHours,
-        quietFrom: next.quietFrom,
-        quietTo: next.quietTo,
-      },
-    });
-  };
-
-  const updateAlert = <
-    K extends keyof AlertPreferences,
-  >(
-    key: K,
-    value: AlertPreferences[K],
-  ) => {
-    saveAlerts({
-      ...alerts,
-      [key]: value,
-    });
-  };
-
-  const changeLanguage = async (
-    next: Lang,
-  ) => {
+  const changeLanguage = async (next: Lang) => {
     setLang(next);
 
     try {
@@ -559,180 +462,27 @@ function SettingsPage() {
         language: next,
       });
 
-      toast.success(
-        langNames[next],
-      );
+      toast.success(langNames[next]);
     } catch {
-      toast.error(
-        "Language preference could not be saved.",
-      );
+      toast.error("Language preference could not be saved.");
     }
   };
 
-  const requestNotificationPermission = async () => {
-    if (isNativeAndroidApp()) {
-      if (permission === "denied" || permission === "global-disabled") {
-        openNativeNotificationSettings();
-      } else {
-        requestNativeNotificationPermission();
-      }
-      setTimeout(() => void syncNativeFcmToken(), 800);
-      setPermission(getNativeNotificationPermissionStatus());
-      toast.info("Opened phone alert settings.");
-      return;
-    }
-    if (!isWebPushSupported()) {
-      setPermission("unsupported");
-      toast.info("Alerts are not available in this browser.");
-      return;
-    }
+  const savedCropNames = useMemo(() => {
+    return crops
+      .filter((crop) => saved.includes(crop.id))
+      .map((crop) => crop.name[lang]);
+  }, [saved, lang]);
 
-    if (Notification.permission === "denied") {
-      toast.info("Alerts are blocked in your browser. Turn them on in browser settings.");
-      return;
-    }
-
-    const res = await requestAndRegisterWebPush();
-    const current = getWebPushPermission();
-    setPermission(current);
-
-    if (res.status === "success") {
-      setFcmRegistered(true);
-      setRegistrationDiagnostics({
-        auth: "Available",
-        token: "Available",
-        bridge: "Web Push (FCM)",
-        registration: "Success",
-        code: "",
-        message: "",
-      });
-      toast.success("Price alerts turned on!");
-    } else if (res.status === "denied") {
-      toast.info("Alerts were not turned on.");
-    } else if (current === "granted") {
-      setFcmRegistered(true);
-      toast.success("Alerts turned on for this device.");
-    }
-  };
-
-  const enableAlerts = async (
-    key:
-      | "market"
-      | "weather"
-      | "updates",
-    value: boolean,
-  ) => {
-    setNotifications({
-      [key]: value,
-    } as never);
-
-    if (!value) return;
-
-    if (
-      permission ===
-      "unsupported"
-    ) {
-      toast.info(
-        "Alerts are not available in this browser.",
-      );
-
-      return;
-    }
-
-    if (
-      permission ===
-      "granted"
-    ) {
-      return;
-    }
-
-    if (
-      permission ===
-      "denied"
-    ) {
-      toast.info(
-        "Alerts are blocked in your browser settings.",
-      );
-
-      return;
-    }
-
-    const result =
-      await Notification.requestPermission();
-
-    setPermission(result);
-
-    if (result === "granted") {
-      toast.success(
-        "Alerts turned on for this device.",
-      );
-    } else {
-      toast.info(
-        "Alerts were not turned on.",
-      );
-    }
-  };
-
-  const previewNotification =
-    async () => {
-      if (
-        permission !==
-        "granted"
-      ) {
-        await requestNotificationPermission();
-
-        if (
-          typeof Notification ===
-            "undefined" ||
-          Notification.permission !==
-            "granted"
-        ) {
-          return;
-        }
-      }
-
-      new Notification(
-        "MarketMitra",
-        {
-          body:
-            "Your MarketMitra alerts will appear here when enabled.",
-          icon: "/icon-192.png",
-          tag: "marketmitra-preview",
-        },
-      );
-    };
-
-  const savedCropNames =
-    useMemo(() => {
-      return crops
-        .filter((crop) =>
-          saved.includes(
-            crop.id,
-          ),
-        )
-        .map(
-          (crop) =>
-            crop.name[lang],
-        );
-    }, [saved, lang]);
-
-  const toggleCrop = (
-    id: string,
-  ) => {
-    const next = saved.includes(
-      id,
-    )
-      ? saved.filter(
-          (c) => c !== id,
-        )
-      : [
-          ...saved,
-          id,
-        ];
+  const toggleCrop = (id: string) => {
+    const next = saved.includes(id)
+      ? saved.filter((c) => c !== id)
+      : [...saved, id];
 
     void updateProfile({
       saved_crops: next,
     });
+    void syncAlertsToBackend(alerts, next);
   };
 
   const handleReset = () => {
@@ -745,62 +495,52 @@ function SettingsPage() {
     }
 
     reset();
-
-    setTheme(
-      "emerald",
-    );
-
-    saveAlerts(
-      DEFAULT_ALERTS,
-    );
-
-    toast.success(
-      "Settings reset.",
-    );
+    setTheme("emerald");
+    persistAlerts(DEFAULT_ESSENTIAL_ALERTS);
+    toast.success("Settings reset.");
   };
 
-  const handleSignOut =
-    async () => {
-      await signOut();
+  const handleSignOut = async () => {
+    await signOut();
+    toast.success("Signed out successfully");
+  };
 
-      toast.success(
-        "Signed out successfully",
-      );
-    };
+  const anyAlertEnabled = alerts.morningUpdate || alerts.rateChange || alerts.weatherAlert;
+  const alertsActive = canEnableNotifications && permission === "granted" && anyAlertEnabled;
+  const alertsBlocked =
+    canEnableNotifications && (permission === "denied" || permission === "global-disabled");
 
-  const disabledInternalCategories = [
-    !settings.notifications.market ? t("marketUpdates") : null,
-    !settings.notifications.weather ? t("weatherAlerts") : null,
-    !settings.notifications.updates ? t("appUpdates") : null,
-  ].filter((item): item is string => Boolean(item));
+  const permissionBadgeLabel = !isAndroidApk
+    ? t("notifStatusApkOnly")
+    : !isAuthenticated
+      ? t("notifStatusSignInRequired")
+      : permission === "granted"
+        ? t("notifStatusEnabled")
+        : alertsBlocked
+          ? t("notifStatusBlockedPhone")
+          : t("notifStatusTapToEnable");
 
-  const notificationStatus =
-    permission === "granted"
-      ? !fcmRegistered
-        ? t("alertStatusFinishing")
-        : disabledInternalCategories.length === 3
-          ? t("alertStatusOff")
-          : disabledInternalCategories.length > 0
-            ? `${t("alertStatusOn")} (${disabledInternalCategories.join(", ")})`
-            : t("alertStatusOn")
-      : permission === "global-disabled"
-        ? t("alertsBlockedPhone")
-        : permission === "denied"
-          ? isNativeAndroidApp()
-            ? t("turnOnPhoneSettings")
-            : t("turnOnBrowserSettings")
-          : permission === "unsupported"
-            ? t("alertsUnsupportedBrowser")
-            : isNativeAndroidApp()
-              ? t("checkingAlertSettings")
-              : t("alertStatusOff");
+  const permissionHelperText = !isAndroidApk
+    ? t("alertsApkOnlyHint")
+    : !isAuthenticated
+      ? t("alertsSignInRequiredHint")
+      : permission === "granted"
+        ? t("alertsReadyHint")
+        : alertsBlocked
+          ? t("alertsBlockedPhoneHint")
+          : t("alertsTapToEnableHint");
 
-  const notificationStatusClass =
-    permission === "granted" && disabledInternalCategories.length < 3
-      ? "text-primary"
-      : permission === "denied" || permission === "global-disabled"
-        ? "text-destructive"
-        : "text-muted-foreground";
+  const heroAlertStatusLabel = !isAndroidApk
+    ? t("alertsHeroApkOnly")
+    : !isAuthenticated
+      ? t("alertsHeroSignInRequired")
+      : alertsActive
+        ? t("alertsHeroEnabled")
+        : alertsBlocked
+          ? t("alertsHeroBlocked")
+          : t("alertsHeroOff");
+
+  const locationSummary = location?.district || location?.place || profile.district || "";
 
   return (
     <Screen>
@@ -838,13 +578,10 @@ function SettingsPage() {
 
               <span
                 className={`rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold md:px-3 md:py-1.5 ${
-                  permission ===
-                  "granted"
-                    ? "text-primary-glow"
-                    : "text-white/60"
+                  alertsActive ? "text-primary-glow" : "text-white/70"
                 }`}
               >
-                {notificationStatus}
+                {heroAlertStatusLabel}
               </span>
             </div>
           </div>
@@ -1039,487 +776,176 @@ function SettingsPage() {
 
         {/* NOTIFICATIONS */}
         <Section icon={Bell} title={t("alertsAndNotifications")}>
-          <div className="space-y-3.5 md:space-y-5">
-            {/* PRICE ALERTS CARD */}
-            <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/[0.08] via-emerald-500/[0.03] to-transparent p-3.5 backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.25)] md:p-5">
-              <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center md:gap-4">
-                <div className="flex items-start gap-3 md:gap-3.5">
-                  <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-500/15 border border-emerald-500/30 shadow-inner md:size-11 md:rounded-2xl">
-                    <TrendingUp className="size-4.5 text-emerald-600 dark:text-emerald-400 md:size-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
-                        <h3 className="text-sm font-black tracking-tight text-foreground">
-                          {t("priceAlertsTitle")}
-                        </h3>
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider md:px-2.5 ${
-                            permission === "granted"
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
-                              : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
-                          }`}
-                        >
-                          <span
-                            className={`size-1.5 rounded-full ${
-                              permission === "granted"
-                                ? "bg-emerald-500 animate-pulse"
-                                : "bg-amber-500"
-                            }`}
-                          />
-                          {permission === "granted" ? t("alertStatusOn") : t("alertStatusOff")}
-                        </span>
-                      </div>
+          <div className="space-y-3.5 md:space-y-4">
+            {/* SINGLE UNIFIED DEVICE / APP PERMISSION CARD */}
+            <div
+              className={`rounded-2xl border p-3.5 md:p-4 ${
+                permission === "granted"
+                  ? "border-emerald-500/25 bg-emerald-500/[0.05]"
+                  : alertsBlocked
+                    ? "border-destructive/25 bg-destructive/[0.04]"
+                    : "border-slate-200/80 bg-slate-50/70 dark:border-border dark:bg-muted/20"
+              }`}
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span
+                    className={`grid size-9 shrink-0 place-items-center rounded-xl border md:size-10 ${
+                      permission === "granted"
+                        ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                        : alertsBlocked
+                          ? "border-destructive/25 bg-destructive/10 text-destructive"
+                          : "border-primary/20 bg-primary/10 text-primary"
+                    }`}
+                  >
+                    <BellRing className="size-4.5" />
+                  </span>
 
-                      {/* Inline mobile action button aligned with header row */}
-                      <div className="sm:hidden">
-                        {permission !== "granted" ? (
-                          <button
-                            type="button"
-                            onClick={() => void requestNotificationPermission()}
-                            className="press inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs"
-                          >
-                            <BellRing className="size-3" />
-                            {t("turnOnShort")}
-                          </button>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-400">
-                            <Check className="size-3" />
-                            {t("alertsOnBadge")}
-                          </span>
-                        )}
-                      </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-extrabold tracking-tight text-foreground">
+                        {t("deviceAlertsTitle")}
+                      </h3>
+
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-bold leading-tight ${
+                          permission === "granted"
+                            ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : alertsBlocked
+                              ? "border-destructive/30 bg-destructive/10 text-destructive"
+                              : "border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                        }`}
+                      >
+                        <span
+                          className={`size-1.5 rounded-full ${
+                            permission === "granted"
+                              ? "bg-emerald-500"
+                              : alertsBlocked
+                                ? "bg-destructive"
+                                : "bg-amber-500"
+                          }`}
+                        />
+                        {permissionBadgeLabel}
+                      </span>
                     </div>
-                    <p className="mt-1 text-xs leading-snug text-muted-foreground md:leading-relaxed max-w-md">
-                      {t("priceAlertsDesc")}
+
+                    <p className="mt-1 text-xs leading-snug text-muted-foreground md:leading-relaxed">
+                      {permissionHelperText}
                     </p>
                   </div>
                 </div>
 
-                <div className="hidden items-center gap-2.5 sm:flex sm:self-center">
-                  {permission !== "granted" ? (
-                    <button
-                      type="button"
-                      onClick={() => void requestNotificationPermission()}
-                      className="press inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-md shadow-emerald-600/20 transition-all"
-                    >
-                      <BellRing className="size-3.5" />
-                      {t("turnOnAlerts")}
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                      <Check className="size-3.5" />
-                      {t("alertsOnBadge")}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* TRACKED MANDIS & CROPS PILLS */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-500/15 pt-2.5 text-xs md:mt-4 md:gap-3 md:pt-3.5">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-bold text-muted-foreground">{t("trackedCrops")}</span>
-                  {[
-                    { label: "Onion (कांदा)", mandi: "Lasalgaon" },
-                    { label: "Soybean (सोयाबीन)", mandi: "Pimpalgaon" },
-                    { label: "Tomato (टोमॅटो)", mandi: "Nashik" },
-                  ].map((item) => (
-                    <span
-                      key={item.label}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-background/80 border border-slate-200 dark:border-white/10 text-[11px] font-medium text-foreground shadow-2xs"
-                    >
-                      <span className="size-1 rounded-full bg-emerald-500" />
-                      <span className="font-semibold">{item.label}</span>
-                      <span className="text-[10px] text-muted-foreground">({item.mandi})</span>
-                    </span>
-                  ))}
-                </div>
-
-                {/* INTERNAL DEBUG TEST CONTROLS (hidden unless ?debug=1) */}
-                {showDebugTools && (
-                  <div className="flex items-center gap-2">
-                    <div className="flex rounded-lg border border-slate-200 dark:border-white/10 p-0.5 bg-background/60 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setTestCropSelected("onion")}
-                        className={`px-2 py-1 rounded-md font-bold transition-all ${
-                          testCropSelected === "onion"
-                            ? "bg-emerald-500 text-white shadow-xs"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        🧅 Onion (+18.5%)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTestCropSelected("soybean")}
-                        className={`px-2 py-1 rounded-md font-bold transition-all ${
-                          testCropSelected === "soybean"
-                            ? "bg-rose-500 text-white shadow-xs"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        🌱 Soybean (-12.4%)
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={testPushLoading}
-                      onClick={() => void handleTestPriceAlert()}
-                      className="press inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition-all disabled:opacity-50"
-                    >
-                      {testPushLoading ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <BellRing className="size-3.5" />
-                      )}
-                      {testPushLoading ? "Sending…" : "Send Test Alert"}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* ALERT STATUS */}
-            <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 md:p-4">
-              <div className="flex items-start gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10">
-                  <Bell className="size-5 text-primary" />
-                </span>
-
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-extrabold">{t("phoneBrowserAlerts")}</p>
-
-                  <p
-                    className={`mt-1 text-[11px] font-semibold ${notificationStatusClass}`}
-                  >
-                    {notificationStatus}
-                  </p>
-
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    {t("allowAlertsHint")}
-                  </p>
-
-                  {showDebugTools && (
-                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-                      <span>Firebase token</span>
-                      <span>{registrationDiagnostics.token}</span>
-                      <span>Native bridge</span>
-                      <span>{registrationDiagnostics.bridge}</span>
-                      <span>Authenticated session</span>
-                      <span>{registrationDiagnostics.auth}</span>
-                      <span>Supabase registration</span>
-                      <span>{registrationDiagnostics.registration}</span>
-                      {registrationDiagnostics.registration === "Failed" && (
-                        <>
-                          <span>Safe error</span>
-                          <span className="break-all">
-                            {[
-                              registrationDiagnostics.code,
-                              registrationDiagnostics.message,
-                            ]
-                              .filter(Boolean)
-                              .join(": ") || "Registration failed"}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {permission !== "granted" && (
+                {canEnableNotifications && permission === "default" && (
                   <button
+                    type="button"
+                    disabled={enablingAlerts}
                     onClick={() => void requestNotificationPermission()}
-                    className="press shrink-0 rounded-xl bg-primary px-3 py-2 text-[11px] font-bold text-primary-foreground shadow-xs"
+                    className="press inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground shadow-xs transition-all hover:opacity-95 disabled:opacity-60 sm:w-auto"
                   >
-                    {t("turnOnShort")}
+                    {enablingAlerts ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <BellRing className="size-3.5" />
+                    )}
+                    {t("enableAlertsBtn")}
+                  </button>
+                )}
+
+                {canEnableNotifications && alertsBlocked && (
+                  <button
+                    type="button"
+                    onClick={() => void requestNotificationPermission()}
+                    className="press inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-destructive/30 bg-white px-3.5 py-2 text-xs font-bold text-destructive shadow-xs transition-all hover:bg-destructive/5 sm:w-auto"
+                  >
+                    {t("openSettingsBtn")}
                   </button>
                 )}
               </div>
-            </div>
 
-            {/* BASIC ALERTS */}
-            <div className="space-y-3 md:space-y-4">
-              <Toggle
-                label={t("marketUpdates")}
-                hint={t("marketUpdatesHint")}
-                checked={settings.notifications.market}
-                onChange={(v) => void enableAlerts("market", v)}
-              />
+              {/* REAL TRACKED CROPS & FARM LOCATION SUMMARY */}
+              <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5">
+                <span className="text-[11px] font-bold text-muted-foreground">
+                  {t("alertsAppliedTo")}:
+                </span>
 
-              <Toggle
-                label={t("priceRiseAlerts")}
-                hint={`+${alerts.priceRiseThreshold}%`}
-                checked={alerts.priceRise}
-                onChange={(v) => updateAlert("priceRise", v)}
-              />
+                {locationSummary && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-border/70 bg-background/90 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                    <MapPin className="size-3 text-primary" />
+                    {locationSummary}
+                  </span>
+                )}
 
-              <Toggle
-                label={t("priceDropAlerts")}
-                hint={`-${alerts.priceFallThreshold}%`}
-                checked={alerts.priceFall}
-                onChange={(v) => updateAlert("priceFall", v)}
-              />
-
-              <Toggle
-                label={t("dailyMarketUpdate")}
-                hint={t("dailyMarketUpdateHint")}
-                checked={alerts.dailyMarket}
-                onChange={(v) => updateAlert("dailyMarket", v)}
-              />
-            </div>
-
-            {/* WEATHER */}
-            <div className="border-t border-slate-100 pt-4">
-              <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
-                {t("weather")}
-              </p>
-
-              <div className="space-y-4">
-                <Toggle
-                  label={t("weatherAlerts")}
-                  hint={t("weatherAlertsHint")}
-                  checked={settings.notifications.weather}
-                  onChange={(v) => void enableAlerts("weather", v)}
-                />
-
-                <Toggle
-                  label={t("heavyRain")}
-                  hint={`≥ ${alerts.rainThreshold} mm`}
-                  checked={alerts.heavyRain}
-                  onChange={(v) => updateAlert("heavyRain", v)}
-                />
-
-                <Toggle
-                  label={t("extremeTemperature")}
-                  hint={`< ${alerts.temperatureLow}°C / > ${alerts.temperatureHigh}°C`}
-                  checked={alerts.extremeTemperature}
-                  onChange={(v) => updateAlert("extremeTemperature", v)}
-                />
-
-                <Toggle
-                  label={t("strongWind")}
-                  hint={t("strongWindHint")}
-                  checked={alerts.strongWind}
-                  onChange={(v) => updateAlert("strongWind", v)}
-                />
+                {savedCropNames.length > 0 ? (
+                  savedCropNames.slice(0, 4).map((cropName) => (
+                    <span
+                      key={cropName}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border/70 bg-background/90 px-2 py-0.5 text-[11px] font-semibold text-foreground"
+                    >
+                      <span className="size-1.5 rounded-full bg-emerald-500" />
+                      {cropName}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[11px] text-muted-foreground">
+                    {t("chooseCropsBelowHint")}
+                  </span>
+                )}
               </div>
             </div>
 
-            {/* MITRA LINK */}
-            <div className="border-t border-slate-100 pt-4">
-              <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
-                {t("mitraLink")}
-              </p>
+            {/* THREE ESSENTIAL AUTOMATIC ALERTS */}
+            <div className="divide-y divide-slate-100 dark:divide-border/60">
+              <AlertToggleRow
+                icon={Sun}
+                iconClassName="border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                label={t("morningUpdateTitle")}
+                hint={t("morningUpdateDesc")}
+                checked={canEnableNotifications && alerts.morningUpdate}
+                disabled={!canEnableNotifications}
+                onChange={(v) => void toggleEssentialAlert("morningUpdate", v)}
+              />
 
-              <Toggle
-                label={t("mitraLinkActivity")}
-                hint={t("mitraLinkActivityHint")}
-                checked={alerts.mitraLink}
-                onChange={(v) => updateAlert("mitraLink", v)}
+              <AlertToggleRow
+                icon={TrendingUp}
+                iconClassName="border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                label={t("rateChangeTitle")}
+                hint={t("rateChangeDesc")}
+                checked={canEnableNotifications && alerts.rateChange}
+                disabled={!canEnableNotifications}
+                onChange={(v) => void toggleEssentialAlert("rateChange", v)}
+              />
+
+              <AlertToggleRow
+                icon={CloudRain}
+                iconClassName="border-sky-500/20 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                label={t("importantWeatherTitle")}
+                hint={t("importantWeatherDesc")}
+                checked={canEnableNotifications && alerts.weatherAlert}
+                disabled={!canEnableNotifications}
+                onChange={(v) => void toggleEssentialAlert("weatherAlert", v)}
               />
             </div>
 
-            {/* SYSTEM */}
-            <div className="border-t border-slate-100 pt-4">
-              <Toggle
-                label={t("appUpdates")}
-                hint={t("appUpdatesHint")}
-                checked={settings.notifications.updates}
-                onChange={(v) => void enableAlerts("updates", v)}
-              />
-            </div>
-
-            {/* ADVANCED */}
-            <button
-              type="button"
-              onClick={() => setShowAdvancedAlerts(!showAdvancedAlerts)}
-              className="press flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm font-bold text-foreground hover:bg-slate-100 transition-all shadow-xs"
-            >
-              <span className="flex items-center gap-2">
-                <Zap className="size-4 text-primary" />
-                {t("advancedAlertControls")}
-              </span>
-
-              <ChevronRight
-                className={`size-4 text-muted-foreground transition-transform ${
-                  showAdvancedAlerts ? "rotate-90" : ""
-                }`}
-              />
-            </button>
-
-            {showAdvancedAlerts && (
-              <div className="space-y-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4">
-                {/* MARKET */}
-                <div>
-                  <p className="text-sm font-extrabold">{t("marketThresholds")}</p>
-
-                  <div className="mt-4 space-y-2">
-                    <NumberSetting
-                      label={t("priceRiseLabel")}
-                      value={alerts.priceRiseThreshold}
-                      min={1}
-                      max={100}
-                      suffix="%"
-                      onChange={(value) =>
-                        updateAlert("priceRiseThreshold", value)
-                      }
-                    />
-
-                    <NumberSetting
-                      label={t("priceFallLabel")}
-                      value={alerts.priceFallThreshold}
-                      min={1}
-                      max={100}
-                      suffix="%"
-                      onChange={(value) =>
-                        updateAlert("priceFallThreshold", value)
-                      }
-                    />
-                  </div>
-                </div>
-
-                {/* WEATHER */}
-                <div className="border-t border-slate-200/80 pt-4">
-                  <p className="text-sm font-extrabold">{t("weatherThresholds")}</p>
-
-                  <div className="mt-3 space-y-2">
-                    <NumberSetting
-                      label={t("rainfallLabel")}
-                      value={alerts.rainThreshold}
-                      min={1}
-                      max={300}
-                      suffix="mm"
-                      onChange={(value) => updateAlert("rainThreshold", value)}
-                    />
-
-                    <NumberSetting
-                      label={t("highTempLabel")}
-                      value={alerts.temperatureHigh}
-                      min={20}
-                      max={60}
-                      suffix="°C"
-                      onChange={(value) =>
-                        updateAlert("temperatureHigh", value)
-                      }
-                    />
-
-                    <NumberSetting
-                      label={t("lowTempLabel")}
-                      value={alerts.temperatureLow}
-                      min={-10}
-                      max={30}
-                      suffix="°C"
-                      onChange={(value) =>
-                        updateAlert("temperatureLow", value)
-                      }
-                    />
-                  </div>
-                </div>
-
-                {/* QUIET HOURS */}
-                <div className="border-t border-slate-200/80 pt-4">
-                  <div className="flex items-center gap-2">
-                    <Clock3 className="size-4 text-primary" />
-
-                    <p className="text-sm font-extrabold">{t("quietHours")}</p>
-                  </div>
-
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    {t("quietHoursHint")}
-                  </p>
-
-                  <div className="mt-4">
-                    <Toggle
-                      label={t("enableQuietHours")}
-                      checked={alerts.quietHours}
-                      onChange={(v) => updateAlert("quietHours", v)}
-                    />
-                  </div>
-
-                  {alerts.quietHours && (
-                    <div className="mt-4 grid grid-cols-2 gap-3">
-                      <label>
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                          {t("fromLabel")}
-                        </span>
-
-                        <input
-                          type="time"
-                          value={alerts.quietFrom}
-                          onChange={(e) =>
-                            updateAlert("quietFrom", e.currentTarget.value)
-                          }
-                          className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-none"
-                        />
-                      </label>
-
-                      <label>
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                          {t("toLabel")}
-                        </span>
-
-                        <input
-                          type="time"
-                          value={alerts.quietTo}
-                          onChange={(e) =>
-                            updateAlert("quietTo", e.currentTarget.value)
-                          }
-                          className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-none"
-                        />
-                      </label>
-                    </div>
+            {showDebugTools && (
+              <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  Diagnostic test
+                </span>
+                <button
+                  type="button"
+                  disabled={testPushLoading}
+                  onClick={() => void handleTestAlert()}
+                  className="press inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-50"
+                >
+                  {testPushLoading ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <BellRing className="size-3.5" />
                   )}
-                </div>
-
-                {/* DAILY BRIEF */}
-                <div className="border-t border-slate-200/80 pt-4">
-                  <div className="flex items-center gap-2">
-                    <Leaf className="size-4 text-primary" />
-
-                    <p className="text-sm font-extrabold">
-                      {t("dailyFarmingBrief")}
-                    </p>
-                  </div>
-
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    Your saved-crop market summary arrives once each morning between 6:00 and 8:00
-                    AM IST. If your quiet hours overlap, that day&apos;s summary is skipped.
-                  </p>
-
-                  <div className="mt-4">
-                    <Toggle
-                      label={t("morningBrief")}
-                      checked={alerts.dailyBrief}
-                      onChange={(v) => updateAlert("dailyBrief", v)}
-                    />
-                  </div>
-                </div>
+                  {testPushLoading ? "Sending…" : "Send Test Alert"}
+                </button>
               </div>
             )}
-
-            {/* ALERT STATUS SUMMARY & DEBUG PREVIEW */}
-            <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
-              <div className="min-w-0">
-                <p className={`text-xs font-bold ${notificationStatusClass}`}>
-                  {notificationStatus}
-                </p>
-
-                <p className="mt-1 text-[10px] text-muted-foreground">
-                  {t("manageAlertAccessNote")}
-                </p>
-              </div>
-
-              {showDebugTools && (
-                <button
-                  onClick={() => void previewNotification()}
-                  className="press shrink-0 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold hover:bg-slate-50 transition-all shadow-xs"
-                >
-                  Preview
-                </button>
-              )}
-            </div>
           </div>
         </Section>
 

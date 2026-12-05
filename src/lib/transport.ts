@@ -12,7 +12,7 @@
 export const DEFAULT_RATE_PER_KM = 35;
 
 /** Straight-line km inflated to approximate road distance. */
-const ROAD_FACTOR = 1.3;
+const ROAD_FACTOR = 1.25;
 
 export type Coords = { latitude: number; longitude: number };
 

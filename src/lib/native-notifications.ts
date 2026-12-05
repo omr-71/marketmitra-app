@@ -17,6 +17,11 @@ export function isNativeAndroidApp() {
   return typeof window !== "undefined" && Boolean(window.MarketMitraAndroidNotifications);
 }
 
+/** Notifications are strictly restricted to signed-in users inside the installed MarketMitra Android APK. */
+export function canUseApkNotifications(isAuthenticated: boolean): boolean {
+  return isNativeAndroidApp() && isAuthenticated;
+}
+
 export function getNativeNotificationPermissionStatus() {
   const status = window.MarketMitraAndroidNotifications?.getPermissionStatus();
   if (status === "granted" || status === "denied" || status === "global-disabled") return status;
@@ -34,11 +39,22 @@ export function openNativeNotificationSettings() {
   return true;
 }
 
+const NATIVE_FCM_CACHE_KEY = "marketmitra-native-fcm-token";
+
 export async function registerNativeFcmToken(token: string) {
+  if (!isNativeAndroidApp()) return { status: "failed", reason: "not_apk" as const };
+  if (!token) return { status: "failed", reason: "token_missing" as const };
+
   const { data } = await supabase.auth.getSession();
   const user = data.session?.user;
   if (!user) return { status: "failed", reason: "session_missing" as const };
-  if (!token) return { status: "failed", reason: "token_missing" as const };
+
+  try {
+    window.localStorage.setItem(NATIVE_FCM_CACHE_KEY, token);
+  } catch {
+    // Ignore storage quota errors.
+  }
+
   const { data: deviceId, error } = await supabase.rpc("register_native_fcm_device", {
     p_fcm_token: token,
   });
@@ -56,12 +72,17 @@ export async function registerNativeFcmToken(token: string) {
 
 export async function syncNativeFcmToken() {
   if (!isNativeAndroidApp()) return false;
+  const { data } = await supabase.auth.getSession();
+  if (!data.session?.user) return false;
+
   let token = window.MarketMitraAndroidNotifications?.getFcmToken();
   if (!token) {
     await new Promise((resolve) => window.setTimeout(resolve, 750));
     token = window.MarketMitraAndroidNotifications?.getFcmToken();
   }
-  return token ? (await registerNativeFcmToken(token)).status === "success" : false;
+  if (!token) return false;
+  const result = await registerNativeFcmToken(token);
+  return result.status === "success";
 }
 
 export function requestNativeNotificationPermission() {
@@ -83,6 +104,7 @@ export async function syncNotificationPreference(
     quiet_to?: string;
   },
 ) {
+  if (!isNativeAndroidApp()) return false;
   const { data } = await supabase.auth.getSession();
   if (!data.session?.user) return false;
   const { error } = await supabase.from("notification_preferences").upsert({
@@ -95,6 +117,11 @@ export async function syncNotificationPreference(
 
 export async function deactivateNativeFcmDevice() {
   if (!isNativeAndroidApp()) return false;
+  try {
+    window.localStorage.removeItem(NATIVE_FCM_CACHE_KEY);
+  } catch {
+    // Ignore storage access errors.
+  }
   const token = window.MarketMitraAndroidNotifications?.getFcmToken();
   if (!token) return true;
   const { error } = await supabase

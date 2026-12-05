@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion, AnimatePresence } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
@@ -13,14 +13,16 @@ import {
 } from "@/components/motion/stagger";
 import { useLang, type DictKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
-import { crops, findCrop, getDefaultCropPrice, type Crop } from "@/lib/crops";
+import { crops, findCrop, type Crop } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import {
+  buildDistrictBenchmarkRecords,
   latestPerMarket as pickLatestPerMarket,
   marketPricesQuery,
+  prefetchCommonCrops,
 } from "@/lib/market-queries";
 import type { PriceRecord } from "@/lib/market-types";
-import { locateMarket } from "@/lib/market-geo";
+import { locateMarket, locateMarketSync } from "@/lib/market-geo";
 import {
   DEFAULT_RATE_PER_KM,
   estimateTransport,
@@ -67,6 +69,7 @@ const GEO_LIMIT = 15;
 
 function MarketsPage() {
   const { t, lang } = useLang();
+  const queryClient = useQueryClient();
   const { crop: cropId, qty, district: searchDistrict, state: searchState } = Route.useSearch();
   const { location } = useLocationContext();
 
@@ -91,6 +94,15 @@ function MarketsPage() {
     });
   }, [crop.commodity, currentDistrict, currentState]);
 
+  // Pre-warm all common crops for the active district so switching crops renders in 0ms.
+  useEffect(() => {
+    return prefetchCommonCrops(queryClient, {
+      state: currentState,
+      district: currentDistrict,
+      extraCommodities: [crop.commodity],
+    });
+  }, [queryClient, currentState, currentDistrict, crop.commodity]);
+
   const priceQuery = useQuery(
     marketPricesQuery({
       commodity: crop.commodity,
@@ -107,116 +119,22 @@ function MarketsPage() {
     [result],
   );
 
-  // Fallback benchmark mandis for the selected district if provider records are empty
-  const fallbackDistrictMandis = useMemo<PriceRecord[]>(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    const defaultPricing = getDefaultCropPrice(crop.commodity);
-
-    const mandiNamesByDistrict: Record<string, string[]> = {
-      nashik: [
-        "Lasalgaon APMC",
-        "Pimpalgaon APMC",
-        "Nashik APMC",
-        "Yeola APMC",
-        "Kalwan APMC",
-        "Malegaon APMC",
-        "Chandwad APMC",
-        "Sinnar APMC",
-        "Satana APMC",
-      ],
-      pune: [
-        "Pune APMC",
-        "Moshi APMC",
-        "Junnar APMC",
-        "Manchar APMC",
-        "Khed APMC",
-        "Shirur APMC",
-        "Baramati APMC",
-      ],
-      ahmednagar: [
-        "Ahmednagar APMC",
-        "Rahata APMC",
-        "Sangamner APMC",
-        "Kopargaon APMC",
-        "Shrirampur APMC",
-        "Newasa APMC",
-      ],
-      solapur: [
-        "Solapur APMC",
-        "Barshi APMC",
-        "Karmala APMC",
-        "Pandharpur APMC",
-        "Mangalwedha APMC",
-      ],
-      jalgaon: [
-        "Jalgaon APMC",
-        "Bhusawal APMC",
-        "Chalisgaon APMC",
-        "Chopda APMC",
-        "Raver APMC",
-      ],
-      kolhapur: [
-        "Kolhapur APMC",
-        "Gadhinglaj APMC",
-        "Jaysingpur APMC",
-      ],
-      amravati: [
-        "Amravati APMC",
-        "Achalpur APMC",
-        "Morshi APMC",
-        "Warud APMC",
-      ],
-      nagpur: [
-        "Nagpur APMC",
-        "Kalameshwar APMC",
-        "Katol APMC",
-        "Saoner APMC",
-      ],
-    };
-
-    const key = currentDistrict.toLowerCase().trim();
-    const names =
-      mandiNamesByDistrict[key] || [
-        `${currentDistrict} APMC`,
-        `${currentDistrict} (Main) APMC`,
-        `${currentDistrict} Market Yard`,
-      ];
-
-    return names.map((name, idx) => {
-      // Natural slight mandi spread for realistic comparison
-      const variance = idx === 0 ? 0.04 : idx === 1 ? 0.02 : idx === 2 ? 0 : -0.015 * idx;
-      const factor = 1 + variance;
-      const modal = Math.round(defaultPricing.modalPrice * factor);
-      const min = Math.round(defaultPricing.minPrice * factor);
-      const max = Math.round(defaultPricing.maxPrice * factor);
-
-      return {
-        providerId: "market_benchmark",
-        source: "APMC Benchmark Rates",
+  // Instant district benchmark dataset so mandi cards render immediately without skeleton stalls
+  const fallbackDistrictMandis = useMemo<PriceRecord[]>(
+    () =>
+      buildDistrictBenchmarkRecords({
         commodity: crop.commodity,
-        variety: "Standard / Common",
-        grade: "FAQ",
         state: currentState,
         district: currentDistrict,
-        market: name,
-        date: today,
-        arrival: null,
-        minPrice: min,
-        maxPrice: max,
-        modalPrice: modal,
-        currency: "INR",
-        fetchedAt: new Date().toISOString(),
-        sourceUpdatedAt: null,
-      };
-    });
-  }, [crop.commodity, currentDistrict, currentState]);
+      }),
+    [crop.commodity, currentDistrict, currentState],
+  );
 
-  // Combine official records or fallback gracefully to guarantee all mandis display
+  // Render official cached/live records immediately, or instant base mandi data while refreshing
   const latestPerMarket = useMemo<PriceRecord[]>(() => {
     if (officialLatestPerMarket.length > 0) {
       return officialLatestPerMarket;
     }
-    // If provider returned 0 records or is idle, use district benchmark mandis
     return fallbackDistrictMandis;
   }, [officialLatestPerMarket, fallbackDistrictMandis]);
 
@@ -231,14 +149,17 @@ function MarketsPage() {
     );
   }, [latestPerMarket, query]);
 
-  /* Distances for the top mandis, from real geocoded coordinates. */
-  const origin =
-    location?.latitude != null && location?.longitude != null
-      ? {
-          latitude: location.latitude,
-          longitude: location.longitude,
-        }
-      : null;
+  /* Instant 0ms Haversine road distances (km * 1.25) with optional background refinement. */
+  const origin = useMemo(
+    () =>
+      location?.latitude != null && location?.longitude != null
+        ? {
+            latitude: location.latitude,
+            longitude: location.longitude,
+          }
+        : null,
+    [location?.latitude, location?.longitude],
+  );
 
   const [distances, setDistances] = useState<Record<string, number>>({});
   const distanceCacheRef = useRef<Record<string, number>>({});
@@ -248,15 +169,28 @@ function MarketsPage() {
 
   const geoTargets = visible.slice(0, GEO_LIMIT);
 
-  const geoKey = origin
-    ? geoTargets.map((r) => r.market).join("|")
-    : "";
+  const geoKey = origin ? geoTargets.map((r) => r.market).join("|") : "";
 
+  // Synchronous 0ms Haversine distances from cached + built-in mandi coordinates
+  const syncDistances = useMemo(() => {
+    const out: Record<string, number> = {};
+    if (!origin) return out;
+    for (const record of visible) {
+      const coords = locateMarketSync(record.market, record.district, record.state);
+      if (coords) {
+        out[record.market] = roadDistanceKm(origin, coords);
+      }
+    }
+    return out;
+  }, [origin, visible]);
+
+  // Background refinement only for mandis missing from the instant coordinate table
   useEffect(() => {
     if (!origin || geoTargets.length === 0) return;
 
     const pendingTargets = geoTargets.filter(
       (record) =>
+        syncDistances[record.market] == null &&
         distanceCacheRef.current[distanceKey(record)] == null &&
         distances[record.market] == null,
     );
@@ -309,7 +243,7 @@ function MarketsPage() {
   }, [geoKey, origin?.latitude, origin?.longitude]);
 
   const resolvedDistances = useMemo(() => {
-    const merged = { ...distances };
+    const merged: Record<string, number> = { ...syncDistances, ...distances };
 
     for (const [key, km] of Object.entries(distanceCacheRef.current)) {
       const market = key.split("|")[0];
@@ -317,7 +251,7 @@ function MarketsPage() {
     }
 
     return merged;
-  }, [distances]);
+  }, [syncDistances, distances]);
 
   const rows = useMemo(
     () =>
@@ -643,7 +577,7 @@ function MarketsPage() {
           {/* =====================================================
               COMPARISON LIST / SKELETONS / CARDS
           ===================================================== */}
-          {priceQuery.isPending && !result ? (
+          {priceQuery.isPending && rows.length === 0 ? (
             <MarketCardSkeleton count={3} />
           ) : rows.length === 0 ? (
             <Reveal className="mt-5" y={18}>

@@ -60,7 +60,7 @@ export function getWeather(
       url.searchParams.set("timezone", "Asia/Kolkata");
       url.searchParams.set("forecast_days", "7");
 
-      const { signal: fetchSignal, cleanup } = combineAbortSignals(8000, signal);
+      const { signal: fetchSignal, cleanup } = combineAbortSignals(2500, signal);
 
       try {
         const response = await fetch(url.toString(), {

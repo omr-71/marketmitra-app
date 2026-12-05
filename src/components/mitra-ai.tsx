@@ -1203,6 +1203,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     setOpen(true);
   }, [isDesktop, panelPosition]);
 
+  useEffect(() => {
+    const handleExternalOpen = () => {
+      openMitra();
+    };
+    window.addEventListener("marketmitra:open-mitra-ai", handleExternalOpen);
+    return () => window.removeEventListener("marketmitra:open-mitra-ai", handleExternalOpen);
+  }, [openMitra]);
+
   const closeMitra = useCallback(() => {
     setOpen(false);
 
@@ -1623,7 +1631,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               : undefined
           }
           className={[
-            "fixed bottom-24 right-4 z-[38] grid place-items-center lg:bottom-6 lg:right-6",
+            "fixed bottom-24 right-4 z-[38] hidden place-items-center md:grid lg:bottom-6 lg:right-6",
             "size-12 lg:size-14",
             "touch-none select-none",
             "cursor-grab active:cursor-grabbing",
@@ -1974,19 +1982,32 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
        */}
 
       {open && !isDesktop && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={copy.title[lang]}
-          style={mobilePanelStyle}
-          className={[
-            "fixed inset-0 z-[70]",
-            "h-[100dvh]",
-            "bg-white",
-            "transition-[opacity,transform] duration-300 ease-out",
-            panelReady ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0",
-          ].join(" ")}
-        >
+        <>
+          <div
+            aria-hidden="true"
+            className={[
+              "fixed inset-0 z-[69] bg-slate-950/15 backdrop-blur-md transition-opacity duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+              panelReady ? "opacity-100" : "opacity-0",
+            ].join(" ")}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={copy.title[lang]}
+            style={mobilePanelStyle}
+            className={[
+              "fixed inset-0 z-[70]",
+              "h-[100dvh]",
+              "bg-white",
+              "origin-bottom transform-gpu will-change-[transform,opacity]",
+              simplifyMotion
+                ? "transition-opacity duration-150"
+                : "transition-[opacity,transform,border-radius] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+              panelReady
+                ? "translate-y-0 scale-100 rounded-none opacity-100"
+                : "translate-y-4 scale-[0.968] rounded-t-[28px] opacity-0",
+            ].join(" ")}
+          >
           <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
             <header className="relative flex shrink-0 items-center gap-2.5 border-b border-slate-100 bg-white px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
               <button
@@ -2249,6 +2270,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
           </div>
         </div>
       </div>
+        </>
     )}
     </>
   );

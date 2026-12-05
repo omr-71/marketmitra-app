@@ -1,6 +1,6 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Screen, TopBar } from "@/components/app-shell";
 import { LocationCard } from "@/components/location-card";
 import { CropPricePreviewSkeleton } from "@/components/skeletons";
@@ -8,7 +8,11 @@ import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
-import { marketPricesQuery } from "@/lib/market-queries";
+import {
+  buildDistrictBenchmarkRecords,
+  marketPricesQuery,
+  prefetchCommonCrops,
+} from "@/lib/market-queries";
 import { inr } from "@/lib/format";
 import { buildPageHead } from "@/lib/seo";
 import { ArrowRight, Check, Minus, Plus } from "lucide-react";
@@ -29,6 +33,8 @@ const cachedCropState = { selected: "onion", qty: 20 };
 function CropsPage() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const { location } = useLocationContext();
   const [selected, setSelectedState] = useState(() => cachedCropState.selected);
   const [qty, setQtyState] = useState(() => cachedCropState.qty);
@@ -48,6 +54,17 @@ function CropsPage() {
 
   const crop = crops.find((c) => c.id === selected) ?? crops[0]!;
 
+  // Pre-warm common crops and /markets route chunk so tapping any crop or Compare markets is 0ms.
+  useEffect(() => {
+    void router.preloadRoute({ to: "/markets", search: { crop: crop.id, qty } }).catch(() => {});
+    if (!location?.state || !location?.district) return;
+    return prefetchCommonCrops(queryClient, {
+      state: location.state,
+      district: location.district,
+      extraCommodities: [crop.commodity],
+    });
+  }, [router, queryClient, location?.state, location?.district, crop.id, crop.commodity, qty]);
+
   const priceQuery = useQuery(
     marketPricesQuery({
       commodity: crop.commodity,
@@ -56,7 +73,17 @@ function CropsPage() {
     }),
   );
 
-  const best = priceQuery.data?.records[0];
+  const best = useMemo(() => {
+    if (priceQuery.data?.records[0]) return priceQuery.data.records[0];
+    if (location?.district) {
+      return buildDistrictBenchmarkRecords({
+        commodity: crop.commodity,
+        state: location.state || "Maharashtra",
+        district: location.district,
+      })[0];
+    }
+    return undefined;
+  }, [priceQuery.data, location?.district, location?.state, crop.commodity]);
 
   return (
     <Screen>
@@ -137,7 +164,7 @@ function CropsPage() {
               <p className="text-xs text-muted-foreground">
                 {t("selectDistrictForPrices")}
               </p>
-            ) : priceQuery.isPending ? (
+            ) : priceQuery.isPending && !best ? (
               <CropPricePreviewSkeleton />
             ) : best ? (
               <div className="grid grid-cols-2 gap-3">

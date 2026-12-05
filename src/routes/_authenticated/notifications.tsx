@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Bell, CheckCheck, ChevronRight, Trash2 } from "lucide-react";
+import { Bell, CheckCheck, ChevronRight, Settings, Trash2 } from "lucide-react";
 import { Screen, TopBar } from "@/components/app-shell";
 import { NotificationListSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
@@ -44,6 +44,13 @@ function NotificationsPage() {
 
   async function load() {
     setLoading(true);
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session?.user) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase
       .from("notification_history")
       .select("id,category,title,body,url,is_read,created_at")
@@ -86,31 +93,68 @@ function NotificationsPage() {
   return (
     <Screen>
       <TopBar title="Notifications" back="/home" />
-      <main className="mx-auto w-full max-w-2xl space-y-4 px-4 pb-24 pt-4">
-        <div className="card-surface flex items-center justify-between p-4">
-          <div>
-            <p className="text-lg font-extrabold">Your updates</p>
-            <p className="text-xs text-muted-foreground">{items.filter((item) => !item.is_read).length} unread</p>
+      <main className="mx-auto w-full max-w-2xl space-y-3.5 px-0 pb-6 pt-2.5 md:space-y-4 md:px-4 md:pb-12 md:pt-4">
+        <div className="card-surface flex items-center justify-between gap-3 p-3.5 md:p-4">
+          <div className="min-w-0">
+            <p className="text-base font-extrabold md:text-lg">Your updates</p>
+            <p className="text-xs text-muted-foreground">
+              {items.filter((item) => !item.is_read).length} unread
+            </p>
           </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => void markAllRead()} className="press rounded-xl border px-3 py-2 text-xs font-bold" aria-label="Mark all as read">
-              <CheckCheck className="size-4" />
-            </button>
-            <button type="button" onClick={() => void clearAll()} className="press rounded-xl border px-3 py-2 text-xs font-bold text-destructive" aria-label="Clear all">
-              <Trash2 className="size-4" />
-            </button>
+          <div className="flex shrink-0 gap-2">
+            <Link
+              to="/settings"
+              className="press grid size-9 place-items-center rounded-xl border border-border bg-card text-foreground"
+              aria-label="Notification settings"
+            >
+              <Settings className="size-4" />
+            </Link>
+            {items.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void markAllRead()}
+                  className="press grid size-9 place-items-center rounded-xl border border-border bg-card"
+                  aria-label="Mark all as read"
+                >
+                  <CheckCheck className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void clearAll()}
+                  className="press grid size-9 place-items-center rounded-xl border border-border bg-card text-destructive"
+                  aria-label="Clear all"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </>
+            )}
           </div>
         </div>
 
-        <div className="no-scrollbar flex gap-2 overflow-x-auto">
+        <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
           {(["all", "unread"] as const).map((value) => (
-            <button key={value} type="button" onClick={() => setFilter(value)} className={`press shrink-0 rounded-full px-4 py-2 text-xs font-bold ${filter === value ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
+            <button
+              key={value}
+              type="button"
+              onClick={() => setFilter(value)}
+              className={`press shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold md:px-4 md:py-2 ${
+                filter === value ? "bg-primary text-primary-foreground" : "border bg-card"
+              }`}
+            >
               {value === "all" ? "All" : "Unread"}
             </button>
           ))}
-          {["market", "weather", "scheme", "updates"].map((value) => (
-            <button key={value} type="button" onClick={() => setCategory(category === value ? "all" : value)} className={`press shrink-0 rounded-full px-4 py-2 text-xs font-bold ${category === value ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
-              {categoryLabels[value as NotificationItem["category"]]}
+          {(["market", "weather"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setCategory(category === value ? "all" : value)}
+              className={`press shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold md:px-4 md:py-2 ${
+                category === value ? "bg-primary text-primary-foreground" : "border bg-card"
+              }`}
+            >
+              {categoryLabels[value]}
             </button>
           ))}
         </div>
@@ -118,21 +162,30 @@ function NotificationsPage() {
         {loading ? (
           <NotificationListSkeleton count={4} />
         ) : visible.length === 0 ? (
-          <div className="card-surface py-16 text-center">
+          <div className="card-surface px-4 py-12 text-center md:py-16">
             <Bell className="mx-auto mb-3 size-8 text-muted-foreground" />
-            <p className="font-bold">No notifications yet</p>
-            <p className="mt-1 text-xs text-muted-foreground">Verified updates will appear here.</p>
+            <p className="font-bold">No alerts yet</p>
+            <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
+              Morning updates, sudden crop rate changes, and important weather alerts will appear here.
+            </p>
+            <Link
+              to="/settings"
+              className="press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground"
+            >
+              <Settings className="size-3.5" />
+              Manage Alert Settings
+            </Link>
           </div>
         ) : visible.map((item) => (
-          <article key={item.id} className={`card-surface flex items-start gap-3 p-4 ${item.is_read ? "" : "border-primary/30 bg-primary/[0.025]"}`}>
+          <article key={item.id} className={`card-surface flex items-start gap-3 p-3.5 md:p-4 ${item.is_read ? "" : "border-primary/30 bg-primary/[0.025]"}`}>
             <div className="min-w-0 flex-1" onClick={() => void markRead(item.id)}>
               <div className="flex items-center gap-2">
-                <span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">{categoryLabels[item.category]}</span>
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">{categoryLabels[item.category]}</span>
                 {!item.is_read && <span className="size-2 rounded-full bg-primary" />}
               </div>
-              <p className="mt-2 font-bold">{item.title}</p>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{item.body}</p>
-              <p className="mt-2 text-[10px] text-muted-foreground">{new Date(item.created_at).toLocaleString()}</p>
+              <p className="mt-1.5 text-sm font-bold md:text-base">{item.title}</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground md:text-sm">{item.body}</p>
+              <p className="mt-1.5 text-[10px] text-muted-foreground">{new Date(item.created_at).toLocaleString()}</p>
             </div>
             <button type="button" onClick={() => { void markRead(item.id); window.location.href = item.url; }} className="press rounded-xl border p-2" aria-label="Open notification"><ChevronRight className="size-4" /></button>
             <button type="button" onClick={() => void remove(item.id)} className="press rounded-xl border p-2 text-destructive" aria-label="Delete notification"><Trash2 className="size-4" /></button>

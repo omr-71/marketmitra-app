@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { memo, useCallback, useMemo, type ComponentType, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { memo, useCallback, useEffect, useMemo, type ComponentType, type ReactNode } from "react";
 
 import { Screen } from "@/components/app-shell";
 import { buildPageHead } from "@/lib/seo";
@@ -11,12 +11,20 @@ import { AnimatedNumber } from "@/components/motion/animated-number";
 import { RowSkeleton, Shimmer } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { AndroidAppDownload } from "@/components/android-app-download";
+import { openMitraAI, preloadMitraAI } from "@/components/mitra-ai-launcher";
+import { MitraAiLogo } from "@/components/mitra-ai-logo";
 
 import { useLang, type DictKey } from "@/lib/i18n";
+import { useFeature } from "@/lib/features";
 import { useSession } from "@/lib/session";
 import { useLocationContext, type FarmLocation } from "@/lib/location";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
-import { latestPerMarket, marketPricesQuery } from "@/lib/market-queries";
+import {
+  buildDistrictBenchmarkRecords,
+  latestPerMarket,
+  marketPricesQuery,
+  prefetchCommonCrops,
+} from "@/lib/market-queries";
 import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
 import type { PriceRecord } from "@/lib/market-types";
@@ -57,11 +65,28 @@ export const Route = createFileRoute("/_authenticated/home")({
 
 function HomePage() {
   const { t, lang } = useLang();
+  const queryClient = useQueryClient();
   const { profile, loading: profileLoading } = useSession();
   const { location } = useLocationContext();
 
-  const savedIds = profile?.saved_crops?.length ? profile.saved_crops : ["onion"];
+  const savedIds = useMemo(
+    () => (profile?.saved_crops?.length ? profile.saved_crops : ["onion"]),
+    [profile?.saved_crops],
+  );
   const primary = findCrop(savedIds[0]!) ?? crops[0]!;
+
+  // Pre-warm common crops for the active district in idle time so Compare markets renders in 0ms.
+  useEffect(() => {
+    if (!location?.state || !location?.district) return;
+    const savedCommodities = savedIds
+      .map((id) => findCrop(id)?.commodity)
+      .filter((c): c is string => Boolean(c));
+    return prefetchCommonCrops(queryClient, {
+      state: location.state,
+      district: location.district,
+      extraCommodities: [primary.commodity, ...savedCommodities],
+    });
+  }, [queryClient, location?.state, location?.district, primary.commodity, savedIds]);
 
   const priceQuery = useQuery(
     marketPricesQuery({
@@ -74,7 +99,20 @@ function HomePage() {
   const weatherQuery = useQuery(weatherQueryOptions(location?.latitude, location?.longitude));
 
   const rawRecords = priceQuery.data?.records;
-  const records = useMemo(() => latestPerMarket(rawRecords ?? []), [rawRecords]);
+  const records = useMemo(() => {
+    if (rawRecords?.length) {
+      return latestPerMarket(rawRecords);
+    }
+    // Render instant base district mandi rates on frame 0 while live rates refresh silently (<= 2.5s).
+    if (location?.district) {
+      return buildDistrictBenchmarkRecords({
+        commodity: primary.commodity,
+        state: location.state || "Maharashtra",
+        district: location.district,
+      });
+    }
+    return [];
+  }, [rawRecords, location?.district, location?.state, primary.commodity]);
   const best = records[0];
   const weather = weatherQuery.data?.ok ? weatherQuery.data : null;
 
@@ -111,6 +149,16 @@ function HomePage() {
 
   const locationLabel = location?.place || location?.district || t("locationNeeded");
   const firstName = profile?.full_name?.trim().split(/\s+/)[0] || "";
+  const mitraFeature = useFeature("mitra_ai");
+  const showMitraEntry = mitraFeature?.enabled !== false;
+
+  // Idle-preload Mitra AI chunk on mobile so tapping the 3D Mitra card opens with zero lag.
+  useEffect(() => {
+    if (typeof window === "undefined" || !showMitraEntry) return;
+    if (window.innerWidth >= 768) return;
+    const timer = window.setTimeout(() => preloadMitraAI(), 900);
+    return () => window.clearTimeout(timer);
+  }, [showMitraEntry]);
 
   return (
     <Screen>
@@ -167,11 +215,128 @@ function HomePage() {
 
         <AndroidAppDownload className="mb-3.5" />
 
-        <div className="space-y-4 md:space-y-7">
+        {/* =====================================================
+            MOBILE HOME HIERARCHY (< 768px ONLY)
+            1. Best Market Rate Hero Card
+            2. Ask Mitra 3D Entry Card
+            3. District Market Pulse Graph Card
+            4. Weather & Schemes Quick-Access Cards
+            5. Today's Crop Prices List (& Field Signal)
+        ===================================================== */}
+        <div className="space-y-3.5 md:hidden">
+          {/* 1. TODAY'S BEST MARKET RATE (FIRST HERO CARD) */}
+          <Reveal delay={20}>
+            <MobileBestMarketRateCard
+              primary={primary}
+              lang={lang}
+              location={location}
+              pricePending={priceQuery.isPending && records.length === 0}
+              priceError={priceQuery.isError && records.length === 0}
+              onRetryPrice={onRetryPrices}
+              best={best}
+              t={t}
+            />
+          </Reveal>
+
+          {/* 2. TACTILE 3D ASK MITRA CARD (DIRECTLY BELOW HERO RATE CARD) */}
+          {showMitraEntry && (
+            <Reveal delay={50}>
+              <MobileMitraEntryCard t={t} />
+            </Reveal>
+          )}
+
+          {/* 3. DISTRICT MARKET PULSE GRAPH CARD */}
+          {location?.district && !priceQuery.isError && (best || priceQuery.isPending) && (
+            <Reveal delay={80}>
+              <MobileDistrictMarketPulseCard
+                primary={primary}
+                lang={lang}
+                district={location.district}
+                pricePending={priceQuery.isPending && records.length === 0}
+                records={records}
+                marketCount={marketCount}
+                avgModal={avgModal}
+                spread={spread}
+                t={t}
+              />
+            </Reveal>
+          )}
+
+          {/* 4. WEATHER & SCHEMES QUICK-ACCESS CARDS */}
+          <Reveal delay={100}>
+            <section aria-label="Quick access" className="grid grid-cols-2 gap-2.5">
+              <Link
+                to="/weather"
+                className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 active:scale-[0.985] dark:border-border dark:bg-card"
+              >
+                <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-sky/20 bg-sky/10 text-sky">
+                  <WeatherIcon className="size-4" strokeWidth={2} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
+                      {t("weather")}
+                    </p>
+                    <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
+                  </div>
+                  <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
+                    {weather
+                      ? `${weather.current.temperature}°C · ${t("forecastShort")}`
+                      : t("forecastShort")}
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                to="/schemes"
+                className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 active:scale-[0.985] dark:border-border dark:bg-card"
+              >
+                <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+                  <Landmark className="size-4" strokeWidth={2} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
+                      {t("schemes")}
+                    </p>
+                    <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
+                  </div>
+                  <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
+                    {t("farmerBenefits")}
+                  </p>
+                </div>
+              </Link>
+            </section>
+          </Reveal>
+
+          {/* 5. TODAY'S CROP PRICES */}
+          <Reveal delay={120}>
+            <MarketActivity
+              records={records}
+              primary={primary}
+              lang={lang}
+              pricePending={priceQuery.isPending && records.length === 0}
+              location={location}
+              t={t}
+            />
+          </Reveal>
+
+          {/* 6. FIELD SIGNAL */}
+          {weather ? (
+            <Reveal delay={140}>
+              <FieldSignal weather={weather} t={t} />
+            </Reveal>
+          ) : null}
+        </div>
+
+        {/* =====================================================
+            DESKTOP / LAPTOP HOME LAYOUT (md: AND UP — UNTOUCHED)
+        ===================================================== */}
+        <div className="hidden space-y-7 md:block">
           {/* ===================================================
-              TOP SECTION: WEATHER SUMMARY + (MOBILE QUICK ACCESS) + LOCATION SELECTOR
+              TOP SECTION: WEATHER SUMMARY + LOCATION SELECTOR
           =================================================== */}
-          <section className="grid gap-3.5 md:gap-5 lg:grid-cols-12 lg:items-start">
+          <section className="grid gap-5 lg:grid-cols-12 lg:items-start">
             <div className="lg:col-span-7 xl:col-span-8">
               <Reveal delay={40}>
                 <WeatherSummaryCard
@@ -186,55 +351,6 @@ function HomePage() {
                   onRetry={onRetryWeather}
                   t={t}
                 />
-              </Reveal>
-            </div>
-
-            {/* Mobile-only quick-access shortcuts directly below the dark-green Weather card */}
-            <div className="md:hidden">
-              <Reveal delay={60}>
-                <section aria-label="Quick access" className="grid grid-cols-2 gap-2.5">
-                  <Link
-                    to="/weather"
-                    className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md dark:border-border dark:bg-card"
-                  >
-                    <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-sky/20 bg-sky/10 text-sky">
-                      <WeatherIcon className="size-4" strokeWidth={2} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
-                          {t("weather")}
-                        </p>
-                        <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
-                      </div>
-                      <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
-                        {weather
-                          ? `${weather.current.temperature}°C · ${t("forecastShort")}`
-                          : t("forecastShort")}
-                      </p>
-                    </div>
-                  </Link>
-
-                  <Link
-                    to="/schemes"
-                    className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md dark:border-border dark:bg-card"
-                  >
-                    <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                      <Landmark className="size-4" strokeWidth={2} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
-                          {t("schemes")}
-                        </p>
-                        <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
-                      </div>
-                      <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
-                        {t("farmerBenefits")}
-                      </p>
-                    </div>
-                  </Link>
-                </section>
               </Reveal>
             </div>
 
@@ -253,8 +369,8 @@ function HomePage() {
               primary={primary}
               lang={lang}
               location={location}
-              pricePending={priceQuery.isPending}
-              priceError={priceQuery.isError}
+              pricePending={priceQuery.isPending && records.length === 0}
+              priceError={priceQuery.isError && records.length === 0}
               onRetryPrice={onRetryPrices}
               records={records}
               best={best}
@@ -268,14 +384,14 @@ function HomePage() {
           {/* ===================================================
               BOTTOM ROW: TODAY'S CROP PRICES + FIELD SIGNAL
           =================================================== */}
-          <section className="grid gap-3.5 md:gap-5 lg:grid-cols-12 lg:items-start">
+          <section className="grid gap-5 lg:grid-cols-12 lg:items-start">
             <div className="lg:col-span-7 xl:col-span-8">
               <Reveal delay={160}>
                 <MarketActivity
                   records={records}
                   primary={primary}
                   lang={lang}
-                  pricePending={priceQuery.isPending}
+                  pricePending={priceQuery.isPending && records.length === 0}
                   location={location}
                   t={t}
                 />
@@ -872,8 +988,10 @@ const PriceRange = memo(function PriceRange({
 
 const MarketPulse = memo(function MarketPulse({
   records,
+  unitLabel = "mandis",
 }: {
   records: Array<{ market: string; modalPrice: number }>;
+  unitLabel?: "mandis" | "markets";
 }) {
   const validRecords = records
     .slice(0, 8)
@@ -966,7 +1084,9 @@ const MarketPulse = memo(function MarketPulse({
 
       <div className="flex items-center justify-between border-t border-border/60 px-2 pt-1 text-[9px] font-bold text-muted-foreground">
         <span>Min: {inr(Math.round(min))}</span>
-        <span className="hidden sm:inline">{validRecords.length} reported mandis</span>
+        <span className="hidden sm:inline">
+          {validRecords.length} reported {unitLabel}
+        </span>
         <span>Max: {inr(Math.round(max))}</span>
       </div>
     </div>
@@ -1123,5 +1243,298 @@ const MarketActivity = memo(function MarketActivity({
         </div>
       )}
     </section>
+  );
+});
+
+/* =========================================================
+   MOBILE-ONLY (< 768px) HERO MARKET RATE, PULSE & 3D MITRA CARDS
+========================================================= */
+
+const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
+  primary,
+  lang,
+  location,
+  pricePending,
+  priceError,
+  onRetryPrice,
+  best,
+  t,
+}: {
+  primary: Crop;
+  lang: Lang;
+  location: FarmLocation | null;
+  pricePending: boolean;
+  priceError: boolean;
+  onRetryPrice: () => void;
+  best: PriceRecord | undefined;
+  t: (key: DictKey) => string;
+}) {
+  const formattedMarketName = best
+    ? best.market.toUpperCase().includes("APMC")
+      ? `${best.market} (${best.district})`
+      : `${best.market} APMC (${best.district})`
+    : "";
+
+  return (
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-border dark:bg-card">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            {t("todaysBestMarketRate")}
+          </p>
+          <div className="mt-1 flex items-center gap-2">
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-lg">
+              {primary.emoji}
+            </span>
+            <h2 className="truncate font-display text-xl font-black tracking-tight text-foreground">
+              {primary.name[lang]}
+            </h2>
+          </div>
+        </div>
+
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+          <CheckCircle2 className="size-3" />
+          {t("validatedApmcData")}
+        </span>
+      </div>
+
+      {/* Main Content */}
+      {!location?.district ? (
+        <div className="py-6 text-center">
+          <MapPin className="mx-auto size-7 text-muted-foreground/60" />
+          <h3 className="mt-2 text-sm font-extrabold text-foreground">
+            {t("selectYourDistrict")}
+          </h3>
+          <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
+            {t("selectDistrictPromptMobile")}
+          </p>
+        </div>
+      ) : pricePending ? (
+        <div className="space-y-3.5 pt-3.5" role="status" aria-busy="true">
+          <span className="sr-only">Loading official market prices</span>
+          <Shimmer className="h-3 w-28 rounded-md" />
+          <Shimmer className="h-10 w-40 rounded-xl" />
+          <Shimmer className="h-3.5 w-48 rounded-md" />
+          <Shimmer className="h-2.5 w-full rounded-full" />
+          <div className="grid grid-cols-3 gap-2">
+            <Shimmer className="h-12 rounded-xl" />
+            <Shimmer className="h-12 rounded-xl" />
+            <Shimmer className="h-12 rounded-xl" />
+          </div>
+          <Shimmer className="h-10 w-full rounded-xl" />
+        </div>
+      ) : priceError ? (
+        <div className="py-5">
+          <UnavailableState onRetry={onRetryPrice} />
+        </div>
+      ) : best ? (
+        <div className="pt-3.5">
+          <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+            {t("highestModalRate")}
+          </p>
+
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="font-display text-[32px] font-black leading-none tracking-tight text-foreground">
+              <AnimatedNumber value={best.modalPrice} prefix="₹" formatIndian />
+            </span>
+            <span className="text-xs font-bold text-muted-foreground">/ {t("perQuintal")}</span>
+          </div>
+
+          <div className="mt-2 flex items-start gap-1.5 text-xs font-extrabold text-foreground">
+            <Navigation className="mt-0.5 size-3.5 shrink-0 text-primary" />
+            <span className="min-w-0 break-words leading-snug">{formattedMarketName}</span>
+          </div>
+
+          <div className="mt-3.5">
+            <PriceRange min={best.minPrice} modal={best.modalPrice} max={best.maxPrice} />
+          </div>
+
+          <div className="mt-3 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-center shadow-xs">
+            <div>
+              <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("minPrice")}
+              </p>
+              <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums">
+                {inr(best.minPrice)}
+              </p>
+            </div>
+            <div className="border-x border-border/70">
+              <p className="text-[9px] font-bold uppercase tracking-wide text-primary">
+                {t("modalPrice")}
+              </p>
+              <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums text-primary">
+                {inr(best.modalPrice)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("maxPrice")}
+              </p>
+              <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums">
+                {inr(best.maxPrice)}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to="/markets"
+            search={{
+              crop: primary.id,
+              qty: 20,
+            }}
+            className="press mt-3.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-all duration-150 active:scale-[0.985]"
+          >
+            <span>{t("compareAllMarkets")}</span>
+            <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
+      ) : (
+        <div className="py-5">
+          <UnavailableState onRetry={onRetryPrice} />
+        </div>
+      )}
+    </section>
+  );
+});
+
+const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCard({
+  primary,
+  lang,
+  district,
+  pricePending,
+  records,
+  marketCount,
+  avgModal,
+  spread,
+  t,
+}: {
+  primary: Crop;
+  lang: Lang;
+  district: string;
+  pricePending: boolean;
+  records: PriceRecord[];
+  marketCount: number;
+  avgModal: number;
+  spread: number;
+  t: (key: DictKey) => string;
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-border dark:bg-card">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-extrabold text-foreground">{t("districtMarketPulse")}</h3>
+          <p className="text-[11px] font-medium text-muted-foreground">
+            {t("modalRatesAcross")} {district}
+          </p>
+        </div>
+
+        {records.length > 0 && (
+          <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
+            {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
+          </span>
+        )}
+      </div>
+
+      {pricePending ? (
+        <div className="mt-3 space-y-3" role="status" aria-busy="true">
+          <Shimmer className="h-32 w-full rounded-xl" />
+          <div className="grid grid-cols-3 gap-2">
+            <Shimmer className="h-14 rounded-xl" />
+            <Shimmer className="h-14 rounded-xl" />
+            <Shimmer className="h-14 rounded-xl" />
+          </div>
+        </div>
+      ) : (
+        <>
+          {records.length > 1 ? (
+            <div className="mt-3">
+              <MarketPulse records={records} unitLabel="markets" />
+            </div>
+          ) : records.length === 1 ? (
+            <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3 text-xs text-muted-foreground">
+              <p className="font-bold text-foreground">Single APMC market report available</p>
+              <p className="mt-1 leading-relaxed">
+                Only 1 market has currently filed prices for {primary.name[lang]} in {district}{" "}
+                today. Tap &ldquo;Compare all markets&rdquo; to view rates across neighboring
+                districts.
+              </p>
+            </div>
+          ) : null}
+
+          {records.length > 0 && (
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs">
+                <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                  {t("reportingMarkets")}
+                </p>
+                <p className="mt-1 font-display text-sm font-black tabular-nums">{marketCount}</p>
+              </div>
+              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs">
+                <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                  {t("districtAverage")}
+                </p>
+                <p className="mt-1 font-display text-sm font-black tabular-nums">{inr(avgModal)}</p>
+              </div>
+              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs">
+                <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                  {t("priceSpread")}
+                </p>
+                <p className="mt-1 font-display text-sm font-black tabular-nums">{inr(spread)}</p>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+});
+
+const MobileMitraEntryCard = memo(function MobileMitraEntryCard({
+  t,
+}: {
+  t: (key: DictKey) => string;
+}) {
+  return (
+    <button
+      type="button"
+      onPointerDown={preloadMitraAI}
+      onTouchStart={preloadMitraAI}
+      onClick={openMitraAI}
+      className="group relative block w-full overflow-hidden rounded-2xl border border-emerald-950/12 bg-gradient-to-b from-white via-[#f7faf8] to-[#edf4ef] p-3.5 text-left shadow-[0_12px_28px_-10px_rgba(16,56,38,0.16),0_4px_10px_-4px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.96)] transition-[transform,box-shadow,border-color] duration-150 ease-out active:translate-y-[1px] active:scale-[0.985] active:shadow-[0_4px_12px_-6px_rgba(16,56,38,0.22),inset_0_1px_2px_rgba(16,56,38,0.06)] dark:border-white/10 dark:from-card dark:via-card dark:to-emerald-950/25"
+    >
+      {/* Subtle top specular rim highlight */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-white/20"
+      />
+
+      <div className="flex items-center gap-3">
+        {/* Original Mitra AI 4-point sparkle emblem inside crisp circular badge */}
+        <MitraAiLogo
+          size="md"
+          pulse={false}
+          withOrb={true}
+          aria-hidden="true"
+          className="shrink-0 transition-transform duration-200 group-active:scale-95"
+        />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-[15px] font-black leading-tight tracking-tight text-[#0f2e1f] dark:text-foreground">
+              {t("askMitraTitle")}
+            </h3>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#103826] px-3 py-1 text-[11px] font-bold text-white shadow-[0_6px_14px_-4px_rgba(16,56,38,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] transition-transform duration-150 group-hover:translate-x-0.5">
+              <span>{t("openMitraCta")}</span>
+              <ArrowRight className="size-3" strokeWidth={2.5} />
+            </span>
+          </div>
+
+          <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-600 dark:text-muted-foreground">
+            {t("askMitraSubtitle")}
+          </p>
+        </div>
+      </div>
+    </button>
   );
 });
