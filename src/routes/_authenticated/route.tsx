@@ -1,5 +1,5 @@
-import { Suspense } from "react";
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { Suspense, useEffect } from "react";
+import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
@@ -65,7 +65,53 @@ export const Route = createFileRoute("/_authenticated")({
   component: AuthenticatedLayout,
 });
 
+const IDLE_PRELOAD_ROUTES = [
+  "/home",
+  "/crops",
+  "/diagnose",
+  "/link",
+  "/profile",
+  "/weather",
+  "/schemes",
+] as const;
+
 function AuthenticatedLayout() {
+  const router = useRouter();
+
+  // Warm primary lazy route chunks during browser idle time for 0ms tab switches.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+
+    const preloadAll = () => {
+      if (cancelled) return;
+      for (const to of IDLE_PRELOAD_ROUTES) {
+        void router.preloadRoute({ to }).catch(() => {
+          // Ignore prefetch cancellations or transient network errors.
+        });
+      }
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(preloadAll, { timeout: 2200 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    const timerId = window.setTimeout(preloadAll, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [router]);
+
   return (
     <ShellContext.Provider value={{ hasOuterShell: true }}>
       <div className="app-canvas min-h-screen overflow-x-clip bg-[#f9fafb]">

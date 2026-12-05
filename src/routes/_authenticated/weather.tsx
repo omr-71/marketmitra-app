@@ -11,7 +11,7 @@ import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { useLocationContext } from "@/lib/location";
 import type { WeatherDay, WeatherResult, HourlyForecast } from "@/lib/weather.functions";
-import { getWeather } from "@/lib/weather-fetch";
+import { weatherQueryOptions } from "@/lib/weather-fetch";
 import { formatIstDateTime, formatIstTime, formatIstWeekday, istDate } from "@/lib/format";
 import {
   bestFarmingWindow,
@@ -206,23 +206,6 @@ function WeatherPage() {
   const { location } = useLocationContext();
 
   useEffect(() => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        console.log("Live GPS location:", {
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracy: position.coords.accuracy,
-        });
-      },
-      (error) => {
-        console.warn("GPS location permission/error:", error.message);
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
-    );
-  }, []);
-
-  useEffect(() => {
     if (location?.latitude != null) {
       track("weather_lookup");
     }
@@ -230,15 +213,7 @@ function WeatherPage() {
 
   const hasLocation = location?.latitude != null && location?.longitude != null;
 
-  const query = useQuery({
-    queryKey: ["weather", location?.latitude, location?.longitude],
-    enabled: hasLocation,
-    queryFn: () => getWeather(location!.latitude!, location!.longitude!),
-    staleTime: 5 * 60 * 1000,
-    refetchInterval: 10 * 60 * 1000,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
-  });
+  const query = useQuery(weatherQueryOptions(location?.latitude, location?.longitude));
 
   const data = query.data?.ok ? query.data : null;
 

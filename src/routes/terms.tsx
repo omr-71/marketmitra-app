@@ -1,35 +1,29 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { motion, useReducedMotion } from "motion/react";
 import {
-  motion,
-  useMotionValue,
-  useSpring,
-  useTransform,
-} from "motion/react";
-import {
-  ArrowDown,
-  ArrowUpRight,
-  Check,
-  CheckCircle2,
-  CircleDot,
+  ArrowRight,
+  BarChart3,
+  Calendar,
+  CloudSun,
   FileText,
-  Fingerprint,
-  Globe2,
-  Layers3,
-  LockKeyhole,
-  MousePointer2,
-  Radar,
-  ScanLine,
+  Handshake,
+  Mail,
   ShieldCheck,
-  Sparkles,
-  Waves,
 } from "lucide-react";
-import { useEffect, useState, type CSSProperties } from "react";
+
 import { Screen, TopBar } from "@/components/app-shell";
 import { buildPageHead } from "@/lib/seo";
 
-const TITLE = "Terms & Conditions | MarketMitra";
+const TITLE = "Terms of Use | MarketMitra";
 const DESC =
-  "Terms of use for MarketMitra: agricultural market information, weather updates, crop guidance, and farmer-to-farmer resource coordination.";
+  "Plain-English Terms of Use for MarketMitra covering APMC market rates, farm weather guidance, crop checks, Mitra Link community rules, and account usage.";
+
+const LAST_UPDATED = "23 September 2026";
+
+const EASE_EXECUTIVE = [0.22, 1, 0.36, 1] as const;
+
+const TACTILE_CARD_CLASS =
+  "w-full rounded-2xl border border-slate-900/[0.07] bg-white shadow-[0_10px_25px_-5px_rgba(15,23,42,0.07),0_4px_10px_-4px_rgba(20,83,45,0.05),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-6px_rgba(15,23,42,0.10),0_6px_14px_-4px_rgba(20,83,45,0.08),inset_0_1px_0_rgba(255,255,255,1)] active:scale-[0.99]";
 
 export const Route = createFileRoute("/terms")({
   head: () =>
@@ -41,645 +35,301 @@ export const Route = createFileRoute("/terms")({
   component: TermsPage,
 });
 
-const sections = [
+const KEY_PRINCIPLES = [
+  {
+    icon: BarChart3,
+    title: "Reported rates, not offers",
+    body: "Published APMC figures reflect reported market conditions—not a guaranteed price at the mandi.",
+  },
+  {
+    icon: CloudSun,
+    title: "Guidance is advisory",
+    body: "Weather forecasts and crop checks assist planning and should always be checked against real field conditions.",
+  },
+  {
+    icon: Handshake,
+    title: "Farmer-to-farmer agreements",
+    body: "Mitra Link helps neighbours connect; pricing, payments, and safety stay between the farmers involved.",
+  },
+] as const;
+
+const SECTIONS = [
   {
     number: "01",
-    label: "FOUNDATION",
-    heading: "About this service",
-    icon: Sparkles,
-    accent: "blue",
+    shortLabel: "Purpose",
+    heading: "Platform purpose",
     body: [
-      "Market Mitra is an agriculture information and coordination platform for Indian farmers. By creating an account or using the platform, you agree to use the service responsibly and according to these terms.",
-      "Market Mitra is designed to bring market information, agricultural guidance and farmer-to-farmer resource coordination into one place. It is an information product and coordination layer, not a guarantee of a particular agricultural or financial outcome.",
+      "MarketMitra is an agricultural information and local coordination platform built for Indian farmers. By creating an account or using MarketMitra, you agree to use the service responsibly and in accordance with these Terms of Use.",
+      "MarketMitra brings together published mandi rates, farm weather updates, crop health guidance, government scheme details, and local equipment sharing in one place. It is an information and coordination tool—not a broker, buyer, or guarantee of any agricultural or financial outcome.",
     ],
   },
   {
     number: "02",
-    label: "MARKET INTELLIGENCE",
-    heading: "Market price information",
-    icon: FileText,
-    accent: "green",
+    shortLabel: "APMC Rates",
+    heading: "APMC market rate information",
     body: [
-      "Market Mitra may use public market-price datasets and market reporting sources such as AGMARKNET or government-published data where applicable. The source, reporting date and freshness status displayed with a figure are the relevant context for that information.",
-      "A displayed price is a reported market figure, not an offer or guaranteed selling price. Actual rates can vary because of crop quality, variety, grade, moisture, arrivals, demand, local conditions, commissions and negotiation.",
-      "Market Mitra does not promise that a displayed price will be available when you reach a market or that using the information will result in a particular income.",
+      "MarketMitra displays market price records sourced from public agricultural reporting networks such as AGMARKNET and government-published datasets where available. Always review the market name, commodity variety, reporting date, and freshness status shown alongside each rate.",
+      "A displayed rate is a reported historical or daily figure, not a binding offer or guaranteed selling price. Actual mandi realizations vary based on crop quality, variety, grade, moisture, daily arrivals, local demand, commissions, and negotiation.",
+      "MarketMitra does not promise that a listed rate will be available when you reach a mandi or that acting on published figures will result in a specific profit or income.",
     ],
   },
   {
     number: "03",
-    label: "FIELD CONDITIONS",
+    shortLabel: "Weather",
     heading: "Weather and farming guidance",
-    icon: Waves,
-    accent: "cyan",
     body: [
-      "Weather information is provided to help with planning. Weather conditions can change quickly and local conditions may differ from a forecast.",
-      "Irrigation, spraying, harvesting and other farming guidance is advisory. Before taking an important farming decision, consider field conditions, crop stage, local observation and advice from an appropriately qualified agricultural professional.",
+      "Local weather data and field-window indicators are provided to support day-to-day farm planning. Weather patterns can shift rapidly, and micro-climate conditions on your farm may differ from regional forecasts.",
+      "Any spraying, irrigation, harvesting, or field-planning suggestions are strictly advisory. Before making major crop or input decisions, weigh real field observations, crop growth stage, and advice from a qualified local agricultural specialist.",
     ],
   },
   {
     number: "04",
-    label: "CROP INTELLIGENCE",
-    heading: "Crop diagnosis and Mitra AI",
-    icon: ScanLine,
-    accent: "purple",
+    shortLabel: "Crop Checks",
+    heading: "Crop diagnosis and automated guidance",
     body: [
-      "Crop diagnosis and Mitra AI provide automated assistance based on the information supplied to the platform. Results may be incomplete or incorrect and should not be treated as a confirmed agricultural diagnosis.",
-      "Mitra AI means Agriculture Intelligence within Market Mitra. It is intended to help users understand agricultural information, not replace a qualified agronomist, agricultural officer or local expert.",
-      "Never use an automated suggestion as permission to ignore a product label, legally required instruction or professional agricultural advice. Always follow the approved label, dose, safety instructions and applicable waiting period for agricultural products.",
+      "Photo-based crop checks and chat assistance generate automated suggestions from the photos and details you provide. Automated guidance can be incomplete or inaccurate and must never be treated as a confirmed agronomic diagnosis.",
+      "Automated tools inside MarketMitra are meant to help you ask better questions—not replace a qualified agronomist, Krishi Vigyan Kendra (KVK) specialist, or local agriculture officer.",
+      "Never rely on an automated suggestion to override an official product label, legal restriction, or expert recommendation. Always follow registered product labels, approved doses, protective safety directions, and pre-harvest waiting periods.",
     ],
   },
   {
     number: "05",
-    label: "FARMER NETWORK",
-    heading: "Mitra Link coordination",
-    icon: Globe2,
-    accent: "green",
+    shortLabel: "Mitra Link",
+    heading: "Mitra Link community rules",
     body: [
-      "Mitra Link is designed to connect farmers for machines and other farm resources. It is a coordination feature and does not itself create a rental contract, guarantee a transaction or guarantee the condition or availability of equipment.",
-      "The farmers involved are responsible for agreeing on rental terms, timing, payment, equipment condition, operation and safety. Market Mitra is not a party to those private arrangements.",
-      "Users must list resources they genuinely own or are authorised to offer, provide accurate information and keep their contact information truthful. Unsafe, restricted or prohibited listings may be removed.",
-      "Contact information should only be used for the legitimate purpose for which it was shared. Harassment, spam, impersonation or misuse of another user's information is not permitted.",
+      "Mitra Link helps farmers discover and coordinate tractors, harvesters, crates, and other farm resources with nearby neighbours. MarketMitra only provides the discovery and matching tool; it does not create a rental contract or guarantee the condition, safety, or availability of any listed item.",
+      "The farmers involved are solely responsible for agreeing on rental pricing, schedules, payments, machine condition, operation, and safety. MarketMitra is not a party to private arrangements made through Mitra Link.",
+      "You must only list resources that you genuinely own or are authorized to share, keep pricing and availability accurate, and provide truthful contact details. Unsafe, misleading, or prohibited listings may be removed.",
+      "Contact numbers shared through Mitra Link may only be used for the legitimate farming request for which they were shared. Harassment, spam, fraud, or misuse of another farmer's details is strictly prohibited.",
     ],
   },
   {
     number: "06",
-    label: "IDENTITY",
-    heading: "Your account",
-    icon: Fingerprint,
-    accent: "blue",
+    shortLabel: "Account",
+    heading: "Account usage and permissions",
     body: [
-      "You are responsible for keeping your account information accurate and for protecting your login credentials. Do not knowingly allow another person to use your account in a way that misrepresents who is using the service.",
-      "If you notice suspicious account activity, incorrect profile information or unauthorised use, contact Market Mitra so the issue can be reviewed.",
-      "Location and device permissions are used only where a feature needs them. You can control permissions through your device or browser settings, although some location-dependent features may not work without the required permission.",
+      "You are responsible for keeping your profile information accurate and safeguarding your login credentials. Do not allow another person to use your account in a way that misrepresents your identity on the platform.",
+      "If you notice unauthorized access or incorrect account details, contact us promptly so we can review and help secure your account.",
+      "Device permissions such as location or notifications are requested only for features that rely on them. You may change or revoke permissions at any time through your phone or browser settings, though location-based prices and weather may require manual district selection instead.",
     ],
   },
   {
     number: "07",
-    label: "PLATFORM RULES",
+    shortLabel: "Acceptable Use",
     heading: "Acceptable use",
-    icon: ShieldCheck,
-    accent: "cyan",
     body: [
-      "Use Market Mitra only for legitimate agricultural information and coordination. Do not attempt to break access controls, interfere with the service, introduce malicious code or deliberately overload the platform.",
-      "Do not scrape, resell or republish platform information in a way that violates applicable rights or restrictions. Do not impersonate another person, organisation, government body or Market Mitra representative.",
-      "Do not upload unlawful, fraudulent, abusive or unsafe content. Listings and accounts may be restricted or removed when they violate these rules or create a meaningful risk to other users.",
+      "Use MarketMitra only for lawful agricultural information and community coordination. Do not attempt to bypass access controls, disrupt service availability, upload malicious files, or overload platform infrastructure.",
+      "Do not scrape, copy, resell, or republish MarketMitra data or original software in violation of applicable laws or rights. Do not impersonate another farmer, mandi official, government agency, or MarketMitra representative.",
+      "Accounts or listings that violate these rules or pose a safety or fraud risk to other users may be restricted or removed without prior notice.",
     ],
   },
   {
     number: "08",
-    label: "LIMITATIONS",
-    heading: "Service availability and liability",
-    icon: Layers3,
-    accent: "purple",
+    shortLabel: "Liability",
+    heading: "Service availability and limitation of liability",
     body: [
-      "Market Mitra depends on external information, connectivity, device permissions and other technical systems. Information may occasionally be delayed, unavailable, incomplete or temporarily incorrect.",
-      "The service is provided on an as-is and as-available basis. To the maximum extent permitted by applicable law, Market Mitra is not responsible for losses arising from reliance on reported prices, forecasts, automated guidance, farmer-to-farmer arrangements, equipment use or service interruptions.",
-      "Users remain responsible for making decisions appropriate to their own circumstances and for independently verifying information when the decision involves significant financial, agricultural or safety consequences.",
+      "MarketMitra relies on third-party market feeds, weather services, mobile networks, and device permissions. Data may occasionally be delayed, incomplete, or temporarily unavailable.",
+      'MarketMitra is provided on an "as-is" and "as-available" basis. To the fullest extent permitted by applicable law, MarketMitra is not liable for direct or indirect losses arising from reliance on reported mandi rates, weather forecasts, automated crop suggestions, farmer-to-farmer rentals, equipment use, or service interruptions.',
+      "You remain responsible for evaluating decisions in light of your own farm conditions and independently verifying information whenever significant financial, crop-health, or safety consequences are involved.",
     ],
   },
   {
     number: "09",
-    label: "KEEPING IT CURRENT",
-    heading: "Changes, ownership and contact",
-    icon: ArrowUpRight,
-    accent: "green",
+    shortLabel: "Contact",
+    heading: "Updates, intellectual property, and contact",
     body: [
-      "Market Mitra may evolve as new features, datasets and agricultural workflows are introduced. These terms may therefore be updated to reflect changes in the product.",
-      "Market Mitra, its branding, interface, original visual design, software and original content remain protected by applicable intellectual-property laws. You may use the service as intended, but you may not present the product or its original materials as your own.",
-      "For questions, corrections or grievances relating to the product or these terms, contact hello.marketmitra@gmail.com. If these terms are materially changed, the updated version and effective date should be published on this page.",
+      "We may update these Terms of Use as MarketMitra adds new tools, datasets, or workflows. Whenever material updates are made, we will publish the revised terms and update the effective date at the top of this page.",
+      "MarketMitra's name, logo, interface design, software, and original content remain protected under applicable intellectual-property laws. You may use the app as intended, but you may not copy or present MarketMitra's materials as your own.",
+      "For questions, corrections, or grievances regarding MarketMitra or these Terms of Use, write to hello.marketmitra@gmail.com.",
     ],
   },
-];
+] as const;
 
 function TermsPage() {
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
+  const prefersReducedMotion = useReducedMotion();
 
-  const smoothX = useSpring(mouseX, {
-    stiffness: 80,
-    damping: 20,
-    mass: 0.5,
-  });
-
-  const smoothY = useSpring(mouseY, {
-    stiffness: 80,
-    damping: 20,
-    mass: 0.5,
-  });
-
-  const orbX = useTransform(smoothX, [-600, 600], [-45, 45]);
-  const orbY = useTransform(smoothY, [-600, 600], [-30, 30]);
-
-  const [activeSection, setActiveSection] = useState("01");
-
-  useEffect(() => {
-    const handlePointer = (event: PointerEvent) => {
-      mouseX.set(event.clientX - window.innerWidth / 2);
-      mouseY.set(event.clientY - window.innerHeight / 2);
-    };
-
-    window.addEventListener("pointermove", handlePointer);
-
-    return () => {
-      window.removeEventListener("pointermove", handlePointer);
-    };
-  }, [mouseX, mouseY]);
-
-  useEffect(() => {
-    const observers: IntersectionObserver[] = [];
-
-    sections.forEach((section) => {
-      const element = document.getElementById(`terms-${section.number}`);
-
-      if (!element) return;
-
-      const observer = new IntersectionObserver(
-        ([entry]) => {
-          if (entry?.isIntersecting) {
-            setActiveSection(section.number);
-          }
-        },
-        {
-          threshold: 0.2,
-          rootMargin: "-18% 0px -58% 0px",
-        },
-      );
-
-      observer.observe(element);
-      observers.push(observer);
-    });
-
-    return () => {
-      observers.forEach((observer) => observer.disconnect());
-    };
-  }, []);
+  const revealInitial = prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 };
+  const revealTarget = { opacity: 1, y: 0 };
 
   return (
-    <Screen>
-      <div className="mm-terms-experience">
-        <TopBar
-          title="Terms & Conditions"
-          subtitle="Last updated 23 September 2026"
-          back="/settings"
-        />
+    <Screen className="!px-3 sm:!px-6 lg:!px-4">
+      <TopBar
+        title="Terms of Use"
+        subtitle={`Last updated ${LAST_UPDATED}`}
+        back="/settings"
+      />
 
-        {/* IMMERSIVE BACKGROUND */}
-        <div className="mm-terms-universe" aria-hidden="true">
-          <div className="mm-terms-universe-gradient" />
-          <div className="mm-terms-universe-grid" />
-          <div className="mm-terms-universe-noise" />
+      <main className="mx-auto w-full max-w-4xl space-y-4 pb-6 pt-3 md:space-y-6 md:pb-12 md:pt-8">
+        {/* DOCUMENT HEADER CARD */}
+        <motion.header
+          initial={revealInitial}
+          animate={revealTarget}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.35, ease: EASE_EXECUTIVE }}
+          className={`${TACTILE_CARD_CLASS} p-4 sm:p-5 md:p-7`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#14532d]">
+              <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+              Legal · MarketMitra
+            </span>
 
-          <motion.div
-            className="mm-terms-cursor-light"
-            style={{
-              x: orbX,
-              y: orbY,
-            }}
-          />
-
-          <div className="mm-terms-horizon" />
-          <div className="mm-terms-beam beam-one" />
-          <div className="mm-terms-beam beam-two" />
-          <div className="mm-terms-beam beam-three" />
-
-          <div className="mm-terms-orbit orbit-a">
-            <span />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-800/15 bg-emerald-50/90 px-2.5 py-1 text-[11px] font-semibold text-[#14532d]">
+              <Calendar className="size-3 shrink-0" aria-hidden="true" />
+              Effective: {LAST_UPDATED}
+            </span>
           </div>
 
-          <div className="mm-terms-orbit orbit-b">
-            <span />
-          </div>
+          <h1 className="mt-3 font-display text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">
+            Terms of Use
+          </h1>
 
-          <div className="mm-terms-orbit orbit-c">
-            <span />
-          </div>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600 md:text-[15px] md:leading-7">
+            Clear, plain-English terms explaining how MarketMitra works, where market and
+            weather data comes from, what automated crop guidance can and cannot do, and how
+            farmers coordinate safely on Mitra Link.
+          </p>
+        </motion.header>
 
-          <div className="mm-terms-field">
-            {Array.from({ length: 54 }).map((_, index) => (
-              <i
-                key={index}
-                style={
-                  {
-                    "--particle": index,
-                  } as CSSProperties
-                }
-              />
-            ))}
-          </div>
+        {/* KEY PRINCIPLES — 3 TACTILE 3D CARDS */}
+        <section
+          aria-label="Key principles"
+          className="grid grid-cols-1 gap-3 md:grid-cols-3"
+        >
+          {KEY_PRINCIPLES.map((item, index) => {
+            const Icon = item.icon;
+            return (
+              <motion.div
+                key={item.title}
+                initial={revealInitial}
+                whileInView={revealTarget}
+                viewport={{ once: true, amount: 0.15 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.35,
+                  delay: prefersReducedMotion ? 0 : index * 0.05,
+                  ease: EASE_EXECUTIVE,
+                }}
+                className={`${TACTILE_CARD_CLASS} flex items-start gap-3 p-4 md:flex-col md:gap-2.5 md:p-5`}
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-emerald-800/15 bg-emerald-50 text-[#14532d] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                  <Icon className="size-4.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-display text-sm font-extrabold leading-snug text-slate-900">
+                    {item.title}
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    {item.body}
+                  </p>
+                </div>
+              </motion.div>
+            );
+          })}
+        </section>
 
-          <div className="mm-terms-data-stream stream-a" />
-          <div className="mm-terms-data-stream stream-b" />
-          <div className="mm-terms-data-stream stream-c" />
-        </div>
-
-        {/* DOCUMENT MAP */}
-        <aside className="mm-terms-side-nav">
-          <div className="mm-terms-side-label">
-            <Radar size={13} />
-            <span>DOCUMENT MAP</span>
-          </div>
-
-          <div className="mm-terms-side-track">
-            {sections.map((section) => (
+        {/* COMPACT HORIZONTAL SCROLLABLE CONTENTS RAIL */}
+        <nav aria-label="Jump to section" className="w-full">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-1 md:flex-wrap md:overflow-visible">
+            {SECTIONS.map((section) => (
               <a
                 key={section.number}
                 href={`#terms-${section.number}`}
-                className={
-                  activeSection === section.number ? "is-active" : undefined
-                }
+                className="press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-900/[0.08] bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-[0_3px_10px_-3px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-800/30 hover:bg-emerald-50/70 hover:text-[#14532d]"
               >
-                <span>{section.number}</span>
-                <i />
+                <span className="font-mono text-[10.5px] font-bold text-[#14532d]">
+                  {section.number}
+                </span>
+                <span>{section.shortLabel}</span>
               </a>
             ))}
           </div>
+        </nav>
 
-          <div className="mm-terms-side-current">
-            <span>READING</span>
-            <strong>{activeSection}/09</strong>
-          </div>
-        </aside>
-
-        <main className="mm-terms-main">
-          {/* HERO */}
-          <section className="mm-terms-hero-new">
-            <motion.div
-              className="mm-terms-hero-copy-new"
-              initial={{ opacity: 0, y: 45, filter: "blur(10px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        {/* NUMBERED LEGAL SECTIONS — FULL-WIDTH TACTILE 3D CARDS */}
+        <div className="space-y-3 md:space-y-4">
+          {SECTIONS.map((section, index) => (
+            <motion.section
+              key={section.number}
+              id={`terms-${section.number}`}
+              initial={revealInitial}
+              whileInView={revealTarget}
+              viewport={{ once: true, amount: 0.15 }}
               transition={{
-                duration: 1,
-                ease: [0.22, 1, 0.36, 1],
+                duration: prefersReducedMotion ? 0 : 0.35,
+                delay: prefersReducedMotion ? 0 : Math.min(index * 0.03, 0.12),
+                ease: EASE_EXECUTIVE,
               }}
+              className={`${TACTILE_CARD_CLASS} scroll-mt-24 p-4 sm:p-5 md:p-6`}
             >
-              <div className="mm-terms-live-label">
-                <span />
-                MARKET MITRA · TRUST LAYER
+              <div className="flex items-center gap-3">
+                <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-emerald-800/15 bg-emerald-50 font-mono text-xs font-extrabold text-[#14532d] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                  {section.number}
+                </span>
+                <h2 className="min-w-0 font-display text-base font-extrabold leading-snug tracking-tight text-slate-900 md:text-lg">
+                  {section.heading}
+                </h2>
               </div>
 
-              <div className="mm-terms-hero-title-wrap">
-                <span className="mm-terms-hero-index">/ TERMS · 2026</span>
-
-                <h1>
-                  Built for the
-                  <em> real world.</em>
-                </h1>
+              <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 text-sm leading-relaxed text-slate-600 md:text-[15px] md:leading-7">
+                {section.body.map((paragraph) => (
+                  <p key={paragraph}>{paragraph}</p>
+                ))}
               </div>
+            </motion.section>
+          ))}
+        </div>
 
-              <p className="mm-terms-hero-description">
-                The rules behind Market Mitra are built around one principle:
-                useful agricultural information should be clear about where it
-                comes from, what it means and where its limits are.
-              </p>
+        {/* GROUNDED DEEP-EMERALD 3D CLOSING CARD */}
+        <motion.section
+          initial={revealInitial}
+          whileInView={revealTarget}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.35, ease: EASE_EXECUTIVE }}
+          className="relative w-full overflow-hidden rounded-2xl border border-emerald-950/20 bg-gradient-to-br from-[#14532d] via-[#114526] to-[#0b2e1b] p-5 text-white shadow-[0_18px_38px_-12px_rgba(20,83,45,0.45),0_6px_16px_-6px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] md:p-7"
+        >
+          {/* Subtle top specular glass sheen */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-white/[0.08] to-transparent"
+          />
 
-              <div className="mm-terms-hero-actions">
-                <a href="#terms-01" className="mm-terms-scroll-button">
-                  <span>Explore the terms</span>
-                  <ArrowDown size={16} />
-                </a>
+          <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-6">
+            <div className="min-w-0 flex-1">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-200">
+                <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+                Honest by design
+              </span>
 
-                <div className="mm-terms-status">
-                  <span className="mm-terms-status-dot" />
-                  <span>VERSION 01 · SEPT 2026</span>
-                </div>
-              </div>
-            </motion.div>
-
-            {/* 3D OBJECT */}
-            <motion.div
-              className="mm-terms-hero-object"
-              initial={{ opacity: 0, scale: 0.72, rotate: -8 }}
-              animate={{ opacity: 1, scale: 1, rotate: 0 }}
-              transition={{
-                duration: 1.2,
-                delay: 0.15,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-            >
-              <div className="mm-terms-object-shadow" />
-
-              <div className="mm-terms-object-orbit orbit-object-one">
-                <span />
-              </div>
-
-              <div className="mm-terms-object-orbit orbit-object-two">
-                <span />
-              </div>
-
-              <motion.div
-                className="mm-terms-core"
-                animate={{
-                  rotateY: [0, 12, -8, 0],
-                  rotateX: [0, -4, 4, 0],
-                  y: [0, -12, 0],
-                }}
-                transition={{
-                  duration: 9,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                }}
-              >
-                <div className="mm-terms-core-face">
-                  <div className="mm-terms-core-top">
-                    <span>MARKET MITRA</span>
-                    <CheckCircle2 size={15} />
-                  </div>
-
-                  <div className="mm-terms-core-logo">MM</div>
-
-                  <div className="mm-terms-core-scan">
-                    <ScanLine size={22} />
-                  </div>
-
-                  <div className="mm-terms-core-title">
-                    TRUST
-                    <strong>LAYER</strong>
-                  </div>
-
-                  <div className="mm-terms-core-line" />
-
-                  <div className="mm-terms-core-data">
-                    <span>DATA</span>
-                    <span>GUIDANCE</span>
-                    <span>PEOPLE</span>
-                  </div>
-
-                  <div className="mm-terms-core-check">
-                    <Check size={18} />
-                  </div>
-
-                  <div className="mm-terms-core-footer">
-                    SELL SMARTER · EARN BETTER
-                  </div>
-                </div>
-
-                <div className="mm-terms-core-edge edge-one" />
-                <div className="mm-terms-core-edge edge-two" />
-              </motion.div>
-
-              <div className="mm-terms-object-caption">
-                <CircleDot size={12} />
-                <span>MARKET MITRA / TRUST / 2026</span>
-              </div>
-            </motion.div>
-
-            <div className="mm-terms-hero-bottom">
-              <div>
-                <span>01</span>
-                <p>Foundation</p>
-              </div>
-
-              <div className="mm-terms-hero-line" />
-
-              <div>
-                <span>09</span>
-                <p>Contact</p>
-              </div>
-            </div>
-          </section>
-
-          {/* TRUST PANEL */}
-          <motion.section
-            className="mm-terms-trust-panel"
-            initial={{ opacity: 0, y: 30 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.25 }}
-            transition={{ duration: 0.75 }}
-          >
-            <div className="mm-terms-trust-icon">
-              <LockKeyhole size={21} />
-            </div>
-
-            <div className="mm-terms-trust-copy">
-              <span>WHY THIS PAGE EXISTS</span>
-              <h2>No mystery behind the product.</h2>
-              <p>
-                Market Mitra connects information, agricultural guidance and
-                farmer coordination. These terms explain the boundaries of each
-                part so the product stays understandable as it grows.
-              </p>
-            </div>
-
-            <div className="mm-terms-trust-visual">
-              <div>
-                <CheckCircle2 size={15} />
-                <span>TRACEABLE</span>
-              </div>
-
-              <div>
-                <CheckCircle2 size={15} />
-                <span>CLEAR</span>
-              </div>
-
-              <div>
-                <CheckCircle2 size={15} />
-                <span>PRODUCT-SPECIFIC</span>
-              </div>
-            </div>
-          </motion.section>
-
-          {/* PRODUCT PRINCIPLES */}
-          <section className="mm-terms-principles">
-            <div className="mm-terms-principles-head">
-              <div>
-                <span>MARKET MITRA / PRINCIPLES</span>
-                <h2>Three things we keep clear.</h2>
-              </div>
-              <span className="mm-terms-principles-code">MM.TRUST_03</span>
-            </div>
-
-            <div className="mm-terms-principles-grid">
-              <div className="mm-terms-principle-card">
-                <div className="mm-terms-principle-icon">
-                  <FileText size={18} />
-                </div>
-                <span>01 · INFORMATION</span>
-                <h3>Reported is not guaranteed.</h3>
-                <p>
-                  Market figures describe reported conditions. They do not
-                  promise the price you will receive.
-                </p>
-                <div className="mm-terms-principle-line" />
-              </div>
-
-              <div className="mm-terms-principle-card">
-                <div className="mm-terms-principle-icon">
-                  <Waves size={18} />
-                </div>
-                <span>02 · GUIDANCE</span>
-                <h3>Advice has boundaries.</h3>
-                <p>
-                  Forecasts and automated agricultural guidance should be
-                  considered together with real field conditions.
-                </p>
-                <div className="mm-terms-principle-line" />
-              </div>
-
-              <div className="mm-terms-principle-card">
-                <div className="mm-terms-principle-icon">
-                  <Globe2 size={18} />
-                </div>
-                <span>03 · CONNECTIONS</span>
-                <h3>A match is not a contract.</h3>
-                <p>
-                  Mitra Link helps farmers discover resources; the final
-                  arrangement remains between the people involved.
-                </p>
-                <div className="mm-terms-principle-line" />
-              </div>
-            </div>
-          </section>
-
-          {/* DOCUMENT */}
-          <section className="mm-terms-document-section">
-            <div className="mm-terms-document-heading">
-              <div>
-                <span>TERMS / 01—09</span>
-                <h2>How Market Mitra works with you.</h2>
-              </div>
-
-              <div className="mm-terms-document-hint">
-                <MousePointer2 size={14} />
-                <span>SCROLL TO EXPLORE</span>
-              </div>
-            </div>
-
-            <div className="mm-terms-sections-new">
-              {sections.map((section, index) => {
-                const Icon = section.icon;
-
-                return (
-                  <motion.article
-                    id={`terms-${section.number}`}
-                    key={section.number}
-                    className={`mm-terms-section-new accent-${section.accent}`}
-                    initial={{
-                      opacity: 0,
-                      y: 60,
-                      scale: 0.96,
-                    }}
-                    whileInView={{
-                      opacity: 1,
-                      y: 0,
-                      scale: 1,
-                    }}
-                    viewport={{
-                      once: true,
-                      amount: 0.16,
-                    }}
-                    transition={{
-                      duration: 0.75,
-                      delay: Math.min(index * 0.025, 0.15),
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                  >
-                    <div className="mm-terms-section-bg-number">
-                      {section.number}
-                    </div>
-
-                    <div className="mm-terms-section-top">
-                      <div className="mm-terms-section-number">
-                        {section.number}
-                      </div>
-
-                      <div className="mm-terms-section-icon">
-                        <Icon size={19} />
-                      </div>
-
-                      <div className="mm-terms-section-label">
-                        <span>{section.label}</span>
-                        <h3>{section.heading}</h3>
-                      </div>
-
-                      <div className="mm-terms-section-node">
-                        <span />
-                      </div>
-                    </div>
-
-                    <div className="mm-terms-section-content">
-                      {section.body.map((paragraph, paragraphIndex) => (
-                        <p key={paragraph}>
-                          {paragraphIndex === 0 && (
-                            <span className="mm-terms-paragraph-marker">
-                              →
-                            </span>
-                          )}
-                          {paragraph}
-                        </p>
-                      ))}
-                    </div>
-
-                    <div className="mm-terms-section-footer">
-                      <span>MARKET MITRA</span>
-
-                      <div className="mm-terms-section-progress">
-                        <span />
-                      </div>
-
-                      <span>{section.number} / 09</span>
-                    </div>
-                  </motion.article>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* FINAL BRAND MOMENT */}
-          <motion.section
-            className="mm-terms-final"
-            initial={{ opacity: 0, scale: 0.97 }}
-            whileInView={{ opacity: 1, scale: 1 }}
-            viewport={{ once: true, amount: 0.25 }}
-            transition={{ duration: 0.9 }}
-          >
-            <div className="mm-terms-final-world">
-              <div className="mm-terms-final-glow" />
-              <div className="mm-terms-final-ring ring-1" />
-              <div className="mm-terms-final-ring ring-2" />
-              <div className="mm-terms-final-ring ring-3" />
-
-              <motion.div
-                className="mm-terms-final-core"
-                animate={{
-                  rotate: 360,
-                }}
-                transition={{
-                  duration: 28,
-                  repeat: Infinity,
-                  ease: "linear",
-                }}
-              >
-                <span />
-              </motion.div>
-            </div>
-
-            <div className="mm-terms-final-content">
-              <div className="mm-terms-live-label">
-                <span />
-                MARKET MITRA · AGRICULTURE INTELLIGENCE
-              </div>
-
-              <h2>
-                Sell smarter.
-                <br />
-                <em>Earn better.</em>
+              <h2 className="mt-1.5 font-display text-xl font-extrabold tracking-tight text-white md:text-2xl">
+                Sell smarter. Earn better.
               </h2>
 
-              <p>
-                Market information, agricultural guidance and farmer
-                connections should stay useful, understandable and honest about
-                their limits.
+              <p className="mt-1.5 text-xs leading-relaxed text-emerald-50/85 md:text-sm">
+                Market rates, weather forecasts, and crop guidance are here to support your
+                planning—not replace your judgment. Always confirm critical selling, input,
+                and safety decisions against local mandi and field conditions.
               </p>
 
-              <Link to="/about" className="mm-terms-final-link">
-                <span>Discover Market Mitra</span>
-                <ArrowUpRight size={18} />
-              </Link>
+              <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-emerald-100/80">
+                <Mail className="size-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
+                <a
+                  href="mailto:hello.marketmitra@gmail.com"
+                  className="underline decoration-emerald-200/40 underline-offset-4 transition-colors hover:text-white"
+                >
+                  hello.marketmitra@gmail.com
+                </a>
+              </p>
             </div>
-          </motion.section>
 
-        </main>
-      </div>
+            <Link
+              to="/about"
+              className="press inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 text-xs font-extrabold text-[#14532d] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.25),inset_0_1px_0_rgba(255,255,255,1)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-50 md:h-11 md:px-5 md:text-sm"
+            >
+              <span>About MarketMitra</span>
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          </div>
+        </motion.section>
+      </main>
     </Screen>
   );
 }

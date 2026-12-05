@@ -1,4 +1,4 @@
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import {
   Home,
   Store,
@@ -67,6 +67,13 @@ export const BottomNav = LiquidGlassBottomNav;
 export const SideNav = memo(function SideNav() {
   const { t } = useLang();
   const isActive = useActive();
+  const router = useRouter();
+
+  const warmRoute = (to: NavItem["to"] | "/about") => {
+    void router.preloadRoute({ to }).catch(() => {
+      // Ignore preload cancellations.
+    });
+  };
 
   return (
     <aside className="app-sidebar fixed top-4 left-4 bottom-4 z-30 hidden h-[calc(100vh-32px)] w-64 flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-lg shadow-slate-900/5 lg:flex">
@@ -88,6 +95,8 @@ export const SideNav = memo(function SideNav() {
             <Link
               key={to}
               to={to}
+              onPointerDown={() => warmRoute(to)}
+              onTouchStart={() => warmRoute(to)}
               aria-current={active ? "page" : undefined}
               className={`press group relative flex items-center gap-3 rounded-2xl px-3.5 py-3 text-sm font-bold transition-all duration-200 ${
                 active
@@ -107,6 +116,8 @@ export const SideNav = memo(function SideNav() {
 
       <Link
         to="/about"
+        onPointerDown={() => warmRoute("/about")}
+        onTouchStart={() => warmRoute("/about")}
         className="press group mt-auto flex items-center gap-3 rounded-2xl border border-transparent px-3.5 py-3 text-sm font-bold text-muted-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-200/90 hover:bg-slate-50/80 hover:text-foreground hover:shadow-[0_4px_10px_-2px_rgba(0,0,0,0.08),0_2px_4px_-1px_rgba(0,0,0,0.04)]"
       >
         <Info className="size-5 transition-transform duration-200 group-hover:scale-105" strokeWidth={1.9} />

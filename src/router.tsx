@@ -7,10 +7,11 @@ export const getRouter = () => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
-        // Fewer refetches = snappier navigation and less mobile data use.
-        staleTime: 5 * 60 * 1000,
-        gcTime: 30 * 60 * 1000,
+        // Keep visited tabs hot in memory and avoid redundant refetches on switch.
+        staleTime: 10 * 60 * 1000,
+        gcTime: 60 * 60 * 1000,
         refetchOnWindowFocus: false,
+        refetchOnMount: true,
         retry: 1,
       },
     },

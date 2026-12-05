@@ -567,17 +567,14 @@ function BootSplash() {
   const [phase, setPhase] = useState<"visible" | "fading" | "gone">("visible");
 
   useEffect(() => {
-    let fadeTimer = 0;
-    const raf = window.requestAnimationFrame(() => {
-      setPhase("fading");
-      fadeTimer = window.setTimeout(() => {
-        setPhase("gone");
-      }, 320);
-    });
+    // Dismiss immediately once React hydrates the app shell (no artificial boot wait).
+    setPhase("fading");
+    const fallbackTimer = window.setTimeout(() => {
+      setPhase("gone");
+    }, 260);
 
     return () => {
-      window.cancelAnimationFrame(raf);
-      window.clearTimeout(fadeTimer);
+      window.clearTimeout(fallbackTimer);
     };
   }, []);
 
@@ -590,6 +587,11 @@ function BootSplash() {
       aria-hidden={phase === "fading"}
       role="status"
       aria-label="Loading MarketMitra"
+      onTransitionEnd={(event) => {
+        if (event.target === event.currentTarget && phase === "fading") {
+          setPhase("gone");
+        }
+      }}
     >
       {/* Stylized blurred app-shell preview softly coming into focus */}
       <div className="mm-boot-preview" aria-hidden="true">

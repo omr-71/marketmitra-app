@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Screen, TopBar } from "@/components/app-shell";
 import {
   DiagnosisHistorySkeleton,
@@ -24,6 +24,7 @@ import {
   type TreatmentRecommendation,
 } from "@/lib/diagnose.functions";
 import { buildDiagnosisManagementFallback } from "@/lib/treatments.presentation";
+import { dedupedFetch, readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import {
   AlertTriangle,
   BookOpen,
@@ -706,11 +707,32 @@ function DiagnosePage() {
   const listFn = useServerFn(listCropDiagnoses);
   const deleteFn = useServerFn(deleteCropDiagnosis);
 
+  const cachedHistory = useMemo(
+    () => readSwrCache<SavedDiagnosis[]>("crop-diagnoses", 30 * 60 * 1000),
+    [],
+  );
+
   const history = useQuery({
     queryKey: ["crop-diagnoses"],
-    queryFn: () => listFn(),
+    queryFn: ({ signal }) =>
+      dedupedFetch(
+        "crop-diagnoses",
+        async () => {
+          const rows = await listFn();
+          writeSwrCache("crop-diagnoses", rows);
+          return rows;
+        },
+        signal,
+      ),
     retry: false,
-    staleTime: 60_000,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    ...(cachedHistory
+      ? {
+          initialData: cachedHistory.data,
+          initialDataUpdatedAt: cachedHistory.updatedAt,
+        }
+      : {}),
   });
 
   const treatmentFn = useServerFn(getDiagnosisTreatmentGuidance);

@@ -82,5 +82,50 @@ export default defineConfig({
         entities: path.resolve(import.meta.dirname, "node_modules/entities"),
       },
     },
+
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              codeSplitting: {
+                groups: [
+                  {
+                    name: "vendor-react",
+                    test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                    priority: 30,
+                  },
+                  {
+                    name: "vendor-tanstack",
+                    test: /node_modules[\\/]@tanstack[\\/]/,
+                    priority: 25,
+                  },
+                  {
+                    name: "vendor-motion",
+                    test: /node_modules[\\/](motion|framer-motion)[\\/]/,
+                    priority: 20,
+                  },
+                  {
+                    name: "vendor-icons",
+                    test: /node_modules[\\/]lucide-react[\\/]/,
+                    priority: 18,
+                  },
+                  {
+                    name: "vendor-charts",
+                    test: /node_modules[\\/](recharts|d3-.*)[\\/]/,
+                    priority: 18,
+                  },
+                  {
+                    name: "vendor-supabase",
+                    test: /node_modules[\\/]@supabase[\\/]/,
+                    priority: 15,
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
   },
 });

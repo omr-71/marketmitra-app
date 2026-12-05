@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, memo, Suspense, useState } from "react";
 import { MapPin, Crosshair, Loader2 } from "lucide-react";
 import { useLocationContext } from "@/lib/location";
 import { useLang } from "@/lib/i18n";
@@ -10,7 +10,7 @@ const LazyLocationDialog = lazy(() =>
   })),
 );
 
-export function LocationCard({ className = "" }: { className?: string }) {
+export const LocationCard = memo(function LocationCard({ className = "" }: { className?: string }) {
   const { t } = useLang();
   const { location, status, error, detect, setManual } = useLocationContext();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -125,4 +125,4 @@ export function LocationCard({ className = "" }: { className?: string }) {
       )}
     </div>
   );
-}
+});

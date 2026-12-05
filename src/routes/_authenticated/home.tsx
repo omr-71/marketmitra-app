@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { ComponentType, ReactNode } from "react";
+import { memo, useCallback, useMemo, type ComponentType, type ReactNode } from "react";
 
 import { Screen } from "@/components/app-shell";
 import { buildPageHead } from "@/lib/seo";
@@ -17,7 +17,7 @@ import { useSession } from "@/lib/session";
 import { useLocationContext, type FarmLocation } from "@/lib/location";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
 import { latestPerMarket, marketPricesQuery } from "@/lib/market-queries";
-import { getWeather } from "@/lib/weather-fetch";
+import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
 import type { PriceRecord } from "@/lib/market-types";
 import { formatIstDateTime, inr, useIstNow } from "@/lib/format";
@@ -71,24 +71,35 @@ function HomePage() {
     }),
   );
 
-  const weatherQuery = useQuery({
-    queryKey: ["weather", location?.latitude, location?.longitude],
-    enabled: Boolean(location?.latitude != null && location?.longitude != null),
-    queryFn: () => getWeather(location!.latitude!, location!.longitude!),
-    staleTime: 15 * 60 * 1000,
-    refetchInterval: 15 * 60 * 1000,
-  });
+  const weatherQuery = useQuery(weatherQueryOptions(location?.latitude, location?.longitude));
 
-  const records = latestPerMarket(priceQuery.data?.records ?? []);
+  const rawRecords = priceQuery.data?.records;
+  const records = useMemo(() => latestPerMarket(rawRecords ?? []), [rawRecords]);
   const best = records[0];
   const weather = weatherQuery.data?.ok ? weatherQuery.data : null;
 
-  const marketCount = new Set(records.map((record) => record.market)).size;
-  const avgModal = records.length
-    ? Math.round(records.reduce((sum, record) => sum + record.modalPrice, 0) / records.length)
-    : 0;
-  const spread = best ? Math.max(best.maxPrice - best.minPrice, 0) : 0;
-  const farmingWindow = weather ? bestFarmingWindow(weather) : null;
+  const { marketCount, avgModal, spread } = useMemo(() => {
+    const count = new Set(records.map((record) => record.market)).size;
+    const avg = records.length
+      ? Math.round(records.reduce((sum, record) => sum + record.modalPrice, 0) / records.length)
+      : 0;
+    const top = records[0];
+    const priceSpread = top ? Math.max(top.maxPrice - top.minPrice, 0) : 0;
+    return { marketCount: count, avgModal: avg, spread: priceSpread };
+  }, [records]);
+
+  const farmingWindow = useMemo(() => (weather ? bestFarmingWindow(weather) : null), [weather]);
+  const weatherInsight = useMemo(() => (weather ? todayInsight(weather) : null), [weather]);
+
+  const refetchWeather = weatherQuery.refetch;
+  const onRetryWeather = useCallback(() => {
+    void refetchWeather();
+  }, [refetchWeather]);
+
+  const refetchPrices = priceQuery.refetch;
+  const onRetryPrices = useCallback(() => {
+    void refetchPrices();
+  }, [refetchPrices]);
 
   const WeatherIcon = weather
     ? weather.current.code !== null && weather.current.code <= 1
@@ -169,10 +180,10 @@ function HomePage() {
                   farmingWindow={farmingWindow}
                   weatherPending={weatherQuery.isPending}
                   weatherLinkLabel={t("weather")}
-                  insight={weather ? todayInsight(weather) : null}
+                  insight={weatherInsight}
                   locationLabel={locationLabel}
                   hasLocation={Boolean(location?.latitude != null && location?.longitude != null)}
-                  onRetry={() => void weatherQuery.refetch()}
+                  onRetry={onRetryWeather}
                   t={t}
                 />
               </Reveal>
@@ -242,7 +253,9 @@ function HomePage() {
               primary={primary}
               lang={lang}
               location={location}
-              priceQuery={priceQuery}
+              pricePending={priceQuery.isPending}
+              priceError={priceQuery.isError}
+              onRetryPrice={onRetryPrices}
               records={records}
               best={best}
               marketCount={marketCount}
@@ -262,7 +275,7 @@ function HomePage() {
                   records={records}
                   primary={primary}
                   lang={lang}
-                  priceQuery={priceQuery}
+                  pricePending={priceQuery.isPending}
                   location={location}
                   t={t}
                 />
@@ -330,10 +343,10 @@ function HomePage() {
   );
 }
 
-function LiveClock() {
+const LiveClock = memo(function LiveClock() {
   const { timeLabel } = useIstNow();
   return <>{timeLabel} IST</>;
-}
+});
 
 /* =========================================================
    RESTRAINED, STATIC FOREST-GREEN WEATHER SUMMARY CARD
@@ -341,7 +354,7 @@ function LiveClock() {
 
 type ActiveWeather = Extract<WeatherResult, { ok: true }>;
 
-function WeatherSummaryCard({
+const WeatherSummaryCard = memo(function WeatherSummaryCard({
   weather,
   weatherIcon: WeatherIcon,
   farmingWindow,
@@ -568,17 +581,19 @@ function WeatherSummaryCard({
       </div>
     </div>
   );
-}
+});
 
 /* =========================================================
    MARKET INTELLIGENCE (PRIMARY METRIC CENTERPIECE)
 ========================================================= */
 
-function MarketIntelligenceCard({
+const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   primary,
   lang,
   location,
-  priceQuery,
+  pricePending,
+  priceError,
+  onRetryPrice,
   records,
   best,
   marketCount,
@@ -589,7 +604,9 @@ function MarketIntelligenceCard({
   primary: Crop;
   lang: Lang;
   location: FarmLocation | null;
-  priceQuery: ReturnType<typeof useQuery>;
+  pricePending: boolean;
+  priceError: boolean;
+  onRetryPrice: () => void;
   records: PriceRecord[];
   best: PriceRecord | undefined;
   marketCount: number;
@@ -635,7 +652,7 @@ function MarketIntelligenceCard({
             {t("selectDistrictPrompt")}
           </p>
         </div>
-      ) : priceQuery.isPending ? (
+      ) : pricePending ? (
         <div className="grid gap-6 pt-5 lg:grid-cols-12 lg:gap-8" role="status" aria-busy="true">
           <span className="sr-only">Loading official market prices</span>
           <div className="space-y-4 lg:col-span-5 lg:border-r lg:border-border/70 lg:pr-8">
@@ -666,9 +683,9 @@ function MarketIntelligenceCard({
             </div>
           </div>
         </div>
-      ) : priceQuery.isError ? (
+      ) : priceError ? (
         <div className="py-6">
-          <UnavailableState onRetry={() => void priceQuery.refetch()} />
+          <UnavailableState onRetry={onRetryPrice} />
         </div>
       ) : best ? (
         <div className="grid gap-4 pt-3.5 md:gap-6 md:pt-5 lg:grid-cols-12 lg:gap-8">
@@ -804,18 +821,26 @@ function MarketIntelligenceCard({
         </div>
       ) : (
         <div className="py-6">
-          <UnavailableState onRetry={() => void priceQuery.refetch()} />
+          <UnavailableState onRetry={onRetryPrice} />
         </div>
       )}
     </section>
   );
-}
+});
 
 /* =========================================================
    STATIC, HIGH-PRECISION PRICE RANGE BAR
 ========================================================= */
 
-function PriceRange({ min, modal, max }: { min: number; modal: number; max: number }) {
+const PriceRange = memo(function PriceRange({
+  min,
+  modal,
+  max,
+}: {
+  min: number;
+  modal: number;
+  max: number;
+}) {
   const range = Math.max(max - min, 1);
   const position = Math.min(100, Math.max(0, ((modal - min) / range) * 100));
 
@@ -839,13 +864,17 @@ function PriceRange({ min, modal, max }: { min: number; modal: number; max: numb
       </div>
     </div>
   );
-}
+});
 
 /* =========================================================
    CLEAN, STATIC SVG MARKET PULSE CHART
 ========================================================= */
 
-function MarketPulse({ records }: { records: Array<{ market: string; modalPrice: number }> }) {
+const MarketPulse = memo(function MarketPulse({
+  records,
+}: {
+  records: Array<{ market: string; modalPrice: number }>;
+}) {
   const validRecords = records
     .slice(0, 8)
     .filter((record) => Number.isFinite(Number(record.modalPrice)));
@@ -942,13 +971,19 @@ function MarketPulse({ records }: { records: Array<{ market: string; modalPrice:
       </div>
     </div>
   );
-}
+});
 
 /* =========================================================
    FIELD SIGNAL (COMPACT INFORMATIONAL CARD)
 ========================================================= */
 
-function FieldSignal({ weather, t }: { weather: ActiveWeather; t: (key: DictKey) => string }) {
+const FieldSignal = memo(function FieldSignal({
+  weather,
+  t,
+}: {
+  weather: ActiveWeather;
+  t: (key: DictKey) => string;
+}) {
   return (
     <Link
       to="/weather"
@@ -986,24 +1021,24 @@ function FieldSignal({ weather, t }: { weather: ActiveWeather; t: (key: DictKey)
       </div>
     </Link>
   );
-}
+});
 
 /* =========================================================
    TODAY'S CROP PRICES (MARKET ACTIVITY)
 ========================================================= */
 
-function MarketActivity({
+const MarketActivity = memo(function MarketActivity({
   records,
   primary,
   lang,
-  priceQuery,
+  pricePending,
   location,
   t,
 }: {
   records: PriceRecord[];
   primary: Crop;
   lang: Lang;
-  priceQuery: ReturnType<typeof useQuery>;
+  pricePending: boolean;
   location: FarmLocation | null;
   t: (key: DictKey) => string;
 }) {
@@ -1028,7 +1063,7 @@ function MarketActivity({
         </Link>
       </div>
 
-      {priceQuery.isPending && location?.district ? (
+      {pricePending && location?.district ? (
         <div className="mt-4">
           <RowSkeleton rows={3} />
         </div>
@@ -1089,4 +1124,4 @@ function MarketActivity({
       )}
     </section>
   );
-}
+});

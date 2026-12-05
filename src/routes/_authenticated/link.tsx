@@ -33,6 +33,7 @@ import { useAuth } from "@/lib/auth";
 import { useLocationContext } from "@/lib/location";
 import { supabase } from "@/integrations/supabase/client";
 import { inr } from "@/lib/format";
+import { dedupedFetch, readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import {
   approxDistance,
   MACHINE_TYPES,
@@ -190,11 +191,41 @@ function LinkPage() {
   const [openRequest, setOpenRequest] = useState<string | null>(null);
   const [manageListing, setManageListing] = useState<string | null>(null);
 
+  const overviewCacheKey = user?.id ? `link-overview:${user.id}` : null;
+  const cachedOverview = useMemo(
+    () =>
+      overviewCacheKey
+        ? readSwrCache<Awaited<ReturnType<typeof getLinkOverview>>>(
+            overviewCacheKey,
+            30 * 60 * 1000,
+          )
+        : null,
+    [overviewCacheKey],
+  );
+
   const overview = useQuery({
     queryKey: ["link-overview", user?.id],
-    queryFn: () => getLinkOverview(),
-    staleTime: 0,
-    refetchOnMount: "always",
+    queryFn: ({ signal }) => {
+      if (!overviewCacheKey) return getLinkOverview();
+      return dedupedFetch(
+        overviewCacheKey,
+        async () => {
+          const result = await getLinkOverview();
+          writeSwrCache(overviewCacheKey, result);
+          return result;
+        },
+        signal,
+      );
+    },
+    staleTime: 2 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnMount: true,
+    ...(cachedOverview
+      ? {
+          initialData: cachedOverview.data,
+          initialDataUpdatedAt: cachedOverview.updatedAt,
+        }
+      : {}),
   });
 
   const refresh = () =>
