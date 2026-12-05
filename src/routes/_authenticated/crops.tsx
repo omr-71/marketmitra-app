@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Screen, TopBar } from "@/components/app-shell";
-import { BrandLoader } from "@/components/brand-loader";
 import { LocationCard } from "@/components/location-card";
+import { CropPricePreviewSkeleton } from "@/components/skeletons";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops } from "@/lib/crops";
@@ -60,7 +60,7 @@ function CropsPage() {
 
   return (
     <Screen>
-      <TopBar title={t("selectCrop")} subtitle="Step 1 of 2" back="/home" />
+      <TopBar title={t("selectCrop")} subtitle={t("step1Of2")} back="/home" />
 
       <div className="px-5 pt-5">
         <LocationCard />
@@ -87,13 +87,15 @@ function CropsPage() {
                   </span>
                 )}
                 <span className="text-2xl">{c.emoji}</span>
-                <span className="line-clamp-1 text-xs font-bold">{c.name[lang]}</span>
+                <span className="line-clamp-2 text-center text-xs font-bold leading-tight">
+                  {c.name[lang]}
+                </span>
               </button>
             );
           })}
         </div>
 
-        <div className="card-surface hover-lift mt-6 p-5">
+        <div className="card-surface hover-lift mt-4 p-3.5 md:mt-6 md:p-5">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <div className="min-w-0">
               <p className="text-sm font-bold">{t("quantity")}</p>
@@ -101,18 +103,18 @@ function CropsPage() {
                 {crop.name[lang]} · {crop.unit}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2.5 md:gap-3">
               <button
                 onClick={() => setQty((q) => Math.max(1, q - 5))}
-                className="press grid size-10 place-items-center rounded-full bg-muted"
+                className="press grid size-9 place-items-center rounded-full bg-muted md:size-10"
                 aria-label="Decrease"
               >
                 <Minus className="size-4" />
               </button>
-              <span className="w-12 text-center text-xl font-extrabold">{qty}</span>
+              <span className="w-11 text-center text-lg font-extrabold md:w-12 md:text-xl">{qty}</span>
               <button
                 onClick={() => setQty((q) => Math.min(500, q + 5))}
-                className="press grid size-10 place-items-center rounded-full bg-primary text-primary-foreground"
+                className="press grid size-9 place-items-center rounded-full bg-primary text-primary-foreground md:size-10"
                 aria-label="Increase"
               >
                 <Plus className="size-4" />
@@ -126,17 +128,17 @@ function CropsPage() {
             max={200}
             value={qty}
             onChange={(e) => setQty(Number(e.target.value))}
-            className="mt-5 h-1.5 w-full appearance-none rounded-full bg-muted accent-primary"
+            className="mt-3.5 h-1.5 w-full appearance-none rounded-full bg-muted accent-primary md:mt-5"
             aria-label={t("quantity")}
           />
 
-          <div className="mt-5 border-t border-border pt-4">
+          <div className="mt-3.5 border-t border-border pt-3 md:mt-5 md:pt-4">
             {!location?.district ? (
               <p className="text-xs text-muted-foreground">
-                Select your district to see matching prices.
+                {t("selectDistrictForPrices")}
               </p>
             ) : priceQuery.isPending ? (
-              <BrandLoader variant="inline" message="Gathering the latest mandi updates" />
+              <CropPricePreviewSkeleton />
             ) : best ? (
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -146,7 +148,7 @@ function CropsPage() {
                   <p className="text-base font-extrabold">{inr(best.modalPrice)}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[11px] text-muted-foreground">Gross value</p>
+                  <p className="text-[11px] text-muted-foreground">{t("grossValue")}</p>
                   <p className="text-base font-extrabold text-primary">
                     {inr(best.modalPrice * qty)}
                   </p>

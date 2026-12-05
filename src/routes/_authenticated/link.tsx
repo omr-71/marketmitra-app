@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
+import { LinkNetworkSkeleton, MatchCandidatesSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { Reveal } from "@/components/reveal";
 import { useAuth } from "@/lib/auth";
@@ -124,7 +125,7 @@ function Chips<T extends string>({
 
 function Empty({ text }: { text: string }) {
   return (
-    <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-xs font-semibold text-muted-foreground">
+    <p className="rounded-2xl border border-dashed border-border px-3.5 py-4 text-center text-xs font-semibold text-muted-foreground md:px-4 md:py-6">
       {text}
     </p>
   );
@@ -223,20 +224,20 @@ function LinkPage() {
         back="/home"
       />
 
-      <div className="space-y-7 px-5 pb-12 pt-5 lg:mx-auto lg:max-w-4xl">
+      <div className="space-y-3.5 px-0 pb-6 pt-2.5 md:space-y-7 md:px-5 md:pb-12 md:pt-5 lg:mx-auto lg:max-w-4xl">
         {/* HERO */}
         <Reveal>
-          <div className="card-surface relative overflow-hidden p-5">
+          <div className="card-surface relative overflow-hidden p-3.5 md:p-5">
             <span className="absolute -right-10 -top-10 size-32 rounded-full bg-primary/10 blur-2xl" />
 
             <div className="relative">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-primary">
+                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-primary md:text-[11px]">
                     Mitra Link
                   </p>
 
-                  <h2 className="mt-1 font-display text-xl font-extrabold leading-tight lg:text-2xl">
+                  <h2 className="mt-1 font-display text-lg font-extrabold leading-tight md:text-xl lg:text-2xl">
                     Share machines and farm resources with verified neighbours
                   </h2>
                 </div>
@@ -246,7 +247,7 @@ function LinkPage() {
                 </div>
               </div>
 
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground md:mt-2">
                 Every listing, price and availability window here is entered by
                 a real farmer. Nothing is estimated on your behalf.
               </p>
@@ -353,10 +354,7 @@ function LinkPage() {
         )}
 
         {overview.isPending ? (
-          <p className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-            Loading your network…
-          </p>
+          <LinkNetworkSkeleton />
         ) : overview.isError ? (
           <div
             role="alert"
@@ -506,7 +504,7 @@ function LiveNetwork({
   farmerCount: number;
 }) {
   return (
-    <div className="card-surface relative overflow-hidden p-5">
+    <div className="card-surface relative overflow-hidden p-3.5 md:p-5">
       <div className="absolute -right-12 -top-12 size-40 rounded-full bg-primary/10 blur-3xl" />
 
       <div className="relative">
@@ -516,7 +514,7 @@ function LiveNetwork({
               Network pulse
             </p>
 
-            <h3 className="mt-1 text-sm font-extrabold">
+            <h3 className="mt-0.5 text-sm font-extrabold md:mt-1">
               Your Mitra Link activity
             </h3>
           </div>
@@ -527,8 +525,8 @@ function LiveNetwork({
           </span>
         </div>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-[150px_1fr]">
-          <div className="relative grid min-h-36 place-items-center overflow-hidden rounded-3xl border border-border bg-muted/30">
+        <div className="mt-3 grid gap-3 sm:grid-cols-[150px_1fr] md:mt-5 md:gap-4">
+          <div className="relative hidden min-h-36 place-items-center overflow-hidden rounded-3xl border border-border bg-muted/30 sm:grid">
             <span className="absolute size-28 animate-pulse rounded-full border border-primary/10" />
             <span className="absolute size-20 rounded-full border border-primary/20" />
             <span className="absolute size-12 rounded-full border border-primary/30" />
@@ -538,7 +536,7 @@ function LiveNetwork({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2 md:gap-2.5">
             <NetworkStat
               label="Active resources"
               value={activeListings}
@@ -572,8 +570,8 @@ function LiveNetwork({
         </div>
 
         {farmerCount > 0 && (
-          <div className="mt-3 flex items-center gap-2 rounded-2xl bg-muted/40 px-3 py-2.5">
-            <Users className="size-4 text-primary" />
+          <div className="mt-2.5 flex items-center gap-2 rounded-xl bg-muted/40 px-3 py-2 md:mt-3 md:rounded-2xl md:py-2.5">
+            <Users className="size-4 shrink-0 text-primary" />
 
             <p className="text-[11px] font-semibold text-muted-foreground">
               Current opportunity clusters represent{" "}
@@ -597,8 +595,8 @@ function NetworkStat({
   value: number;
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-3">
-      <p className="text-lg font-extrabold leading-none">{value}</p>
+    <div className="rounded-xl border border-border bg-card p-2.5 md:rounded-2xl md:p-3">
+      <p className="text-base font-extrabold leading-none md:text-lg">{value}</p>
       <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
@@ -647,7 +645,7 @@ function ResourceCard({
       <div className="mt-3">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-extrabold">
+            <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug">
               {listing.name}
             </p>
 
@@ -734,8 +732,10 @@ function SharedResourceCard({
       <Photo url={listing.photoUrls[0]} className="h-36 w-full" />
       <div className="mt-3 space-y-2">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h4 className="truncate text-sm font-extrabold">{listing.name}</h4>
+          <div className="min-w-0 flex-1">
+            <h4 className="line-clamp-2 break-words text-sm font-extrabold leading-snug">
+              {listing.name}
+            </h4>
             <p className="text-[11px] text-muted-foreground">
               {listing.category === "machine" ? "Machine" : "Farm resource"} ·{" "}
               {typeLabel(listing.resource_type)}
@@ -953,7 +953,7 @@ function ListingManager({
     remove.isPending;
 
   return (
-    <div className="card-surface animate-page space-y-5 border-t-4 border-t-primary p-5">
+    <div className="card-surface animate-page space-y-3.5 border-t-4 border-t-primary p-3.5 md:space-y-5 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-widest text-primary">
@@ -1387,7 +1387,7 @@ function NeedForm({
   });
 
   return (
-    <div className="card-surface animate-page space-y-4 border-t-4 border-t-earthy p-4 sm:p-5">
+    <div className="card-surface animate-page space-y-3 border-t-4 border-t-earthy p-3.5 md:space-y-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-extrabold">I NEED</p>
@@ -1789,7 +1789,7 @@ function HaveForm({
   });
 
   return (
-    <div className="card-surface animate-page space-y-4 border-t-4 border-t-primary p-4 sm:p-5">
+    <div className="card-surface animate-page space-y-3 border-t-4 border-t-primary p-3.5 md:space-y-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-extrabold">
@@ -2187,7 +2187,7 @@ function MatchPanel({
   }, [request]);
 
   return (
-    <div className="card-surface animate-page space-y-4 p-5">
+    <div className="card-surface animate-page space-y-3 p-3.5 md:space-y-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-extrabold">
@@ -2230,10 +2230,7 @@ function MatchPanel({
           </button>
         </div>
       ) : matches.isPending ? (
-        <p className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Looking for compatible providers…
-        </p>
+        <MatchCandidatesSkeleton count={2} />
       ) : !matches.data?.candidates.length ? (
         <Empty text="No verified opportunities nearby right now." />
       ) : (
@@ -2491,7 +2488,7 @@ function MatchRow({
     match.status === "in_progress";
 
   return (
-    <div className="card-surface hover-lift min-w-0 border-l-4 border-l-earthy p-4">
+    <div className="card-surface hover-lift min-w-0 border-l-4 border-l-earthy p-3.5 md:p-4">
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-bold">

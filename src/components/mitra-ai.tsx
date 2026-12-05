@@ -82,8 +82,8 @@ const PANEL_DEFAULT_WIDTH = 520;
 const PANEL_DEFAULT_HEIGHT = 700;
 const PANEL_MIN_WIDTH = 380;
 const PANEL_MIN_HEIGHT = 460;
-const ORB_SIZE_DESKTOP = 64;
-const ORB_SIZE_MOBILE = 56;
+const ORB_SIZE_DESKTOP = 56;
+const ORB_SIZE_MOBILE = 48;
 
 type Position = {
   x: number;
@@ -643,12 +643,13 @@ function saveSize(key: string, size: Size) {
 }
 
 function getDefaultOrbPosition(hasBottomNav: boolean): Position {
-  const width = window.innerWidth >= 1024 ? ORB_SIZE_DESKTOP : ORB_SIZE_MOBILE;
-
-  const bottomSpace = hasBottomNav ? 104 : 24;
+  const isDesktop = window.innerWidth >= 1024;
+  const width = isDesktop ? ORB_SIZE_DESKTOP : ORB_SIZE_MOBILE;
+  const sideMargin = isDesktop ? 24 : 16;
+  const bottomSpace = hasBottomNav && !isDesktop ? 96 : 24;
 
   return {
-    x: Math.max(12, window.innerWidth - width - 24),
+    x: Math.max(12, window.innerWidth - width - sideMargin),
     y: Math.max(12, window.innerHeight - width - bottomSpace),
   };
 }
@@ -697,12 +698,20 @@ function clampPanelPosition(position: Position, panelWidth = PANEL_DEFAULT_WIDTH
   };
 }
 
-function clampOrbPosition(position: Position): Position {
-  const size = window.innerWidth >= 1024 ? ORB_SIZE_DESKTOP : ORB_SIZE_MOBILE;
+function clampOrbPosition(position: Position, hasBottomNav = true): Position {
+  const isDesktop = window.innerWidth >= 1024;
+  const size = isDesktop ? ORB_SIZE_DESKTOP : ORB_SIZE_MOBILE;
+  const sideMargin = isDesktop ? 24 : 12;
+  const topClearance = isDesktop ? 20 : 76;
+  const bottomClearance = hasBottomNav && !isDesktop ? 96 : 24;
 
   return {
-    x: clamp(position.x, 8, Math.max(8, window.innerWidth - size - 8)),
-    y: clamp(position.y, 8, Math.max(8, window.innerHeight - size - 8)),
+    x: clamp(position.x, sideMargin, Math.max(sideMargin, window.innerWidth - size - sideMargin)),
+    y: clamp(
+      position.y,
+      topClearance,
+      Math.max(topClearance, window.innerHeight - size - bottomClearance),
+    ),
   };
 }
 
@@ -880,29 +889,31 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   }, [isDesktop, pathname]);
 
   useEffect(() => {
-    if (!isDesktop) return;
+    const hasBottomNav = pathname !== "/" && !pathname.startsWith("/admin");
 
     const handleResize = () => {
-      setPanelSize((curSize) => {
-        const nextSize = clampPanelSize(curSize);
-        saveSize(PANEL_SIZE_STORAGE_KEY, nextSize);
-        return nextSize;
-      });
+      if (isDesktop) {
+        setPanelSize((curSize) => {
+          const nextSize = clampPanelSize(curSize);
+          saveSize(PANEL_SIZE_STORAGE_KEY, nextSize);
+          return nextSize;
+        });
 
-      setPanelPosition((current) => {
-        if (!current) return current;
+        setPanelPosition((current) => {
+          if (!current) return current;
 
-        const next = clampPanelPosition(current, panelSize.width, panelSize.height);
+          const next = clampPanelPosition(current, panelSize.width, panelSize.height);
 
-        savePosition(PANEL_STORAGE_KEY, next);
+          savePosition(PANEL_STORAGE_KEY, next);
 
-        return next;
-      });
+          return next;
+        });
+      }
 
       setOrbPosition((current) => {
         if (!current) return current;
 
-        const next = clampOrbPosition(current);
+        const next = clampOrbPosition(current, hasBottomNav);
 
         savePosition(ORB_STORAGE_KEY, next);
 
@@ -913,7 +924,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     window.addEventListener("resize", handleResize);
 
     return () => window.removeEventListener("resize", handleResize);
-  }, [isDesktop, panelSize.width, panelSize.height]);
+  }, [isDesktop, pathname, panelSize.width, panelSize.height]);
 
   /*
    * ---------------------------------------------------------
@@ -1612,8 +1623,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               : undefined
           }
           className={[
-            "fixed z-[60] grid place-items-center",
-            "size-14 lg:size-16",
+            "fixed bottom-24 right-4 z-[38] grid place-items-center lg:bottom-6 lg:right-6",
+            "size-12 lg:size-14",
             "touch-none select-none",
             "cursor-grab active:cursor-grabbing",
             "rounded-full",

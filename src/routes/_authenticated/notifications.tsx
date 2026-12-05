@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Bell, CheckCheck, ChevronRight, Trash2 } from "lucide-react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { NotificationListSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -115,7 +116,7 @@ function NotificationsPage() {
         </div>
 
         {loading ? (
-          <div className="card-surface grid place-items-center py-16"><span className="size-7 animate-spin rounded-full border-2 border-primary border-t-transparent" /></div>
+          <NotificationListSkeleton count={4} />
         ) : visible.length === 0 ? (
           <div className="card-surface py-16 text-center">
             <Bell className="mx-auto mb-3 size-8 text-muted-foreground" />

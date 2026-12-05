@@ -13,7 +13,7 @@ const sizeConfig: Record<LogoSize, { container: string; svgSize: number }> = {
   xs: { container: "size-6", svgSize: 14 },
   sm: { container: "size-8", svgSize: 18 },
   md: { container: "size-11", svgSize: 24 },
-  lg: { container: "size-14 lg:size-16", svgSize: 30 },
+  lg: { container: "size-12 lg:size-14", svgSize: 26 },
   xl: { container: "size-18 lg:size-20", svgSize: 38 },
 };
 

@@ -633,9 +633,6 @@ function AuthPage() {
                   Secure authentication
                 </span>
               </div>
-              <p className="mt-8 hidden text-center text-[11px] font-medium tracking-[0.01em] text-slate-600 lg:block">
-                © 2026 MarketMitra. All rights reserved.
-              </p>
             </div>
           </div>
         </div>

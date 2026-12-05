@@ -184,17 +184,17 @@ export function LocationDialog({
         </DialogHeader>
 
         {/* Stepper Indicator */}
-        <div className="grid grid-cols-4 gap-1.5 py-1 text-[10px] font-bold">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-1 text-[11px] font-bold">
           <div
-            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
               selectedState ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
             }`}
           >
             <span>1. State</span>
-            {selectedState && <Check className="size-3" />}
+            {selectedState && <Check className="size-3 shrink-0" />}
           </div>
           <div
-            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
               selectedDistrict
                 ? "bg-primary/10 text-primary"
                 : selectedState
@@ -202,11 +202,11 @@ export function LocationDialog({
                   : "bg-muted/40 text-muted-foreground/60"
             }`}
           >
-            <span className="truncate">2. District</span>
-            {selectedDistrict && <Check className="size-3" />}
+            <span>2. District</span>
+            {selectedDistrict && <Check className="size-3 shrink-0" />}
           </div>
           <div
-            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
               selectedTaluka
                 ? "bg-primary/10 text-primary"
                 : selectedDistrict
@@ -214,11 +214,11 @@ export function LocationDialog({
                   : "bg-muted/40 text-muted-foreground/60"
             }`}
           >
-            <span className="truncate">3. Taluka</span>
-            {selectedTaluka && <Check className="size-3" />}
+            <span>3. Taluka</span>
+            {selectedTaluka && <Check className="size-3 shrink-0" />}
           </div>
           <div
-            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
               selectedVillage
                 ? "bg-primary/10 text-primary"
                 : selectedTaluka
@@ -226,8 +226,8 @@ export function LocationDialog({
                   : "bg-muted/40 text-muted-foreground/60"
             }`}
           >
-            <span className="truncate">4. Village</span>
-            {selectedVillage && <Check className="size-3" />}
+            <span>4. Village</span>
+            {selectedVillage && <Check className="size-3 shrink-0" />}
           </div>
         </div>
 

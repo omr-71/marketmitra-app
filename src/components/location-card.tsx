@@ -1,9 +1,14 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { MapPin, Crosshair, Loader2 } from "lucide-react";
 import { useLocationContext } from "@/lib/location";
 import { useLang } from "@/lib/i18n";
-import { LocationDialog } from "./location-dialog";
 import { Button } from "@/components/ui/button";
+
+const LazyLocationDialog = lazy(() =>
+  import("./location-dialog").then((mod) => ({
+    default: mod.LocationDialog,
+  })),
+);
 
 export function LocationCard({ className = "" }: { className?: string }) {
   const { t } = useLang();
@@ -20,11 +25,11 @@ export function LocationCard({ className = "" }: { className?: string }) {
 
   return (
     <div
-      className={`group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] ${className}`}
+      className={`group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 md:p-6 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] ${className}`}
     >
       <div>
         {/* Top Header Row: Label & Source Badge + Dedicated GPS Refresh Icon */}
-        <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
+        <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2 md:pb-3">
           <div className="flex items-center gap-1.5">
             <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
               {t("yourLocation")}
@@ -53,40 +58,40 @@ export function LocationCard({ className = "" }: { className?: string }) {
         </div>
 
         {/* Middle Row: Prominent, comfortable location text */}
-        <div className="mt-4 flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary mt-0.5 shadow-sm">
-            <MapPin className="size-5" />
+        <div className="mt-2.5 flex items-start gap-2.5 md:mt-4 md:gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary mt-0.5 shadow-sm md:size-10">
+            <MapPin className="size-4.5 md:size-5" />
           </span>
 
           <div className="min-w-0 flex-1">
             <p
-              className="text-base font-black tracking-tight text-foreground line-clamp-1 sm:text-lg"
+              className="line-clamp-2 break-words text-base font-black leading-snug tracking-tight text-foreground sm:text-lg"
               title={primaryPlace}
             >
               {primaryPlace}
             </p>
             {subPlace ? (
               <p
-                className="mt-0.5 text-xs font-semibold text-muted-foreground line-clamp-1"
+                className="mt-0.5 line-clamp-2 break-words text-xs font-semibold leading-snug text-muted-foreground"
                 title={subPlace}
               >
                 {subPlace}
               </p>
             ) : !location ? (
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Tap below to choose your state, district and taluka.
+                {t("tapChooseLocation")}
               </p>
             ) : null}
           </div>
         </div>
 
         {error && (
-          <p className="mt-3 text-[11px] font-medium text-destructive leading-tight">{error}</p>
+          <p className="mt-2.5 text-[11px] font-medium text-destructive leading-tight md:mt-3">{error}</p>
         )}
       </div>
 
       {/* Bottom Row: Clear, properly sized action button */}
-      <div className="mt-5 border-t border-border/60 pt-3">
+      <div className="mt-3 border-t border-border/60 pt-2.5 md:mt-5 md:pt-3">
         <Button
           type="button"
           variant="outline"
@@ -95,25 +100,29 @@ export function LocationCard({ className = "" }: { className?: string }) {
           className="w-full h-9 rounded-xl text-xs font-bold gap-1.5 border-border bg-background hover:bg-muted hover:border-primary/40 transition-all shadow-sm"
         >
           <MapPin className="size-3.5 text-primary" />
-          <span>{location ? "Change location" : "Enter location"}</span>
+          <span>{location ? t("changeLocation") : t("enterLocationShort")}</span>
         </Button>
       </div>
 
-      {/* Cascading Hierarchical Selection Modal */}
-      <LocationDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        currentLocation={location}
-        onSave={async (sel) => {
-          await setManual({
-            state: sel.state,
-            district: sel.district,
-            city: sel.village || sel.taluka,
-            taluka: sel.taluka,
-            village: sel.village,
-          });
-        }}
-      />
+      {/* Cascading Hierarchical Selection Modal (lazy-loaded on demand) */}
+      {dialogOpen && (
+        <Suspense fallback={null}>
+          <LazyLocationDialog
+            open={dialogOpen}
+            onOpenChange={setDialogOpen}
+            currentLocation={location}
+            onSave={async (sel) => {
+              await setManual({
+                state: sel.state,
+                district: sel.district,
+                city: sel.village || sel.taluka,
+                taluka: sel.taluka,
+                village: sel.village,
+              });
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

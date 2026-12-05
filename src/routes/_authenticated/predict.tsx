@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { ChartSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
-import { BrandLoader } from "@/components/brand-loader";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops, findCrop, getDefaultCropPrice } from "@/lib/crops";
@@ -204,13 +204,15 @@ function PredictPage() {
                 <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary/15 to-primary/5 text-primary border border-primary/25 shadow-inner">
                   <Sparkles className="size-4.5 text-amber-500 animate-pulse" />
                 </div>
-                <div>
-                  <h2 className="font-display text-base sm:text-lg font-black text-foreground">
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-black leading-snug text-foreground sm:text-lg">
                     Mitra AI 3-Day Mandi Price Outlook
                   </h2>
-                  <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-                    <Building2 className="size-3 text-primary" />
-                    <span>{effectiveMarket} · {effectiveDistrict}, {effectiveState}</span>
+                  <p className="mt-0.5 flex items-start gap-1.5 text-xs font-semibold leading-snug text-muted-foreground">
+                    <Building2 className="mt-0.5 size-3 shrink-0 text-primary" />
+                    <span className="min-w-0 break-words">
+                      {effectiveMarket} · {effectiveDistrict}, {effectiveState}
+                    </span>
                   </p>
                 </div>
               </div>
@@ -218,7 +220,7 @@ function PredictPage() {
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                   <ShieldCheck className="size-3.5 text-emerald-600" />
-                  {prediction.confidence}% Model Confidence
+                  {prediction.confidence}% Forecast Confidence
                 </span>
               </div>
             </div>
@@ -281,11 +283,11 @@ function PredictPage() {
                   <strong className="text-foreground">3 Days Ahead</strong>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <span>Data Foundation:</span>
-                  <strong className="text-foreground">{prediction.basedOnDays} Verified Days</strong>
+                  <span>Based On:</span>
+                  <strong className="text-foreground">{prediction.basedOnDays} Recent Days</strong>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <span>Model Timestamp:</span>
+                  <span>Last Updated:</span>
                   <strong className="text-foreground">{formatIstDateTime(prediction.generatedAt)}</strong>
                 </div>
               </div>
@@ -297,24 +299,30 @@ function PredictPage() {
                 Day-by-Day Forecast Trajectory
               </p>
 
-              <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-                <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 text-center backdrop-blur-sm">
-                  <p className="text-[10px] font-bold text-muted-foreground">Day +1 (Tomorrow)</p>
-                  <p className="mt-1 font-display text-base sm:text-lg font-black text-foreground tabular-nums">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                <div className="min-w-0 rounded-2xl border border-border/50 bg-background/50 p-2.5 text-center backdrop-blur-sm dark:bg-background/30 sm:p-3">
+                  <p className="text-[10px] font-bold leading-tight text-muted-foreground">
+                    Day +1 (Tomorrow)
+                  </p>
+                  <p className="mt-1 font-display text-sm font-black tabular-nums text-foreground sm:text-lg">
                     {inr(day1Price)}
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 text-center backdrop-blur-sm">
-                  <p className="text-[10px] font-bold text-muted-foreground">Day +2</p>
-                  <p className="mt-1 font-display text-base sm:text-lg font-black text-foreground tabular-nums">
+                <div className="min-w-0 rounded-2xl border border-border/50 bg-background/50 p-2.5 text-center backdrop-blur-sm dark:bg-background/30 sm:p-3">
+                  <p className="text-[10px] font-bold leading-tight text-muted-foreground">
+                    Day +2
+                  </p>
+                  <p className="mt-1 font-display text-sm font-black tabular-nums text-foreground sm:text-lg">
                     {inr(day2Price)}
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-center backdrop-blur-sm">
-                  <p className="text-[10px] font-black text-emerald-700 dark:text-emerald-400">Day +3 (Target)</p>
-                  <p className="mt-1 font-display text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                <div className="min-w-0 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-center backdrop-blur-sm sm:p-3">
+                  <p className="text-[10px] font-black leading-tight text-emerald-700 dark:text-emerald-400">
+                    Day +3 (Target)
+                  </p>
+                  <p className="mt-1 font-display text-sm font-black tabular-nums text-emerald-700 dark:text-emerald-300 sm:text-lg">
                     {inr(day3Price)}
                   </p>
                 </div>
@@ -329,7 +337,7 @@ function PredictPage() {
                   : "border-teal-500/30 bg-teal-500/10 dark:bg-teal-500/15"
               }`}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black uppercase tracking-wider ${
                     prediction.recommendation === "sell_now"
@@ -391,17 +399,9 @@ function PredictPage() {
 
             <div className="pt-4">
               {historyQuery.isPending ? (
-                <div className="flex h-48 items-center justify-center">
-                  <BrandLoader variant="inline" message="Gathering latest price history..." />
-                </div>
+                <ChartSkeleton variant="area" />
               ) : (
-                <Suspense
-                  fallback={
-                    <div className="flex h-48 items-center justify-center text-xs text-muted-foreground">
-                      <BrandLoader variant="inline" message="Preparing price area chart..." />
-                    </div>
-                  }
-                >
+                <Suspense fallback={<ChartSkeleton variant="area" />}>
                   <PriceHistoryAreaChart
                     data={chart}
                     tooltipLabel={t("modalPrice") || "Modal Price"}

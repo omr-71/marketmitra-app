@@ -47,15 +47,24 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { LogoMark } from "@/components/brand";
-import { AdminErrors } from "@/components/admin-errors";
-import { AdminNotices } from "@/components/admin-notices";
-import { AdminFcmTest } from "@/components/admin-fcm-test";
-import { AdminUsers } from "@/components/admin-users";
 import { supabase } from "@/integrations/supabase/client";
+
+const LazyAdminErrors = lazy(() =>
+  import("@/components/admin-errors").then((mod) => ({ default: mod.AdminErrors })),
+);
+const LazyAdminNotices = lazy(() =>
+  import("@/components/admin-notices").then((mod) => ({ default: mod.AdminNotices })),
+);
+const LazyAdminFcmTest = lazy(() =>
+  import("@/components/admin-fcm-test").then((mod) => ({ default: mod.AdminFcmTest })),
+);
+const LazyAdminUsers = lazy(() =>
+  import("@/components/admin-users").then((mod) => ({ default: mod.AdminUsers })),
+);
 import {
   ADMIN_FEEDBACK_CATEGORIES,
   getAdminAuditLog,
@@ -928,13 +937,24 @@ function AdminConsole({ email }: { email: string }) {
           </Panel>
         ) : (
           <div className="space-y-8">
-            {/* Loading state indicator */}
+            {/* Loading state shimmer */}
             {overview.isLoading && (
-              <div className="flex h-32 items-center justify-center gap-3 rounded-3xl border border-white/[0.08] bg-white/[0.03] backdrop-blur-2xl">
-                <Loader2 className="size-6 animate-spin text-emerald-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-white/60">
-                  Streaming platform telemetry & live mandis…
-                </span>
+              <div
+                className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+                role="status"
+                aria-busy="true"
+              >
+                <span className="sr-only">Loading platform telemetry</span>
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-5 space-y-3"
+                  >
+                    <div className="h-3 w-24 animate-pulse rounded bg-white/10" />
+                    <div className="h-7 w-32 animate-pulse rounded-lg bg-white/15" />
+                    <div className="h-2.5 w-40 animate-pulse rounded bg-white/10" />
+                  </div>
+                ))}
               </div>
             )}
 
@@ -1793,10 +1813,18 @@ function AdminConsole({ email }: { email: string }) {
             </section>
 
             {/* Integrated Subcomponents: Error Center, Users, Notices, FCM Test */}
-            <AdminErrors />
-            <AdminUsers />
-            <AdminNotices />
-            <AdminFcmTest />
+            <Suspense fallback={<div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-6"><SkeletonLines rows={4} /></div>}>
+              <LazyAdminErrors />
+            </Suspense>
+            <Suspense fallback={<div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-6"><SkeletonLines rows={4} /></div>}>
+              <LazyAdminUsers />
+            </Suspense>
+            <Suspense fallback={<div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-6"><SkeletonLines rows={3} /></div>}>
+              <LazyAdminNotices />
+            </Suspense>
+            <Suspense fallback={<div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-6"><SkeletonLines rows={3} /></div>}>
+              <LazyAdminFcmTest />
+            </Suspense>
           </div>
         )}
       </main>

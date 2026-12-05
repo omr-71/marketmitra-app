@@ -73,18 +73,34 @@ const SessionContext = createContext<SessionCtx>({
   clearProfile: () => {},
 });
 
-function readCache(): FarmerProfile | null {
+type CachedProfileRecord = {
+  userId?: string;
+  profile: Partial<FarmerProfile>;
+};
+
+function readCache(expectedUserId?: string | null): FarmerProfile | null {
+  if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(CACHE_KEY);
-    return raw ? { ...EMPTY, ...(JSON.parse(raw) as Partial<FarmerProfile>) } : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedProfileRecord | Partial<FarmerProfile>;
+    if ("profile" in parsed && parsed.profile && typeof parsed.profile === "object") {
+      if (expectedUserId && parsed.userId && parsed.userId !== expectedUserId) {
+        return null;
+      }
+      return { ...EMPTY, ...parsed.profile };
+    }
+    return { ...EMPTY, ...(parsed as Partial<FarmerProfile>) };
   } catch {
     return null;
   }
 }
 
-function writeCache(profile: FarmerProfile) {
+function writeCache(profile: FarmerProfile, userId?: string | null) {
+  if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(CACHE_KEY, JSON.stringify(profile));
+    const payload: CachedProfileRecord = userId ? { userId, profile } : { profile };
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
   } catch {
     /* cache is a convenience only */
   }
@@ -100,26 +116,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   userIdRef.current = userId;
 
   const load = useCallback(async () => {
-    if (!userIdRef.current) {
+    const activeUserId = userIdRef.current;
+    if (!activeUserId) {
       setProfile(EMPTY);
       setLoading(false);
       return;
     }
-    setLoading(true);
+
+    // Hydrate instantly from local offline mirror when available so the shell
+    // renders farmer details without waiting on the network roundtrip.
+    const cached = readCache(activeUserId);
+    if (cached) {
+      setProfile(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const { data, error: readError } = await supabase
         .from("profiles")
         .select(COLUMNS)
-        .eq("id", userIdRef.current)
+        .eq("id", activeUserId)
         .maybeSingle();
       if (readError) throw new Error(readError.message);
       if (data) {
         const next = { ...EMPTY, ...(data as Partial<FarmerProfile>) };
         setProfile(next);
-        writeCache(next);
+        writeCache(next, activeUserId);
       } else {
         // First sign-in: create the farmer's own profile row.
-        const seed = { id: userIdRef.current, full_name: "", language: "en" };
+        const seed = { id: activeUserId, full_name: "", language: "en" };
         const { error: insertError } = await supabase.from("profiles").insert(seed as never);
         if (insertError) throw new Error(insertError.message);
         setProfile(EMPTY);
@@ -127,8 +154,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setError(null);
     } catch (cause) {
       console.error("Unable to load the saved profile", cause);
-      const cached = readCache();
-      if (cached) setProfile(cached);
+      if (!cached) {
+        const fallbackCached = readCache(activeUserId);
+        if (fallbackCached) setProfile(fallbackCached);
+      }
       setError("We could not load your saved profile just now.");
     } finally {
       setLoading(false);
@@ -145,7 +174,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const id = userIdRef.current;
       setProfile((current) => {
         const next = { ...current, ...patch };
-        writeCache(next);
+        writeCache(next, id);
         return next;
       });
       if (!id) return;
@@ -163,9 +192,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const applyPersistedProfile = useCallback((patch: Partial<FarmerProfile>) => {
+    const id = userIdRef.current;
     setProfile((current) => {
       const next = { ...current, ...patch };
-      writeCache(next);
+      writeCache(next, id);
       return next;
     });
   }, []);

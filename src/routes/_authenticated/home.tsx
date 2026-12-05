@@ -4,12 +4,11 @@ import type { ComponentType, ReactNode } from "react";
 
 import { Screen } from "@/components/app-shell";
 import { buildPageHead } from "@/lib/seo";
-import { BrandLoader } from "@/components/brand-loader";
 import { LocationCard } from "@/components/location-card";
 import { UnavailableState } from "@/components/market-meta";
 import { Reveal } from "@/components/reveal";
 import { AnimatedNumber } from "@/components/motion/animated-number";
-import { CardSkeleton, RowSkeleton } from "@/components/skeletons";
+import { RowSkeleton, Shimmer } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { AndroidAppDownload } from "@/components/android-app-download";
 
@@ -30,6 +29,7 @@ import {
   CloudRain,
   CloudSun,
   Droplets,
+  Landmark,
   Leaf,
   Lightbulb,
   MapPin,
@@ -99,52 +99,68 @@ function HomePage() {
     : CloudSun;
 
   const locationLabel = location?.place || location?.district || t("locationNeeded");
+  const firstName = profile?.full_name?.trim().split(/\s+/)[0] || "";
 
   return (
     <Screen>
-      <main className="pb-12 pt-3 sm:pt-4">
+      {/* Mobile safe-area top shield so scrolled content never bleeds behind the status bar */}
+      <div
+        aria-hidden="true"
+        className="sticky top-0 z-30 -mx-3.5 h-[env(safe-area-inset-top)] bg-[#f9fafb]/95 backdrop-blur-md dark:bg-background/95 sm:-mx-6 lg:hidden"
+      />
+      <main className="pb-12 pt-5 md:pt-4">
         {/* =====================================================
             HEADER / WELCOME
         ===================================================== */}
         <Reveal>
-          <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-4">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                Agricultural Intelligence Dashboard
-              </p>
-              <h1 className="mt-0.5 font-display text-xl font-black tracking-tight text-foreground sm:text-2xl">
-                {profile?.full_name ? `Welcome, ${profile.full_name}` : "MarketMitra Overview"}
-              </h1>
+          <header className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-3.5 md:mb-5 md:pb-4">
+            <div className="min-w-0 flex-1">
+              {profileLoading && !profile?.full_name ? (
+                <div className="space-y-1.5">
+                  <Shimmer className="h-7 w-44 max-w-full rounded-lg sm:h-8 sm:w-60" />
+                  <Shimmer className="h-3.5 w-36 rounded-md md:hidden" />
+                </div>
+              ) : (
+                <>
+                  <h1 className="break-words font-display text-[22px] font-black leading-tight tracking-tight text-foreground md:text-2xl md:leading-snug">
+                    <span className="md:hidden">
+                      {firstName
+                        ? `${t("welcomeNamePrefix")} ${firstName}`
+                        : t("marketMitraOverview")}
+                    </span>
+                    <span className="hidden md:inline">
+                      {profile?.full_name
+                        ? `${t("welcomeNamePrefix")} ${profile.full_name}`
+                        : t("marketMitraOverview")}
+                    </span>
+                  </h1>
+                  <p className="mt-1 text-xs font-medium text-muted-foreground md:hidden">
+                    {t("mobileHomeSubtitle")}
+                  </p>
+                </>
+              )}
             </div>
 
-            <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-[11px] font-bold text-foreground shadow-xs">
-                <MapPin className="size-3 text-primary" />
-                <span className="truncate max-w-[140px] sm:max-w-xs">{locationLabel}</span>
+            <div className="hidden max-w-full flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground md:flex">
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-[11px] font-bold text-foreground shadow-xs">
+                <MapPin className="size-3 shrink-0 text-primary" />
+                <span className="max-w-[200px] truncate sm:max-w-xs">{locationLabel}</span>
               </span>
               <span className="hidden text-border sm:inline">|</span>
-              <span className="tabular-nums text-[11px]">
+              <span className="shrink-0 whitespace-nowrap tabular-nums text-[11px]">
                 <LiveClock />
               </span>
             </div>
           </header>
         </Reveal>
 
-        {(profileLoading || priceQuery.isPending || weatherQuery.isPending) && (
-          <div className="mb-5">
-            <BrandLoader variant="inline" message="Bringing your agricultural insights together" />
-          </div>
-        )}
+        <AndroidAppDownload className="mb-3.5" />
 
-        <div className="mb-5 md:hidden">
-          <AndroidAppDownload />
-        </div>
-
-        <div className="space-y-6 sm:space-y-7">
+        <div className="space-y-4 md:space-y-7">
           {/* ===================================================
-              TOP SECTION: WEATHER SUMMARY + LOCATION SELECTOR
+              TOP SECTION: WEATHER SUMMARY + (MOBILE QUICK ACCESS) + LOCATION SELECTOR
           =================================================== */}
-          <section className="grid gap-5 lg:grid-cols-12 lg:items-start">
+          <section className="grid gap-3.5 md:gap-5 lg:grid-cols-12 lg:items-start">
             <div className="lg:col-span-7 xl:col-span-8">
               <Reveal delay={40}>
                 <WeatherSummaryCard
@@ -159,6 +175,55 @@ function HomePage() {
                   onRetry={() => void weatherQuery.refetch()}
                   t={t}
                 />
+              </Reveal>
+            </div>
+
+            {/* Mobile-only quick-access shortcuts directly below the dark-green Weather card */}
+            <div className="md:hidden">
+              <Reveal delay={60}>
+                <section aria-label="Quick access" className="grid grid-cols-2 gap-2.5">
+                  <Link
+                    to="/weather"
+                    className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md dark:border-border dark:bg-card"
+                  >
+                    <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-sky/20 bg-sky/10 text-sky">
+                      <WeatherIcon className="size-4" strokeWidth={2} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
+                          {t("weather")}
+                        </p>
+                        <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
+                        {weather
+                          ? `${weather.current.temperature}°C · ${t("forecastShort")}`
+                          : t("forecastShort")}
+                      </p>
+                    </div>
+                  </Link>
+
+                  <Link
+                    to="/schemes"
+                    className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md dark:border-border dark:bg-card"
+                  >
+                    <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+                      <Landmark className="size-4" strokeWidth={2} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
+                          {t("schemes")}
+                        </p>
+                        <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
+                        {t("farmerBenefits")}
+                      </p>
+                    </div>
+                  </Link>
+                </section>
               </Reveal>
             </div>
 
@@ -190,7 +255,7 @@ function HomePage() {
           {/* ===================================================
               BOTTOM ROW: TODAY'S CROP PRICES + FIELD SIGNAL
           =================================================== */}
-          <section className="grid gap-5 lg:grid-cols-12 lg:items-start">
+          <section className="grid gap-3.5 md:gap-5 lg:grid-cols-12 lg:items-start">
             <div className="lg:col-span-7 xl:col-span-8">
               <Reveal delay={160}>
                 <MarketActivity
@@ -207,14 +272,31 @@ function HomePage() {
             <div className="lg:col-span-5 xl:col-span-4">
               {weather ? (
                 <Reveal delay={200}>
-                  <FieldSignal weather={weather} />
+                  <FieldSignal weather={weather} t={t} />
                 </Reveal>
+              ) : weatherQuery.isPending && location?.latitude != null && location?.longitude != null ? (
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-3" role="status" aria-busy="true">
+                  <span className="sr-only">Loading field signal</span>
+                  <div className="flex items-start gap-3">
+                    <Shimmer className="size-10 shrink-0 rounded-xl" />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <Shimmer className="h-3 w-20 rounded-md" />
+                      <Shimmer className="h-4 w-full rounded-md" />
+                      <Shimmer className="h-3 w-3/4 rounded-md" />
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Shimmer className="h-5 w-14 rounded-md" />
+                    <Shimmer className="h-5 w-20 rounded-md" />
+                    <Shimmer className="h-5 w-20 rounded-md" />
+                  </div>
+                </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20 p-5 text-center">
                   <Leaf className="mx-auto size-5 text-muted-foreground" />
-                  <p className="mt-2 text-xs font-bold text-foreground">Field Signal</p>
+                  <p className="mt-2 text-xs font-bold text-foreground">{t("fieldSignal")}</p>
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    Connect your location to view localized field spray and farming windows.
+                    {t("fieldSignalEmpty")}
                   </p>
                 </div>
               )}
@@ -227,7 +309,7 @@ function HomePage() {
               <div className="flex items-center justify-between rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs">
                 <div className="flex items-center gap-2 text-destructive">
                   <CloudSun className="size-4 shrink-0" />
-                  <span className="font-semibold">Weather service temporarily unreachable.</span>
+                  <span className="font-semibold">{t("weatherUnreachable")}</span>
                 </div>
                 <Button
                   type="button"
@@ -284,17 +366,29 @@ function WeatherSummaryCard({
 }) {
   if (weatherPending) {
     return (
-      <div className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs">
-        <div className="flex items-center justify-between">
-          <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-          <div className="h-8 w-8 animate-pulse rounded-lg bg-muted" />
+      <div
+        className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs sm:p-6"
+        role="status"
+        aria-busy="true"
+      >
+        <span className="sr-only">Loading local weather</span>
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-2.5">
+            <Shimmer className="h-3.5 w-32 rounded-md" />
+            <Shimmer className="h-12 w-28 rounded-xl" />
+            <Shimmer className="h-3 w-44 rounded-md" />
+          </div>
+          <Shimmer className="size-12 shrink-0 rounded-xl sm:size-14" />
         </div>
-        <div className="mt-4 h-12 w-24 animate-pulse rounded bg-muted" />
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className="h-14 animate-pulse rounded-xl bg-muted" />
-          <div className="h-14 animate-pulse rounded-xl bg-muted" />
-          <div className="h-14 animate-pulse rounded-xl bg-muted" />
-          <div className="h-14 animate-pulse rounded-xl bg-muted" />
+          <Shimmer className="h-14 rounded-xl" />
+          <Shimmer className="h-14 rounded-xl" />
+          <Shimmer className="h-14 rounded-xl" />
+          <Shimmer className="h-14 rounded-xl" />
+        </div>
+        <div className="mt-4 flex items-center justify-between border-t border-border/50 pt-3">
+          <Shimmer className="h-3.5 w-36 rounded-md" />
+          <Shimmer className="h-3.5 w-16 rounded-md" />
         </div>
       </div>
     );
@@ -310,10 +404,9 @@ function WeatherSummaryCard({
               {t("weather")} · Real-time
             </span>
           </div>
-          <p className="mt-3 text-base font-extrabold sm:text-lg">Local Weather Unavailable</p>
+          <p className="mt-3 text-base font-extrabold sm:text-lg">{t("weatherUnavailableTitle")}</p>
           <p className="mt-1 text-xs text-emerald-100/80">
-            Select your district or use GPS location to view live temperature, rain probability, and
-            field advisory.
+            {t("weatherUnavailableBody")}
           </p>
         </div>
         <div className="mt-5 border-t border-white/10 pt-3">
@@ -336,7 +429,7 @@ function WeatherSummaryCard({
             <CloudSun className="size-4" />
             <span className="text-[10px] font-bold uppercase tracking-wider">{t("weather")}</span>
           </div>
-          <p className="mt-3 text-sm font-extrabold sm:text-base">Unable to load live weather</p>
+          <p className="mt-3 text-sm font-extrabold sm:text-base">{t("unableLoadWeather")}</p>
           <p className="mt-1 text-xs text-emerald-100/80">
             We could not fetch data for {locationLabel}. Please retry.
           </p>
@@ -364,7 +457,7 @@ function WeatherSummaryCard({
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-[#174831] bg-[#0e3322] p-5 text-white shadow-[0_4px_6px_-1px_rgba(0,0,0,0.1),0_2px_4px_-1px_rgba(0,0,0,0.06)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.12),0_4px_6px_-2px_rgba(0,0,0,0.06)] sm:p-6">
+    <div className="relative overflow-hidden rounded-2xl border border-[#174831] bg-[#0e3322] p-4 text-white shadow-[0_4px_6px_-1px_rgba(0,0,0,0.1),0_2px_4px_-1px_rgba(0,0,0,0.06)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.12),0_4px_6px_-2px_rgba(0,0,0,0.06)] md:p-6">
       {/* Top row: Condition, Time, Location */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -388,7 +481,7 @@ function WeatherSummaryCard({
               </p>
               {weather.current.apparent !== null && (
                 <p className="text-[10px] font-semibold text-emerald-200/75">
-                  Feels like {weather.current.apparent}°C
+                  {t("feelsLike")} {weather.current.apparent}°C
                 </p>
               )}
             </div>
@@ -408,8 +501,8 @@ function WeatherSummaryCard({
       )}
 
       {/* Weather Metrics Grid */}
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div className="rounded-xl border border-white/10 bg-white/5 p-2.5 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10">
+      <div className="mt-3 grid grid-cols-2 gap-2 md:mt-4 sm:grid-cols-4">
+        <div className="rounded-xl border border-white/10 bg-white/5 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10 md:p-2.5">
           <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
             <Droplets className="size-3.5" />
             <span>{t("humidity")}</span>
@@ -419,7 +512,7 @@ function WeatherSummaryCard({
           </p>
         </div>
 
-        <div className="rounded-xl border border-white/10 bg-white/5 p-2.5 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10">
+        <div className="rounded-xl border border-white/10 bg-white/5 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10 md:p-2.5">
           <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
             <Wind className="size-3.5" />
             <span>{t("wind")}</span>
@@ -429,7 +522,7 @@ function WeatherSummaryCard({
           </p>
         </div>
 
-        <div className="rounded-xl border border-white/10 bg-white/5 p-2.5 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10">
+        <div className="rounded-xl border border-white/10 bg-white/5 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10 md:p-2.5">
           <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
             <CloudRain className="size-3.5" />
             <span>{t("rainChance")}</span>
@@ -439,10 +532,10 @@ function WeatherSummaryCard({
           </p>
         </div>
 
-        <div className="rounded-xl border border-white/10 bg-white/5 p-2.5 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10">
+        <div className="rounded-xl border border-white/10 bg-white/5 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10 md:p-2.5">
           <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
             <Sun className="size-3.5" />
-            <span>UV Index</span>
+            <span>{t("uvIndex")}</span>
           </div>
           <p className="mt-1 text-xs font-black sm:text-sm">{uvLabel(weather.current.uvIndex)}</p>
         </div>
@@ -455,11 +548,11 @@ function WeatherSummaryCard({
       </p>
 
       {/* Bottom bar: Farming window & full link */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 pt-3">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 md:mt-4 md:gap-2.5 md:pt-3">
         {farmingWindow ? (
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-200">
             <Lightbulb className="size-3.5 shrink-0 text-amber-300" />
-            <span>Field window: {farmingWindow.window}</span>
+            <span>{t("fieldWindow")}: {farmingWindow.window}</span>
           </div>
         ) : (
           <span />
@@ -505,12 +598,12 @@ function MarketIntelligenceCard({
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] sm:p-6 lg:p-7">
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-6 lg:p-7">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 pb-3 md:gap-3 md:pb-4">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            Official Market Intelligence
+            {t("todaysBestMandiRate")}
           </p>
           <div className="mt-1 flex items-center gap-2.5">
             <span className="grid size-8 place-items-center rounded-xl bg-primary/10 text-lg">
@@ -528,7 +621,7 @@ function MarketIntelligenceCard({
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
             <CheckCircle2 className="size-3" />
-            Validated APMC Data
+            {t("validatedApmcData")}
           </span>
         </div>
       </div>
@@ -537,52 +630,76 @@ function MarketIntelligenceCard({
       {!location?.district ? (
         <div className="py-8 text-center sm:py-10">
           <MapPin className="mx-auto size-8 text-muted-foreground/60" />
-          <h3 className="mt-2 text-sm font-extrabold text-foreground">Select your district</h3>
+          <h3 className="mt-2 text-sm font-extrabold text-foreground">{t("selectYourDistrict")}</h3>
           <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-            Choose your home district above to view official APMC mandi rates and market
-            comparisons.
+            {t("selectDistrictPrompt")}
           </p>
         </div>
       ) : priceQuery.isPending ? (
-        <div className="space-y-4 py-8">
-          <div className="h-4 w-36 animate-pulse rounded bg-muted" />
-          <div className="h-12 w-48 animate-pulse rounded bg-muted" />
-          <div className="h-3 w-64 animate-pulse rounded bg-muted" />
+        <div className="grid gap-6 pt-5 lg:grid-cols-12 lg:gap-8" role="status" aria-busy="true">
+          <span className="sr-only">Loading official market prices</span>
+          <div className="space-y-4 lg:col-span-5 lg:border-r lg:border-border/70 lg:pr-8">
+            <Shimmer className="h-3 w-28 rounded-md" />
+            <Shimmer className="h-12 w-44 rounded-xl" />
+            <Shimmer className="h-4 w-52 rounded-md" />
+            <Shimmer className="h-2.5 w-full rounded-full" />
+            <div className="grid grid-cols-3 gap-2">
+              <Shimmer className="h-14 rounded-xl" />
+              <Shimmer className="h-14 rounded-xl" />
+              <Shimmer className="h-14 rounded-xl" />
+            </div>
+            <Shimmer className="h-11 w-full rounded-xl" />
+          </div>
+          <div className="space-y-4 lg:col-span-7">
+            <div className="flex items-center justify-between gap-2">
+              <div className="space-y-1.5">
+                <Shimmer className="h-4 w-36 rounded-md" />
+                <Shimmer className="h-3 w-52 rounded-md" />
+              </div>
+              <Shimmer className="h-5 w-20 rounded-md" />
+            </div>
+            <Shimmer className="h-36 w-full rounded-xl sm:h-40" />
+            <div className="grid grid-cols-3 gap-2.5">
+              <Shimmer className="h-16 rounded-xl" />
+              <Shimmer className="h-16 rounded-xl" />
+              <Shimmer className="h-16 rounded-xl" />
+            </div>
+          </div>
         </div>
       ) : priceQuery.isError ? (
         <div className="py-6">
           <UnavailableState onRetry={() => void priceQuery.refetch()} />
         </div>
       ) : best ? (
-        <div className="grid gap-6 pt-5 lg:grid-cols-12 lg:gap-8">
+        <div className="grid gap-4 pt-3.5 md:gap-6 md:pt-5 lg:grid-cols-12 lg:gap-8">
           {/* Primary Price Side (Left) */}
           <div className="lg:col-span-5 lg:border-r lg:border-border/70 lg:pr-8">
             <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
-              Highest Modal Rate
+              {t("highestModalRate")}
             </p>
 
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-display text-4xl font-black tracking-tight text-foreground sm:text-5xl">
+            <div className="mt-1.5 flex items-baseline gap-2 md:mt-2">
+              <span className="font-display text-3xl font-black tracking-tight text-foreground sm:text-5xl">
                 <AnimatedNumber value={best.modalPrice} prefix="₹" formatIndian />
               </span>
-              <span className="text-xs font-bold text-muted-foreground">/ quintal</span>
+              <span className="text-xs font-bold text-muted-foreground">/ {t("perQuintal")}</span>
             </div>
 
             {/* Mandi & Location */}
-            <div className="mt-3 flex items-center gap-1.5 text-xs font-extrabold text-foreground">
-              <Navigation className="size-3.5 text-primary" />
-              <span>
+            <div className="mt-2 flex items-start gap-1.5 text-xs font-extrabold text-foreground md:mt-3">
+              <Navigation className="mt-0.5 size-3.5 shrink-0 text-primary" />
+              <span className="min-w-0 break-words leading-snug">
                 {best.market} APMC ({best.district})
               </span>
             </div>
 
             {/* Price Range Indicator */}
-            <div className="mt-6">
+            <div className="mt-4 md:mt-6">
               <PriceRange min={best.minPrice} modal={best.modalPrice} max={best.maxPrice} />
             </div>
 
             {/* Min / Modal / Max Numbers */}
-            <div className="mt-5 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-3 text-center shadow-xs">
+            <div className="mt-3.5 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-center shadow-xs md:mt-5 md:p-3">
               <div>
                 <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                   {t("minPrice")}
@@ -616,9 +733,9 @@ function MarketIntelligenceCard({
                 crop: primary.id,
                 qty: 20,
               }}
-              className="press mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:opacity-95"
+              className="press mt-3.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:opacity-95 md:mt-5 md:h-11"
             >
-              <span>Compare all markets</span>
+              <span>{t("compareAllMarkets")}</span>
               <ArrowRight className="size-3.5" />
             </Link>
           </div>
@@ -627,9 +744,9 @@ function MarketIntelligenceCard({
           <div className="min-w-0 lg:col-span-7">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <h3 className="text-sm font-extrabold text-foreground">District Market Pulse</h3>
+                <h3 className="text-sm font-extrabold text-foreground">{t("districtMarketPulse")}</h3>
                 <p className="text-[11px] font-medium text-muted-foreground">
-                  Modal rates across reporting markets in {location.district}
+                  {t("modalRatesAcross")} {location.district}
                 </p>
               </div>
 
@@ -641,11 +758,11 @@ function MarketIntelligenceCard({
             </div>
 
             {records.length > 1 ? (
-              <div className="mt-4">
+              <div className="mt-3 md:mt-4">
                 <MarketPulse records={records} />
               </div>
             ) : records.length === 1 ? (
-              <div className="mt-4 rounded-xl border border-dashed border-border/80 bg-muted/15 p-4 text-xs text-muted-foreground">
+              <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3.5 text-xs text-muted-foreground md:mt-4 md:p-4">
                 <p className="font-bold text-foreground">Single APMC market report available</p>
                 <p className="mt-1 leading-relaxed">
                   Only 1 mandi has currently filed prices for {primary.name[lang]} in{" "}
@@ -656,26 +773,26 @@ function MarketIntelligenceCard({
             ) : null}
 
             {records.length > 0 && (
-              <div className="mt-4 grid grid-cols-3 gap-2.5">
-                <div className="rounded-xl border border-border/70 bg-card p-3 shadow-xs transition-transform duration-200 hover:-translate-y-0.5">
-                  <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Reporting Mandis
+              <div className="mt-3 grid grid-cols-3 gap-2 md:mt-4 md:gap-2.5">
+                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
+                  <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                    {t("reportingMandis")}
                   </p>
                   <p className="mt-1 font-display text-sm font-black tabular-nums sm:text-base">
                     {marketCount}
                   </p>
                 </div>
-                <div className="rounded-xl border border-border/70 bg-card p-3 shadow-xs transition-transform duration-200 hover:-translate-y-0.5">
-                  <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-                    District Average
+                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
+                  <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                    {t("districtAverage")}
                   </p>
                   <p className="mt-1 font-display text-sm font-black tabular-nums sm:text-base">
                     {inr(avgModal)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-border/70 bg-card p-3 shadow-xs transition-transform duration-200 hover:-translate-y-0.5">
-                  <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Price Spread
+                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
+                  <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                    {t("priceSpread")}
                   </p>
                   <p className="mt-1 font-display text-sm font-black tabular-nums sm:text-base">
                     {inr(spread)}
@@ -831,11 +948,11 @@ function MarketPulse({ records }: { records: Array<{ market: string; modalPrice:
    FIELD SIGNAL (COMPACT INFORMATIONAL CARD)
 ========================================================= */
 
-function FieldSignal({ weather }: { weather: ActiveWeather }) {
+function FieldSignal({ weather, t }: { weather: ActiveWeather; t: (key: DictKey) => string }) {
   return (
     <Link
       to="/weather"
-      className="group block rounded-2xl border border-slate-200/80 bg-white p-4.5 text-foreground shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] sm:p-5"
+      className="group block rounded-2xl border border-slate-200/80 bg-white p-3.5 text-foreground shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-5"
     >
       <div className="flex items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-sm">
@@ -845,7 +962,7 @@ function FieldSignal({ weather }: { weather: ActiveWeather }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-primary">
-              Field Signal
+              {t("fieldSignal")}
             </p>
             <ArrowRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
           </div>
@@ -859,10 +976,10 @@ function FieldSignal({ weather }: { weather: ActiveWeather }) {
               {weather.current.temperature}°C
             </span>
             <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5">
-              {weather.current.humidity}% humidity
+              {weather.current.humidity}% {t("humidity")}
             </span>
             <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5">
-              {weather.current.wind} km/h wind
+              {weather.current.wind} km/h {t("wind")}
             </span>
           </div>
         </div>
@@ -891,11 +1008,11 @@ function MarketActivity({
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] sm:p-6">
-      <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-4">
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-6">
+      <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3 md:pb-4">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            APMC Market Activity
+            {t("apmcMarketActivity")}
           </p>
           <h2 className="mt-0.5 font-display text-base font-black tracking-tight text-foreground sm:text-lg">
             {t("todayPrices")}
@@ -933,7 +1050,7 @@ function MarketActivity({
                 state: record.state,
                 district: record.district,
               }}
-              className="group flex items-center justify-between gap-3 rounded-xl py-3.5 transition-colors hover:bg-muted/40 sm:px-3"
+              className="group flex items-center justify-between gap-3 rounded-xl py-2.5 transition-colors hover:bg-muted/40 md:py-3.5 sm:px-3"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-muted/60 text-sm font-bold text-foreground">
@@ -941,16 +1058,16 @@ function MarketActivity({
                 </span>
 
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate text-xs font-extrabold text-foreground sm:text-sm">
-                      {record.market}
-                    </p>
-                    {index === 0 && (
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                        Top Rate
-                      </span>
-                    )}
-                  </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="min-w-0 truncate text-xs font-extrabold text-foreground sm:text-sm">
+                        {record.market}
+                      </p>
+                      {index === 0 && (
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                          {t("topRate")}
+                        </span>
+                      )}
+                    </div>
                   <p className="truncate text-[10px] font-medium text-muted-foreground">
                     {record.district} · {record.variety ?? primary.name[lang]}
                   </p>

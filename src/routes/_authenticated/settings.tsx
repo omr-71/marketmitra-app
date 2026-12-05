@@ -137,13 +137,13 @@ function Section({
 }) {
   return (
     <section
-      className={`card-surface hover-lift rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] ${className}`}
+      className={`card-surface hover-lift rounded-2xl border border-slate-200/80 bg-white p-3.5 md:p-6 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] ${className}`}
     >
-      <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5 mb-4">
+      <div className="mb-3 flex items-center gap-2.5 border-b border-slate-100 pb-2.5 md:mb-4 md:pb-3.5">
         <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
           <Icon className="size-4" />
         </span>
-        <h2 className="text-base font-bold tracking-tight text-foreground">
+        <h2 className="text-[15px] font-bold tracking-tight text-foreground md:text-base">
           {title}
         </h2>
       </div>
@@ -199,7 +199,7 @@ function NumberSetting({
   onChange: (value: number) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-4 rounded-2xl border border-border/70 bg-card px-4 py-3">
+    <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card px-3 py-2.5 md:gap-4 md:rounded-2xl md:px-4 md:py-3">
       <span className="text-sm font-semibold">
         {label}
       </span>
@@ -414,12 +414,19 @@ function SettingsPage() {
   const sendPriceAlert = useServerFn(sendUserPriceAlertTest);
   const [testPushLoading, setTestPushLoading] = useState(false);
   const [testCropSelected, setTestCropSelected] = useState<"onion" | "soybean">("onion");
+  const [showDebugTools, setShowDebugTools] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    setShowDebugTools(params.get("debug") === "1");
+  }, []);
 
   const handleTestPriceAlert = async (cropChoice = testCropSelected) => {
     if (permission !== "granted") {
       await requestNotificationPermission();
       if (typeof Notification !== "undefined" && Notification.permission !== "granted") {
-        toast.info("Please allow browser notification permission first.");
+        toast.info("Please allow alerts first.");
         return;
       }
     }
@@ -456,10 +463,10 @@ function SettingsPage() {
         },
       });
 
-      // 2. Trigger native/local Web Push notification so user sees it right now on screen
+      // 2. Trigger native/local notification so it appears right now on screen
       await displayLocalPriceAlert({
-        title: `🚨 Price Alert: ${testData.crop} ${testData.direction} ${Math.abs(testData.percent)}%`,
-        body: `${testData.crop} modal price at ${testData.mandi} moved to ₹${testData.current}/q (was ₹${testData.previous}/q). Tap to compare buyer mandis.`,
+        title: `Price Alert: ${testData.crop} ${testData.direction} ${Math.abs(testData.percent)}%`,
+        body: `${testData.crop} modal price at ${testData.mandi} moved to ₹${testData.current}/q (was ₹${testData.previous}/q). Tap to compare nearby mandis.`,
         url: `/markets?crop=${testData.crop.toLowerCase()}&market=${encodeURIComponent(testData.mandi)}`,
         crop: testData.crop,
         mandi: testData.mandi,
@@ -470,20 +477,18 @@ function SettingsPage() {
         "diagnosticCode" in serverResult &&
         serverResult.diagnosticCode === "FIREBASE_CONFIG_MISSING"
       ) {
-        toast.success(
-          `FCM Web Push displayed! (Simulated locally via Service Worker as Firebase Admin credentials are unconfigured).`,
-        );
+        toast.success(`Sample price alert shown for ${testData.crop} at ${testData.mandi}.`);
       } else {
-        toast.success(`Price Spike Alert sent for ${testData.crop} at ${testData.mandi}!`);
+        toast.success(`Price alert sent for ${testData.crop} at ${testData.mandi}!`);
       }
     } catch {
       // Fallback
       await displayLocalPriceAlert({
-        title: `🚨 Price Alert: ${testData.crop} ${testData.direction} ${Math.abs(testData.percent)}%`,
-        body: `${testData.crop} modal price at ${testData.mandi} moved to ₹${testData.current}/q. Check real-time mandis!`,
+        title: `Price Alert: ${testData.crop} ${testData.direction} ${Math.abs(testData.percent)}%`,
+        body: `${testData.crop} modal price at ${testData.mandi} moved to ₹${testData.current}/q. Check live mandi prices.`,
         url: `/markets`,
       });
-      toast.success(`Price alert triggered for ${testData.crop}!`);
+      toast.success(`Price alert shown for ${testData.crop}.`);
     } finally {
       setTestPushLoading(false);
     }
@@ -573,17 +578,17 @@ function SettingsPage() {
       }
       setTimeout(() => void syncNativeFcmToken(), 800);
       setPermission(getNativeNotificationPermissionStatus());
-      toast.info("Android notification settings opened.");
+      toast.info("Opened phone alert settings.");
       return;
     }
     if (!isWebPushSupported()) {
       setPermission("unsupported");
-      toast.info("Your browser does not support Web Push notifications.");
+      toast.info("Alerts are not available in this browser.");
       return;
     }
 
     if (Notification.permission === "denied") {
-      toast.info("Notifications are blocked in your browser site permissions. Please allow them in your browser settings.");
+      toast.info("Alerts are blocked in your browser. Turn them on in browser settings.");
       return;
     }
 
@@ -601,12 +606,12 @@ function SettingsPage() {
         code: "",
         message: "",
       });
-      toast.success("Web Push price alerts enabled on this browser!");
+      toast.success("Price alerts turned on!");
     } else if (res.status === "denied") {
-      toast.info("Notification permission was dismissed or denied.");
+      toast.info("Alerts were not turned on.");
     } else if (current === "granted") {
       setFcmRegistered(true);
-      toast.success("Notifications enabled on this device.");
+      toast.success("Alerts turned on for this device.");
     }
   };
 
@@ -628,7 +633,7 @@ function SettingsPage() {
       "unsupported"
     ) {
       toast.info(
-        "This browser does not support browser notifications.",
+        "Alerts are not available in this browser.",
       );
 
       return;
@@ -646,7 +651,7 @@ function SettingsPage() {
       "denied"
     ) {
       toast.info(
-        "Notifications are blocked in your browser settings.",
+        "Alerts are blocked in your browser settings.",
       );
 
       return;
@@ -659,11 +664,11 @@ function SettingsPage() {
 
     if (result === "granted") {
       toast.success(
-        "Notifications enabled on this device.",
+        "Alerts turned on for this device.",
       );
     } else {
       toast.info(
-        "Notifications were not enabled.",
+        "Alerts were not turned on.",
       );
     }
   };
@@ -764,27 +769,31 @@ function SettingsPage() {
     };
 
   const disabledInternalCategories = [
-    !settings.notifications.market ? "Market updates" : null,
-    !settings.notifications.weather ? "Weather alerts" : null,
-    !settings.notifications.updates ? "Updates" : null,
+    !settings.notifications.market ? t("marketUpdates") : null,
+    !settings.notifications.weather ? t("weatherAlerts") : null,
+    !settings.notifications.updates ? t("appUpdates") : null,
   ].filter((item): item is string => Boolean(item));
 
   const notificationStatus =
     permission === "granted"
       ? !fcmRegistered
-        ? "Permission enabled, device registration pending"
+        ? t("alertStatusFinishing")
         : disabledInternalCategories.length === 3
-          ? "Notifications disabled in MarketMitra"
+          ? t("alertStatusOff")
           : disabledInternalCategories.length > 0
-            ? `Enabled; disabled: ${disabledInternalCategories.join(", ")}`
-            : "Notifications enabled"
+            ? `${t("alertStatusOn")} (${disabledInternalCategories.join(", ")})`
+            : t("alertStatusOn")
       : permission === "global-disabled"
-        ? "Notifications disabled globally in device settings"
+        ? t("alertsBlockedPhone")
         : permission === "denied"
-          ? (isNativeAndroidApp() ? "Enable notifications in Android Settings" : "Enable notifications in browser settings")
+          ? isNativeAndroidApp()
+            ? t("turnOnPhoneSettings")
+            : t("turnOnBrowserSettings")
           : permission === "unsupported"
-            ? "Not supported in this browser"
-            : (isNativeAndroidApp() ? "Checking Android notification permission…" : "Permission needed to receive price alerts");
+            ? t("alertsUnsupportedBrowser")
+            : isNativeAndroidApp()
+              ? t("checkingAlertSettings")
+              : t("alertStatusOff");
 
   const notificationStatusClass =
     permission === "granted" && disabledInternalCategories.length < 3
@@ -801,38 +810,34 @@ function SettingsPage() {
         settings={false}
       />
 
-      <div className="mx-auto w-full max-w-3xl space-y-7 px-5 pb-12 pt-5">
+      <div className="mx-auto w-full max-w-3xl space-y-3.5 px-1 pb-6 pt-2.5 md:space-y-7 md:px-5 md:pb-12 md:pt-5">
 
         {/* HEADER */}
 
-        <div className="relative overflow-hidden rounded-[2rem] bg-[#101820] p-6 text-white shadow-[var(--shadow-float)]">
+        <div className="relative overflow-hidden rounded-2xl bg-[#101820] p-4 text-white shadow-[var(--shadow-float)] md:rounded-[2rem] md:p-6">
           <div className="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full bg-primary/20 blur-[80px]" />
 
           <div className="relative">
             <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary-glow">
-              MarketMitra control center
+              {t("yourAppSettings")}
             </p>
 
-            <h1 className="mt-2 font-display text-3xl font-extrabold text-white">
-              Settings
+            <h1 className="mt-1 font-display text-xl font-extrabold text-white md:mt-2 md:text-3xl">
+              {t("settings")}
             </h1>
 
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-white/65">
-              Control how MarketMitra tracks your crops,
-              alerts you, speaks to you and adapts to
-              your farming needs.
+            <p className="mt-1 max-w-xl text-xs leading-relaxed text-white/65 md:mt-2 md:text-sm">
+              {t("settingsHeroDesc")}
             </p>
 
-            <div className="mt-5 flex flex-wrap gap-2">
-              <span className="rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white">
-                {saved.length} saved crop
-                {saved.length === 1
-                  ? ""
-                  : "s"}
+            <div className="mt-3 flex flex-wrap gap-2 md:mt-5">
+              <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white md:px-3 md:py-1.5">
+                {saved.length}{" "}
+                {saved.length === 1 ? t("savedCropSingular") : t("savedCropPlural")}
               </span>
 
               <span
-                className={`rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-bold ${
+                className={`rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold md:px-3 md:py-1.5 ${
                   permission ===
                   "granted"
                     ? "text-primary-glow"
@@ -846,11 +851,11 @@ function SettingsPage() {
         </div>
 
         {/* ACCESSIBILITY */}
-        <Section icon={Accessibility} title="Accessibility">
-          <div className="space-y-4">
+        <Section icon={Accessibility} title={t("accessibility")}>
+          <div className="space-y-3 md:space-y-4">
             <Toggle
-              label="Compact Mode"
-              hint="Tighter spacing so more information fits on screen."
+              label={t("compactMode")}
+              hint={t("compactModeHint")}
               checked={settings.appearance.density === "compact"}
               onChange={(v) =>
                 setAppearance({
@@ -860,8 +865,8 @@ function SettingsPage() {
             />
 
             <Toggle
-              label="Larger Text"
-              hint="Increase text size across the app."
+              label={t("largerText")}
+              hint={t("largerTextHint")}
               checked={settings.appearance.textSize === "lg"}
               onChange={(v) =>
                 setAppearance({
@@ -871,8 +876,8 @@ function SettingsPage() {
             />
 
             <Toggle
-              label="Reduce Motion"
-              hint="Minimise animations and transitions."
+              label={t("reduceMotion")}
+              hint={t("reduceMotionHint")}
               checked={settings.appearance.reduceMotion}
               onChange={(v) =>
                 setAppearance({
@@ -882,8 +887,8 @@ function SettingsPage() {
             />
 
             <Toggle
-              label="High Contrast"
-              hint="Use stronger borders and text contrast."
+              label={t("highContrast")}
+              hint={t("highContrastHint")}
               checked={settings.appearance.highContrast}
               onChange={(v) =>
                 setAppearance({
@@ -896,12 +901,12 @@ function SettingsPage() {
 
         {/* LANGUAGE */}
         <Section icon={Globe} title={t("language")}>
-          <div className="space-y-1.5">
+          <div className="space-y-1 md:space-y-1.5">
             {(Object.keys(langNames) as Lang[]).map((l) => (
               <button
                 key={l}
                 onClick={() => void changeLanguage(l)}
-                className={`press flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-sm font-bold transition-all duration-200 ${
+                className={`press flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-bold transition-all duration-200 md:min-h-0 md:px-3.5 md:py-3 ${
                   lang === l
                     ? "border border-primary/25 bg-primary/10 text-primary shadow-xs"
                     : "border border-transparent hover:border-slate-200/80 hover:bg-slate-50 text-foreground"
@@ -918,14 +923,14 @@ function SettingsPage() {
         </Section>
 
         {/* MITRA VOICE */}
-        <Section icon={Volume2} title="Mitra voice">
-          <div className="space-y-5">
+        <Section icon={Volume2} title={t("mitraVoice")}>
+          <div className="space-y-3.5 md:space-y-5">
             <div className="space-y-2">
               <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Voice personality
+                {t("voicePersonality")}
               </Label>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2 md:gap-2.5">
                 {MITRA_VOICES.map((v) => (
                   <button
                     key={v.id}
@@ -935,17 +940,17 @@ function SettingsPage() {
                         voiceId: v.id,
                       })
                     }
-                    className={`press rounded-xl border p-3 text-left transition-all ${
+                    className={`press flex min-h-[58px] flex-col justify-center rounded-xl border px-3 py-2 text-left transition-all md:min-h-0 md:p-3 ${
                       settings.voice.voiceId === v.id
                         ? "border-primary/40 bg-primary/10 text-primary shadow-xs"
                         : "border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 text-foreground"
                     }`}
                   >
-                    <span className="block text-[13px] font-bold">
+                    <span className="block text-[13px] font-bold leading-snug">
                       {v.name}
                     </span>
 
-                    <span className="mt-0.5 block text-[11px] font-semibold text-muted-foreground">
+                    <span className="mt-0.5 block text-[11px] font-semibold leading-snug text-muted-foreground">
                       {v.style[lang]}
                     </span>
                   </button>
@@ -956,7 +961,7 @@ function SettingsPage() {
                 type="button"
                 onClick={() => preview.speak(previewLine[lang])}
                 disabled={preview.loading || preview.speaking}
-                className="press mt-3 w-full rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs font-bold text-foreground transition-all hover:bg-slate-100 disabled:opacity-60 shadow-xs"
+                className="press mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2 text-xs font-bold text-foreground transition-all hover:bg-slate-100 disabled:opacity-60 shadow-xs md:mt-3 md:py-2.5"
               >
                 {preview.loading
                   ? previewCopy.loading[lang]
@@ -973,7 +978,7 @@ function SettingsPage() {
             </div>
 
             <label className="flex items-center justify-between gap-3 text-sm font-semibold">
-              <span>Speaking speed</span>
+              <span>{t("speakingSpeed")}</span>
 
               <input
                 type="range"
@@ -991,7 +996,7 @@ function SettingsPage() {
             </label>
 
             <label className="flex items-center justify-between gap-3 text-sm font-semibold">
-              <span>Volume</span>
+              <span>{t("volumeLabel")}</span>
 
               <input
                 type="range"
@@ -1009,8 +1014,8 @@ function SettingsPage() {
             </label>
 
             <Toggle
-              label="Expressive delivery"
-              hint="Mitra matches the tone of the answer."
+              label={t("expressiveDelivery")}
+              hint={t("expressiveDeliveryHint")}
               checked={settings.voice.emotional}
               onChange={(v) =>
                 setVoice({
@@ -1020,8 +1025,8 @@ function SettingsPage() {
             />
 
             <Toggle
-              label="Speak answers aloud"
-              hint="Mitra reads every reply automatically."
+              label={t("speakAnswersAloud")}
+              hint={t("speakAnswersAloudHint")}
               checked={settings.voice.autoPlay}
               onChange={(v) =>
                 setVoice({
@@ -1033,48 +1038,65 @@ function SettingsPage() {
         </Section>
 
         {/* NOTIFICATIONS */}
-        <Section icon={Bell} title="Notifications">
-          <div className="space-y-5">
-            {/* INSTANT FCM & WEB PUSH PRICE SPIKE ALERTS CARD */}
-            <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/[0.08] via-emerald-500/[0.03] to-transparent p-5 backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.25)]">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                  <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-emerald-500/15 border border-emerald-500/30 shadow-inner">
-                    <TrendingUp className="size-5 text-emerald-600 dark:text-emerald-400" />
+        <Section icon={Bell} title={t("alertsAndNotifications")}>
+          <div className="space-y-3.5 md:space-y-5">
+            {/* PRICE ALERTS CARD */}
+            <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/[0.08] via-emerald-500/[0.03] to-transparent p-3.5 backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.25)] md:p-5">
+              <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center md:gap-4">
+                <div className="flex items-start gap-3 md:gap-3.5">
+                  <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-500/15 border border-emerald-500/30 shadow-inner md:size-11 md:rounded-2xl">
+                    <TrendingUp className="size-4.5 text-emerald-600 dark:text-emerald-400 md:size-5" />
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm font-black tracking-tight text-foreground">
-                        FCM Web Push Price Alerts
-                      </h3>
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                          permission === "granted"
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
-                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
-                        }`}
-                      >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
+                        <h3 className="text-sm font-black tracking-tight text-foreground">
+                          {t("priceAlertsTitle")}
+                        </h3>
                         <span
-                          className={`size-1.5 rounded-full ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider md:px-2.5 ${
                             permission === "granted"
-                              ? "bg-emerald-500 animate-pulse"
-                              : "bg-amber-500"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                              : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
                           }`}
-                        />
-                        {permission === "granted"
-                          ? fcmRegistered
-                            ? "Active (FCM Web Push)"
-                            : "Permission Granted"
-                          : "Permission Needed"}
-                      </span>
+                        >
+                          <span
+                            className={`size-1.5 rounded-full ${
+                              permission === "granted"
+                                ? "bg-emerald-500 animate-pulse"
+                                : "bg-amber-500"
+                            }`}
+                          />
+                          {permission === "granted" ? t("alertStatusOn") : t("alertStatusOff")}
+                        </span>
+                      </div>
+
+                      {/* Inline mobile action button aligned with header row */}
+                      <div className="sm:hidden">
+                        {permission !== "granted" ? (
+                          <button
+                            type="button"
+                            onClick={() => void requestNotificationPermission()}
+                            className="press inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs"
+                          >
+                            <BellRing className="size-3" />
+                            {t("turnOnShort")}
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-400">
+                            <Check className="size-3" />
+                            {t("alertsOnBadge")}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground leading-relaxed max-w-md">
-                      Receive instant browser push alerts when tracked crops hit price spikes or drops in local APMC mandis (e.g. Lasalgaon, Pimpalgaon).
+                    <p className="mt-1 text-xs leading-snug text-muted-foreground md:leading-relaxed max-w-md">
+                      {t("priceAlertsDesc")}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 self-end sm:self-center">
+                <div className="hidden items-center gap-2.5 sm:flex sm:self-center">
                   {permission !== "granted" ? (
                     <button
                       type="button"
@@ -1082,21 +1104,21 @@ function SettingsPage() {
                       className="press inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-md shadow-emerald-600/20 transition-all"
                     >
                       <BellRing className="size-3.5" />
-                      Enable Web Push
+                      {t("turnOnAlerts")}
                     </button>
                   ) : (
                     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                       <Check className="size-3.5" />
-                      Push Active
+                      {t("alertsOnBadge")}
                     </div>
                   )}
                 </div>
               </div>
 
               {/* TRACKED MANDIS & CROPS PILLS */}
-              <div className="mt-4 pt-3.5 border-t border-emerald-500/15 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-500/15 pt-2.5 text-xs md:mt-4 md:gap-3 md:pt-3.5">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-bold text-muted-foreground">Monitored Crops:</span>
+                  <span className="text-[11px] font-bold text-muted-foreground">{t("trackedCrops")}</span>
                   {[
                     { label: "Onion (कांदा)", mandi: "Lasalgaon" },
                     { label: "Soybean (सोयाबीन)", mandi: "Pimpalgaon" },
@@ -1113,59 +1135,61 @@ function SettingsPage() {
                   ))}
                 </div>
 
-                {/* TEST DISPATCH BUTTON */}
-                <div className="flex items-center gap-2">
-                  <div className="flex rounded-lg border border-slate-200 dark:border-white/10 p-0.5 bg-background/60 text-[11px]">
+                {/* INTERNAL DEBUG TEST CONTROLS (hidden unless ?debug=1) */}
+                {showDebugTools && (
+                  <div className="flex items-center gap-2">
+                    <div className="flex rounded-lg border border-slate-200 dark:border-white/10 p-0.5 bg-background/60 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setTestCropSelected("onion")}
+                        className={`px-2 py-1 rounded-md font-bold transition-all ${
+                          testCropSelected === "onion"
+                            ? "bg-emerald-500 text-white shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        🧅 Onion (+18.5%)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTestCropSelected("soybean")}
+                        className={`px-2 py-1 rounded-md font-bold transition-all ${
+                          testCropSelected === "soybean"
+                            ? "bg-rose-500 text-white shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        🌱 Soybean (-12.4%)
+                      </button>
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => setTestCropSelected("onion")}
-                      className={`px-2 py-1 rounded-md font-bold transition-all ${
-                        testCropSelected === "onion"
-                          ? "bg-emerald-500 text-white shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
+                      disabled={testPushLoading}
+                      onClick={() => void handleTestPriceAlert()}
+                      className="press inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition-all disabled:opacity-50"
                     >
-                      🧅 Onion (+18.5%)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTestCropSelected("soybean")}
-                      className={`px-2 py-1 rounded-md font-bold transition-all ${
-                        testCropSelected === "soybean"
-                          ? "bg-rose-500 text-white shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      🌱 Soybean (-12.4%)
+                      {testPushLoading ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <BellRing className="size-3.5" />
+                      )}
+                      {testPushLoading ? "Sending…" : "Send Test Alert"}
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={testPushLoading}
-                    onClick={() => void handleTestPriceAlert()}
-                    className="press inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition-all disabled:opacity-50"
-                  >
-                    {testPushLoading ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <BellRing className="size-3.5" />
-                    )}
-                    {testPushLoading ? "Sending…" : "Send Test Alert"}
-                  </button>
-                </div>
+                )}
               </div>
             </div>
 
-            {/* DEVICE STATUS */}
-            <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4">
+            {/* ALERT STATUS */}
+            <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 md:p-4">
               <div className="flex items-start gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10">
                   <Bell className="size-5 text-primary" />
                 </span>
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-extrabold">Device notifications</p>
+                  <p className="text-sm font-extrabold">{t("phoneBrowserAlerts")}</p>
 
                   <p
                     className={`mt-1 text-[11px] font-semibold ${notificationStatusClass}`}
@@ -1174,32 +1198,34 @@ function SettingsPage() {
                   </p>
 
                   <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    Allow MarketMitra to notify you about enabled farming alerts.
+                    {t("allowAlertsHint")}
                   </p>
 
-                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-                    <span>Firebase token</span>
-                    <span>{registrationDiagnostics.token}</span>
-                    <span>Native bridge</span>
-                    <span>{registrationDiagnostics.bridge}</span>
-                    <span>Authenticated session</span>
-                    <span>{registrationDiagnostics.auth}</span>
-                    <span>Supabase registration</span>
-                    <span>{registrationDiagnostics.registration}</span>
-                    {registrationDiagnostics.registration === "Failed" && (
-                      <>
-                        <span>Safe error</span>
-                        <span className="break-all">
-                          {[
-                            registrationDiagnostics.code,
-                            registrationDiagnostics.message,
-                          ]
-                            .filter(Boolean)
-                            .join(": ") || "Registration failed"}
-                        </span>
-                      </>
-                    )}
-                  </div>
+                  {showDebugTools && (
+                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+                      <span>Firebase token</span>
+                      <span>{registrationDiagnostics.token}</span>
+                      <span>Native bridge</span>
+                      <span>{registrationDiagnostics.bridge}</span>
+                      <span>Authenticated session</span>
+                      <span>{registrationDiagnostics.auth}</span>
+                      <span>Supabase registration</span>
+                      <span>{registrationDiagnostics.registration}</span>
+                      {registrationDiagnostics.registration === "Failed" && (
+                        <>
+                          <span>Safe error</span>
+                          <span className="break-all">
+                            {[
+                              registrationDiagnostics.code,
+                              registrationDiagnostics.message,
+                            ]
+                              .filter(Boolean)
+                              .join(": ") || "Registration failed"}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {permission !== "granted" && (
@@ -1207,38 +1233,38 @@ function SettingsPage() {
                     onClick={() => void requestNotificationPermission()}
                     className="press shrink-0 rounded-xl bg-primary px-3 py-2 text-[11px] font-bold text-primary-foreground shadow-xs"
                   >
-                    Enable
+                    {t("turnOnShort")}
                   </button>
                 )}
               </div>
             </div>
 
             {/* BASIC ALERTS */}
-            <div className="space-y-4">
+            <div className="space-y-3 md:space-y-4">
               <Toggle
-                label="Market Updates"
-                hint="New official mandi prices for your saved crops."
+                label={t("marketUpdates")}
+                hint={t("marketUpdatesHint")}
                 checked={settings.notifications.market}
                 onChange={(v) => void enableAlerts("market", v)}
               />
 
               <Toggle
-                label="Price Rise Alerts"
-                hint={`Notify when a saved crop rises by ${alerts.priceRiseThreshold}% or more.`}
+                label={t("priceRiseAlerts")}
+                hint={`+${alerts.priceRiseThreshold}%`}
                 checked={alerts.priceRise}
                 onChange={(v) => updateAlert("priceRise", v)}
               />
 
               <Toggle
-                label="Price Drop Alerts"
-                hint={`Notify when a saved crop falls by ${alerts.priceFallThreshold}% or more.`}
+                label={t("priceDropAlerts")}
+                hint={`-${alerts.priceFallThreshold}%`}
                 checked={alerts.priceFall}
                 onChange={(v) => updateAlert("priceFall", v)}
               />
 
               <Toggle
-                label="Daily Market Update"
-                hint="A daily summary for your saved crops."
+                label={t("dailyMarketUpdate")}
+                hint={t("dailyMarketUpdateHint")}
                 checked={alerts.dailyMarket}
                 onChange={(v) => updateAlert("dailyMarket", v)}
               />
@@ -1247,34 +1273,34 @@ function SettingsPage() {
             {/* WEATHER */}
             <div className="border-t border-slate-100 pt-4">
               <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
-                Weather
+                {t("weather")}
               </p>
 
               <div className="space-y-4">
                 <Toggle
-                  label="Weather Alerts"
-                  hint="Important weather warnings for your farm location."
+                  label={t("weatherAlerts")}
+                  hint={t("weatherAlertsHint")}
                   checked={settings.notifications.weather}
                   onChange={(v) => void enableAlerts("weather", v)}
                 />
 
                 <Toggle
-                  label="Heavy Rain"
-                  hint={`Alert when rainfall reaches ${alerts.rainThreshold} mm or more.`}
+                  label={t("heavyRain")}
+                  hint={`≥ ${alerts.rainThreshold} mm`}
                   checked={alerts.heavyRain}
                   onChange={(v) => updateAlert("heavyRain", v)}
                 />
 
                 <Toggle
-                  label="Extreme Temperature"
-                  hint={`Alert below ${alerts.temperatureLow}°C or above ${alerts.temperatureHigh}°C.`}
+                  label={t("extremeTemperature")}
+                  hint={`< ${alerts.temperatureLow}°C / > ${alerts.temperatureHigh}°C`}
                   checked={alerts.extremeTemperature}
                   onChange={(v) => updateAlert("extremeTemperature", v)}
                 />
 
                 <Toggle
-                  label="Strong Wind"
-                  hint="Notify about significant wind conditions."
+                  label={t("strongWind")}
+                  hint={t("strongWindHint")}
                   checked={alerts.strongWind}
                   onChange={(v) => updateAlert("strongWind", v)}
                 />
@@ -1284,12 +1310,12 @@ function SettingsPage() {
             {/* MITRA LINK */}
             <div className="border-t border-slate-100 pt-4">
               <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
-                Mitra Link
+                {t("mitraLink")}
               </p>
 
               <Toggle
-                label="Mitra Link Activity"
-                hint="Requests, accepted matches and important listing activity."
+                label={t("mitraLinkActivity")}
+                hint={t("mitraLinkActivityHint")}
                 checked={alerts.mitraLink}
                 onChange={(v) => updateAlert("mitraLink", v)}
               />
@@ -1298,8 +1324,8 @@ function SettingsPage() {
             {/* SYSTEM */}
             <div className="border-t border-slate-100 pt-4">
               <Toggle
-                label="System Notifications"
-                hint="Important MarketMitra announcements and service updates."
+                label={t("appUpdates")}
+                hint={t("appUpdatesHint")}
                 checked={settings.notifications.updates}
                 onChange={(v) => void enableAlerts("updates", v)}
               />
@@ -1313,7 +1339,7 @@ function SettingsPage() {
             >
               <span className="flex items-center gap-2">
                 <Zap className="size-4 text-primary" />
-                Advanced alert controls
+                {t("advancedAlertControls")}
               </span>
 
               <ChevronRight
@@ -1327,16 +1353,11 @@ function SettingsPage() {
               <div className="space-y-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4">
                 {/* MARKET */}
                 <div>
-                  <p className="text-sm font-extrabold">Market thresholds</p>
-
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    Choose how large a price movement should be before a market
-                    alert is generated.
-                  </p>
+                  <p className="text-sm font-extrabold">{t("marketThresholds")}</p>
 
                   <div className="mt-4 space-y-2">
                     <NumberSetting
-                      label="Price rise"
+                      label={t("priceRiseLabel")}
                       value={alerts.priceRiseThreshold}
                       min={1}
                       max={100}
@@ -1347,7 +1368,7 @@ function SettingsPage() {
                     />
 
                     <NumberSetting
-                      label="Price fall"
+                      label={t("priceFallLabel")}
                       value={alerts.priceFallThreshold}
                       min={1}
                       max={100}
@@ -1361,11 +1382,11 @@ function SettingsPage() {
 
                 {/* WEATHER */}
                 <div className="border-t border-slate-200/80 pt-4">
-                  <p className="text-sm font-extrabold">Weather thresholds</p>
+                  <p className="text-sm font-extrabold">{t("weatherThresholds")}</p>
 
                   <div className="mt-3 space-y-2">
                     <NumberSetting
-                      label="Rainfall"
+                      label={t("rainfallLabel")}
                       value={alerts.rainThreshold}
                       min={1}
                       max={300}
@@ -1374,7 +1395,7 @@ function SettingsPage() {
                     />
 
                     <NumberSetting
-                      label="High temperature"
+                      label={t("highTempLabel")}
                       value={alerts.temperatureHigh}
                       min={20}
                       max={60}
@@ -1385,7 +1406,7 @@ function SettingsPage() {
                     />
 
                     <NumberSetting
-                      label="Low temperature"
+                      label={t("lowTempLabel")}
                       value={alerts.temperatureLow}
                       min={-10}
                       max={30}
@@ -1402,16 +1423,16 @@ function SettingsPage() {
                   <div className="flex items-center gap-2">
                     <Clock3 className="size-4 text-primary" />
 
-                    <p className="text-sm font-extrabold">Quiet hours</p>
+                    <p className="text-sm font-extrabold">{t("quietHours")}</p>
                   </div>
 
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    Non-critical alerts can be held during this period.
+                    {t("quietHoursHint")}
                   </p>
 
                   <div className="mt-4">
                     <Toggle
-                      label="Enable quiet hours"
+                      label={t("enableQuietHours")}
                       checked={alerts.quietHours}
                       onChange={(v) => updateAlert("quietHours", v)}
                     />
@@ -1421,7 +1442,7 @@ function SettingsPage() {
                     <div className="mt-4 grid grid-cols-2 gap-3">
                       <label>
                         <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                          From
+                          {t("fromLabel")}
                         </span>
 
                         <input
@@ -1436,7 +1457,7 @@ function SettingsPage() {
 
                       <label>
                         <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                          To
+                          {t("toLabel")}
                         </span>
 
                         <input
@@ -1458,20 +1479,18 @@ function SettingsPage() {
                     <Leaf className="size-4 text-primary" />
 
                     <p className="text-sm font-extrabold">
-                      Daily Farming Brief
+                      {t("dailyFarmingBrief")}
                     </p>
                   </div>
 
                   <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    Your saved-crop market summary runs once daily around 7:00
-                    AM IST. Vercel Hobby timing is approximate, so delivery is
-                    eligible from 6:00 to 8:00 AM IST. If your quiet hours cover
-                    the actual run time, that day&apos;s summary is skipped.
+                    Your saved-crop market summary arrives once each morning between 6:00 and 8:00
+                    AM IST. If your quiet hours overlap, that day&apos;s summary is skipped.
                   </p>
 
                   <div className="mt-4">
                     <Toggle
-                      label="Morning brief"
+                      label={t("morningBrief")}
                       checked={alerts.dailyBrief}
                       onChange={(v) => updateAlert("dailyBrief", v)}
                     />
@@ -1480,7 +1499,7 @@ function SettingsPage() {
               </div>
             )}
 
-            {/* PREVIEW */}
+            {/* ALERT STATUS SUMMARY & DEBUG PREVIEW */}
             <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
               <div className="min-w-0">
                 <p className={`text-xs font-bold ${notificationStatusClass}`}>
@@ -1488,36 +1507,37 @@ function SettingsPage() {
                 </p>
 
                 <p className="mt-1 text-[10px] text-muted-foreground">
-                  Browser permission controls device notifications.
+                  {t("manageAlertAccessNote")}
                 </p>
               </div>
 
-              <button
-                onClick={() => void previewNotification()}
-                className="press shrink-0 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold hover:bg-slate-50 transition-all shadow-xs"
-              >
-                Preview
-              </button>
+              {showDebugTools && (
+                <button
+                  onClick={() => void previewNotification()}
+                  className="press shrink-0 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold hover:bg-slate-50 transition-all shadow-xs"
+                >
+                  Preview
+                </button>
+              )}
             </div>
           </div>
         </Section>
 
         {/* FARMING PREFERENCES */}
-        <Section icon={Sprout} title="Farming preferences">
+        <Section icon={Sprout} title={t("farmingPreferences")}>
           <div className="space-y-4">
             <div>
               <Label className="text-sm font-bold">{t("savedCrops")}</Label>
 
               <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                Your saved crops control which crops MarketMitra prioritises for
-                market information and future alerts.
+                {t("savedCropsHint")}
               </p>
             </div>
 
             {savedCropNames.length > 0 && (
               <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3">
                 <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">
-                  Currently tracking
+                  {t("currentlyTracking")}
                 </p>
 
                 <p className="mt-1 text-sm font-bold">
@@ -1534,7 +1554,7 @@ function SettingsPage() {
                   <button
                     key={c.id}
                     onClick={() => toggleCrop(c.id)}
-                    className={`press inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition-all duration-200 ${
+                    className={`press inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-all duration-200 md:gap-2 md:rounded-2xl md:px-3.5 md:py-2.5 ${
                       active
                         ? "border-primary/40 bg-primary/10 text-primary shadow-xs"
                         : "border-slate-200/80 bg-white hover:bg-slate-50 text-foreground"
@@ -1560,15 +1580,15 @@ function SettingsPage() {
         </Section>
 
         {/* PRIVACY & ACCOUNT */}
-        <Section icon={Shield} title="Privacy & account">
+        <Section icon={Shield} title={t("privacyAndAccount")}>
           <div className="space-y-2">
             <button
               onClick={handleReset}
-              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-4 py-3 text-sm font-bold transition-all shadow-xs"
+              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-3.5 py-2.5 text-sm font-bold transition-all shadow-xs md:px-4 md:py-3"
             >
               <span className="flex items-center gap-2.5">
                 <RotateCcw className="size-4 text-primary" />
-                Reset app settings
+                {t("resetAppSettings")}
               </span>
 
               <ChevronRight className="size-4 text-muted-foreground" />
@@ -1582,11 +1602,11 @@ function SettingsPage() {
 
                 void handleSignOut();
               }}
-              className="press flex w-full items-center justify-between rounded-xl border border-red-200 bg-red-50/60 hover:bg-red-100/60 px-4 py-3 text-sm font-bold text-destructive transition-all shadow-xs"
+              className="press flex w-full items-center justify-between rounded-xl border border-red-200 bg-red-50/60 hover:bg-red-100/60 px-3.5 py-2.5 text-sm font-bold text-destructive transition-all shadow-xs md:px-4 md:py-3"
             >
               <span className="flex items-center gap-2.5">
                 <LogOut className="size-4" />
-                Sign Out
+                {t("signOut")}
               </span>
 
               <ChevronRight className="size-4" />
@@ -1595,22 +1615,22 @@ function SettingsPage() {
         </Section>
 
         {/* ABOUT */}
-        <Section icon={Info} title="About">
+        <Section icon={Info} title={t("aboutSection")}>
           <div className="space-y-2">
             <Link
               to="/about"
-              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-4 py-3 text-sm font-bold transition-all shadow-xs"
+              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-3.5 py-2.5 text-sm font-bold transition-all shadow-xs md:px-4 md:py-3"
             >
-              <span>About MarketMitra</span>
+              <span>{t("aboutMarketMitra")}</span>
 
               <ChevronRight className="size-4 text-muted-foreground" />
             </Link>
 
             <Link
               to="/terms"
-              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-4 py-3 text-sm font-bold transition-all shadow-xs"
+              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-3.5 py-2.5 text-sm font-bold transition-all shadow-xs md:px-4 md:py-3"
             >
-              <span>Terms & Conditions</span>
+              <span>{t("termsAndConditions")}</span>
 
               <ChevronRight className="size-4 text-muted-foreground" />
             </Link>

@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
+import { RouteShellSkeleton } from "./components/skeletons";
 import { routeTree } from "./routeTree.gen";
 
 export const getRouter = () => {
@@ -19,12 +20,14 @@ export const getRouter = () => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
+    defaultPendingComponent: RouteShellSkeleton,
+    defaultPendingMs: 120,
+    defaultPendingMinMs: 0,
     // Prefetch route code + data immediately upon intent with zero lag.
     defaultPreload: "intent",
     defaultPreloadDelay: 0,
     defaultPreloadStaleTime: 60_000,
   });
-
 
   return router;
 };

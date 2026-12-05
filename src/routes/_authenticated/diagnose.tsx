@@ -3,6 +3,11 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Screen, TopBar } from "@/components/app-shell";
+import {
+  DiagnosisHistorySkeleton,
+  Shimmer,
+  TreatmentGuidanceSkeleton,
+} from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
@@ -60,7 +65,7 @@ const L = {
     hi: "आपकी फ़सल की असली फ़ोटो से AI-सहायित पहचान",
   },
   intro: {
-    en: "Take a close-up of the affected leaf, fruit or stem in daylight. The photo is analysed by an AI vision model — it is a guide, not a lab test.",
+    en: "Take a close-up of the affected leaf, fruit or stem in daylight. Your photo is checked with AI — use it as a guide, not a lab test.",
     mr: "प्रभावित पान, फळ किंवा खोडाचा दिवसाच्या उजेडात जवळून फोटो घ्या. फोटोचे AI विश्लेषण होते — हा सल्ला आहे, प्रयोगशाळा चाचणी नाही.",
     hi: "प्रभावित पत्ता, फल या तना दिन के उजाले में नज़दीक से फ़ोटो लें. फ़ोटो का AI विश्लेषण होता है — यह मार्गदर्शन है, प्रयोगशाला जाँच नहीं.",
   },
@@ -267,9 +272,9 @@ const L = {
     hi: "अभी स्प्रे शोध की अनुरोध सीमा पूरी हो गई है। कृपया बाद में फिर कोशिश करें।",
   },
   treatmentNotConfigured: {
-    en: "Spray research is not configured on the server. Please contact support.",
-    mr: "सर्व्हरवर फवारणी संशोधन कॉन्फिगर केलेले नाही. कृपया मदत केंद्राशी संपर्क साधा.",
-    hi: "सर्वर पर स्प्रे शोध कॉन्फ़िगर नहीं है। कृपया सहायता से संपर्क करें।",
+    en: "Spray suggestions are temporarily unavailable. Please try again later.",
+    mr: "फवारणी सूचना सध्या उपलब्ध नाहीत. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.",
+    hi: "स्प्रे सुझाव अभी उपलब्ध नहीं हैं। कृपया बाद में फिर कोशिश करें।",
   },
   treatmentAuthorization: {
     en: "Your sign-in session needs attention. Sign in again before requesting treatment research.",
@@ -399,9 +404,9 @@ const L = {
     hi: "AI-निर्मित व्याख्या",
   },
   sourceAiBody: {
-    en: "The crop, likely condition, symptoms and confidence are the vision model's reading of your photo. Treatment research is separate; its retrieved sources are listed below when available.",
-    mr: "पीक, संभाव्य स्थिती, लक्षणे व विश्वास हे तुमच्या फोटोवरील vision model चे विश्लेषण आहे. उपचार शोध वेगळा आहे; उपलब्ध स्रोत खाली दिले आहेत.",
-    hi: "फ़सल, संभावित स्थिति, लक्षण और विश्वास आपकी फ़ोटो पर vision model का विश्लेषण हैं। उपचार शोध अलग है; उपलब्ध स्रोत नीचे दिए गए हैं।",
+    en: "The crop, likely condition, symptoms and confidence come from an AI reading of your photo. Treatment suggestions and their reference sources are checked separately and listed below when available.",
+    mr: "पीक, संभाव्य स्थिती, लक्षणे व विश्वास हे तुमच्या फोटोचे AI विश्लेषण आहे. उपचार पर्याय व उपलब्ध स्रोत वेगळे तपासून खाली दिले आहेत.",
+    hi: "फ़सल, संभावित स्थिति, लक्षण और विश्वास आपकी फ़ोटो का AI विश्लेषण हैं। उपचार सुझाव और उपलब्ध स्रोत अलग से जाँचकर नीचे दिए गए हैं।",
   },
   sourceVerified: {
     en: "Retrieved source references",
@@ -438,9 +443,9 @@ const L = {
     hi: "विश्लेषण अभी उपलब्ध नहीं है। कृपया बाद में फिर कोशिश करें।",
   },
   failureSetup: {
-    en: "Analysis is not configured correctly on the server. Please contact support.",
-    mr: "सर्व्हरवर विश्लेषण योग्यरित्या कॉन्फिगर केलेले नाही. कृपया मदत केंद्राशी संपर्क साधा.",
-    hi: "सर्वर पर विश्लेषण सही ढंग से कॉन्फ़िगर नहीं है। कृपया सहायता से संपर्क करें।",
+    en: "Photo check is temporarily unavailable. Please try again later.",
+    mr: "फोटो तपासणी सध्या उपलब्ध नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.",
+    hi: "फ़ोटो जाँच अभी उपलब्ध नहीं है। कृपया बाद में फिर कोशिश करें।",
   },
   failureAuth: {
     en: "Your sign-in session needs attention. Sign in again before analysing this photo.",
@@ -540,10 +545,10 @@ function Block({
 }) {
   return (
     <section
-      className={`diagnose-block rounded-2xl border border-border/80 !bg-white dark:!bg-card p-5 sm:p-6 !shadow-md transition-all ${className}`}
+      className={`diagnose-block rounded-2xl border border-border/80 !bg-white dark:!bg-card p-3.5 md:p-6 !shadow-md transition-all ${className}`}
     >
       <h3 className="text-sm font-bold sm:text-base text-foreground tracking-tight">{title}</h3>
-      <div className="mt-3">{children}</div>
+      <div className="mt-2 md:mt-3">{children}</div>
     </section>
   );
 }
@@ -554,7 +559,7 @@ function ConfidenceDial({ value, label, note }: { value: number; label: string; 
   const c = 2 * Math.PI * r;
   return (
     <div className="flex items-center gap-3">
-      <div className="relative size-[86px] shrink-0">
+      <div className="relative size-[72px] shrink-0 md:size-[86px]">
         <svg viewBox="0 0 80 80" className="size-full -rotate-90">
           <circle cx="40" cy="40" r={r} fill="none" strokeWidth="8" className="stroke-muted" />
           <circle
@@ -909,14 +914,14 @@ function DiagnosePage() {
   };
 
   const tabs = [
-    { id: "overview" as const, label: s("diseaseSection"), icon: Stethoscope },
-    { id: "treatment" as const, label: s("organicSection"), icon: FlaskConical },
-    { id: "prevention" as const, label: s("spraySection"), icon: Leaf },
+    { id: "overview" as const, label: s("diagnosisTab"), icon: Stethoscope },
+    { id: "treatment" as const, label: s("treatment"), icon: FlaskConical },
+    { id: "prevention" as const, label: s("prevention"), icon: Leaf },
     { id: "sources" as const, label: s("sourcesTab"), icon: BookOpen },
   ];
 
   const uploader = (
-    <section className="diagnose-uploader card-surface !overflow-visible !max-h-none rounded-2xl border border-border/80 !bg-white dark:!bg-card p-5 sm:p-6 !shadow-md">
+    <section className="diagnose-uploader card-surface !overflow-visible !max-h-none rounded-2xl border border-border/80 !bg-white dark:!bg-card p-3.5 md:p-6 !shadow-md">
       <h2 className="flex items-center gap-2 text-sm font-bold">
         <Stethoscope className="size-4 text-primary" />
         {s("aiAnalysis")}
@@ -1014,18 +1019,18 @@ function DiagnosePage() {
         <button
           type="button"
           onClick={() => cameraRef.current?.click()}
-          className="press flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:text-sm"
+          className="press flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2.5 py-2.5 text-center text-xs font-bold leading-tight text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:gap-2 sm:px-3 sm:text-sm"
         >
-          <Camera className="size-4" />
-          {s("camera")}
+          <Camera className="size-4 shrink-0" />
+          <span>{s("camera")}</span>
         </button>
         <button
           type="button"
           onClick={() => galleryRef.current?.click()}
-          className="press flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border/70 bg-background px-3 py-2.5 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:text-sm"
+          className="press flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border/70 bg-background px-2.5 py-2.5 text-center text-xs font-bold leading-tight text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:gap-2 sm:px-3 sm:text-sm"
         >
-          <ImageIcon className="size-4" />
-          {s("gallery")}
+          <ImageIcon className="size-4 shrink-0" />
+          <span>{s("gallery")}</span>
         </button>
       </div>
 
@@ -1106,11 +1111,11 @@ function DiagnosePage() {
     options.length === 0 ? (
       <p className="text-sm leading-relaxed text-muted-foreground">{s("treatmentNoOptions")}</p>
     ) : (
-      <div className="space-y-3">
+      <div className="space-y-2.5 md:space-y-3">
         {options.map((recommendation, index) => (
           <article
             key={`${recommendation.sourceUrl}-${index}`}
-            className="rounded-2xl border border-border/70 p-4"
+            className="rounded-xl border border-border/70 p-3 md:rounded-2xl md:p-4"
           >
             <p className="inline-flex rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
               {recommendation.recommendationType === "commercial_product"
@@ -1226,14 +1231,10 @@ function DiagnosePage() {
       case "treatment":
         return (
           <div className="space-y-3">
-            {treatmentGuidance.isFetching && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex min-h-14 items-center gap-2 rounded-xl border border-border/70 bg-muted/30 p-4 text-sm text-muted-foreground"
-              >
-                <Loader2 className="size-4 animate-spin" />
-                {s("treatmentLoading")}
+            {treatmentGuidance.isFetching && !treatmentGuidance.data && (
+              <div role="status" aria-live="polite" aria-busy="true">
+                <span className="sr-only">{s("treatmentLoading")}</span>
+                <TreatmentGuidanceSkeleton count={2} />
               </div>
             )}
             {treatmentGuidance.isError &&
@@ -1296,7 +1297,7 @@ function DiagnosePage() {
                   aria-controls="treatment-category-panel"
                   aria-selected={treatmentCategory === category}
                   onClick={() => setTreatmentCategory(category)}
-                  className={`min-h-11 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`min-h-11 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-4 sm:text-sm ${
                     treatmentCategory === category
                       ? "bg-card text-foreground shadow-[0_2px_8px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.4)] border border-border/80 scale-[0.99]"
                       : "text-muted-foreground hover:text-foreground hover:bg-background/40"
@@ -1310,23 +1311,23 @@ function DiagnosePage() {
               {treatmentCategory === "organic" ? (
                 <Block title={s("treatmentOrganic")} className="diagnose-organic">
                   {treatmentGuidance.data?.organic_sprays && treatmentGuidance.data.organic_sprays.length > 0 ? (
-                    <div className="space-y-3">
+                    <div className="space-y-2.5 md:space-y-3">
                       {treatmentGuidance.data.organic_sprays.map((spray, idx) => (
                         <article
                           key={`${idx}-${spray.name}`}
-                          className="group relative rounded-xl border border-border/80 !bg-white dark:!bg-card p-4 sm:p-5 !shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:!shadow-lg"
+                          className="group relative rounded-xl border border-border/80 !bg-white dark:!bg-card p-3 md:p-5 !shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:!shadow-lg"
                         >
-                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                          <div className="flex flex-row items-center justify-between gap-2.5 md:gap-4">
                             <div className="min-w-0 flex-1">
                               <h4 className="text-sm font-bold text-foreground sm:text-base">
                                 {spray.name}
                               </h4>
-                              <p className="mt-1 text-xs text-muted-foreground">
+                              <p className="mt-0.5 text-xs text-muted-foreground md:mt-1">
                                 <span className="font-semibold text-foreground/75">{s("dosageLabel")}:</span> {spray.dosage}
                               </p>
                             </div>
-                            <div className="self-start sm:self-center shrink-0">
-                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 shadow-xs">
+                            <div className="shrink-0">
+                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 shadow-xs md:px-3 md:py-1.5 md:text-xs">
                                 <span className="size-1.5 rounded-full bg-emerald-500" />
                                 {spray.dosage}
                               </span>
@@ -1341,7 +1342,9 @@ function DiagnosePage() {
                     <p className="rounded-xl border border-border/70 p-3 text-sm leading-relaxed text-muted-foreground">
                       {s("noInfo")}
                     </p>
-                  ) : treatmentGuidance.isLoading ? null : (
+                  ) : treatmentGuidance.isLoading ? (
+                    <TreatmentGuidanceSkeleton count={2} />
+                  ) : (
                     <p className="rounded-xl border border-border/70 p-3 text-sm leading-relaxed text-muted-foreground">
                       {s("noSpraysFound")}
                     </p>
@@ -1350,23 +1353,23 @@ function DiagnosePage() {
               ) : (
                 <Block title={s("treatmentChemical")} className="diagnose-chemical">
                   {treatmentGuidance.data?.inorganic_sprays && treatmentGuidance.data.inorganic_sprays.length > 0 ? (
-                    <div className="space-y-3">
+                    <div className="space-y-2.5 md:space-y-3">
                       {treatmentGuidance.data.inorganic_sprays.map((spray, idx) => (
                         <article
                           key={`${idx}-${spray.name}`}
-                          className="group relative rounded-xl border border-border/80 !bg-white dark:!bg-card p-4 sm:p-5 !shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:!shadow-lg"
+                          className="group relative rounded-xl border border-border/80 !bg-white dark:!bg-card p-3 md:p-5 !shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:!shadow-lg"
                         >
-                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                          <div className="flex flex-row items-center justify-between gap-2.5 md:gap-4">
                             <div className="min-w-0 flex-1">
                               <h4 className="text-sm font-bold text-foreground sm:text-base">
                                 {spray.name}
                               </h4>
-                              <p className="mt-1 text-xs text-muted-foreground">
+                              <p className="mt-0.5 text-xs text-muted-foreground md:mt-1">
                                 <span className="font-semibold text-foreground/75">{s("dosageLabel")}:</span> {spray.dosage}
                               </p>
                             </div>
-                            <div className="self-start sm:self-center shrink-0">
-                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 shadow-xs">
+                            <div className="shrink-0">
+                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 shadow-xs md:px-3 md:py-1.5 md:text-xs">
                                 <span className="size-1.5 rounded-full bg-emerald-500" />
                                 {spray.dosage}
                               </span>
@@ -1381,7 +1384,9 @@ function DiagnosePage() {
                     <p className="rounded-xl border border-border/70 p-3 text-sm leading-relaxed text-muted-foreground">
                       {s("noInfo")}
                     </p>
-                  ) : treatmentGuidance.isLoading ? null : (
+                  ) : treatmentGuidance.isLoading ? (
+                    <TreatmentGuidanceSkeleton count={2} />
+                  ) : (
                     <p className="rounded-xl border border-border/70 p-3 text-sm leading-relaxed text-muted-foreground">
                       {s("noSpraysFound")}
                     </p>
@@ -1413,9 +1418,12 @@ function DiagnosePage() {
             </Block>
             <Block title={s("sourceVerified")}>
               {treatmentGuidance.isLoading ? (
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  {s("treatmentLoading")}
-                </p>
+                <div className="space-y-2.5" role="status" aria-busy="true">
+                  <span className="sr-only">{s("treatmentLoading")}</span>
+                  <Shimmer className="h-3.5 w-44 rounded-md" />
+                  <Shimmer className="h-4 w-3/4 rounded-md" />
+                  <Shimmer className="h-4 w-2/3 rounded-md" />
+                </div>
               ) : !diagnosis?.savedId ? (
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   {s("treatmentNeedsSaved")}
@@ -1601,9 +1609,9 @@ function DiagnosePage() {
             )}
 
             {!busy && diagnosis && (
-              <div className="diagnose-results animate-fade-in space-y-4">
-                <div className="diagnose-summary card-surface !bg-white dark:!bg-card rounded-2xl border border-border/80 p-5 sm:p-6 !shadow-md">
-                  <div className="grid gap-5 lg:grid-cols-2 lg:items-center">
+              <div className="diagnose-results animate-fade-in space-y-3 md:space-y-4">
+                <div className="diagnose-summary card-surface !bg-white dark:!bg-card rounded-2xl border border-border/80 p-3.5 md:p-6 !shadow-md">
+                  <div className="grid gap-3.5 md:gap-5 lg:grid-cols-2 lg:items-center">
                     <div className="min-w-0">
                       <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                         {s("cropDetected")}
@@ -1669,7 +1677,7 @@ function DiagnosePage() {
                     buttons[nextIndex]?.focus();
                     buttons[nextIndex]?.click();
                   }}
-                  className="diagnose-tabs flex flex-nowrap items-center gap-1.5 sm:gap-2.5 w-full overflow-x-auto pb-2 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  className="diagnose-tabs no-scrollbar flex w-full flex-nowrap items-center gap-2 overflow-x-auto p-1 pb-2 sm:gap-2.5"
                 >
                   {tabs.map(({ id, label, icon: Icon }) => {
                     const active = tab === id;
@@ -1683,14 +1691,14 @@ function DiagnosePage() {
                         aria-selected={active}
                         tabIndex={active ? 0 : -1}
                         onClick={() => setTab(id)}
-                        className={`press flex-1 min-w-0 flex min-h-12 items-center justify-center gap-1.5 sm:gap-2 rounded-full border px-2 sm:px-3.5 py-2 text-xs sm:text-sm font-bold whitespace-nowrap transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                        className={`press flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:gap-2 sm:px-4 sm:text-sm lg:flex-1 ${
                           active
                             ? "border-primary/80 bg-primary text-primary-foreground shadow-[0_4px_12px_rgba(25,45,34,0.22),inset_0_1px_1px_rgba(255,255,255,0.4)] -translate-y-0.5"
                             : "border-border/80 !bg-white dark:!bg-card text-muted-foreground shadow-[0_2px_5px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.8)] hover:bg-muted/50 hover:text-foreground hover:-translate-y-0.5"
                         }`}
                       >
                         <span
-                          className={`grid size-7 shrink-0 place-items-center rounded-full transition-all duration-200 ${
+                          className={`grid size-6 shrink-0 place-items-center rounded-full transition-all duration-200 sm:size-7 ${
                             active
                               ? "bg-white/20 text-white shadow-[inset_0_1px_2px_rgba(0,0,0,0.25),0_1px_1px_rgba(255,255,255,0.3)]"
                               : "bg-muted/70 text-foreground/80 shadow-[0_1px_2px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]"
@@ -1698,7 +1706,7 @@ function DiagnosePage() {
                         >
                           <Icon className="size-3.5" />
                         </span>
-                        <span className="truncate">{label}</span>
+                        <span>{label}</span>
                       </button>
                     );
                   })}
@@ -1729,13 +1737,13 @@ function DiagnosePage() {
         </div>
 
         {/* ---------------------------------------------- saved history */}
-        <section className="diagnose-history mt-8 border-t border-border/70 pt-5">
+        <section className="diagnose-history mt-5 border-t border-border/70 pt-4 md:mt-8 md:pt-5">
           <div className="flex items-center gap-2">
             <HistoryIcon className="size-4 text-primary" />
             <h2 className="font-display text-base font-bold">{s("historyTitle")}</h2>
           </div>
           {history.isLoading ? (
-            <p className="mt-2 text-sm text-muted-foreground">{s("historyLoading")}</p>
+            <DiagnosisHistorySkeleton count={3} />
           ) : history.isError ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive">
               <span>{s("historyError")}</span>
@@ -1772,9 +1780,11 @@ function DiagnosePage() {
                         <Leaf className="size-5 text-primary/70" />
                       </span>
                     )}
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-bold">{h.condition}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 break-words text-sm font-bold leading-snug">
+                        {h.condition}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                         {h.crop} ·{" "}
                         {new Date(h.createdAt).toLocaleString("en-IN", {
                           timeZone: "Asia/Kolkata",

@@ -14,8 +14,8 @@ const DeferredMitraAI = lazy(() =>
 );
 
 const ORB_STORAGE_KEY = "market-mitra-mitra-orb-v2";
-const ORB_SIZE_DESKTOP = 64;
-const ORB_SIZE_MOBILE = 56;
+const ORB_SIZE_DESKTOP = 56;
+const ORB_SIZE_MOBILE = 48;
 
 type Position = { x: number; y: number };
 
@@ -25,12 +25,16 @@ const openLabel = {
   hi: "मित्र खोलें",
 } as const;
 
-function clampOrbPosition(position: Position): Position {
-  const size = window.innerWidth >= 1024 ? ORB_SIZE_DESKTOP : ORB_SIZE_MOBILE;
+function clampOrbPosition(position: Position, hasBottomNav = true): Position {
+  const isDesktop = window.innerWidth >= 1024;
+  const size = isDesktop ? ORB_SIZE_DESKTOP : ORB_SIZE_MOBILE;
+  const sideMargin = isDesktop ? 24 : 12;
+  const topClearance = isDesktop ? 20 : 76;
+  const bottomClearance = hasBottomNav && !isDesktop ? 96 : 24;
 
   return {
-    x: Math.min(Math.max(position.x, 8), Math.max(8, window.innerWidth - size - 8)),
-    y: Math.min(Math.max(position.y, 8), Math.max(8, window.innerHeight - size - 8)),
+    x: Math.min(Math.max(position.x, sideMargin), Math.max(sideMargin, window.innerWidth - size - sideMargin)),
+    y: Math.min(Math.max(position.y, topClearance), Math.max(topClearance, window.innerHeight - size - bottomClearance)),
   };
 }
 
@@ -58,11 +62,13 @@ function readOrbPosition(): Position | null {
 }
 
 function defaultOrbPosition(hasBottomNav: boolean): Position {
-  const size = window.innerWidth >= 1024 ? ORB_SIZE_DESKTOP : ORB_SIZE_MOBILE;
-  const bottomSpace = hasBottomNav ? 104 : 24;
+  const isDesktop = window.innerWidth >= 1024;
+  const size = isDesktop ? ORB_SIZE_DESKTOP : ORB_SIZE_MOBILE;
+  const sideMargin = isDesktop ? 24 : 16;
+  const bottomSpace = hasBottomNav && !isDesktop ? 96 : 24;
 
   return {
-    x: Math.max(12, window.innerWidth - size - 24),
+    x: Math.max(12, window.innerWidth - size - sideMargin),
     y: Math.max(12, window.innerHeight - size - bottomSpace),
   };
 }
@@ -114,14 +120,14 @@ function LauncherOrb({
           : undefined
       }
       className={[
-        "group fixed z-[60] grid place-items-center",
-        "size-14 lg:size-16",
+        "group fixed bottom-24 right-4 z-[38] grid place-items-center lg:bottom-6 lg:right-6",
+        "size-12 lg:size-14",
         "touch-none select-none",
         "cursor-grab active:cursor-grabbing",
         "rounded-full",
         "bg-transparent",
         "transition-all duration-300",
-        "hover:scale-110 hover:-translate-y-1",
+        "hover:scale-105 hover:-translate-y-0.5",
         "active:scale-95 active:translate-y-0",
         hideOrb ? "pointer-events-none scale-90 opacity-0" : "opacity-100",
       ].join(" ")}
@@ -164,15 +170,14 @@ export function MitraAILauncher() {
     return () => media.removeEventListener("change", updateDesktop);
   }, []);
 
+  const hasBottomNav = pathname !== "/" && !pathname.startsWith("/admin");
+
   useEffect(() => {
     const saved = readOrbPosition();
     setPosition(
-      clampOrbPosition(
-        saved ??
-          defaultOrbPosition(pathname !== "/" && !pathname.startsWith("/admin")),
-      ),
+      clampOrbPosition(saved ?? defaultOrbPosition(hasBottomNav), hasBottomNav),
     );
-  }, [isDesktop, pathname]);
+  }, [isDesktop, hasBottomNav]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -198,12 +203,10 @@ export function MitraAILauncher() {
   }, []);
 
   useEffect(() => {
-    if (!isDesktop) return;
-
     const handleResize = () => {
       setPosition((current) => {
         if (!current) return current;
-        const next = clampOrbPosition(current);
+        const next = clampOrbPosition(current, hasBottomNav);
         saveOrbPosition(next);
         return next;
       });
@@ -211,7 +214,7 @@ export function MitraAILauncher() {
 
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
-  }, [isDesktop]);
+  }, [hasBottomNav]);
 
   if (!session || !user || pathname.startsWith("/admin") || flag?.enabled === false) return null;
 
@@ -263,7 +266,7 @@ export function MitraAILauncher() {
         const dy = event.clientY - drag.startY;
         if (Math.abs(dx) > 5 || Math.abs(dy) > 5) drag.moved = true;
         setPosition(
-          clampOrbPosition({ x: drag.originX + dx, y: drag.originY + dy }),
+          clampOrbPosition({ x: drag.originX + dx, y: drag.originY + dy }, hasBottomNav),
         );
       }}
       onPointerUp={(event) => {
@@ -272,7 +275,7 @@ export function MitraAILauncher() {
         drag.active = false;
         setPosition((current) => {
           if (!current) return current;
-          const next = clampOrbPosition(current);
+          const next = clampOrbPosition(current, hasBottomNav);
           saveOrbPosition(next);
           return next;
         });

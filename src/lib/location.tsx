@@ -136,7 +136,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     if (typeof window !== "undefined" && !window.isSecureContext) {
       setStatus("error");
       setError(
-        "Location needs a secure (https) connection. Open the site over https or choose your location manually.",
+        "Auto-location isn't available on this connection. Choose your village or district manually below.",
       );
       return;
     }
@@ -182,7 +182,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       });
       if (!place) {
         setError(
-          "We have your GPS coordinates, but could not name the place. Weather still works; add your district manually if needed.",
+          "We found your location, but could not match the place name. Weather still works; add your district manually if needed.",
         );
       }
     } catch (err) {

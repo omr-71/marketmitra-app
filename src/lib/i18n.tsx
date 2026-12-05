@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Lang } from "./crops";
+import { useSession } from "./session";
 export type { Lang };
 
 const dict = {
@@ -253,6 +254,283 @@ const dict = {
     mr: "थेट माहितीसाठी स्थान द्या किंवा जिल्हा निवडा.",
     hi: "लाइव जानकारी के लिए स्थान दें या ज़िला चुनें.",
   },
+
+  // App shell & shared
+  workspace: { en: "Workspace", mr: "कार्यक्षेत्र", hi: "वर्कस्पेस" },
+  aboutMarketMitra: { en: "About MarketMitra", mr: "मार्केटमित्रबद्दल", hi: "मार्केटमित्र के बारे में" },
+  termsAndConditions: { en: "Terms & Conditions", mr: "अटी व शर्ती", hi: "नियम व शर्तें" },
+  changeLocation: { en: "Change location", mr: "स्थान बदला", hi: "स्थान बदलें" },
+  enterLocationShort: { en: "Enter location", mr: "स्थान निवडा", hi: "स्थान चुनें" },
+  tapChooseLocation: {
+    en: "Tap below to choose your state, district and taluka.",
+    mr: "राज्य, जिल्हा आणि तालुका निवडण्यासाठी खाली टॅप करा.",
+    hi: "राज्य, ज़िला और तालुका चुनने के लिए नीचे टैप करें।",
+  },
+  step1Of2: { en: "Step 1 of 2", mr: "पायरी १ पैकी २", hi: "चरण 1 / 2" },
+  grossValue: { en: "Gross value", mr: "एकूण मूल्य", hi: "कुल मूल्य" },
+  selectDistrictForPrices: {
+    en: "Select your district to see matching prices.",
+    mr: "जुळणारे बाजारभाव पाहण्यासाठी तुमचा जिल्हा निवडा.",
+    hi: "मिलते मंडी भाव देखने के लिए अपना ज़िला चुनें।",
+  },
+
+  // Home dashboard
+  welcomeNamePrefix: { en: "Welcome,", mr: "स्वागत आहे,", hi: "स्वागत है," },
+  mobileHomeSubtitle: {
+    en: "Farm & market overview",
+    mr: "शेत आणि बाजार आढावा",
+    hi: "खेत और बाज़ार सारांश",
+  },
+  forecastShort: { en: "Forecast", mr: "अंदाज", hi: "पूर्वानुमान" },
+  marketMitraOverview: { en: "MarketMitra Overview", mr: "मार्केटमित्र आढावा", hi: "मार्केटमित्र झलक" },
+  forecastAndAlerts: { en: "7-day forecast & alerts", mr: "७ दिवसांचा अंदाज व इशारे", hi: "7-दिन का मौसम व अलर्ट" },
+  weatherUnavailableTitle: { en: "Local Weather Unavailable", mr: "स्थानिक हवामान उपलब्ध नाही", hi: "स्थानीय मौसम उपलब्ध नहीं" },
+  weatherUnavailableBody: {
+    en: "Select your district or use GPS location to view live temperature, rain probability, and field advisory.",
+    mr: "थेट तापमान, पावसाची शक्यता आणि शेती सल्ला पाहण्यासाठी जिल्हा निवडा किंवा स्थान चालू करा.",
+    hi: "लाइव तापमान, बारिश की संभावना और खेती सलाह देखने के लिए ज़िला चुनें या स्थान चालू करें।",
+  },
+  unableLoadWeather: { en: "Unable to load live weather", mr: "हवामान लोड होऊ शकले नाही", hi: "लाइव मौसम लोड नहीं हो सका" },
+  feelsLike: { en: "Feels like", mr: "जाणवणारे तापमान", hi: "महसूस तापमान" },
+  uvIndex: { en: "UV Index", mr: "UV निर्देशांक", hi: "UV इंडेक्स" },
+  fieldWindow: { en: "Field window", mr: "शेतीची उत्तम वेळ", hi: "खेती का सही समय" },
+  todaysBestMandiRate: { en: "Today's Best Mandi Rate", mr: "आजचा सर्वोत्तम बाजारभाव", hi: "आज का सर्वोत्तम मंडी भाव" },
+  validatedApmcData: { en: "Validated APMC Data", mr: "अधिकृत APMC दर", hi: "आधिकारिक APMC भाव" },
+  selectYourDistrict: { en: "Select your district", mr: "तुमचा जिल्हा निवडा", hi: "अपना ज़िला चुनें" },
+  selectDistrictPrompt: {
+    en: "Choose your home district above to view official APMC mandi rates and market comparisons.",
+    mr: "अधिकृत APMC बाजारभाव आणि बाजार तुलना पाहण्यासाठी वर तुमचा जिल्हा निवडा.",
+    hi: "आधिकारिक APMC मंडी भाव और मंडी तुलना देखने के लिए ऊपर अपना ज़िला चुनें।",
+  },
+  highestModalRate: { en: "Highest Modal Rate", mr: "कमाल सरासरी दर", hi: "सबसे ऊँचा मॉडल भाव" },
+  compareAllMarkets: { en: "Compare all markets", mr: "सर्व बाजारांची तुलना करा", hi: "सभी मंडियों की तुलना करें" },
+  districtMarketPulse: { en: "District Market Pulse", mr: "जिल्हा बाजार कल", hi: "ज़िला मंडी रुझान" },
+  modalRatesAcross: { en: "Modal rates across reporting markets in", mr: "नोंद झालेल्या बाजारांतील सरासरी दर —", hi: "दर्ज मंडियों के मॉडल भाव —" },
+  reportingMandis: { en: "Reporting Mandis", mr: "नोंद झालेले बाजार", hi: "रिपोर्टिंग मंडियाँ" },
+  districtAverage: { en: "District Average", mr: "जिल्हा सरासरी", hi: "ज़िला औसत" },
+  priceSpread: { en: "Price Spread", mr: "दर फरक", hi: "भाव अंतर" },
+  apmcMarketActivity: { en: "APMC Market Activity", mr: "APMC बाजार घडामोडी", hi: "APMC मंडी गतिविधि" },
+  topRate: { en: "Top Rate", mr: "सर्वोच्च दर", hi: "सर्वोच्च भाव" },
+  fieldSignal: { en: "Field Signal", mr: "शेती संकेत", hi: "खेती संकेत" },
+  fieldSignalEmpty: {
+    en: "Connect your location to view localized field spray and farming windows.",
+    mr: "फवारणी आणि शेतीच्या योग्य वेळेसाठी तुमचे स्थान निवडा.",
+    hi: "छिड़काव और खेती के सही समय के लिए अपना स्थान चुनें।",
+  },
+  weatherUnreachable: {
+    en: "Weather service temporarily unreachable.",
+    mr: "हवामान सेवा सध्या उपलब्ध नाही.",
+    hi: "मौसम सेवा अभी उपलब्ध नहीं है।",
+  },
+
+  // Markets comparison
+  liveMandiUpdates: { en: "Live Mandi Rates", mr: "थेट बाजारभाव", hi: "लाइव मंडी भाव" },
+  comparisonSuffix: { en: "Comparison", mr: "तुलना", hi: "तुलना" },
+  batchLabel: { en: "Batch", mr: "प्रमाण", hi: "मात्रा" },
+  peakModalRate: { en: "Peak Modal Rate", mr: "सर्वोच्च सरासरी दर", hi: "शीर्ष मॉडल भाव" },
+  estimatedGross: { en: "Estimated Gross", mr: "अंदाजित एकूण रक्कम", hi: "अनुमानित कुल राशि" },
+  topNetInHand: { en: "Top Net in Hand", mr: "हातात येणारा सर्वोच्च निव्वळ भाव", hi: "हाथ में सर्वाधिक शुद्ध राशि" },
+  maxProfit: { en: "Max Profit", mr: "जास्त नफा", hi: "अधिकतम लाभ" },
+  topPrice: { en: "Top Price", mr: "जास्त दर", hi: "ऊँचा भाव" },
+  nearest: { en: "Nearest", mr: "जवळचा", hi: "सबसे नज़दीक" },
+  topRecommendedApmc: { en: "Top Recommended APMC · Highest Rate", mr: "सर्वोत्तम बाजार · सर्वाधिक दर", hi: "सर्वोत्तम मंडी · सर्वाधिक भाव" },
+  modalMandiRate: { en: "Modal Mandi Rate", mr: "सरासरी बाजारभाव", hi: "मॉडल मंडी भाव" },
+  bestNetProfit: { en: "Best Net Profit", mr: "सर्वोत्तम निव्वळ नफा", hi: "सर्वोत्तम शुद्ध लाभ" },
+  grossShort: { en: "Gross", mr: "एकूण", hi: "कुल" },
+  freightShort: { en: "Freight", mr: "वाहतूक", hi: "किराया" },
+  commShort: { en: "Comm", mr: "कमिशन", hi: "कमीशन" },
+  netInHand: { en: "Net in Hand", mr: "हातात निव्वळ", hi: "हाथ में शुद्ध" },
+  mandiDetails: { en: "Mandi Details", mr: "बाजार तपशील", hi: "मंडी विवरण" },
+  noActiveMandis: { en: "No active mandis found", mr: "सक्रिय बाजार आढळले नाहीत", hi: "कोई सक्रिय मंडी नहीं मिली" },
+  resetFilters: { en: "Reset Filters", mr: "फिल्टर रीसेट करा", hi: "फ़िल्टर रीसेट करें" },
+  transportRateKm: { en: "Transport rate (₹ per km)", mr: "वाहतूक दर (₹ प्रति किमी)", hi: "परिवहन दर (₹ प्रति किमी)" },
+
+  // Profile & Feedback
+  marketMitraProfile: { en: "MarketMitra profile", mr: "मार्केटमित्र प्रोफाइल", hi: "मार्केटमित्र प्रोफ़ाइल" },
+  welcomeToMarketMitra: { en: "Welcome to MarketMitra", mr: "मार्केटमित्रमध्ये स्वागत आहे", hi: "मार्केटमित्र में स्वागत है" },
+  addFarmingLocation: { en: "Add your farming location", mr: "तुमचे शेतीचे स्थान जोडा", hi: "अपनी खेती का स्थान जोड़ें" },
+  editProfile: { en: "Edit profile", mr: "प्रोफाइल संपादित करा", hi: "प्रोफ़ाइल बदलें" },
+  completeProfile: { en: "Complete your profile", mr: "तुमचे प्रोफाइल पूर्ण करा", hi: "अपनी प्रोफ़ाइल पूरी करें" },
+  completeProfileBody: {
+    en: "Add the missing details so MarketMitra can better understand your area.",
+    mr: "तुमच्या भागाची अचूक माहिती मिळण्यासाठी राहिलेला तपशील भरा.",
+    hi: "आपके क्षेत्र की सटीक जानकारी के लिए बाकी विवरण जोड़ें।",
+  },
+  completeAction: { en: "Complete", mr: "पूर्ण करा", hi: "पूरा करें" },
+  yourProfile: { en: "Your profile", mr: "तुमचे प्रोफाइल", hi: "आपकी प्रोफ़ाइल" },
+  yourInformation: { en: "Your information", mr: "तुमची माहिती", hi: "आपकी जानकारी" },
+  notAddedYet: { en: "Not added yet", mr: "अजून जोडलेले नाही", hi: "अभी नहीं जोड़ा गया" },
+  editAction: { en: "Edit", mr: "बदला", hi: "बदलें" },
+  farmingLocation: { en: "Farming location", mr: "शेतीचे स्थान", hi: "खेती का स्थान" },
+  profileControlTitle: { en: "Your profile, your control.", mr: "तुमचे प्रोफाइल, तुमचे नियंत्रण.", hi: "आपकी प्रोफ़ाइल, आपका नियंत्रण।" },
+  profileControlBody: {
+    en: "Manage your preferences and account options from Settings.",
+    mr: "सेटिंग्जमधून तुमच्या आवडी आणि खाते पर्याय व्यवस्थापित करा.",
+    hi: "सेटिंग्स से अपनी पसंद और खाता विकल्प प्रबंधित करें।",
+  },
+  editYourDetails: { en: "Edit your details", mr: "तुमचा तपशील बदला", hi: "अपना विवरण बदलें" },
+  addYourName: { en: "Add your name", mr: "तुमचे नाव लिहा", hi: "अपना नाम लिखें" },
+  villageOrTown: { en: "Village or town", mr: "गाव किंवा शहर", hi: "गाँव या कस्बा" },
+  preciseLocationHint: {
+    en: "For a precise farm location, use the location option on the profile page.",
+    mr: "अचूक शेती स्थानासाठी प्रोफाइल पृष्ठावरील स्थान बदला पर्याय वापरा.",
+    hi: "सटीक खेती स्थान के लिए प्रोफ़ाइल पृष्ठ का स्थान बदलें विकल्प उपयोग करें।",
+  },
+  saveFailed: {
+    en: "Your change could not be saved. Please try again.",
+    mr: "बदल जतन करता आला नाही. कृपया पुन्हा प्रयत्न करा.",
+    hi: "बदलाव सहेजा नहीं जा सका। कृपया फिर कोशिश करें।",
+  },
+  voiceMatters: { en: "Your voice matters", mr: "तुमचे मत महत्त्वाचे आहे", hi: "आपकी राय महत्वपूर्ण है" },
+  loveFeedback: { en: "We'd love your feedback", mr: "तुमचा अभिप्राय कळवा", hi: "हमें अपना सुझाव बताएँ" },
+  feedbackSubtitle: {
+    en: "Your thoughts help us make MarketMitra better for every farmer.",
+    mr: "तुमचे विचार प्रत्येक शेतकऱ्यासाठी मार्केटमित्र अधिक चांगले बनवतात.",
+    hi: "आपके विचार हर किसान के लिए मार्केटमित्र को बेहतर बनाते हैं।",
+  },
+  shareFeedback: { en: "Share Feedback", mr: "अभिप्राय द्या", hi: "सुझाव साझा करें" },
+  shareFeedbackDesc: {
+    en: "Share an idea, suggestion or experience.",
+    mr: "तुमची कल्पना, सूचना किंवा अनुभव सांगा.",
+    hi: "अपना विचार, सुझाव या अनुभव बताएँ।",
+  },
+  reportProblem: { en: "Report a Problem", mr: "समस्या कळवा", hi: "समस्या बताएँ" },
+  reportProblemDesc: {
+    en: "Tell us if something isn't working correctly.",
+    mr: "काही नीट काम करत नसेल तर आम्हाला कळवा.",
+    hi: "कुछ ठीक से काम न करे तो हमें बताएँ।",
+  },
+  shareYourThoughts: { en: "Share your thoughts", mr: "तुमचे विचार लिहा", hi: "अपने विचार लिखें" },
+  tellUsWhatWentWrong: { en: "Tell us what went wrong", mr: "काय अडचण आली ते सांगा", hi: "बताएँ क्या समस्या आई" },
+  requiredFieldsNote: { en: "Required fields are marked with an asterisk.", mr: "* चिन्ह असलेली माहिती आवश्यक आहे.", hi: "* चिन्ह वाले फ़ील्ड ज़रूरी हैं।" },
+  changeType: { en: "Change type", mr: "प्रकार बदला", hi: "प्रकार बदलें" },
+  categoryLabel: { en: "Category", mr: "श्रेणी", hi: "श्रेणी" },
+  chooseCategory: { en: "Choose a category", mr: "श्रेणी निवडा", hi: "श्रेणी चुनें" },
+  yourCategory: { en: "Your category", mr: "तुमची श्रेणी", hi: "आपकी श्रेणी" },
+  subjectLabel: { en: "Subject", mr: "विषय", hi: "विषय" },
+  shortSummaryPlaceholder: { en: "A short summary", mr: "थोडक्यात विषय", hi: "संक्षिप्त विषय" },
+  detailedDescription: { en: "Detailed description", mr: "सविस्तर माहिती", hi: "विस्तृत विवरण" },
+  feedbackPlaceholder: {
+    en: "Tell us a little more. The details help us understand how we can improve.",
+    mr: "कृपया थोडी अधिक माहिती लिहा, त्यामुळे आम्हाला सुधारणा करता येईल.",
+    hi: "कृपया थोड़ा और विस्तार से बताएँ ताकि हम सुधार कर सकें।",
+  },
+  sendFeedback: { en: "Send feedback", mr: "अभिप्राय पाठवा", hi: "सुझाव भेजें" },
+  sendingFeedback: { en: "Sending…", mr: "पाठवत आहे…", hi: "भेजा जा रहा है…" },
+  feedbackThanks: {
+    en: "Thank you for helping us improve MarketMitra.",
+    mr: "मार्केटमित्र अधिक चांगले करण्यासाठी मदत केल्याबद्दल धन्यवाद.",
+    hi: "मार्केटमित्र को बेहतर बनाने में मदद के लिए धन्यवाद।",
+  },
+  feedbackReceived: {
+    en: "Your feedback has been received successfully.",
+    mr: "तुमचा अभिप्राय यशस्वीरित्या पोहोचला आहे.",
+    hi: "आपका सुझाव सफलतापूर्वक मिल गया है।",
+  },
+  submitAnother: { en: "Submit another response", mr: "आणखी अभिप्राय द्या", hi: "एक और सुझाव भेजें" },
+
+  // Settings
+  yourAppSettings: { en: "Your app settings", mr: "तुमची अ‍ॅप सेटिंग्ज", hi: "आपकी ऐप सेटिंग्स" },
+  settingsHeroDesc: {
+    en: "Control how MarketMitra tracks your crops, alerts you, speaks to you and adapts to your farming needs.",
+    mr: "मार्केटमित्र तुमची पिके, इशारे, आवाज आणि शेतीच्या गरजा कशा हाताळते ते येथून ठरवा.",
+    hi: "मार्केटमित्र आपकी फसलें, अलर्ट, आवाज़ और खेती की ज़रूरतों को कैसे सँभाले, यहाँ तय करें।",
+  },
+  savedCropSingular: { en: "saved crop", mr: "जतन केलेले पीक", hi: "सहेजी फसल" },
+  savedCropPlural: { en: "saved crops", mr: "जतन केलेली पिके", hi: "सहेजी फसलें" },
+  accessibility: { en: "Accessibility", mr: "सुगम्यता", hi: "सुगमता" },
+  compactMode: { en: "Compact Mode", mr: "संक्षिप्त मांडणी", hi: "कॉम्पैक्ट मोड" },
+  compactModeHint: {
+    en: "Tighter spacing so more information fits on screen.",
+    mr: "स्क्रीनवर एकाच वेळी अधिक माहिती दिसेल.",
+    hi: "स्क्रीन पर एक साथ ज़्यादा जानकारी दिखाई देगी।",
+  },
+  largerText: { en: "Larger Text", mr: "मोठा मजकूर", hi: "बड़ा टेक्स्ट" },
+  largerTextHint: { en: "Increase text size across the app.", mr: "संपूर्ण अ‍ॅपमधील अक्षरांचा आकार वाढवा.", hi: "पूरे ऐप में अक्षरों का आकार बढ़ाएँ।" },
+  reduceMotion: { en: "Reduce Motion", mr: "कमी अ‍ॅनिमेशन", hi: "कम एनीमेशन" },
+  reduceMotionHint: { en: "Minimise animations and transitions.", mr: "अ‍ॅनिमेशन आणि हालचाल कमी ठेवा.", hi: "एनीमेशन और हलचल कम रखें।" },
+  highContrast: { en: "High Contrast", mr: "जास्त कॉन्ट्रास्ट", hi: "उच्च कॉन्ट्रास्ट" },
+  highContrastHint: { en: "Use stronger borders and text contrast.", mr: "अधिक स्पष्ट बॉर्डर आणि मजकूर वापरा.", hi: "अधिक स्पष्ट बॉर्डर और टेक्स्ट उपयोग करें।" },
+  mitraVoice: { en: "Mitra voice", mr: "मित्र आवाज", hi: "मित्र आवाज़" },
+  voicePersonality: { en: "Voice personality", mr: "आवाजाचा प्रकार", hi: "आवाज़ की शैली" },
+  speakingSpeed: { en: "Speaking speed", mr: "बोलण्याचा वेग", hi: "बोलने की गति" },
+  volumeLabel: { en: "Volume", mr: "आवाजाची पातळी", hi: "आवाज़ का स्तर" },
+  expressiveDelivery: { en: "Expressive delivery", mr: "भावपूर्ण बोलणे", hi: "स्वाभाविक बोलना" },
+  expressiveDeliveryHint: { en: "Mitra matches the tone of the answer.", mr: "उत्तराप्रमाणे मित्रचा सूर जुळतो.", hi: "जवाब के अनुसार मित्र का लहजा बदलता है।" },
+  speakAnswersAloud: { en: "Speak answers aloud", mr: "उत्तरे मोठ्याने वाचा", hi: "जवाब बोलकर सुनाएँ" },
+  speakAnswersAloudHint: { en: "Mitra reads every reply automatically.", mr: "मित्र प्रत्येक उत्तर आपोआप वाचून दाखवते.", hi: "मित्र हर जवाब अपने-आप पढ़कर सुनाता है।" },
+  alertsAndNotifications: { en: "Alerts & Notifications", mr: "इशारे व सूचना", hi: "अलर्ट और सूचनाएँ" },
+  priceAlertsTitle: { en: "Price Alerts", mr: "दर इशारे", hi: "भाव अलर्ट" },
+  alertStatusOn: { en: "Alert Status: On", mr: "इशारे: चालू", hi: "अलर्ट स्थिति: चालू" },
+  alertStatusOff: { en: "Alert Status: Off", mr: "इशारे: बंद", hi: "अलर्ट स्थिति: बंद" },
+  alertStatusFinishing: { en: "Alert Status: On (finishing setup)", mr: "इशारे: चालू (सेटअप सुरू)", hi: "अलर्ट स्थिति: चालू (सेटअप जारी)" },
+  alertsBlockedPhone: { en: "Alerts blocked in phone settings", mr: "फोन सेटिंग्जमध्ये इशारे बंद आहेत", hi: "फ़ोन सेटिंग्स में अलर्ट बंद हैं" },
+  turnOnPhoneSettings: { en: "Turn on alerts in phone settings", mr: "फोन सेटिंग्जमधून इशारे चालू करा", hi: "फ़ोन सेटिंग्स में अलर्ट चालू करें" },
+  turnOnBrowserSettings: { en: "Turn on alerts in browser settings", mr: "ब्राउझर सेटिंग्जमधून इशारे चालू करा", hi: "ब्राउज़र सेटिंग्स में अलर्ट चालू करें" },
+  alertsUnsupportedBrowser: { en: "Alerts not available in this browser", mr: "या ब्राउझरमध्ये इशारे उपलब्ध नाहीत", hi: "इस ब्राउज़र में अलर्ट उपलब्ध नहीं हैं" },
+  checkingAlertSettings: { en: "Checking alert settings…", mr: "इशारे सेटिंग्ज तपासत आहे…", hi: "अलर्ट सेटिंग्स जाँची जा रही हैं…" },
+  priceAlertsDesc: {
+    en: "Get instant alerts when your crops have big price rises or drops at nearby APMC mandis.",
+    mr: "जवळच्या APMC बाजारात तुमच्या पिकांच्या दरात मोठी वाढ किंवा घसरण झाल्यास तात्काळ इशारा मिळवा.",
+    hi: "पास की APMC मंडी में आपकी फ़सलों के भाव में बड़ा उतार-चढ़ाव होने पर तुरंत अलर्ट पाएँ।",
+  },
+  turnOnAlerts: { en: "Turn On Alerts", mr: "इशारे चालू करा", hi: "अलर्ट चालू करें" },
+  alertsOnBadge: { en: "Alerts On", mr: "इशारे चालू", hi: "अलर्ट चालू" },
+  trackedCrops: { en: "Tracked Crops:", mr: "लक्ष ठेवलेली पिके:", hi: "ट्रैक की गई फ़सलें:" },
+  phoneBrowserAlerts: { en: "Phone & browser alerts", mr: "फोन व ब्राउझर इशारे", hi: "फ़ोन और ब्राउज़र अलर्ट" },
+  allowAlertsHint: {
+    en: "Allow MarketMitra to send price, weather, and farming alerts to this device.",
+    mr: "या डिव्हाइसवर बाजारभाव, हवामान आणि शेती इशारे पाठवण्यासाठी मार्केटमित्रला परवानगी द्या.",
+    hi: "इस डिवाइस पर भाव, मौसम और खेती अलर्ट भेजने के लिए मार्केटमित्र को अनुमति दें।",
+  },
+  turnOnShort: { en: "Turn On", mr: "चालू करा", hi: "चालू करें" },
+  marketUpdates: { en: "Market Updates", mr: "बाजार अपडेट्स", hi: "मंडी अपडेट्स" },
+  marketUpdatesHint: { en: "New official mandi prices for your saved crops.", mr: "तुमच्या जतन केलेल्या पिकांचे नवीन अधिकृत बाजारभाव.", hi: "आपकी सहेजी फ़सलों के नए आधिकारिक मंडी भाव।" },
+  priceRiseAlerts: { en: "Price Rise Alerts", mr: "दर वाढीचे इशारे", hi: "भाव बढ़ने के अलर्ट" },
+  priceDropAlerts: { en: "Price Drop Alerts", mr: "दर घसरणीचे इशारे", hi: "भाव गिरने के अलर्ट" },
+  dailyMarketUpdate: { en: "Daily Market Update", mr: "दैनिक बाजार सारांश", hi: "दैनिक मंडी सारांश" },
+  dailyMarketUpdateHint: { en: "A daily summary for your saved crops.", mr: "तुमच्या जतन केलेल्या पिकांचा रोजचा आढावा.", hi: "आपकी सहेजी फ़सलों का रोज़ाना सारांश।" },
+  weatherAlerts: { en: "Weather Alerts", mr: "हवामान इशारे", hi: "मौसम अलर्ट" },
+  weatherAlertsHint: { en: "Important weather warnings for your farm location.", mr: "तुमच्या शेतीच्या ठिकाणासाठी महत्त्वाचे हवामान इशारे.", hi: "आपकी खेती के स्थान के लिए ज़रूरी मौसम चेतावनियाँ।" },
+  heavyRain: { en: "Heavy Rain", mr: "मुसळधार पाऊस", hi: "भारी बारिश" },
+  extremeTemperature: { en: "Extreme Temperature", mr: "अति तापमान", hi: "अत्यधिक तापमान" },
+  strongWind: { en: "Strong Wind", mr: "जोराचा वारा", hi: "तेज़ हवा" },
+  strongWindHint: { en: "Notify about significant wind conditions.", mr: "जोराच्या वाऱ्याची सूचना द्या.", hi: "तेज़ हवा चलने पर सूचना दें।" },
+  mitraLinkActivity: { en: "Mitra Link Activity", mr: "मित्र लिंक घडामोडी", hi: "मित्र लिंक गतिविधि" },
+  mitraLinkActivityHint: { en: "Requests, accepted matches and important listing activity.", mr: "विनंत्या, जुळलेले व्यवहार आणि महत्त्वाच्या घडामोडी.", hi: "अनुरोध, स्वीकृत मिलान और ज़रूरी गतिविधि।" },
+  appUpdates: { en: "App Updates", mr: "अ‍ॅप अपडेट्स", hi: "ऐप अपडेट्स" },
+  appUpdatesHint: { en: "Important MarketMitra announcements and helpful updates.", mr: "मार्केटमित्रच्या महत्त्वाच्या सूचना आणि अपडेट्स.", hi: "मार्केटमित्र की ज़रूरी सूचनाएँ और अपडेट्स।" },
+  advancedAlertControls: { en: "Advanced alert controls", mr: "प्रगत इशारा सेटिंग्ज", hi: "अतिरिक्त अलर्ट सेटिंग्स" },
+  marketThresholds: { en: "Market thresholds", mr: "बाजारभाव मर्यादा", hi: "मंडी भाव सीमा" },
+  priceRiseLabel: { en: "Price rise", mr: "दर वाढ", hi: "भाव वृद्धि" },
+  priceFallLabel: { en: "Price fall", mr: "दर घसरण", hi: "भाव गिरावट" },
+  weatherThresholds: { en: "Weather thresholds", mr: "हवामान मर्यादा", hi: "मौसम सीमा" },
+  rainfallLabel: { en: "Rainfall", mr: "पाऊस", hi: "बारिश" },
+  highTempLabel: { en: "High temperature", mr: "उच्च तापमान", hi: "उच्च तापमान" },
+  lowTempLabel: { en: "Low temperature", mr: "कमी तापमान", hi: "कम तापमान" },
+  quietHours: { en: "Quiet hours", mr: "शांत वेळ", hi: "शांत समय" },
+  quietHoursHint: { en: "Non-critical alerts can be held during this period.", mr: "या वेळेत सामान्य इशारे थांबवले जातील.", hi: "इस समय के दौरान सामान्य अलर्ट रोके जाएँगे।" },
+  enableQuietHours: { en: "Enable quiet hours", mr: "शांत वेळ चालू करा", hi: "शांत समय चालू करें" },
+  fromLabel: { en: "From", mr: "पासून", hi: "से" },
+  toLabel: { en: "To", mr: "पर्यंत", hi: "तक" },
+  dailyFarmingBrief: { en: "Daily Farming Brief", mr: "दैनिक शेती सारांश", hi: "दैनिक खेती सारांश" },
+  morningBrief: { en: "Morning brief", mr: "सकाळचा सारांश", hi: "सुबह का सारांश" },
+  manageAlertAccessNote: {
+    en: "Manage alert access anytime in your phone or browser settings.",
+    mr: "तुम्ही कधीही फोन किंवा ब्राउझर सेटिंग्जमधून इशाऱ्यांची परवानगी बदलू शकता.",
+    hi: "आप कभी भी फ़ोन या ब्राउज़र सेटिंग्स से अलर्ट अनुमति बदल सकते हैं।",
+  },
+  farmingPreferences: { en: "Farming preferences", mr: "शेती प्राधान्ये", hi: "खेती की पसंद" },
+  savedCropsHint: {
+    en: "Your saved crops control which crops MarketMitra prioritises for market information and future alerts.",
+    mr: "जतन केलेल्या पिकांनुसार मार्केटमित्र बाजारभाव आणि पुढील इशारे प्राधान्याने दाखवते.",
+    hi: "आपकी सहेजी फ़सलों के आधार पर मार्केटमित्र मंडी भाव और अलर्ट प्राथमिकता से दिखाता है।",
+  },
+  currentlyTracking: { en: "Currently tracking", mr: "सध्या निवडलेली पिके", hi: "अभी चुनी हुई फ़सलें" },
+  privacyAndAccount: { en: "Privacy & account", mr: "गोपनीयता व खाते", hi: "गोपनीयता व खाता" },
+  resetAppSettings: { en: "Reset app settings", mr: "अ‍ॅप सेटिंग्ज रीसेट करा", hi: "ऐप सेटिंग्स रीसेट करें" },
+  signOut: { en: "Sign Out", mr: "साइन आउट", hi: "साइन आउट" },
+  aboutSection: { en: "About", mr: "माहिती", hi: "जानकारी" },
 } as const;
 
 export type DictKey = keyof typeof dict;
@@ -263,12 +541,19 @@ type Ctx = { lang: Lang; setLang: (l: Lang) => void; t: (k: DictKey) => string }
 const LangContext = createContext<Ctx>({ lang: "en", setLang: () => {}, t: (k) => dict[k].en });
 
 export function LangProvider({ children }: { children: ReactNode }) {
+  const { profile } = useSession();
   const [lang, setLangState] = useState<Lang>("en");
 
   useEffect(() => {
     const stored = window.localStorage.getItem("mm-lang") as Lang | null;
-    if (stored === "en" || stored === "mr" || stored === "hi") setLangState(stored);
-  }, []);
+    if (stored === "en" || stored === "mr" || stored === "hi") {
+      setLangState(stored);
+      return;
+    }
+    if (profile.language === "en" || profile.language === "mr" || profile.language === "hi") {
+      setLangState(profile.language);
+    }
+  }, [profile.language]);
 
   // Keep the document language in sync for screen readers and browser tooling.
   useEffect(() => {

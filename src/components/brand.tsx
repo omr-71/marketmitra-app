@@ -1,23 +1,46 @@
 import logo from "@/assets/marketmitra-logo-256.png";
 import { VIONLY_AI_LOGO_PATH, VIONLY_AI_NAME, VIONLY_AI_URL } from "@/lib/seo";
 
-export function LogoMark({ className = "size-10" }: { className?: string }) {
+export const MARKETMITRA_LOGO_SRC = logo;
+
+export function LogoMark({
+  className = "size-10",
+  priority = false,
+}: {
+  className?: string;
+  priority?: boolean;
+}) {
   return (
     <img
       src={logo}
       alt="MarketMitra logo"
       width={256}
       height={256}
-      decoding="async"
+      loading={priority ? "eager" : undefined}
+      decoding={priority ? "sync" : "async"}
+      fetchPriority={priority ? "high" : undefined}
       className={`${className} object-contain`}
     />
   );
 }
 
-export function Wordmark({ className = "text-lg" }: { className?: string }) {
+export function Wordmark({
+  className = "text-lg",
+  tone = "default",
+}: {
+  className?: string;
+  tone?: "default" | "inverted";
+}) {
   return (
     <span className={`font-display font-extrabold tracking-tight ${className}`}>
-      Market<span className="text-primary">Mitra</span>
+      Market
+      <span
+        className={
+          tone === "inverted" ? "mm-wordmark-accent text-[#86efac]" : "text-primary"
+        }
+      >
+        Mitra
+      </span>
     </span>
   );
 }

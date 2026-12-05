@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
-import { BrandLoader } from "@/components/brand-loader";
+import { ChartSkeleton } from "@/components/skeletons";
 import { UnavailableState } from "@/components/market-meta";
 import { useLang } from "@/lib/i18n";
 import { crops, findCrop, getDefaultCropPrice, type Lang } from "@/lib/crops";
@@ -371,7 +371,7 @@ function MarketDetailPage() {
                   </span>
                 </div>
 
-                <h1 className="mt-2.5 font-display text-xl sm:text-4xl font-black tracking-tight text-foreground break-words">
+                <h1 className="mt-2.5 break-words font-display text-xl font-black leading-tight tracking-tight text-foreground sm:text-3xl lg:text-4xl">
                   {marketId}
                 </h1>
 
@@ -406,7 +406,7 @@ function MarketDetailPage() {
                       <WhatsAppIcon className="size-3 fill-current" />
                     </span>
                     <span>{whatsappButtonLabels[lang]}</span>
-                    <span className="hidden sm:inline text-[10px] font-semibold opacity-75">· APMC Intel Report</span>
+                    <span className="hidden sm:inline text-[10px] font-semibold opacity-75">· Mandi Price Report</span>
                   </button>
                 </div>
               </div>
@@ -448,49 +448,49 @@ function MarketDetailPage() {
             {/* Quick-Glance 4-Stat Strip */}
             <div className="mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-border/50 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
               <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 sm:p-3.5 backdrop-blur-sm min-w-0">
-                <p className="text-[9.5px] sm:text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground truncate">
+                <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
                   {t("modalPrice") || "Modal Price"}
                 </p>
-                <p className="mt-0.5 sm:mt-1 font-display text-base sm:text-xl font-black text-primary tabular-nums truncate">
+                <p className="mt-1 font-display text-base sm:text-xl font-black text-primary tabular-nums">
                   {inr(activeRecord.modalPrice)}
                 </p>
-                <p className="text-[9.5px] sm:text-[10px] font-medium text-muted-foreground/80 truncate">
+                <p className="mt-0.5 line-clamp-2 text-[10px] font-medium leading-snug text-muted-foreground/80">
                   Most frequent auction rate
                 </p>
               </div>
 
               <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 sm:p-3.5 backdrop-blur-sm min-w-0">
-                <p className="text-[9.5px] sm:text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground truncate">
+                <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
                   {t("minPrice") || "Min Price (Floor)"}
                 </p>
-                <p className="mt-0.5 sm:mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums truncate">
+                <p className="mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums">
                   {inr(activeRecord.minPrice)}
                 </p>
-                <p className="text-[9.5px] sm:text-[10px] font-medium text-muted-foreground/80 truncate">
+                <p className="mt-0.5 line-clamp-2 text-[10px] font-medium leading-snug text-muted-foreground/80">
                   Base lot bidding realization
                 </p>
               </div>
 
               <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 sm:p-3.5 backdrop-blur-sm min-w-0">
-                <p className="text-[9.5px] sm:text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground truncate">
+                <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
                   {t("maxPrice") || "Max Price (Peak)"}
                 </p>
-                <p className="mt-0.5 sm:mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums truncate">
+                <p className="mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums">
                   {inr(activeRecord.maxPrice)}
                 </p>
-                <p className="text-[9.5px] sm:text-[10px] font-medium text-muted-foreground/80 truncate">
+                <p className="mt-0.5 line-clamp-2 text-[10px] font-medium leading-snug text-muted-foreground/80">
                   Top grade premium quality
                 </p>
               </div>
 
               <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 sm:p-3.5 backdrop-blur-sm min-w-0">
-                <p className="text-[9.5px] sm:text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground truncate">
+                <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
                   Trading Spread
                 </p>
-                <p className="mt-0.5 sm:mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums truncate">
+                <p className="mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums">
                   {inr(spread)}
                 </p>
-                <p className="text-[9.5px] sm:text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                <p className="mt-0.5 line-clamp-2 text-[10px] font-semibold leading-snug text-emerald-600 dark:text-emerald-400">
                   {spreadPct}% spread range
                 </p>
               </div>
@@ -522,11 +522,11 @@ function MarketDetailPage() {
               </div>
 
               {/* Historical Quick Summary Badges */}
-              <div className="flex items-center gap-2 text-xs font-bold">
-                <span className="rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1 text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                <span className="whitespace-nowrap rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1 text-muted-foreground">
                   14d Avg: <strong className="text-foreground">{inr(avgHistoryModal)}</strong>
                 </span>
-                <span className="rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1 text-muted-foreground">
+                <span className="whitespace-nowrap rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1 text-muted-foreground">
                   14d Peak: <strong className="text-emerald-700 dark:text-emerald-300">{inr(maxHistoryModal)}</strong>
                 </span>
               </div>
@@ -535,9 +535,7 @@ function MarketDetailPage() {
             {/* History Chart Render */}
             <div className="pt-4">
               {historyQuery.isPending ? (
-                <div className="flex h-48 items-center justify-center">
-                  <BrandLoader variant="inline" message="Compiling verified APMC trading history..." />
-                </div>
+                <ChartSkeleton variant="bar" />
               ) : chartData.length < 2 ? (
                 <div className="rounded-2xl border border-dashed border-border/80 p-8 text-center text-xs text-muted-foreground">
                   <BarChart3 className="mx-auto size-8 text-muted-foreground/60 mb-2" />
@@ -549,13 +547,7 @@ function MarketDetailPage() {
                   </p>
                 </div>
               ) : (
-                <Suspense
-                  fallback={
-                    <div className="flex h-48 items-center justify-center text-xs text-muted-foreground">
-                      <BrandLoader variant="inline" message="Preparing mandi chart..." />
-                    </div>
-                  }
-                >
+                <Suspense fallback={<ChartSkeleton variant="bar" />}>
                   <div className="relative">
                     <MarketHistoryBarChart
                       data={chartData}
@@ -672,7 +664,7 @@ function MarketDetailPage() {
 
                 <div>
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
-                    Mitra AI Neural Forecast
+                    Mitra AI Price Forecast
                   </div>
 
                   <h3 className="mt-1 font-display text-xl sm:text-2xl font-black text-white">

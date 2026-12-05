@@ -217,6 +217,7 @@
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
   }
 
   body {
@@ -227,6 +228,7 @@
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     overscroll-behavior-y: contain;
+    overflow-x: clip;
   }
 
   h1,
@@ -529,16 +531,6 @@
       0 1px 0 rgba(255, 255, 255, 0.06);
   }
 
-  .bottom-nav-shell {
-    background:
-      color-mix(in oklab, var(--color-card) 88%, transparent);
-    border-color: color-mix(in oklab, var(--color-border) 82%, transparent);
-    box-shadow:
-      0 12px 28px -24px
-      color-mix(in oklab, var(--color-primary) 34%, transparent),
-      0 1px 0 rgba(255, 255, 255, 0.06);
-  }
-
   .bottom-nav-scroll-glass {
     display: block;
     position: fixed;
@@ -546,50 +538,197 @@
     inset-inline: 0;
     bottom: 0;
     width: 100%;
-    max-width: 430px;
-    height: calc(72px + max(0.85rem, env(safe-area-inset-bottom)) + 3rem);
-    margin-inline: auto;
+    height: calc(108px + env(safe-area-inset-bottom, 0px));
     pointer-events: none;
     transform: translateZ(0);
-    will-change: transform;
     contain: layout paint;
     background: linear-gradient(
-      to bottom,
-      transparent 0%,
-      color-mix(in srgb, var(--color-background) 12%, transparent) 100%
+      to top,
+      rgba(255, 255, 255, 1) 0%,
+      rgba(255, 255, 255, 0.94) 44%,
+      rgba(249, 250, 251, 0.72) 72%,
+      rgba(249, 250, 251, 0) 100%
     );
   }
 
-  @supports (backdrop-filter: blur(4px)) and (mask-image: linear-gradient(transparent, black)) {
-    .bottom-nav-scroll-glass {
-      backdrop-filter: blur(4px) saturate(110%);
-      mask-image: linear-gradient(to bottom, transparent 0%, black 48%, black 100%);
-    }
+  .dark .bottom-nav-scroll-glass {
+    background: linear-gradient(
+      to top,
+      rgba(10, 14, 12, 0.98) 0%,
+      rgba(10, 14, 12, 0.88) 48%,
+      rgba(10, 14, 12, 0) 100%
+    );
   }
 
-  @supports (-webkit-backdrop-filter: blur(4px)) and (-webkit-mask-image: linear-gradient(transparent, black)) {
-    .bottom-nav-scroll-glass {
-      -webkit-backdrop-filter: blur(4px) saturate(110%);
-      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 48%, black 100%);
-    }
+  .liquid-glass-dock {
+    position: relative;
+    isolation: isolate;
+    background: rgba(236, 243, 239, 0.94);
+    backdrop-filter: blur(40px) saturate(180%);
+    -webkit-backdrop-filter: blur(40px) saturate(180%);
+    border: 1px solid rgba(2, 44, 34, 0.10);
+    box-shadow:
+      0 12px 32px -6px rgba(15, 23, 42, 0.14),
+      0 4px 12px -2px rgba(20, 83, 45, 0.08),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 1px rgba(2, 44, 34, 0.05),
+      inset 1px 0 0 rgba(255, 255, 255, 0.65),
+      inset -1px 0 0 rgba(255, 255, 255, 0.65);
+  }
+
+  .liquid-glass-dock::before {
+    content: "";
+    position: absolute;
+    inset: 1px 18px auto 18px;
+    height: 1.5px;
+    border-radius: 9999px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.98) 50%,
+      transparent 100%
+    );
+    pointer-events: none;
+  }
+
+  .liquid-glass-dock::after {
+    content: "";
+    position: absolute;
+    inset: auto 24px 1px 24px;
+    height: 1px;
+    border-radius: 9999px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.55) 50%,
+      transparent 100%
+    );
+    pointer-events: none;
+  }
+
+  .liquid-glass-capsule {
+    background: #ffffff;
+    border: 1px solid rgba(4, 120, 87, 0.15);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 1),
+      inset 0 -1px 1.5px rgba(20, 83, 45, 0.06),
+      0 6px 18px -3px rgba(20, 83, 45, 0.16),
+      0 2px 6px rgba(15, 23, 42, 0.06);
+    transition:
+      background 180ms ease,
+      box-shadow 180ms ease,
+      border-color 180ms ease;
+    will-change: transform;
+  }
+
+  .liquid-glass-capsule::before {
+    content: "";
+    position: absolute;
+    inset: 1px 10% auto 10%;
+    height: 46%;
+    border-radius: 9999px;
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    opacity: 0.85;
+    transition: opacity 180ms ease;
+    pointer-events: none;
+  }
+
+  /* "Transitions" state: expanded optical glass lens with brighter rim & depth */
+  .liquid-glass-capsule[data-state="transitioning"] {
+    background: radial-gradient(
+      125% 95% at 50% 0%,
+      rgba(255, 255, 255, 1) 0%,
+      rgba(255, 255, 255, 0.96) 58%,
+      rgba(236, 253, 245, 0.94) 100%
+    );
+    border-color: rgba(255, 255, 255, 0.98);
+    box-shadow:
+      inset 0 2px 1px rgba(255, 255, 255, 1),
+      inset 0 -1.5px 2px rgba(20, 83, 45, 0.10),
+      0 0 0 1px rgba(4, 120, 87, 0.24),
+      0 12px 28px -4px rgba(15, 23, 42, 0.18),
+      0 4px 14px -2px rgba(20, 83, 45, 0.18);
+  }
+
+  .liquid-glass-capsule[data-state="transitioning"]::before {
+    opacity: 1;
+  }
+
+  .dark .liquid-glass-dock {
+    background: rgba(18, 26, 22, 0.92);
+    border-color: rgba(255, 255, 255, 0.11);
+    box-shadow:
+      0 12px 32px rgba(0, 0, 0, 0.42),
+      0 2px 8px rgba(0, 0, 0, 0.26),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.34);
+  }
+
+  .dark .liquid-glass-dock::before {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.22) 50%,
+      transparent 100%
+    );
+  }
+
+  .dark .liquid-glass-dock::after {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      transparent 100%
+    );
+  }
+
+  .dark .liquid-glass-capsule {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(16, 185, 129, 0.18) 100%
+    );
+    border-color: rgba(52, 211, 153, 0.24);
+    box-shadow:
+      inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.28),
+      0 4px 14px -2px rgba(0, 0, 0, 0.35);
+  }
+
+  .dark .liquid-glass-capsule::before {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.20) 0%,
+      rgba(255, 255, 255, 0) 100%
+    );
+  }
+
+  .dark .liquid-glass-capsule[data-state="transitioning"] {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.24) 0%,
+      rgba(16, 185, 129, 0.28) 100%
+    );
+    border-color: rgba(255, 255, 255, 0.45);
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.45),
+      0 0 0 1px rgba(52, 211, 153, 0.28),
+      0 12px 26px -4px rgba(0, 0, 0, 0.48);
   }
 
   @media (prefers-reduced-transparency: reduce) {
-    .bottom-nav-shell {
-      background:
-        color-mix(in oklab, var(--color-card) 96%, transparent);
+    .liquid-glass-dock {
+      background: rgba(236, 243, 239, 0.98);
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
     }
 
-    .bottom-nav-scroll-glass {
-      display: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .bottom-nav-scroll-glass {
-      display: none;
+    .dark .liquid-glass-dock {
+      background: rgba(18, 26, 22, 0.98);
     }
   }
 }
@@ -597,32 +736,22 @@
 .app-topbar.mobile-glass,
 .diagnose-workspace-title {
   position: sticky;
+  top: 0;
   z-index: 30;
-  background: color-mix(in srgb, var(--color-background) 96%, transparent);
-  border-color: color-mix(in srgb, white 34%, var(--color-border));
+  background: color-mix(in srgb, var(--color-card) 94%, transparent);
+  border-color: color-mix(in srgb, var(--color-border) 88%, transparent);
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 42%, transparent),
-    0 12px 32px -24px color-mix(in srgb, black 30%, transparent);
+    inset 0 1px 0 color-mix(in srgb, white 55%, transparent),
+    0 8px 24px -20px color-mix(in srgb, black 28%, transparent);
 }
 
 .app-topbar.mobile-glass {
-  top: 0.5rem;
-  border: 1px solid color-mix(in srgb, white 34%, var(--color-border));
-  border-radius: 1.25rem;
+  top: 0;
+  border-radius: 0;
 }
 
 .app-topbar.mobile-glass::after {
   display: none;
-  position: absolute;
-  inset-inline: 0;
-  bottom: -3rem;
-  z-index: 0;
-  height: 3rem;
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--color-background) 24%, transparent),
-    transparent
-  );
   content: "";
   pointer-events: none;
 }
@@ -635,9 +764,8 @@
   border-radius: inherit;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, white 18%, transparent),
-    color-mix(in srgb, white 4%, transparent) 38%,
-    transparent 72%
+    color-mix(in srgb, white 22%, transparent),
+    transparent 65%
   );
   content: "";
   pointer-events: none;
@@ -649,44 +777,74 @@
   z-index: 1;
 }
 
-.app-topbar.mobile-glass,
-.diagnose-workspace-title {
-  background: color-mix(in srgb, var(--color-background) 64%, transparent);
-}
-
 @media (max-width: 767px) {
-  .app-topbar.mobile-glass::after {
-    display: block;
-  }
-
   .bottom-nav-scroll-glass {
     display: block;
   }
 
+  .app-topbar-wrap {
+    background: linear-gradient(
+      to bottom,
+      rgba(249, 250, 251, 0.96) 0%,
+      rgba(249, 250, 251, 0.86) 54%,
+      rgba(249, 250, 251, 0) 100%
+    );
+  }
+
+  .dark .app-topbar-wrap {
+    background: linear-gradient(
+      to bottom,
+      rgba(10, 14, 12, 0.96) 0%,
+      rgba(10, 14, 12, 0.84) 54%,
+      rgba(10, 14, 12, 0) 100%
+    );
+  }
+
   .app-topbar.mobile-glass {
-    top: max(0.5rem, env(safe-area-inset-top));
-    width: auto;
-    margin: max(0.5rem, env(safe-area-inset-top)) 0.625rem 0;
+    position: relative;
+    top: auto;
+    margin: 0;
+    border-radius: 26px;
+    background: rgba(236, 243, 239, 0.94);
+    backdrop-filter: blur(40px) saturate(180%);
+    -webkit-backdrop-filter: blur(40px) saturate(180%);
+    border: 1px solid rgba(2, 44, 34, 0.10);
+    box-shadow:
+      0 10px 28px -6px rgba(15, 23, 42, 0.12),
+      0 4px 10px -2px rgba(20, 83, 45, 0.07),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 1px rgba(2, 44, 34, 0.05);
   }
 
-  @supports (backdrop-filter: blur(4px)) and (mask-image: linear-gradient(black, transparent)) {
-    .app-topbar.mobile-glass::after {
-      backdrop-filter: blur(4px) saturate(110%);
-      mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
-    }
+  .dark .app-topbar.mobile-glass {
+    background: rgba(18, 26, 22, 0.92);
+    border-color: rgba(255, 255, 255, 0.11);
+    box-shadow:
+      0 10px 28px rgba(0, 0, 0, 0.38),
+      0 2px 8px rgba(0, 0, 0, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.32);
   }
 
-  @supports (-webkit-backdrop-filter: blur(4px)) and (-webkit-mask-image: linear-gradient(black, transparent)) {
-    .app-topbar.mobile-glass::after {
-      -webkit-backdrop-filter: blur(4px) saturate(110%);
-      -webkit-mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
-    }
+  .app-topbar.mobile-glass::before {
+    inset: 1px 18px auto 18px;
+    height: 1.5px;
+    border-radius: 9999px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.98) 50%,
+      transparent 100%
+    );
   }
 
-  @media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
-    .app-topbar.mobile-glass::after {
-      display: none;
-    }
+  .dark .app-topbar.mobile-glass::before {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.22) 50%,
+      transparent 100%
+    );
   }
 }
 
@@ -703,16 +861,10 @@
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-reduced-motion: reduce) {
-  .bottom-nav-scroll-glass {
-    display: none;
-  }
-}
-
 @media (prefers-reduced-transparency: reduce) {
   .app-topbar.mobile-glass,
   .diagnose-workspace-title {
-    background: color-mix(in srgb, var(--color-card) 96%, transparent);
+    background: var(--color-card);
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
@@ -8128,9 +8280,7 @@ html[data-motion="reduced"] .mm-float-c {
 .mm-market-page .mm-market-card h3,
 .mm-market-page .mm-best-market h3 {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Description text should wrap naturally */
@@ -8150,10 +8300,20 @@ html[data-motion="reduced"] .mm-float-c {
   pointer-events: none;
 }
 
+/* Hide scrollbars cleanly on horizontally scrollable tab & filter strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Mobile/tablet: remove aggressive horizontal pressure */
 @media (max-width: 900px) {
   .mm-market-page {
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   .mm-market-page .mm-market-card,
@@ -8166,12 +8326,7 @@ html[data-motion="reduced"] .mm-float-c {
 @media (max-width: 640px) {
   .mm-market-page {
     width: 100%;
-    overflow-x: hidden;
-  }
-
-  .mm-market-page h1 {
-    font-size: clamp(2rem, 10vw, 3rem);
-    line-height: 0.98;
+    overflow-x: clip;
   }
 
   .mm-market-page .mm-empty-market {

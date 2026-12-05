@@ -3,7 +3,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Screen, TopBar } from "@/components/app-shell";
 import { buildPageHead } from "@/lib/seo";
-import { BrandLoader } from "@/components/brand-loader";
 import { LocationCard } from "@/components/location-card";
 import { CardSkeleton, StatSkeleton } from "@/components/skeletons";
 import { AnimatedNumber } from "@/components/motion/animated-number";
@@ -260,16 +259,13 @@ function WeatherPage() {
         }
       />
 
-      <div className="space-y-5 px-5 pt-5 lg:px-0 lg:pt-7">
+      <div className="space-y-5 px-1 pt-5 sm:px-0 lg:pt-7">
         <LocationCard />
 
         {!hasLocation ? (
           <NoLocationState />
         ) : query.isPending ? (
-          <>
-            <BrandLoader variant="inline" message="Checking local weather intelligence" />
-            <WeatherSkeleton />
-          </>
+          <WeatherSkeleton />
         ) : !data ? (
           <ErrorState
             message={
@@ -972,7 +968,7 @@ function SevenDayForecast({ days }: { days: WeatherDay[] }) {
         <p className="text-sm font-bold">{t("sevenDay")}</p>
       </div>
 
-      <div className="divide-y divide-border/40 px-5 pb-4">
+      <div className="divide-y divide-border/40 px-3.5 pb-4 sm:px-5">
         {days.map((day) => {
           const isExpanded = expandedDay === day.date;
           const leftPct = day.min === null ? 0 : ((day.min - weekMin) / range) * 100;
@@ -983,10 +979,10 @@ function SevenDayForecast({ days }: { days: WeatherDay[] }) {
             <div key={day.date}>
               <button
                 onClick={() => setExpandedDay(isExpanded ? null : day.date)}
-                className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-muted/30"
+                className="flex w-full items-center gap-2 py-3 text-left transition-colors hover:bg-muted/30 sm:gap-3"
               >
                 {/* Day name */}
-                <span className="w-10 shrink-0 text-sm font-bold">
+                <span className="w-10 shrink-0 text-xs font-bold sm:text-sm">
                   {formatIstWeekday(day.date)}
                 </span>
 
@@ -996,12 +992,12 @@ function SevenDayForecast({ days }: { days: WeatherDay[] }) {
                 </span>
 
                 {/* Rain chance */}
-                <span className="w-9 shrink-0 text-right text-[11px] font-bold text-blue-500">
+                <span className="w-8 shrink-0 text-right text-[11px] font-bold text-blue-500 sm:w-9">
                   {day.rainChance === null ? "—" : day.rainChance > 0 ? `${day.rainChance}%` : ""}
                 </span>
 
                 {/* Temperature range bar */}
-                <div className="mx-2 min-w-0 flex-1">
+                <div className="mx-1 min-w-0 flex-1 sm:mx-2">
                   <div className="weather-temp-range">
                     {day.min !== null && day.max !== null && (
                       <div
@@ -1016,10 +1012,10 @@ function SevenDayForecast({ days }: { days: WeatherDay[] }) {
                 </div>
 
                 {/* Min/Max */}
-                <span className="w-7 shrink-0 text-right text-xs font-semibold text-muted-foreground tabular-nums">
+                <span className="min-w-7 shrink-0 text-right text-xs font-semibold text-muted-foreground tabular-nums">
                   {day.min === null ? "—" : `${day.min}°`}
                 </span>
-                <span className="w-7 shrink-0 text-right text-sm font-extrabold tabular-nums">
+                <span className="min-w-8 shrink-0 text-right text-sm font-extrabold tabular-nums">
                   {day.max === null ? "—" : `${day.max}°`}
                 </span>
 
@@ -1033,7 +1029,7 @@ function SevenDayForecast({ days }: { days: WeatherDay[] }) {
 
               {/* Expanded details */}
               {isExpanded && (
-                <div className="grid grid-cols-2 gap-2 pb-3 pl-10 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 pb-3 pl-2 sm:grid-cols-4 sm:pl-10">
                   <MiniStat label="Condition" value={conditionLabel(day.code)} />
                   <MiniStat
                     label="Rainfall"
