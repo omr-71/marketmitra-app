@@ -1528,7 +1528,7 @@ function DiagnosePage() {
         }
       />
 
-      <div className="diagnose-page px-4 pb-8 pt-4 sm:px-5 lg:px-0 lg:pt-7">
+      <div className="diagnose-page px-4 pb-8 pt-2.5 sm:px-5 md:pt-4 lg:px-0 lg:pt-7">
         {/* Desktop workspace header */}
         <header className="diagnose-workspace-title mb-6 hidden items-end justify-between gap-6 rounded-2xl border border-border/70 p-5 backdrop-blur-[20px] backdrop-saturate-[180%] lg:flex">
           <div className="min-w-0">

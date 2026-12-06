@@ -159,14 +159,20 @@ class LauncherActivity : Activity() {
                 bars.right,
                 maxOf(bars.bottom, ime.bottom)
             )
-            windowInsets
+            WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(rootContainer)
 
         webView = findViewById(R.id.webview)
         webView.visibility = View.INVISIBLE
         webView.alpha = 0f
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // Let Chromium render directly into the hardware-accelerated activity surface (avoid double FBO compositing).
+        webView.setLayerType(View.LAYER_TYPE_NONE, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        }
+        webView.isNestedScrollingEnabled = false
+        webView.isScrollbarFadingEnabled = true
         applySurfaceTheme(initialSurface, persist = false)
         configureWebView()
         registerNetworkObserver()
@@ -352,7 +358,7 @@ class LauncherActivity : Activity() {
                       if (!document.getElementById('mm-apk-native-lock')) {
                         var style = document.createElement('style');
                         style.id = 'mm-apk-native-lock';
-                        style.textContent = 'html, body { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } html[data-auth-surface="dark"], html[data-auth-surface="dark"] body { background-color: #07130d !important; } html[data-apk="true"] #mm-boot-splash, html[data-apk="true"] [data-route-shell-skeleton="true"] { display: none !important; animation: none !important; } img, picture, svg { -webkit-user-drag: none; } @media (max-width: 767px) { html[data-apk="true"], html[data-apk="true"] body, html[data-apk="true"] body * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; } html[data-apk="true"] input, html[data-apk="true"] textarea, html[data-apk="true"] [contenteditable="true"], html[data-apk="true"] [data-selectable="true"], html[data-apk="true"] [data-selectable="true"] * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; } }';
+                        style.textContent = 'html[data-apk="true"] { --mm-safe-top: 0px; --mm-safe-bottom: 0px; scroll-behavior: auto !important; } html, body { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } html[data-auth-surface="dark"], html[data-auth-surface="dark"] body { background-color: #07130d !important; } html[data-apk="true"] #mm-boot-splash, html[data-apk="true"] [data-route-shell-skeleton="true"] { display: none !important; animation: none !important; } img, picture, svg { -webkit-user-drag: none; } @media (max-width: 767px) { html[data-apk="true"], html[data-apk="true"] body, html[data-apk="true"] body * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; } html[data-apk="true"] input, html[data-apk="true"] textarea, html[data-apk="true"] [contenteditable="true"], html[data-apk="true"] [data-selectable="true"], html[data-apk="true"] [data-selectable="true"] * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; } }';
                         document.head.appendChild(style);
                       }
 

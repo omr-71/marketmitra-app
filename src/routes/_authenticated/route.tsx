@@ -95,14 +95,19 @@ export const Route = createFileRoute("/_authenticated")({
   component: AuthenticatedLayout,
 });
 
-const IDLE_PRELOAD_ROUTES = [
+const PRIMARY_PRELOAD_ROUTES = [
   "/home",
   "/crops",
   "/diagnose",
   "/link",
   "/profile",
+] as const;
+
+const SECONDARY_PRELOAD_ROUTES = [
   "/weather",
   "/schemes",
+  "/about",
+  "/settings",
 ] as const;
 
 function AuthenticatedLayout() {
@@ -114,14 +119,14 @@ function AuthenticatedLayout() {
     return notifyNativeReady("app");
   }, []);
 
-  // Warm primary lazy route chunks during browser idle time for 0ms tab switches.
+  // Warm primary bottom-tab route chunks right away on idle, then secondary routes, for instant 0ms tab switches.
   useEffect(() => {
     if (typeof window === "undefined") return;
     let cancelled = false;
 
-    const preloadAll = () => {
+    const preloadList = (routes: readonly string[]) => {
       if (cancelled) return;
-      for (const to of IDLE_PRELOAD_ROUTES) {
+      for (const to of routes) {
         void router.preloadRoute({ to }).catch(() => {
           // Ignore prefetch cancellations or transient network errors.
         });
@@ -133,18 +138,35 @@ function AuthenticatedLayout() {
       cancelIdleCallback?: (id: number) => void;
     };
 
+    let secondaryTimer = 0;
+    const scheduleSecondary = () => {
+      if (cancelled) return;
+      secondaryTimer = window.setTimeout(() => preloadList(SECONDARY_PRELOAD_ROUTES), 1200);
+    };
+
     if (typeof win.requestIdleCallback === "function") {
-      const idleId = win.requestIdleCallback(preloadAll, { timeout: 2200 });
+      const idleId = win.requestIdleCallback(
+        () => {
+          preloadList(PRIMARY_PRELOAD_ROUTES);
+          scheduleSecondary();
+        },
+        { timeout: 600 },
+      );
       return () => {
         cancelled = true;
         win.cancelIdleCallback?.(idleId);
+        if (secondaryTimer) window.clearTimeout(secondaryTimer);
       };
     }
 
-    const timerId = window.setTimeout(preloadAll, 1200);
+    const primaryTimer = window.setTimeout(() => {
+      preloadList(PRIMARY_PRELOAD_ROUTES);
+      scheduleSecondary();
+    }, 250);
     return () => {
       cancelled = true;
-      window.clearTimeout(timerId);
+      window.clearTimeout(primaryTimer);
+      if (secondaryTimer) window.clearTimeout(secondaryTimer);
     };
   }, [router]);
 

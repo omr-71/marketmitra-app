@@ -166,14 +166,14 @@ function HomePage() {
       {/* Mobile safe-area top shield so scrolled content never bleeds behind the status bar */}
       <div
         aria-hidden="true"
-        className="sticky top-0 z-30 -mx-3.5 h-[env(safe-area-inset-top,0px)] bg-[#f9fafb] dark:bg-background sm:-mx-6 lg:hidden"
+        className="sticky top-0 z-30 -mx-3.5 h-[var(--mm-safe-top,env(safe-area-inset-top,0px))] bg-[#f9fafb] dark:bg-background sm:-mx-6 lg:hidden"
       />
-      <main className="pb-12 pt-5 md:pt-4">
+      <main className="pb-12 pt-2 md:pt-4">
         {/* =====================================================
             HEADER / WELCOME
         ===================================================== */}
         <Reveal>
-          <header className="mb-4 flex items-center justify-between gap-3 border-b border-border/60 pb-3.5 md:mb-5 md:flex-wrap md:items-end md:pb-4">
+          <header className="mb-3 flex items-center justify-between gap-3 border-b border-border/60 pb-3 md:mb-5 md:flex-wrap md:items-end md:pb-4">
             <div className="min-w-0 flex-1">
               {profileLoading && !profile?.full_name ? (
                 <div className="space-y-1.5">

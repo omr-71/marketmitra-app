@@ -46,6 +46,7 @@ const MOBILE_NAV_ITEMS: readonly MobileNavItem[] = [
 const TAB_COUNT = MOBILE_NAV_ITEMS.length;
 const DRAG_THRESHOLD_PX = 5;
 const HOLD_DELAY_MS = 115;
+const preloadedTabRoutes = new Set<string>();
 
 function getActiveIndex(pathname: string): number {
   return MOBILE_NAV_ITEMS.findIndex((item) =>
@@ -81,9 +82,9 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   // Smooth GPU-accelerated iOS spring physics for the shared sliding capsule.
   const rawX = useMotionValue(0);
   const springX = useSpring(rawX, {
-    stiffness: prefersReducedMotion ? 1000 : 380,
-    damping: prefersReducedMotion ? 100 : 28,
-    mass: 0.78,
+    stiffness: prefersReducedMotion ? 1000 : 460,
+    damping: prefersReducedMotion ? 100 : 32,
+    mass: 0.65,
   });
 
   // Two-state Liquid Glass capsule motion ("Transitions" expanded -> "Normal" settled).
@@ -92,14 +93,14 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   const capsuleScaleX = useMotionValue(1);
   const capsuleScaleY = useMotionValue(1);
   const springScaleX = useSpring(capsuleScaleX, {
-    stiffness: prefersReducedMotion ? 1000 : 390,
-    damping: prefersReducedMotion ? 100 : 25,
-    mass: 0.62,
+    stiffness: prefersReducedMotion ? 1000 : 460,
+    damping: prefersReducedMotion ? 100 : 28,
+    mass: 0.56,
   });
   const springScaleY = useSpring(capsuleScaleY, {
-    stiffness: prefersReducedMotion ? 1000 : 390,
-    damping: prefersReducedMotion ? 100 : 25,
-    mass: 0.62,
+    stiffness: prefersReducedMotion ? 1000 : 460,
+    damping: prefersReducedMotion ? 100 : 28,
+    mass: 0.56,
   });
 
   const setCapsuleState = useCallback(
@@ -218,13 +219,40 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   const preloadTab = useCallback(
     (index: number) => {
       const item = MOBILE_NAV_ITEMS[index];
-      if (!item) return;
+      if (!item || preloadedTabRoutes.has(item.to)) return;
+      preloadedTabRoutes.add(item.to);
       void router.preloadRoute({ to: item.to }).catch(() => {
-        // Ignore preload cancellation or network errors.
+        preloadedTabRoutes.delete(item.to);
       });
     },
     [router],
   );
+
+  // Warm all 5 primary bottom-tab routes immediately during idle time for instant tab switches.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    const warmTabs = () => {
+      if (cancelled) return;
+      MOBILE_NAV_ITEMS.forEach((_, idx) => preloadTab(idx));
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(warmTabs, { timeout: 600 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timer = window.setTimeout(warmTabs, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [preloadTab]);
 
   const navigateToTab = useCallback(
     (index: number) => {
@@ -412,7 +440,7 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[436px] px-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[436px] px-3.5 pb-[max(0.75rem,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:hidden"
     >
       <div
         className="liquid-glass-dock relative mx-auto h-[66px] w-full rounded-full p-[5px] touch-none select-none"
@@ -461,7 +489,9 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
               <Link
                 key={to}
                 to={to}
+                preload="intent"
                 draggable={false}
+                onTouchStart={() => preloadTab(index)}
                 aria-current={isCurrentRoute ? "page" : undefined}
                 onClick={(event) => {
                   if (suppressNextClickRef.current) {

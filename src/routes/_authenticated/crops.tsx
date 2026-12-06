@@ -89,7 +89,7 @@ function CropsPage() {
     <Screen>
       <TopBar title={t("selectCrop")} subtitle={t("step1Of2")} back="/home" />
 
-      <div className="px-5 pt-5">
+      <div className="px-5 pt-2.5 md:pt-5">
         <LocationCard />
 
         <div className="mt-5 grid grid-cols-3 gap-2.5">
