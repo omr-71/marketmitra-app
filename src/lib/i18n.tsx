@@ -216,7 +216,7 @@ const dict = {
   save: { en: "Save", mr: "जतन करा", hi: "सहेजें" },
 
   noPrices: {
-    en: "No mandi prices reported for this crop and district yet.",
+    en: "No market prices reported for this crop and district yet.",
     mr: "या पिकासाठी व जिल्ह्यासाठी बाजारभाव उपलब्ध नाहीत.",
     hi: "इस फसल और ज़िले के लिए मंडी भाव उपलब्ध नहीं हैं.",
   },
@@ -233,7 +233,7 @@ const dict = {
     mr: "प्रति क्विंटल वाहतूक खर्च",
     hi: "प्रति क्विंटल परिवहन लागत",
   },
-  commissionRate: { en: "Mandi commission", mr: "बाजार कमिशन", hi: "मंडी कमीशन" },
+  commissionRate: { en: "Market commission", mr: "बाजार कमिशन", hi: "मंडी कमीशन" },
   forecastUnavailable: {
     en: "Forecast not available yet",
     mr: "अंदाज अजून उपलब्ध नाही",
@@ -294,12 +294,12 @@ const dict = {
   feelsLike: { en: "Feels like", mr: "जाणवणारे तापमान", hi: "महसूस तापमान" },
   uvIndex: { en: "UV Index", mr: "UV निर्देशांक", hi: "UV इंडेक्स" },
   fieldWindow: { en: "Field window", mr: "शेतीची उत्तम वेळ", hi: "खेती का सही समय" },
-  todaysBestMandiRate: { en: "Today's Best Mandi Rate", mr: "आजचा सर्वोत्तम बाजारभाव", hi: "आज का सर्वोत्तम मंडी भाव" },
+  todaysBestMandiRate: { en: "Today's Best Market Rate", mr: "आजचा सर्वोत्तम बाजारभाव", hi: "आज का सर्वोत्तम मंडी भाव" },
   todaysBestMarketRate: { en: "Today's Best Market Rate", mr: "आजचा सर्वोत्तम बाजारभाव", hi: "आज का सर्वोत्तम बाज़ार भाव" },
   validatedApmcData: { en: "Validated APMC Data", mr: "अधिकृत APMC दर", hi: "आधिकारिक APMC भाव" },
   selectYourDistrict: { en: "Select your district", mr: "तुमचा जिल्हा निवडा", hi: "अपना ज़िला चुनें" },
   selectDistrictPrompt: {
-    en: "Choose your home district above to view official APMC mandi rates and market comparisons.",
+    en: "Choose your home district above to view official APMC market rates and market comparisons.",
     mr: "अधिकृत APMC बाजारभाव आणि बाजार तुलना पाहण्यासाठी वर तुमचा जिल्हा निवडा.",
     hi: "आधिकारिक APMC मंडी भाव और मंडी तुलना देखने के लिए ऊपर अपना ज़िला चुनें।",
   },
@@ -312,7 +312,7 @@ const dict = {
   compareAllMarkets: { en: "Compare all markets", mr: "सर्व बाजारांची तुलना करा", hi: "सभी बाज़ारों की तुलना करें" },
   districtMarketPulse: { en: "District Market Pulse", mr: "जिल्हा बाजार कल", hi: "ज़िला बाज़ार रुझान" },
   modalRatesAcross: { en: "Modal rates across reporting markets in", mr: "नोंद झालेल्या बाजारांतील सरासरी दर —", hi: "दर्ज बाज़ारों के मॉडल भाव —" },
-  reportingMandis: { en: "Reporting Mandis", mr: "नोंद झालेले बाजार", hi: "रिपोर्टिंग मंडियाँ" },
+  reportingMandis: { en: "Reporting Markets", mr: "नोंद झालेले बाजार", hi: "रिपोर्टिंग मंडियाँ" },
   reportingMarkets: { en: "Reporting Markets", mr: "नोंद झालेले बाजार", hi: "रिपोर्टिंग बाज़ार" },
   askMitraTitle: { en: "Ask Mitra", mr: "मित्रला विचारा", hi: "मित्र से पूछें" },
   askMitraSubtitle: {
@@ -338,7 +338,7 @@ const dict = {
   },
 
   // Markets comparison
-  liveMandiUpdates: { en: "Live Mandi Rates", mr: "थेट बाजारभाव", hi: "लाइव मंडी भाव" },
+  liveMandiUpdates: { en: "Live Market Rates", mr: "थेट बाजारभाव", hi: "लाइव मंडी भाव" },
   comparisonSuffix: { en: "Comparison", mr: "तुलना", hi: "तुलना" },
   batchLabel: { en: "Batch", mr: "प्रमाण", hi: "मात्रा" },
   peakModalRate: { en: "Peak Modal Rate", mr: "सर्वोच्च सरासरी दर", hi: "शीर्ष मॉडल भाव" },
@@ -348,14 +348,14 @@ const dict = {
   topPrice: { en: "Top Price", mr: "जास्त दर", hi: "ऊँचा भाव" },
   nearest: { en: "Nearest", mr: "जवळचा", hi: "सबसे नज़दीक" },
   topRecommendedApmc: { en: "Top Recommended APMC · Highest Rate", mr: "सर्वोत्तम बाजार · सर्वाधिक दर", hi: "सर्वोत्तम मंडी · सर्वाधिक भाव" },
-  modalMandiRate: { en: "Modal Mandi Rate", mr: "सरासरी बाजारभाव", hi: "मॉडल मंडी भाव" },
+  modalMandiRate: { en: "Modal Market Rate", mr: "सरासरी बाजारभाव", hi: "मॉडल मंडी भाव" },
   bestNetProfit: { en: "Best Net Profit", mr: "सर्वोत्तम निव्वळ नफा", hi: "सर्वोत्तम शुद्ध लाभ" },
   grossShort: { en: "Gross", mr: "एकूण", hi: "कुल" },
   freightShort: { en: "Freight", mr: "वाहतूक", hi: "किराया" },
   commShort: { en: "Comm", mr: "कमिशन", hi: "कमीशन" },
   netInHand: { en: "Net in Hand", mr: "हातात निव्वळ", hi: "हाथ में शुद्ध" },
-  mandiDetails: { en: "Mandi Details", mr: "बाजार तपशील", hi: "मंडी विवरण" },
-  noActiveMandis: { en: "No active mandis found", mr: "सक्रिय बाजार आढळले नाहीत", hi: "कोई सक्रिय मंडी नहीं मिली" },
+  mandiDetails: { en: "Market Details", mr: "बाजार तपशील", hi: "मंडी विवरण" },
+  noActiveMandis: { en: "No active markets found", mr: "सक्रिय बाजार आढळले नाहीत", hi: "कोई सक्रिय मंडी नहीं मिली" },
   resetFilters: { en: "Reset Filters", mr: "फिल्टर रीसेट करा", hi: "फ़िल्टर रीसेट करें" },
   transportRateKm: { en: "Transport rate (₹ per km)", mr: "वाहतूक दर (₹ प्रति किमी)", hi: "परिवहन दर (₹ प्रति किमी)" },
 
@@ -527,7 +527,7 @@ const dict = {
   automaticAlertsHeading: { en: "Automatic Alerts", mr: "स्वयंचलित इशारे", hi: "स्वचालित अलर्ट" },
   morningUpdateTitle: { en: "Morning Update", mr: "सकाळचे अपडेट", hi: "सुबह का अपडेट" },
   morningUpdateDesc: {
-    en: "Automatic morning summary of crop mandi rates and today's farm weather.",
+    en: "Automatic morning summary of crop market rates and today's farm weather.",
     mr: "रोज सकाळी पिकांचे बाजारभाव आणि आजच्या शेती हवामानाचा सारांश.",
     hi: "रोज़ सुबह फ़सल मंडी भाव और आज के खेती मौसम का सारांश।",
   },
@@ -559,7 +559,7 @@ const dict = {
   alertsUnsupportedBrowser: { en: "Alerts not available in this browser", mr: "या ब्राउझरमध्ये इशारे उपलब्ध नाहीत", hi: "इस ब्राउज़र में अलर्ट उपलब्ध नहीं हैं" },
   checkingAlertSettings: { en: "Checking alert settings…", mr: "इशारे सेटिंग्ज तपासत आहे…", hi: "अलर्ट सेटिंग्स जाँची जा रही हैं…" },
   priceAlertsDesc: {
-    en: "Get instant alerts when your crops have big price rises or drops at nearby APMC mandis.",
+    en: "Get instant alerts when your crops have big price rises or drops at nearby APMC markets.",
     mr: "जवळच्या APMC बाजारात तुमच्या पिकांच्या दरात मोठी वाढ किंवा घसरण झाल्यास तात्काळ इशारा मिळवा.",
     hi: "पास की APMC मंडी में आपकी फ़सलों के भाव में बड़ा उतार-चढ़ाव होने पर तुरंत अलर्ट पाएँ।",
   },
@@ -574,7 +574,7 @@ const dict = {
   },
   turnOnShort: { en: "Turn On", mr: "चालू करा", hi: "चालू करें" },
   marketUpdates: { en: "Market Updates", mr: "बाजार अपडेट्स", hi: "मंडी अपडेट्स" },
-  marketUpdatesHint: { en: "New official mandi prices for your saved crops.", mr: "तुमच्या जतन केलेल्या पिकांचे नवीन अधिकृत बाजारभाव.", hi: "आपकी सहेजी फ़सलों के नए आधिकारिक मंडी भाव।" },
+  marketUpdatesHint: { en: "New official market prices for your saved crops.", mr: "तुमच्या जतन केलेल्या पिकांचे नवीन अधिकृत बाजारभाव.", hi: "आपकी सहेजी फ़सलों के नए आधिकारिक मंडी भाव।" },
   priceRiseAlerts: { en: "Price Rise Alerts", mr: "दर वाढीचे इशारे", hi: "भाव बढ़ने के अलर्ट" },
   priceDropAlerts: { en: "Price Drop Alerts", mr: "दर घसरणीचे इशारे", hi: "भाव गिरने के अलर्ट" },
   dailyMarketUpdate: { en: "Daily Market Update", mr: "दैनिक बाजार सारांश", hi: "दैनिक मंडी सारांश" },

@@ -3,7 +3,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { buildPageHead, canonicalUrl, SITE_URL } from "@/lib/seo";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { motion } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
 import { ChartSkeleton } from "@/components/skeletons";
 import { UnavailableState } from "@/components/market-meta";
@@ -66,8 +65,8 @@ export const Route = createFileRoute("/_authenticated/market/$marketId")({
   validateSearch: searchSchema,
   head: ({ params }) =>
     buildPageHead({
-      title: `${params.marketId} Mandi Prices | MarketMitra`,
-      description: `Recorded price range, price history, and reporting dates for the ${params.marketId} APMC mandi.`,
+      title: `${params.marketId} Market Prices | MarketMitra`,
+      description: `Recorded price range, price history, and reporting dates for the ${params.marketId} APMC market.`,
       path: `/market/${params.marketId}`,
       scripts: [
         {
@@ -75,8 +74,8 @@ export const Route = createFileRoute("/_authenticated/market/$marketId")({
           children: JSON.stringify({
             "@context": "https://schema.org",
             "@type": "Dataset",
-            name: `${params.marketId} APMC mandi price records`,
-            description: `Daily minimum, maximum and modal price records reported by the ${params.marketId} APMC mandi.`,
+            name: `${params.marketId} APMC market price records`,
+            description: `Daily minimum, maximum and modal price records reported by the ${params.marketId} APMC market.`,
             url: canonicalUrl(`/market/${params.marketId}`),
             license: "https://data.gov.in/government-open-data-license-india",
             isAccessibleForFree: true,
@@ -263,7 +262,7 @@ function MarketDetailPage() {
       message = [
         `📊 *MarketMitra APMC Market Intelligence Report*`,
         `──────────────────────`,
-        `📍 *Mandi:* ${marketId} APMC (${effectiveDistrict}, ${effectiveState})`,
+        `📍 *Market:* ${marketId} APMC (${effectiveDistrict}, ${effectiveState})`,
         `🌾 *Crop:* ${cropDisplay}`,
         `🏷️ *Variety:* ${varietyDisplay}`,
         `📅 *Reporting Date:* ${formattedDate}`,
@@ -280,7 +279,7 @@ function MarketDetailPage() {
         `• 14-Day Peak: ₹${maxHistoryModal.toLocaleString("en-IN")} / Quintal`,
         `• Verification: Agmarknet Certified APMC Source`,
         ``,
-        `🔗 *View Live Mandi Analysis on MarketMitra:*`,
+        `🔗 *View Live Market Analysis on MarketMitra:*`,
         `${shareUrl}`,
         `──────────────────────`,
         `_Empowering farmers with transparent APMC intelligence_`,
@@ -347,12 +346,7 @@ function MarketDetailPage() {
           {/* =====================================================
               GLASSMORPHIC HERO BANNER & STAT CHIPS
           ===================================================== */}
-          <motion.section
-            className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white/80 dark:bg-card/80 p-4 sm:p-7 shadow-[0_12px_40px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.28)] backdrop-blur-md sm:backdrop-blur-xl"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          >
+          <section className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/80 dark:md:bg-card/80 p-4 sm:p-7 shadow-[0_12px_40px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.28)] md:backdrop-blur-xl">
             {/* Specular top reflection line */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white dark:via-white/20 to-transparent" />
 
@@ -362,7 +356,7 @@ function MarketDetailPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-primary border border-primary/20">
                     <Building2 className="size-3.5" />
-                    Verified APMC Mandi Hub
+                    Verified APMC Market Hub
                   </span>
 
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
@@ -406,7 +400,7 @@ function MarketDetailPage() {
                       <WhatsAppIcon className="size-3 fill-current" />
                     </span>
                     <span>{whatsappButtonLabels[lang]}</span>
-                    <span className="hidden sm:inline text-[10px] font-semibold opacity-75">· Mandi Price Report</span>
+                    <span className="hidden sm:inline text-[10px] font-semibold opacity-75">· Market Price Report</span>
                   </button>
                 </div>
               </div>
@@ -438,7 +432,7 @@ function MarketDetailPage() {
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
-                      <Activity className="size-3.5 text-primary" /> Mandi Benchmark Stable
+                      <Activity className="size-3.5 text-primary" /> Market Benchmark Stable
                     </span>
                   )}
                 </div>
@@ -495,17 +489,12 @@ function MarketDetailPage() {
                 </p>
               </div>
             </div>
-          </motion.section>
+          </section>
 
           {/* =====================================================
               PRICE MOMENTUM & 14-DAY HISTORY CHART
           ===================================================== */}
-          <motion.section
-            className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white/80 dark:bg-card/80 p-4 sm:p-6 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] backdrop-blur-md sm:backdrop-blur-xl"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-          >
+          <section className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/80 dark:md:bg-card/80 p-4 sm:p-6 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] md:backdrop-blur-xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
               <div className="flex items-center gap-2.5">
                 <div className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
@@ -558,19 +547,14 @@ function MarketDetailPage() {
                 </Suspense>
               )}
             </div>
-          </motion.section>
+          </section>
 
           {/* =====================================================
               MARKET INTELLIGENCE TERMINAL: 2-COLUMN CARDS
           ===================================================== */}
           <div className="grid gap-4 sm:gap-5 md:grid-cols-2 mb-6">
             {/* Card 1: Trading Volatility & Spread Insight */}
-            <motion.div
-              className="rounded-3xl border border-white/70 dark:border-white/10 bg-white/75 dark:bg-card/75 p-4 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] backdrop-blur-md sm:backdrop-blur-xl"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
-            >
+            <div className="rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/75 dark:md:bg-card/75 p-4 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] md:backdrop-blur-xl">
               <div className="flex items-center gap-2 text-primary font-bold text-sm">
                 <Scale className="size-4" />
                 <span>Quality Spread & Auction Dynamics</span>
@@ -599,15 +583,10 @@ function MarketDetailPage() {
                   Pre-grading and eliminating damaged or high-moisture produce allows farmers to realize closer to the maximum ceiling price ({inr(activeRecord.maxPrice)}).
                 </p>
               </div>
-            </motion.div>
+            </div>
 
-            {/* Card 2: Mandi Operating Schedule & Verification */}
-            <motion.div
-              className="rounded-3xl border border-white/70 dark:border-white/10 bg-white/75 dark:bg-card/75 p-4 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] backdrop-blur-md sm:backdrop-blur-xl"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            >
+            {/* Card 2: Market Operating Schedule & Verification */}
+            <div className="rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/75 dark:md:bg-card/75 p-4 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] md:backdrop-blur-xl">
               <div className="flex items-center gap-2 text-primary font-bold text-sm">
                 <ShieldCheck className="size-4" />
                 <span>Arrival Timing & APMC Operations</span>
@@ -629,7 +608,7 @@ function MarketDetailPage() {
                   <div>
                     <strong className="text-foreground">Official Government Reporting:</strong>
                     <p className="mt-0.5">
-                      Prices are certified by APMC mandi secretaries and synced directly via the Agmarknet agricultural directorate.
+                      Prices are certified by APMC market secretaries and synced directly via the Agmarknet agricultural directorate.
                     </p>
                   </div>
                 </div>
@@ -638,17 +617,13 @@ function MarketDetailPage() {
                   Weight and moisture deduction disputes can be officially addressed with the on-site APMC market committee arbiters.
                 </p>
               </div>
-            </motion.div>
+            </div>
           </div>
 
           {/* =====================================================
               PREMIUM PRICE PREDICTION CTA BANNER
           ===================================================== */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
-          >
+          <div>
             <Link
               to="/predict"
               search={{ crop: crop.id, market: marketId, state: effectiveState, district: effectiveDistrict }}
@@ -684,7 +659,7 @@ function MarketDetailPage() {
                 </span>
               </div>
             </Link>
-          </motion.div>
+          </div>
         </div>
       </div>
     </Screen>

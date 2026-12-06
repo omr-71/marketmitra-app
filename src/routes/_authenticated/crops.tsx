@@ -20,9 +20,9 @@ import { ArrowRight, Check, Minus, Plus } from "lucide-react";
 export const Route = createFileRoute("/_authenticated/crops")({
   head: () =>
     buildPageHead({
-      title: "Select Crop & Mandi Rates | MarketMitra",
+      title: "Select Crop & Market Rates | MarketMitra",
       description:
-        "Choose a crop and quantity to compare official APMC mandi prices and estimate your net return.",
+        "Choose a crop and quantity to compare official APMC market prices and estimate your net return.",
       path: "/crops",
     }),
   component: CropsPage,

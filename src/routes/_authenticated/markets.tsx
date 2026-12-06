@@ -7,10 +7,6 @@ import { Screen, TopBar } from "@/components/app-shell";
 import { buildPageHead } from "@/lib/seo";
 import { UnavailableState } from "@/components/market-meta";
 import { Reveal } from "@/components/reveal";
-import {
-  StaggerContainer,
-  StaggerItem,
-} from "@/components/motion/stagger";
 import { useLang, type DictKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops, findCrop, type Crop } from "@/lib/crops";
@@ -56,9 +52,9 @@ export const Route = createFileRoute("/_authenticated/markets")({
   validateSearch: searchSchema,
   head: () =>
     buildPageHead({
-      title: "Mandi Prices & Market Comparison | MarketMitra",
+      title: "Market Prices & Comparison | MarketMitra",
       description:
-        "Compare official AGMARKNET mandi prices, transport costs, and estimated net returns across nearby APMC markets.",
+        "Compare official AGMARKNET market prices, transport costs, and estimated net returns across nearby APMC markets.",
       path: "/markets",
     }),
   component: MarketsPage,
@@ -358,12 +354,7 @@ function MarketsPage() {
           {/* =====================================================
               SAAS INTELLIGENCE HEADER BANNER
           ===================================================== */}
-          <motion.div
-            className="relative mb-3.5 overflow-hidden rounded-2xl border border-white/70 dark:border-white/10 bg-white/75 dark:bg-card/75 p-3.5 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] backdrop-blur-md sm:backdrop-blur-xl md:mb-6 md:rounded-3xl md:p-6"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          >
+          <div className="relative mb-3.5 overflow-hidden rounded-2xl border border-white/70 dark:border-white/10 bg-white/90 dark:bg-card/90 p-3.5 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] md:mb-6 md:rounded-3xl md:bg-white/75 md:p-6 md:backdrop-blur-xl dark:md:bg-card/75">
             {/* Top ambient highlight line */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white dark:via-white/20 to-transparent" />
 
@@ -433,7 +424,7 @@ function MarketsPage() {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
 
           {/* =====================================================
               SEARCH, SORT & FILTERS BAR
@@ -566,7 +557,7 @@ function MarketsPage() {
                     />
 
                     <p className="mt-1.5 text-[11px] font-medium text-muted-foreground">
-                      Mandi commission and handling charges deducted from gross proceeds.
+                      Market commission and handling charges deducted from gross proceeds.
                     </p>
                   </div>
                 </div>
@@ -602,14 +593,9 @@ function MarketsPage() {
             </Reveal>
           ) : (
             <>
-              {/* Highlight Hero Spotlight for Top Mandi */}
+              {/* Highlight Hero Spotlight for Top Market */}
               {bestPrice && (
-                <motion.section
-                  className="relative mb-4 sm:mb-5 overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent p-4 sm:p-6 shadow-xl backdrop-blur-md sm:backdrop-blur-xl"
-                  initial={{ opacity: 0, y: 18 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
-                >
+                <section className="relative mb-4 sm:mb-5 overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent p-4 sm:p-6 shadow-xl md:backdrop-blur-xl">
                   <div className="pointer-events-none absolute -right-12 -top-12 size-48 rounded-full bg-amber-500/10 blur-3xl" />
 
                   <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4">
@@ -654,11 +640,11 @@ function MarketsPage() {
                       </div>
                     </div>
                   </div>
-                </motion.section>
+                </section>
               )}
 
-              {/* Staggered Floating Frosted-Glass Market Cards */}
-              <StaggerContainer className="space-y-3 sm:space-y-3.5" delay={0.03} staggerDelay={0.045}>
+              {/* Market Comparison Cards (instant opacity: 1, zero scroll-reveal delay) */}
+              <div className="space-y-3 sm:space-y-3.5">
                 {sortedRows.map((row) => (
                   <MarketComparisonCard
                     key={row.record.market}
@@ -669,14 +655,14 @@ function MarketsPage() {
                     t={t}
                   />
                 ))}
-              </StaggerContainer>
+              </div>
             </>
           )}
 
           {/* Legal and calculation disclosure note */}
           <div className="mt-6 mb-8 text-center text-xs text-muted-foreground/80">
             <p>
-              Official APMC mandi prices reported via Agmarknet network. Transport estimates reflect road distances and configured vehicle rates.
+              Official APMC market prices reported via Agmarknet network. Transport estimates reflect road distances and configured vehicle rates.
             </p>
           </div>
         </div>
@@ -707,23 +693,22 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   t: (key: DictKey) => string;
 }) {
   return (
-    <StaggerItem>
-      <Link
-        to="/market/$marketId"
-        params={{
-          marketId: row.record.market,
-        }}
-        search={{
-          crop: crop.id,
-          state: row.record.state,
-          district: row.record.district,
-        }}
-        className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-all duration-200 active:scale-[0.99] hover:-translate-y-1 hover:shadow-2xl md:rounded-3xl ${
-          isBestPractical || isBestModal
-            ? "border-emerald-500/40 bg-white/85 dark:bg-card/85 shadow-lg shadow-emerald-500/5 ring-1 ring-emerald-500/20"
-            : "border-white/70 dark:border-white/10 bg-white/75 dark:bg-card/75 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
-        } p-3.5 md:p-6 backdrop-blur-md sm:backdrop-blur-xl`}
-      >
+    <Link
+      to="/market/$marketId"
+      params={{
+        marketId: row.record.market,
+      }}
+      search={{
+        crop: crop.id,
+        state: row.record.state,
+        district: row.record.district,
+      }}
+      className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-all duration-200 active:scale-[0.99] hover:-translate-y-1 hover:shadow-2xl md:rounded-3xl ${
+        isBestPractical || isBestModal
+          ? "border-emerald-500/40 bg-white dark:bg-card md:bg-white/85 dark:md:bg-card/85 shadow-lg shadow-emerald-500/5 ring-1 ring-emerald-500/20"
+          : "border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/75 dark:md:bg-card/75 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
+      } p-3.5 md:p-6 md:backdrop-blur-xl`}
+    >
         {/* Top specular reflection line */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/80 dark:via-white/20 to-transparent" />
 
@@ -858,7 +843,6 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
           </span>
         </div>
       </Link>
-    </StaggerItem>
   );
 });
 

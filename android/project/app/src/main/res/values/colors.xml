@@ -15,6 +15,7 @@
 -->
 <resources>
     <color name="shortcut_background">#F5F5F5</color>
-    <color name="market_mitra_status">#0B2E20</color>
-    <color name="market_mitra_navigation">#07130D</color>
+    <color name="market_mitra_surface">#F9FAFB</color>
+    <color name="market_mitra_status">#F9FAFB</color>
+    <color name="market_mitra_navigation">#F9FAFB</color>
 </resources>

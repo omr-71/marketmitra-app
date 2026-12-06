@@ -54,7 +54,7 @@ export const Route = createFileRoute("/_authenticated/home")({
     buildPageHead({
       title: "Dashboard | MarketMitra",
       description:
-        "Live APMC mandi prices, local farm weather, and market guidance for your district in one place.",
+        "Live APMC market prices, local farm weather, and market guidance for your district in one place.",
       path: "/home",
     }),
   component: HomePage,
@@ -166,7 +166,7 @@ function HomePage() {
       {/* Mobile safe-area top shield so scrolled content never bleeds behind the status bar */}
       <div
         aria-hidden="true"
-        className="sticky top-0 z-30 -mx-3.5 h-[env(safe-area-inset-top)] bg-[#f9fafb]/95 backdrop-blur-md dark:bg-background/95 sm:-mx-6 lg:hidden"
+        className="sticky top-0 z-30 -mx-3.5 h-[env(safe-area-inset-top,0px)] bg-[#f9fafb] dark:bg-background sm:-mx-6 lg:hidden"
       />
       <main className="pb-12 pt-5 md:pt-4">
         {/* =====================================================
@@ -826,8 +826,8 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
             </p>
 
             <div className="mt-1.5 flex items-baseline gap-2 md:mt-2">
-              <span className="font-display text-3xl font-black tracking-tight text-foreground sm:text-5xl">
-                <AnimatedNumber value={best.modalPrice} prefix="₹" formatIndian />
+              <span className="font-display text-3xl font-black tabular-nums tracking-tight text-foreground sm:text-5xl">
+                {inr(best.modalPrice)}
               </span>
               <span className="text-xs font-bold text-muted-foreground">/ {t("perQuintal")}</span>
             </div>
@@ -899,20 +899,20 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
 
               {records.length > 0 && (
                 <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
-                  {marketCount} APMC {marketCount === 1 ? "mandi" : "mandis"}
+                  {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
                 </span>
               )}
             </div>
 
             {records.length > 1 ? (
               <div className="mt-3 md:mt-4">
-                <MarketPulse records={records} />
+                <MarketPulse records={records} unitLabel="markets" />
               </div>
             ) : records.length === 1 ? (
               <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3.5 text-xs text-muted-foreground md:mt-4 md:p-4">
                 <p className="font-bold text-foreground">Single APMC market report available</p>
                 <p className="mt-1 leading-relaxed">
-                  Only 1 mandi has currently filed prices for {primary.name[lang]} in{" "}
+                  Only 1 market has currently filed prices for {primary.name[lang]} in{" "}
                   {location.district} today. Tap &ldquo;Compare all markets&rdquo; to view rates
                   across neighboring districts.
                 </p>
@@ -994,7 +994,7 @@ const PriceRange = memo(function PriceRange({
 
 const MarketPulse = memo(function MarketPulse({
   records,
-  unitLabel = "mandis",
+  unitLabel = "markets",
 }: {
   records: Array<{ market: string; modalPrice: number }>;
   unitLabel?: "mandis" | "markets";
@@ -1201,7 +1201,7 @@ const MarketActivity = memo(function MarketActivity({
         <div className="mt-3 divide-y divide-border/60">
           {records.slice(0, 4).map((record, index) => (
             <Link
-              key={`${record.market}-${record.variety}-${record.date}`}
+              key={`${record.market}-${record.variety}-${record.date}-${index}`}
               to="/market/$marketId"
               params={{
                 marketId: record.market,
@@ -1341,8 +1341,8 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
           </p>
 
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-display text-[32px] font-black leading-none tracking-tight text-foreground">
-              <AnimatedNumber value={best.modalPrice} prefix="₹" formatIndian />
+            <span className="font-display text-[32px] font-black tabular-nums leading-none tracking-tight text-foreground">
+              {inr(best.modalPrice)}
             </span>
             <span className="text-xs font-bold text-muted-foreground">/ {t("perQuintal")}</span>
           </div>

@@ -4,7 +4,7 @@ export const SITE_LOGO_URL = `${SITE_URL}/icon-512.png`;
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/icon-512.png`;
 export const DEFAULT_TITLE = "MarketMitra | Agriculture Intelligence Platform";
 export const DEFAULT_DESCRIPTION =
-  "MarketMitra brings agricultural information, mandi prices, weather updates, and useful tools together to help farmers make informed decisions.";
+  "MarketMitra brings agricultural information, market prices, weather updates, and useful tools together to help farmers make informed decisions.";
 
 export const VIONLY_AI_NAME = "viONLY AI";
 export const VIONLY_AI_URL = "https://vionly-ai.web.app";

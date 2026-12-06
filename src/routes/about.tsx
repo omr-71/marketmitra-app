@@ -19,9 +19,9 @@ import {
 export const Route = createFileRoute("/about")({
   head: () =>
     buildPageHead({
-      title: "About MarketMitra | Official Mandi Prices & Farm Guidance",
+      title: "About MarketMitra | Official Market Prices & Farm Guidance",
       description:
-        "Learn about MarketMitra, powered by viONLY AI — bringing mandi prices, weather updates, crop guidance, and agricultural tools together for farmers.",
+        "Learn about MarketMitra, powered by viONLY AI — bringing market prices, weather updates, crop guidance, and agricultural tools together for farmers.",
       path: "/about",
     }),
   component: AboutPage,
@@ -33,7 +33,7 @@ const decisions = [
     icon: Wallet,
     label: "Sell",
     title: "Know where your crop makes sense.",
-    body: "Market information should reach you before the journey begins — not after you arrive at the mandi.",
+    body: "Market information should reach you before the journey begins — not after you arrive at the market.",
   },
   {
     number: "02",
@@ -79,7 +79,7 @@ const answers = [
   {
     icon: BarChart3,
     title: "Compare markets",
-    body: "Understand published APMC market rates across nearby mandis.",
+    body: "Understand published APMC market rates across nearby markets.",
   },
   {
     icon: MapPinned,

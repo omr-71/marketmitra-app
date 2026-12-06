@@ -45,7 +45,7 @@ export const Route = createFileRoute("/auth")({
     buildPageHead({
       title: "Sign in | MarketMitra",
       description:
-        "Sign in or create your MarketMitra account to access mandi prices, farm weather, crop tools, and agricultural schemes.",
+        "Sign in or create your MarketMitra account to access market prices, farm weather, crop tools, and agricultural schemes.",
       path: "/auth",
       robots: "noindex, follow",
     }),
@@ -274,7 +274,7 @@ function AuthPage() {
                       <div className="text-sm font-semibold text-white">Real Market Data</div>
 
                       <div className="mt-1 text-xs leading-5 text-slate-500">
-                        Current mandi information for smarter selling.
+                        Current market information for smarter selling.
                       </div>
                     </div>
 

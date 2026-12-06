@@ -39,7 +39,7 @@ const LazySystemNotices = lazy(() =>
 const BOOT_SPLASH_CSS = `
 html, body {
   margin: 0;
-  background-color: #f8fafc;
+  background-color: #f9fafb;
   overflow-x: clip;
 }
 #mm-boot-splash {
@@ -52,133 +52,28 @@ html, body {
   justify-content: center;
   overflow: hidden;
   padding: env(safe-area-inset-top, 0px) 24px env(safe-area-inset-bottom, 0px);
-  background: rgba(248, 250, 252, 0.76);
-  backdrop-filter: blur(28px) saturate(165%);
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  background: #f9fafb;
   color: #0f172a;
   font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   opacity: 1;
   visibility: visible;
   transform: scale(1);
   transition:
-    opacity 300ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 300ms ease;
-  will-change: opacity, transform;
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 240ms ease;
+  will-change: opacity;
 }
 #mm-boot-splash[data-ready="true"] {
   opacity: 0;
   visibility: hidden;
-  transform: scale(1.028);
   pointer-events: none;
-}
-.mm-boot-preview {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  display: flex;
-  gap: 20px;
-  padding: calc(env(safe-area-inset-top, 0px) + 18px) 18px calc(env(safe-area-inset-bottom, 0px) + 22px);
-  filter: blur(14px) saturate(130%);
-  transform: scale(1.04);
-  opacity: 0.72;
-  pointer-events: none;
-}
-.mm-boot-preview-sidebar {
-  display: none;
-  width: 248px;
-  flex-shrink: 0;
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  padding: 20px 16px;
-  flex-direction: column;
-  gap: 12px;
-}
-.mm-boot-preview-nav-pill {
-  height: 38px;
-  border-radius: 14px;
-  background: rgba(20, 83, 45, 0.08);
-}
-.mm-boot-preview-nav-pill.is-active {
-  background: rgba(21, 128, 61, 0.22);
-}
-.mm-boot-preview-main {
-  flex: 1;
-  min-width: 0;
-  max-width: 1120px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.mm-boot-preview-header {
-  height: 44px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(15, 23, 42, 0.06);
-}
-.mm-boot-preview-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 14px;
-}
-.mm-boot-preview-hero {
-  height: 184px;
-  border-radius: 22px;
-  background: linear-gradient(145deg, #14532d 0%, #0e3322 100%);
-  opacity: 0.88;
-}
-.mm-boot-preview-side {
-  height: 132px;
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(15, 23, 42, 0.07);
-}
-.mm-boot-preview-market {
-  height: 220px;
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(236, 253, 245, 0.88) 100%);
-  border: 1px solid rgba(15, 23, 42, 0.07);
-}
-.mm-boot-preview-dock {
-  position: absolute;
-  left: 50%;
-  bottom: max(16px, env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  width: min(360px, calc(100% - 36px));
-  height: 62px;
-  border-radius: 9999px;
-  background: rgba(236, 243, 239, 0.92);
-  border: 1px solid rgba(20, 83, 45, 0.12);
-}
-@media (min-width: 1024px) {
-  .mm-boot-preview {
-    padding: 20px;
-  }
-  .mm-boot-preview-sidebar {
-    display: flex;
-  }
-  .mm-boot-preview-grid {
-    grid-template-columns: 7fr 5fr;
-  }
-  .mm-boot-preview-side {
-    height: 184px;
-  }
-  .mm-boot-preview-dock {
-    display: none;
-  }
 }
 .mm-boot-veil {
   position: absolute;
   inset: 0;
   z-index: 1;
   background:
-    radial-gradient(circle at 50% 42%, rgba(34, 197, 94, 0.16) 0%, rgba(16, 185, 129, 0.07) 36%, transparent 66%),
-    radial-gradient(circle at 20% 80%, rgba(21, 128, 61, 0.10) 0%, transparent 48%),
-    rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
+    radial-gradient(circle at 50% 42%, rgba(21, 128, 61, 0.08) 0%, rgba(16, 185, 129, 0.03) 38%, transparent 66%);
   pointer-events: none;
 }
 .mm-boot-card {
@@ -503,11 +398,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       // Zoom stays enabled and desktop mode in a mobile browser still renders
       // the full desktop layout — nothing is forced.
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#0b2e20" },
+      { name: "theme-color", content: "#f9fafb" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-title", content: SITE_NAME },
-      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
       { title: DEFAULT_TITLE },
       {
         name: "description",
@@ -594,27 +489,7 @@ function BootSplash() {
         }
       }}
     >
-      {/* Stylized blurred app-shell preview softly coming into focus */}
-      <div className="mm-boot-preview" aria-hidden="true">
-        <div className="mm-boot-preview-sidebar">
-          <span className="mm-boot-preview-nav-pill is-active" />
-          <span className="mm-boot-preview-nav-pill" />
-          <span className="mm-boot-preview-nav-pill" />
-          <span className="mm-boot-preview-nav-pill" />
-          <span className="mm-boot-preview-nav-pill" />
-        </div>
-        <div className="mm-boot-preview-main">
-          <div className="mm-boot-preview-header" />
-          <div className="mm-boot-preview-grid">
-            <div className="mm-boot-preview-hero" />
-            <div className="mm-boot-preview-side" />
-          </div>
-          <div className="mm-boot-preview-market" />
-        </div>
-        <div className="mm-boot-preview-dock" />
-      </div>
-
-      {/* Translucent frosted glass veil with emerald ambient glow */}
+      {/* Subtle ambient tint on MarketMitra's light surface */}
       <div className="mm-boot-veil" aria-hidden="true" />
 
       {/* Centered glass brand emblem + kinetic multi-ring & liquid sweep */}
@@ -670,6 +545,15 @@ function RootComponent() {
       );
       if (selectable) return;
 
+      // On mobile APK (< 768px), keep UI cards, headers, and tiles free of browser context menus.
+      const isMobileApk =
+        window.innerWidth < 768 &&
+        (isNativeAndroidApp() || document.documentElement.getAttribute("data-apk") === "true");
+      if (isMobileApk) {
+        event.preventDefault();
+        return;
+      }
+
       const textContent = target.closest("p, article, main [data-content]");
       if (
         textContent &&
@@ -719,11 +603,26 @@ function RootComponent() {
     const blockGesture = (event: Event) => {
       event.preventDefault();
     };
+    const isSelectableTarget = (node: EventTarget | null) => {
+      const el = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
+      if (!el) return false;
+      return Boolean(
+        el.closest("input, textarea, [contenteditable='true'], [data-selectable='true']"),
+      );
+    };
+    const blockMobileApkSelect = (event: Event) => {
+      if (window.innerWidth >= 768) return;
+      if (!isSelectableTarget(event.target)) {
+        event.preventDefault();
+      }
+    };
 
     document.addEventListener("touchstart", blockPinch, { passive: false });
     document.addEventListener("touchmove", blockPinch, { passive: false });
     document.addEventListener("gesturestart", blockGesture, { passive: false });
     document.addEventListener("gesturechange", blockGesture, { passive: false });
+    document.addEventListener("selectstart", blockMobileApkSelect);
+    document.addEventListener("dragstart", blockMobileApkSelect);
 
     return () => {
       observer.disconnect();
@@ -731,6 +630,8 @@ function RootComponent() {
       document.removeEventListener("touchmove", blockPinch);
       document.removeEventListener("gesturestart", blockGesture);
       document.removeEventListener("gesturechange", blockGesture);
+      document.removeEventListener("selectstart", blockMobileApkSelect);
+      document.removeEventListener("dragstart", blockMobileApkSelect);
     };
   }, []);
 

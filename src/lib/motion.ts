@@ -122,60 +122,46 @@ export function useReducedMotion(): boolean {
 
 export const fadeInVariants: Variants = {
   hidden: {
-    opacity: 0,
+    opacity: 1,
   },
 
   visible: {
     opacity: 1,
-    transition: {
-      duration: DURATION.reveal,
-      ease: EASING.out,
-    },
   },
 };
 
 export const slideUpVariants: Variants = {
   hidden: {
-    opacity: 0,
-    y: 22,
-    scale: 0.985,
-    filter: "blur(4px)",
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    filter: "none",
   },
 
   visible: {
     opacity: 1,
     y: 0,
     scale: 1,
-    filter: "blur(0px)",
-    transition: {
-      duration: DURATION.reveal,
-      ease: EASING.out,
-    },
+    filter: "none",
   },
 };
 
 /**
- * Slightly deeper reveal for important sections.
- * The blur is deliberately tiny — it should be felt,
- * not noticed.
+ * Instant section reveal (renders immediately at opacity: 1).
  */
 export const depthRevealVariants: Variants = {
   hidden: {
-    opacity: 0,
-    y: 30,
-    scale: 0.975,
-    filter: "blur(6px)",
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    filter: "none",
   },
 
   visible: {
     opacity: 1,
     y: 0,
     scale: 1,
-    filter: "blur(0px)",
-    transition: {
-      duration: DURATION.section,
-      ease: EASING.out,
-    },
+    filter: "none",
   },
 };
 
@@ -185,35 +171,27 @@ export const depthRevealVariants: Variants = {
 
 export const staggerContainerVariants: Variants = {
   hidden: {
-    opacity: 0,
+    opacity: 1,
   },
 
   visible: {
     opacity: 1,
-    transition: {
-      staggerChildren: 0.075,
-      delayChildren: 0.045,
-    },
   },
 };
 
 export const staggerItemVariants: Variants = {
   hidden: {
-    opacity: 0,
-    y: 18,
-    scale: 0.985,
-    filter: "blur(3px)",
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    filter: "none",
   },
 
   visible: {
     opacity: 1,
     y: 0,
     scale: 1,
-    filter: "blur(0px)",
-    transition: {
-      duration: DURATION.card,
-      ease: EASING.out,
-    },
+    filter: "none",
   },
 };
 

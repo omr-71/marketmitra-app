@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.media.MediaPlayer
 import android.os.Bundle
@@ -29,6 +30,10 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import java.io.File
 import java.text.SimpleDateFormat
@@ -53,12 +58,39 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Edge-to-edge with crisp dark status & nav bar icons on MarketMitra's light surface.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.setBackgroundDrawableResource(R.color.market_mitra_surface)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
+
         setContentView(R.layout.activity_launcher)
 
-        window.statusBarColor = ContextCompat.getColor(this, R.color.market_mitra_status)
-        window.navigationBarColor = ContextCompat.getColor(this, R.color.market_mitra_navigation)
+        val insetsController = WindowInsetsControllerCompat(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = true
+        insetsController.isAppearanceLightNavigationBars = true
+
+        val rootContainer: FrameLayout = findViewById(R.id.root_container)
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(
+                bars.left,
+                bars.top,
+                bars.right,
+                maxOf(bars.bottom, ime.bottom)
+            )
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(rootContainer)
 
         webView = findViewById(R.id.webview)
+        webView.setBackgroundColor(ContextCompat.getColor(this, R.color.market_mitra_surface))
         configureWebView()
 
         val launchedUrl = intent?.data?.toString()
@@ -100,8 +132,9 @@ class LauncherActivity : Activity() {
             loadWithOverviewMode = true
         }
         webView.overScrollMode = View.OVER_SCROLL_NEVER
-        webView.isVerticalScrollBarEnabled = true
+        webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
+        webView.isHapticFeedbackEnabled = false
         webView.setOnLongClickListener { true }
         webView.setOnCreateContextMenuListener { _, _, _ -> }
 
@@ -135,12 +168,17 @@ class LauncherActivity : Activity() {
                       if (!document.getElementById('mm-apk-native-lock')) {
                         var style = document.createElement('style');
                         style.id = 'mm-apk-native-lock';
-                        style.textContent = 'html, body { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } img, picture, svg { -webkit-user-drag: none; } button, a, [role="button"], nav { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }';
+                        style.textContent = 'html, body { background-color: #f9fafb; touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } img, picture, svg { -webkit-user-drag: none; } @media (max-width: 767px) { html[data-apk="true"], html[data-apk="true"] body, html[data-apk="true"] body * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; } html[data-apk="true"] input, html[data-apk="true"] textarea, html[data-apk="true"] [contenteditable="true"], html[data-apk="true"] [data-selectable="true"], html[data-apk="true"] [data-selectable="true"] * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; } }';
                         document.head.appendChild(style);
                       }
 
                       if (!window.__mmApkZoomLocked) {
                         window.__mmApkZoomLocked = true;
+                        var isAllowedSelection = function(node) {
+                          var el = node && node.nodeType === 1 ? node : (node && node.parentElement);
+                          if (!el || !el.closest) return false;
+                          return Boolean(el.closest('input, textarea, [contenteditable="true"], [data-selectable="true"]'));
+                        };
                         document.addEventListener('touchstart', function(e) {
                           if (e.touches && e.touches.length > 1) e.preventDefault();
                         }, { passive: false });
@@ -150,8 +188,19 @@ class LauncherActivity : Activity() {
                         document.addEventListener('gesturestart', function(e) { e.preventDefault(); }, { passive: false });
                         document.addEventListener('gesturechange', function(e) { e.preventDefault(); }, { passive: false });
                         document.addEventListener('contextmenu', function(e) {
-                          var tag = e.target && e.target.tagName;
-                          if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.target.closest('[data-selectable="true"]')) e.preventDefault();
+                          if (window.innerWidth < 768 && !isAllowedSelection(e.target)) {
+                            e.preventDefault();
+                          }
+                        });
+                        document.addEventListener('selectstart', function(e) {
+                          if (window.innerWidth < 768 && !isAllowedSelection(e.target)) {
+                            e.preventDefault();
+                          }
+                        });
+                        document.addEventListener('dragstart', function(e) {
+                          if (window.innerWidth < 768 && !isAllowedSelection(e.target)) {
+                            e.preventDefault();
+                          }
                         });
                       }
                     })();

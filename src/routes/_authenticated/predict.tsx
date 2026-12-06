@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { motion } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
 import { ChartSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
@@ -45,9 +44,9 @@ export const Route = createFileRoute("/_authenticated/predict")({
   validateSearch: searchSchema,
   head: () =>
     buildPageHead({
-      title: "Mandi Price Outlook | MarketMitra",
+      title: "Market Price Outlook | MarketMitra",
       description:
-        "Short-term mandi price outlook built from recorded APMC price history to support selling decisions.",
+        "Short-term market price outlook built from recorded APMC price history to support selling decisions.",
       path: "/predict",
     }),
   component: PredictPage,
@@ -189,12 +188,7 @@ function PredictPage() {
           {/* =====================================================
               HERO: 3-DAY OUTLOOK FROSTED GLASS CARD
           ===================================================== */}
-          <motion.section
-            className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white/80 dark:bg-card/80 p-5 sm:p-7 shadow-[0_12px_40px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.28)] backdrop-blur-2xl"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          >
+          <section className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/80 dark:md:bg-card/80 p-5 sm:p-7 shadow-[0_12px_40px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.28)] md:backdrop-blur-2xl">
             {/* Top specular reflection line */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white dark:via-white/20 to-transparent" />
 
@@ -206,7 +200,7 @@ function PredictPage() {
                 </div>
                 <div className="min-w-0">
                   <h2 className="font-display text-base font-black leading-snug text-foreground sm:text-lg">
-                    Mitra AI 3-Day Mandi Price Outlook
+                    Mitra AI 3-Day Market Price Outlook
                   </h2>
                   <p className="mt-0.5 flex items-start gap-1.5 text-xs font-semibold leading-snug text-muted-foreground">
                     <Building2 className="mt-0.5 size-3 shrink-0 text-primary" />
@@ -364,17 +358,12 @@ function PredictPage() {
                 {prediction.explanation}
               </p>
             </div>
-          </motion.section>
+          </section>
 
           {/* =====================================================
               HISTORICAL TREND CHART CONTAINER
           ===================================================== */}
-          <motion.section
-            className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white/80 dark:bg-card/80 p-5 sm:p-6 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] backdrop-blur-2xl"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-          >
+          <section className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/80 dark:md:bg-card/80 p-5 sm:p-6 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] md:backdrop-blur-2xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/50 pb-4">
               <div className="flex items-center gap-2.5">
                 <div className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
@@ -410,7 +399,7 @@ function PredictPage() {
                 </Suspense>
               )}
             </div>
-          </motion.section>
+          </section>
 
           {/* Quick link back to compare all markets in district */}
           <div className="text-center">
@@ -420,7 +409,7 @@ function PredictPage() {
               className="press inline-flex items-center gap-2 rounded-2xl border border-border/70 bg-white/70 dark:bg-card/70 px-5 py-2.5 text-xs font-bold text-foreground shadow-sm backdrop-blur-xl hover:bg-muted"
             >
               <ArrowRight className="size-3.5 rotate-180 text-primary" />
-              <span>Back to {effectiveDistrict} Mandis Comparison</span>
+              <span>Back to {effectiveDistrict} Markets Comparison</span>
             </Link>
           </div>
         </div>

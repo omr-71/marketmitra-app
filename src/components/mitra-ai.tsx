@@ -168,6 +168,18 @@ const copy = {
     hi: "मंडी भाव, मौसम, फसल देखभाल, योजनाएँ — कुछ भी पूछें।",
   },
 
+  mobileGreetingSubtitle: {
+    en: "Prices, market rates, weather, crop care & schemes.",
+    mr: "दर, बाजारभाव, हवामान, पीक काळजी आणि योजना.",
+    hi: "भाव, बाज़ार दरें, मौसम, फसल देखभाल और योजनाएँ।",
+  },
+
+  mobileGreetingPrompt: {
+    en: "How can I help with your farm today?",
+    mr: "आज तुमच्या शेतीसाठी मी काय मदत करू?",
+    hi: "आज आपके खेत के लिए मैं क्या मदद करूँ?",
+  },
+
   placeholder: {
     en: "Ask Mitra anything…",
     mr: "मित्रला काहीही विचारा…",
@@ -305,21 +317,25 @@ const suggestionChips = {
   en: [
     {
       label: "Check onion prices",
+      hint: "Live APMC rates",
       prompt: "Check onion prices in nearby markets today",
       icon: TrendingUp,
     },
     {
       label: "Diagnose crop",
+      hint: "Leaf & pest check",
       prompt: "How can I diagnose a crop problem or disease?",
       icon: Stethoscope,
     },
     {
       label: "Weather forecast",
+      hint: "Rain & spray window",
       prompt: "What is today's weather and spraying forecast?",
       icon: CloudSun,
     },
     {
       label: "Government schemes",
+      hint: "Subsidies & benefits",
       prompt: "What government schemes are available for my farm?",
       icon: Sprout,
     },
@@ -327,21 +343,25 @@ const suggestionChips = {
   mr: [
     {
       label: "कांदा भाव तपासा",
+      hint: "थेट APMC बाजारभाव",
       prompt: "जवळच्या बाजारातील आजचे कांदा भाव तपासा",
       icon: TrendingUp,
     },
     {
       label: "पीक रोग निदान",
+      hint: "पाने व कीड तपासणी",
       prompt: "पिकावरील रोग किंवा समस्या कशी ओळखायची?",
       icon: Stethoscope,
     },
     {
       label: "हवामान अंदाज",
+      hint: "पाऊस व फवारणी वेळ",
       prompt: "आजचे हवामान आणि फवारणीचा अंदाज काय आहे?",
       icon: CloudSun,
     },
     {
       label: "शासकीय योजना",
+      hint: "अनुदान व शेतकरी लाभ",
       prompt: "माझ्या शेतीसाठी कोणत्या सरकारी योजना उपलब्ध आहेत?",
       icon: Sprout,
     },
@@ -349,21 +369,25 @@ const suggestionChips = {
   hi: [
     {
       label: "प्याज भाव देखें",
+      hint: "लाइव APMC भाव",
       prompt: "नजदीकी मंडी में आज प्याज के भाव देखें",
       icon: TrendingUp,
     },
     {
       label: "फसल रोग निदान",
+      hint: "पत्ती व कीट जाँच",
       prompt: "फसल के रोग या समस्या की पहचान कैसे करें?",
       icon: Stethoscope,
     },
     {
       label: "मौसम पूर्वानुमान",
+      hint: "बारिश व छिड़काव समय",
       prompt: "आज का मौसम और छिड़काव का पूर्वानुमान क्या है?",
       icon: CloudSun,
     },
     {
       label: "सरकारी योजनाएँ",
+      hint: "सब्सिडी व किसान लाभ",
       prompt: "मेरे खेत के लिए कौन सी सरकारी योजनाएँ उपलब्ध हैं?",
       icon: Sprout,
     },
@@ -825,6 +849,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       mr: `नमस्कार, ${greetingName}. आज तुमच्या शेतीसाठी मी काय मदत करू?`,
       hi: `नमस्ते, ${greetingName}। आज आपके खेत के लिए मैं क्या मदद करूँ?`,
     }[lang] ?? `Hello, ${greetingName}. How can I help with your farm today?`;
+
+  const mobileGreetingLead =
+    {
+      en: `Hello, ${greetingName}.`,
+      mr: `नमस्कार, ${greetingName}.`,
+      hi: `नमस्ते, ${greetingName}।`,
+    }[lang] ?? `Hello, ${greetingName}.`;
 
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1846,6 +1877,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   return (
                     <Message from={message.role} key={message.id}>
                       <MessageContent
+                        data-selectable="true"
                         className={
                           isAssistant
                             ? "rounded-2xl border border-gray-100 bg-white p-4 text-[14px] leading-[1.72] text-slate-800 shadow-md ring-1 ring-slate-900/[0.03] [&_table]:text-xs [&_table]:leading-relaxed"
@@ -2058,7 +2090,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             ].join(" ")}
           >
           <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
-            <header className="relative flex shrink-0 items-center gap-2.5 border-b border-slate-100 bg-white px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+            <header className="relative flex shrink-0 select-none items-center gap-2.5 border-b border-slate-100 bg-white px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
               <button
                 type="button"
                 onClick={closeMitra}
@@ -2118,41 +2150,108 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 </>
               )}
 
-              <Conversation className="min-h-0 flex-1 bg-white">
-                <ConversationContent className="gap-4 px-4 py-5 bg-white">
+              <Conversation className="min-h-0 flex-1 bg-gradient-to-b from-[#f8fbf9] via-white to-white md:bg-none md:bg-white">
+                <ConversationContent className="gap-4 px-4 py-5 bg-transparent md:bg-white">
                   {messages.length === 0 && (
-                    <div className="flex min-h-full flex-1 flex-col items-center justify-center px-4 py-8 text-center my-auto">
-                      <div className="relative mb-5 grid size-14 place-items-center rounded-2xl bg-gradient-to-b from-white to-slate-50 shadow-[0_8px_20px_-4px_rgba(0,0,0,0.08),0_2px_6px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] ring-1 ring-slate-100">
-                        <MitraAiLogo size="sm" pulse={false} withOrb={true} />
+                    <>
+                      {/* Mobile (< 768px) Executive Starting Screen */}
+                      <div className="mm-mitra-mobile-enter my-auto flex min-h-full w-full flex-1 select-none flex-col items-center justify-center px-0.5 py-3 text-center md:hidden">
+                        {/* Refined Tactile 3D Mitra AI Emblem Badge (original 4-point sparkle mark) */}
+                        <div className="mb-5 rounded-full bg-gradient-to-b from-emerald-950/[0.06] to-emerald-950/[0.015] p-1.5 shadow-[inset_0_1px_2px_rgba(11,46,32,0.06)]">
+                          <div className="relative grid size-[68px] place-items-center overflow-hidden rounded-full border border-emerald-950/15 bg-gradient-to-b from-white via-[#fcfefd] to-[#f1f6f3] shadow-[0_14px_28px_-8px_rgba(11,46,32,0.22),0_4px_10px_-2px_rgba(15,23,42,0.08),inset_0_1.5px_0_rgba(255,255,255,1),inset_0_-2px_4px_rgba(11,46,32,0.07)]">
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-3 top-0.5 h-px bg-gradient-to-r from-transparent via-white to-transparent"
+                            />
+                            <MitraAiLogo size="md" pulse={false} withOrb={false} />
+                          </div>
+                        </div>
+
+                        {/* Well-Proportioned Executive Greeting & Concise Subtitle */}
+                        <p className="text-[13px] font-bold tracking-tight text-[#14532d]">
+                          {mobileGreetingLead}
+                        </p>
+
+                        <h2 className="mt-1 max-w-[17.5rem] font-display text-[22px] font-extrabold leading-[1.2] tracking-[-0.025em] text-slate-900">
+                          {copy.mobileGreetingPrompt[lang]}
+                        </h2>
+
+                        <p className="mt-2 max-w-[18.5rem] font-sans text-[12.5px] font-medium leading-relaxed text-slate-500">
+                          {copy.mobileGreetingSubtitle[lang]}
+                        </p>
+
+                        {/* Balanced 2x2 Tactile 3D Quick-Prompt Grid */}
+                        <div className="mt-6 grid w-full max-w-[360px] grid-cols-2 gap-2.5 text-left">
+                          {suggestionChips[lang].map((chip) => {
+                            const Icon = chip.icon;
+                            return (
+                              <button
+                                key={chip.label}
+                                type="button"
+                                data-app-control="true"
+                                onClick={() => send(chip.prompt)}
+                                className="group press relative flex h-full min-h-[108px] select-none flex-col justify-between overflow-hidden rounded-2xl border border-emerald-950/[0.09] bg-gradient-to-b from-white via-white to-[#f5f9f6] p-3.5 text-left shadow-[0_10px_20px_-10px_rgba(11,46,32,0.18),0_2px_6px_-2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,1)] transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-emerald-800/25 hover:shadow-[0_14px_26px_-10px_rgba(11,46,32,0.22),0_4px_10px_-2px_rgba(15,23,42,0.08)] active:translate-y-[0.5px] active:scale-[0.98] active:shadow-[0_3px_8px_-4px_rgba(11,46,32,0.18),inset_0_1px_2px_rgba(11,46,32,0.06)]"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent"
+                                />
+
+                                <div className="flex w-full items-start justify-between gap-2">
+                                  <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-emerald-900/10 bg-emerald-50/90 text-[#10432c] shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] transition-colors group-hover:bg-emerald-100/80">
+                                    <Icon className="size-[18px]" strokeWidth={2.1} />
+                                  </span>
+                                  <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 text-slate-300 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-emerald-700" />
+                                </div>
+
+                                <div className="mt-3 min-w-0">
+                                  <p className="font-display text-[13px] font-bold leading-snug tracking-tight text-slate-900">
+                                    {chip.label}
+                                  </p>
+                                  <p className="mt-0.5 truncate text-[11px] font-medium leading-tight text-slate-500">
+                                    {chip.hint}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
 
-                      <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 leading-snug max-w-xs">
-                        {emptyGreeting}
-                      </h2>
+                      {/* Tablet (768px–1023px) Layout Preserved Untouched */}
+                      <div className="my-auto hidden min-h-full flex-1 flex-col items-center justify-center px-4 py-8 text-center md:flex">
+                        <div className="relative mb-5 grid size-14 place-items-center rounded-2xl bg-gradient-to-b from-white to-slate-50 shadow-[0_8px_20px_-4px_rgba(0,0,0,0.08),0_2px_6px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] ring-1 ring-slate-100">
+                          <MitraAiLogo size="sm" pulse={false} withOrb={true} />
+                        </div>
 
-                      <p className="mt-2 text-xs text-slate-500 max-w-xs leading-relaxed font-sans">
-                        {copy.greetingSmall[lang]}
-                      </p>
+                        <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 leading-snug max-w-xs">
+                          {emptyGreeting}
+                        </h2>
 
-                      <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-sm">
-                        {suggestionChips[lang].map((chip) => {
-                          const Icon = chip.icon;
-                          return (
-                            <button
-                              key={chip.label}
-                              type="button"
-                              onClick={() => send(chip.prompt)}
-                              className="group press flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] transition-all hover:border-emerald-400 hover:text-emerald-800 active:scale-[0.98]"
-                            >
-                              <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
-                                <Icon className="size-3.5" />
-                              </span>
-                              <span>{chip.label}</span>
-                            </button>
-                          );
-                        })}
+                        <p className="mt-2 text-xs text-slate-500 max-w-xs leading-relaxed font-sans">
+                          {copy.greetingSmall[lang]}
+                        </p>
+
+                        <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-sm">
+                          {suggestionChips[lang].map((chip) => {
+                            const Icon = chip.icon;
+                            return (
+                              <button
+                                key={chip.label}
+                                type="button"
+                                onClick={() => send(chip.prompt)}
+                                className="group press flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] transition-all hover:border-emerald-400 hover:text-emerald-800 active:scale-[0.98]"
+                              >
+                                <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
+                                  <Icon className="size-3.5" />
+                                </span>
+                                <span>{chip.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
+                    </>
                   )}
 
                 {messages.map((message) => {
@@ -2169,6 +2268,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   return (
                     <Message from={message.role} key={message.id}>
                       <MessageContent
+                        data-selectable="true"
                         className={
                           isAssistant
                             ? "rounded-2xl border border-gray-100 bg-white p-4 text-[14px] leading-[1.72] text-slate-800 shadow-md ring-1 ring-slate-900/[0.03] [&_table]:text-xs [&_table]:leading-relaxed"
@@ -2227,13 +2327,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               <ConversationScrollButton />
             </Conversation>
 
-            <div className="shrink-0 border-t border-slate-100 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="shrink-0 border-t border-slate-200/75 bg-white/95 px-3 pt-2.5 pb-[max(0.875rem,calc(env(safe-area-inset-bottom,0px)+0.5rem))] backdrop-blur-md md:border-slate-100 md:bg-white md:p-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:backdrop-blur-none">
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
                   send(text);
                 }}
-                className="group relative flex items-center gap-2.5 rounded-full border-0 bg-white px-3.5 py-1.5 shadow-[0_8px_20px_-3px_rgba(0,0,0,0.08),0_3px_8px_-2px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,1)] ring-1 ring-slate-900/[0.05] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-4px_rgba(0,0,0,0.12),0_4px_10px_-2px_rgba(0,0,0,0.05)] focus-within:-translate-y-0.5 focus-within:ring-2 focus-within:ring-emerald-600/30 focus-within:shadow-[0_12px_28px_-4px_rgba(16,185,129,0.18)]"
+                className="group relative flex items-center gap-2 rounded-[26px] border border-emerald-950/10 bg-[#f7faf8] pl-3.5 pr-1.5 py-1.5 shadow-[0_8px_20px_-8px_rgba(11,46,32,0.16),0_2px_6px_-2px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-200 focus-within:border-emerald-700/30 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-600/15 md:gap-2.5 md:rounded-full md:border-0 md:bg-white md:px-3.5 md:shadow-[0_8px_20px_-3px_rgba(0,0,0,0.08),0_3px_8px_-2px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,1)] md:ring-1 md:ring-slate-900/[0.05] md:hover:-translate-y-0.5 md:hover:shadow-[0_12px_28px_-4px_rgba(0,0,0,0.12),0_4px_10px_-2px_rgba(0,0,0,0.05)] md:focus-within:-translate-y-0.5 md:focus-within:ring-2 md:focus-within:ring-emerald-600/30 md:focus-within:shadow-[0_12px_28px_-4px_rgba(16,185,129,0.18)]"
               >
                 <textarea
                   ref={inputRef}
@@ -2253,7 +2353,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                     }
                   }}
                   placeholder={copy.placeholder[lang]}
-                  className="min-h-[38px] max-h-28 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-[14px] leading-relaxed text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                  className="min-h-[38px] max-h-28 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-[14px] leading-snug text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 md:px-2 md:leading-relaxed"
                 />
 
                 <div className="flex shrink-0 items-center gap-1.5">

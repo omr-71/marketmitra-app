@@ -50,7 +50,7 @@ function Splash() {
         >
           Market<span className="text-primary-glow">Mitra</span>
           <span className="mt-2 block text-xl font-bold text-[oklch(0.9_0.02_145)] lg:text-3xl">
-            Compare mandi prices and sell where you earn the most
+            Compare market prices and sell where you earn the most
           </span>
         </h1>
         <p
@@ -64,7 +64,7 @@ function Splash() {
           style={{ animationDelay: "200ms" }}
         >
           MarketMitra shows the latest published official APMC rates for your crop across nearby
-          markets, subtracts the transport cost to each one, and tells you which mandi leaves the
+          markets, subtracts the transport cost to each one, and tells you which market leaves the
           most money in your hand. Add live farm weather, government scheme details, crop disease
           help and farmer-to-farmer equipment sharing — all in English, मराठी and हिंदी.
         </p>
@@ -95,7 +95,7 @@ function Splash() {
         >
           <Highlight
             icon={<BarChart3 className="size-5 text-primary-glow" />}
-            title="Official mandi prices"
+            title="Official market prices"
             body="Min, modal and max rates from Agmarknet APMC reporting, timestamped in IST."
           />
           <Highlight
@@ -111,7 +111,7 @@ function Splash() {
         </div>
 
         <div className="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-[oklch(0.75_0.02_145)] lg:justify-start">
-          <span>Official mandi data · English · मराठी · हिंदी</span>
+          <span>Official market data · English · मराठी · हिंदी</span>
           <span aria-hidden="true">·</span>
           <Link to="/about" className="underline-offset-4 transition-colors hover:text-white hover:underline">
             About MarketMitra

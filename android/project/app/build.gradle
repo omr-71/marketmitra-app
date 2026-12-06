@@ -31,13 +31,13 @@ def twaManifest = [
     launchUrl: '/home', // The start path for the TWA. Must be relative to the domain.
     name: 'MarketMitra', // The application name.
     launcherName: 'MarketMitra', // The name shown on the Android Launcher.
-    themeColor: '#0B2E20', // The color used for the status bar.
+    themeColor: '#F9FAFB', // The color used for the status bar.
     themeColorDark: '#0B2E20', // The color used for the dark status bar.
-    navigationColor: '#0B2E20', // The color used for the navigation bar.
+    navigationColor: '#F9FAFB', // The color used for the navigation bar.
     navigationColorDark: '#07130D', // The color used for the dark navbar.
-    navigationDividerColor: '#0B2E20', // The navbar divider color.
+    navigationDividerColor: '#F9FAFB', // The navbar divider color.
     navigationDividerColorDark: '#07130D', // The dark navbar divider color.
-    backgroundColor: '#07130D', // The color used for the splash screen background.
+    backgroundColor: '#F9FAFB', // The color used for the splash screen background.
     enableNotifications: true, // Set to true to enable notification delegation.
     // Every shortcut must include the following fields:
     // - name: String that will show up in the shortcut.

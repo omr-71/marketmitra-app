@@ -49,7 +49,7 @@ export function RowSkeleton({ rows = 4 }: { rows?: number }) {
 export function RouteShellSkeleton() {
   return (
     <div
-      className="mx-auto w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-6xl xl:max-w-7xl space-y-6 px-3.5 pb-28 pt-5 sm:px-6 lg:px-4 lg:pb-8"
+      className="mx-auto w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-6xl xl:max-w-7xl space-y-6 px-3.5 pb-28 pt-[calc(env(safe-area-inset-top,0px)+1.25rem)] sm:px-6 lg:px-4 lg:pb-8 lg:pt-5"
       role="status"
       aria-busy="true"
     >
@@ -59,7 +59,7 @@ export function RouteShellSkeleton() {
           <Shimmer className="h-3 w-36 rounded-md" />
           <Shimmer className="h-7 w-52 rounded-lg" />
         </div>
-        <Shimmer className="h-8 w-28 rounded-xl" />
+        <Shimmer className="size-9 rounded-xl md:h-8 md:w-28" />
       </div>
       <div className="grid gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7 xl:col-span-8">
@@ -324,7 +324,7 @@ export function NotificationListSkeleton({ count = 4 }: { count?: number }) {
 export function CropPricePreviewSkeleton() {
   return (
     <div className="grid grid-cols-2 gap-3" role="status" aria-busy="true">
-      <span className="sr-only">Loading latest mandi rates</span>
+      <span className="sr-only">Loading latest market rates</span>
       <div className="space-y-2">
         <Shimmer className="h-3 w-28 rounded-md" />
         <Shimmer className="h-5 w-24 rounded-md" />

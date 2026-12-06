@@ -125,7 +125,7 @@ export const SideNav = memo(function SideNav() {
       </Link>
 
       <p className="mt-3 px-3 text-[11px] leading-relaxed text-muted-foreground">
-        Official APMC mandi prices · Verified weather data
+        Official APMC market prices · Verified weather data
         <br />
         English · मराठी · हिंदी
       </p>
@@ -198,9 +198,9 @@ export function TopBar({
   className?: string;
 }) {
   return (
-    <div className="app-topbar-wrap sticky top-0 z-30 -mx-3.5 px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] sm:-mx-6 sm:px-5 md:px-0 md:py-0 lg:mx-0">
+    <div className="app-topbar-wrap sticky top-0 z-30 -mx-3.5 px-3 pb-2 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] sm:-mx-6 sm:px-5 md:px-0 md:py-0 lg:mx-0">
       <header
-        className={`app-topbar mobile-glass grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-[26px] px-2.5 py-2 md:rounded-none md:border-b md:border-border/80 md:bg-white/94 md:px-6 md:pb-3 md:pt-[calc(env(safe-area-inset-top)+0.75rem)] md:backdrop-blur-md md:backdrop-saturate-[160%] dark:md:bg-card/94 lg:rounded-b-2xl lg:px-5 lg:py-5 ${className}`}
+        className={`app-topbar mobile-glass grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-[26px] px-2.5 py-2 md:rounded-none md:border-b md:border-border/80 md:bg-white/94 md:px-6 md:pb-3 md:pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] md:backdrop-blur-md md:backdrop-saturate-[160%] dark:md:bg-card/94 lg:rounded-b-2xl lg:px-5 lg:py-5 ${className}`}
       >
         {back ? (
           <Link

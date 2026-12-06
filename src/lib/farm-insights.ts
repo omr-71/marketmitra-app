@@ -115,7 +115,7 @@ export function farmingTips(data: Ok) {
     );
   if (data.current.pressure !== null && data.current.pressure < 1000)
     tips.push(
-      "Air pressure is low, which often precedes unsettled weather — plan mandi trips earlier.",
+      "Air pressure is low, which often precedes unsettled weather — plan market trips earlier.",
     );
 
   if (tips.length === 0)

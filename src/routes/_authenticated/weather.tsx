@@ -915,7 +915,7 @@ function RainAlertBanner({ days }: { days: WeatherDay[] }) {
             Rain is likely on {wetDays.map((d) => formatIstWeekday(d.date)).join(", ")} — up to{" "}
             {wetDays.some((day) => day.rainMm !== null) &&
               `up to ${Math.max(...wetDays.map((day) => day.rainMm ?? 0))} mm. `}
-            Cover harvested stock and plan mandi trips around these days.
+            Cover harvested stock and plan market trips around these days.
           </p>
         </div>
       </div>

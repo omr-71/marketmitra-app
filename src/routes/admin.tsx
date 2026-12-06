@@ -94,7 +94,7 @@ const MAINTENANCE_REASONS = [
 
 const ADMIN_SECTION_LABELS: Record<string, string> = {
   "admin-overview": "Overview & Cockpit",
-  "admin-crops-grid": "Crop Prices & Mandis",
+  "admin-crops-grid": "Crop Prices & Markets",
   "admin-mitra-ai": "Mitra AI Telemetry",
   "admin-users": "Users & Farmers",
   "admin-diagnose": "Crop Diagnostics",
@@ -888,7 +888,7 @@ function AdminConsole({ email }: { email: string }) {
                 submitGlobalSearch(globalSearch);
               }
             }}
-            placeholder="Search farmers, mandis, feedback, or logs…"
+            placeholder="Search farmers, markets, feedback, or logs…"
             className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-white/35"
           />
           <kbd className="hidden rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-white/40 xl:inline-block">
@@ -998,7 +998,7 @@ function AdminConsole({ email }: { email: string }) {
                     </span>
                   </h2>
                   <p className="mt-1.5 text-xs md:text-sm text-white/60 leading-relaxed">
-                    Command console for agricultural commodity prices, active APMC mandis, and Mitra AI advisory.
+                    Command console for agricultural commodity prices, active APMC markets, and Mitra AI advisory.
                   </p>
                 </div>
 
@@ -1031,7 +1031,7 @@ function AdminConsole({ email }: { email: string }) {
                   <div className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-b from-white/[0.05] to-white/[0.02] p-4.5 backdrop-blur-2xl transition-all duration-300 hover:bg-white/[0.06] hover:border-cyan-500/30 hover:-translate-y-0.5 shadow-[0_8px_24px_rgba(0,0,0,0.3)] before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-white/20 before:to-transparent">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/50 whitespace-nowrap">
-                        Active Mandis & Feeds
+                        Active Markets & Feeds
                       </span>
                       <span className="grid size-7 place-items-center rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 shadow-[0_0_12px_rgba(6,182,212,0.2)]">
                         <Database className="size-3.5" />
@@ -1287,7 +1287,7 @@ function AdminConsole({ email }: { email: string }) {
 
                       <div>
                         <div className="flex items-center justify-between text-xs mb-1.5">
-                          <span className="text-white/80 font-medium">Mandi Prices & Trends</span>
+                          <span className="text-white/80 font-medium">Market Prices & Trends</span>
                           <span className="font-mono text-purple-300 text-[11px] font-bold">34%</span>
                         </div>
                         <div className="h-2 rounded-full bg-white/[0.06] overflow-hidden">
@@ -1464,7 +1464,7 @@ function AdminConsole({ email }: { email: string }) {
                 id="admin-market-data"
                 badge={
                   <span className="rounded-full bg-cyan-500/15 border border-cyan-500/25 px-2.5 py-0.5 text-[10px] font-bold text-cyan-300">
-                    Official Mandi Data
+                    Official Market Data
                   </span>
                 }
               >
@@ -1487,7 +1487,7 @@ function AdminConsole({ email }: { email: string }) {
                       v={health.data.marketData.statusCode?.toString() ?? "200 OK"}
                     />
                     <Row
-                      k="Verified mandi records"
+                      k="Verified market records"
                       v={
                         health.data.marketData.records?.toLocaleString("en-IN") ??
                         "Active records verified"
@@ -1524,7 +1524,7 @@ function AdminConsole({ email }: { email: string }) {
                       Feedback & User Reports
                     </h2>
                     <p className="text-[11px] text-white/50">
-                      Farmer feedback, mandi price discrepancy reports, and support submissions
+                      Farmer feedback, market price discrepancy reports, and support submissions
                     </p>
                   </div>
                 </div>
@@ -1908,7 +1908,7 @@ function formatCategoryLabel(category: string, custom?: string | null) {
     case "market_prices":
     case "price_error":
     case "market_data":
-      return "Incorrect Price / Mandi";
+      return "Incorrect Price / Market";
     case "crop_disease":
     case "diagnosis":
       return "Crop Disease Help";
