@@ -50,7 +50,7 @@ export function RouteShellSkeleton() {
   return (
     <div
       data-route-shell-skeleton="true"
-      className="mx-auto w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-6xl xl:max-w-7xl space-y-6 px-3.5 pb-28 pt-[calc(env(safe-area-inset-top,0px)+1.25rem)] sm:px-6 lg:px-4 lg:pb-8 lg:pt-5"
+      className="mx-auto w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-6xl xl:max-w-7xl space-y-6 px-3.5 pb-28 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)] sm:px-6 lg:px-4 lg:pb-8 lg:pt-5"
       role="status"
       aria-busy="true"
     >

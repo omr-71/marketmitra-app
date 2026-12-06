@@ -2120,7 +2120,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             ].join(" ")}
           >
           <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
-            <header className="relative flex shrink-0 select-none items-center gap-2.5 border-b border-slate-100 bg-white px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
+            <header className="relative flex shrink-0 select-none items-center gap-2.5 border-b border-slate-100 bg-white px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)]">
               <button
                 type="button"
                 onClick={closeMitra}

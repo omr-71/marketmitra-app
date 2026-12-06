@@ -160,7 +160,7 @@ export function SystemNotices() {
           className="fixed left-1/2 top-1/2 z-[101] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[28px] border border-white/70 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.28)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 motion-reduce:animate-none dark:border-white/10 dark:bg-slate-950"
         >
           <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
-            <div className="flex items-start justify-between gap-4 px-5 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-7 sm:pt-7">
+            <div className="flex items-start justify-between gap-4 px-5 pb-3 pt-[max(1.25rem,var(--mm-safe-top,env(safe-area-inset-top,0px)))] sm:px-7 sm:pt-7">
               <div className="flex items-center gap-3">
                 <span className={`grid size-11 shrink-0 place-items-center rounded-full border ${severityClassName}`}>
                   <BellRing className="size-5" />

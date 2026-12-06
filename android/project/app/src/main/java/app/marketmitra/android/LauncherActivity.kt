@@ -149,9 +149,7 @@ class LauncherActivity : Activity() {
         insetsController = WindowInsetsControllerCompat(window, window.decorView)
         rootContainer = findViewById(R.id.root_container)
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
-            val bars = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
+            val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
             view.setPadding(
                 bars.left,
@@ -353,7 +351,7 @@ class LauncherActivity : Activity() {
                         meta.setAttribute('name', 'viewport');
                         document.head.appendChild(meta);
                       }
-                      meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover');
+                      meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no');
 
                       if (!document.getElementById('mm-apk-native-lock')) {
                         var style = document.createElement('style');

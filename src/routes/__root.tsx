@@ -637,7 +637,7 @@ function RootComponent() {
     if (!isNativeAndroidApp()) return;
 
     const APK_VIEWPORT =
-      "width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover";
+      "width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no";
 
     const enforceApkViewport = () => {
       document.documentElement.setAttribute("data-apk", "true");

@@ -62,8 +62,8 @@ android {
         applicationId "app.marketmitra.android"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 6
-        versionName "2.0.4"
+        versionCode 7
+        versionName "2.0.5"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name
