@@ -20,7 +20,7 @@ import { AuthProvider } from "../lib/auth";
 import { SettingsProvider } from "../lib/settings";
 import { isNativeAndroidApp } from "../lib/native-notifications";
 import {
-  isApkOrMobileViewport,
+  isApkEnvironment,
   isDarkSurfacePath,
   notifyNativeReady,
   syncNativeSurface,
@@ -59,13 +59,6 @@ html[data-apk="true"] #mm-boot-splash,
 html[data-apk="true"] [data-route-shell-skeleton="true"] {
   display: none !important;
   animation: none !important;
-}
-@media (max-width: 767px) {
-  #mm-boot-splash,
-  [data-route-shell-skeleton="true"] {
-    display: none !important;
-    animation: none !important;
-  }
 }
 #mm-boot-splash {
   position: fixed;
@@ -488,8 +481,9 @@ function BootSplash() {
   const [phase, setPhase] = useState<"visible" | "fading" | "gone">("visible");
 
   useEffect(() => {
-    // Inside the installed Android APK or mobile view (< 768px), skip the web boot splash completely so there is zero flash.
-    if (isApkOrMobileViewport()) {
+    // Inside the installed Android APK, skip the web boot splash so there is zero flash.
+    // Mobile Chrome (< 768px) and desktop Chrome keep the smooth boot loading animation.
+    if (isApkEnvironment()) {
       setPhase("gone");
       return;
     }

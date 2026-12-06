@@ -19,12 +19,6 @@ export function isApkEnvironment(): boolean {
   );
 }
 
-/** True inside the Android APK or on mobile viewports (< 768px). Desktop Chrome returns false. */
-export function isApkOrMobileViewport(): boolean {
-  if (typeof window === "undefined") return false;
-  return isApkEnvironment() || window.innerWidth < 768;
-}
-
 /** Synchronous localStorage check for a persisted Supabase auth session token. */
 export function hasLocalSupabaseSession(): boolean {
   if (typeof window === "undefined") return false;

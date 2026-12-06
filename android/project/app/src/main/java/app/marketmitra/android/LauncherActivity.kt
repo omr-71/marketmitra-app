@@ -108,9 +108,11 @@ class LauncherActivity : Activity() {
         setTheme(if (initialSurface == SURFACE_AUTH) R.style.Theme_MarketMitra_Dark else R.style.Theme_MarketMitra)
         super.onCreate(savedInstanceState)
 
-        // Eliminate Android 12+ splash icon exit animation so launch flows seamlessly into the active surface.
+        // Eliminate Android 12+ splash icon exit animation and hide any OEM-injected iconView immediately.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.iconView?.visibility = View.GONE
+                splashScreenView.alpha = 0f
                 splashScreenView.remove()
             }
         }
@@ -142,6 +144,7 @@ class LauncherActivity : Activity() {
         ViewCompat.requestApplyInsets(rootContainer)
 
         webView = findViewById(R.id.webview)
+        webView.visibility = View.INVISIBLE
         webView.alpha = 0f
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         applySurfaceTheme(initialSurface, persist = false)
@@ -154,8 +157,8 @@ class LauncherActivity : Activity() {
         webView.addJavascriptInterface(NativeSurfaceBridge(), "MarketMitraAndroidSurface")
         webView.addJavascriptInterface(OfflineBridge(), "MarketMitraOffline")
 
-        // Reveal safety net so WebView never remains hidden on slow networks.
-        mainHandler.postDelayed(revealFallbackRunnable, 2200)
+        // Reveal safety net so WebView never remains hidden on slow networks or non-app pages.
+        mainHandler.postDelayed(revealFallbackRunnable, 3500)
         webView.loadUrl(initialUrl)
 
         FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
@@ -235,7 +238,7 @@ class LauncherActivity : Activity() {
                     applySurfaceTheme(surfaceMode, persist = true)
                     if (!hasRevealedWebView && !hasNotifiedReady && surfaceMode == SURFACE_AUTH) {
                         mainHandler.removeCallbacks(postLoadRevealRunnable)
-                        mainHandler.postDelayed(postLoadRevealRunnable, 90)
+                        mainHandler.postDelayed(postLoadRevealRunnable, 220)
                     }
                 }
             }
@@ -364,7 +367,7 @@ class LauncherActivity : Activity() {
                 )
                 if (!hasRevealedWebView && !hasNotifiedReady) {
                     mainHandler.removeCallbacks(postLoadRevealRunnable)
-                    val delayMs = if (isDarkSurfaceUrl(url)) 140L else 550L
+                    val delayMs = if (isDarkSurfaceUrl(url)) 450L else 1400L
                     mainHandler.postDelayed(postLoadRevealRunnable, delayMs)
                 }
             }
@@ -486,6 +489,7 @@ class LauncherActivity : Activity() {
         mainHandler.removeCallbacks(revealFallbackRunnable)
         mainHandler.removeCallbacks(postLoadRevealRunnable)
         runOnUiThread {
+            webView.visibility = View.VISIBLE
             if (animated) {
                 webView.animate().alpha(1f).setDuration(90L).start()
             } else {

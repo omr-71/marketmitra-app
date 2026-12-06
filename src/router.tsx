@@ -1,11 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { RouteShellSkeleton } from "./components/skeletons";
-import { isApkOrMobileViewport } from "./lib/native-surface";
+import { isApkEnvironment } from "./lib/native-surface";
 import { routeTree } from "./routeTree.gen";
 
 function AdaptiveRoutePending() {
-  if (isApkOrMobileViewport()) return null;
+  if (isApkEnvironment()) return null;
   return <RouteShellSkeleton />;
 }
 

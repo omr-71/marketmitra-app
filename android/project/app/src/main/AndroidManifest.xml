@@ -19,7 +19,7 @@
         <activity
             android:name=".LauncherActivity"
             android:alwaysRetainTaskState="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:exported="true"
             android:label="@string/appName"
             android:screenOrientation="portrait"

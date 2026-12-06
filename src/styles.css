@@ -6407,12 +6407,6 @@ html[data-apk="true"] [data-route-shell-skeleton="true"] {
 }
 
 @media (max-width: 767px) {
-  #mm-boot-splash,
-  [data-route-shell-skeleton="true"] {
-    display: none !important;
-    animation: none !important;
-  }
-
   /* Subtle, crisp entrance motion for mobile Mitra AI starting screen (< 768px only) */
   .mm-mitra-mobile-enter {
     animation: mm-mitra-mobile-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;

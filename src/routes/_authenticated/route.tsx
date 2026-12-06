@@ -8,7 +8,7 @@ import { RouteShellSkeleton } from "@/components/skeletons";
 import { supabase } from "@/integrations/supabase/client";
 import {
   hasLocalSupabaseSession,
-  isApkOrMobileViewport,
+  isApkEnvironment,
   notifyNativeReady,
   syncNativeSurface,
 } from "@/lib/native-surface";
@@ -30,7 +30,7 @@ function hasAuthCallbackParams(): boolean {
 }
 
 function AuthenticatedPendingLayout() {
-  if (isApkOrMobileViewport()) {
+  if (isApkEnvironment()) {
     const surfaceBg = hasLocalSupabaseSession() ? "#f9fafb" : "#07130d";
     return <div className="min-h-screen w-full" style={{ backgroundColor: surfaceBg }} />;
   }
@@ -107,7 +107,7 @@ const IDLE_PRELOAD_ROUTES = [
 
 function AuthenticatedLayout() {
   const router = useRouter();
-  const suppressMobileSkeleton = isApkOrMobileViewport();
+  const suppressApkSkeleton = isApkEnvironment();
 
   // Sync light app surface and reveal native Android WebView once the authenticated shell paints.
   useEffect(() => {
@@ -154,7 +154,7 @@ function AuthenticatedLayout() {
         <SideNav />
 
         <div className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4">
-          <Suspense fallback={suppressMobileSkeleton ? null : <RouteShellSkeleton />}>
+          <Suspense fallback={suppressApkSkeleton ? null : <RouteShellSkeleton />}>
             <Outlet />
           </Suspense>
         </div>
