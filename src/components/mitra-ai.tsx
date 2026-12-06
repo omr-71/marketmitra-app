@@ -3,6 +3,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { DefaultChatTransport } from "ai";
+import { motion } from "motion/react";
 import {
   ArrowUpRight,
   ChevronLeft,
@@ -317,7 +318,7 @@ const suggestionChips = {
   en: [
     {
       label: "Check onion prices",
-      hint: "Live APMC rates",
+      hint: "Live market rates",
       prompt: "Check onion prices in nearby markets today",
       icon: TrendingUp,
     },
@@ -393,6 +394,33 @@ const suggestionChips = {
     },
   ],
 } as const;
+
+const MOBILE_CARD_ACCENTS = [
+  {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200/70",
+    surface: "from-white via-white to-emerald-50/45",
+    hoverBorder: "hover:border-emerald-300/75",
+    arrowHover: "group-hover:text-emerald-700",
+  },
+  {
+    badge: "bg-teal-50 text-teal-700 border-teal-200/70",
+    surface: "from-white via-white to-teal-50/45",
+    hoverBorder: "hover:border-teal-300/75",
+    arrowHover: "group-hover:text-teal-700",
+  },
+  {
+    badge: "bg-amber-50 text-amber-700 border-amber-200/70",
+    surface: "from-white via-white to-amber-50/45",
+    hoverBorder: "hover:border-amber-300/75",
+    arrowHover: "group-hover:text-amber-700",
+  },
+  {
+    badge: "bg-slate-100 text-slate-800 border-slate-200/80",
+    surface: "from-white via-white to-slate-100/55",
+    hoverBorder: "hover:border-slate-300/85",
+    arrowHover: "group-hover:text-slate-700",
+  },
+] as const;
 
 function ChatHistorySidebar({
   sessions,
@@ -850,12 +878,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       hi: `नमस्ते, ${greetingName}। आज आपके खेत के लिए मैं क्या मदद करूँ?`,
     }[lang] ?? `Hello, ${greetingName}. How can I help with your farm today?`;
 
-  const mobileGreetingLead =
+  const mobileGreetingPrefix =
     {
-      en: `Hello, ${greetingName}.`,
-      mr: `नमस्कार, ${greetingName}.`,
-      hi: `नमस्ते, ${greetingName}।`,
-    }[lang] ?? `Hello, ${greetingName}.`;
+      en: "Hello,",
+      mr: "नमस्कार,",
+      hi: "नमस्ते,",
+    }[lang] ?? "Hello,";
+
+  const mobileGreetingPunctuation = lang === "hi" ? "।" : ".";
 
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -2150,47 +2180,69 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 </>
               )}
 
-              <Conversation className="min-h-0 flex-1 bg-gradient-to-b from-[#f8fbf9] via-white to-white md:bg-none md:bg-white">
-                <ConversationContent className="gap-4 px-4 py-5 bg-transparent md:bg-white">
+              <Conversation className="min-h-0 flex-1 bg-gradient-to-b from-[#f4f8f5] via-[#fafcfa] to-white md:bg-none md:bg-white">
+                <ConversationContent className="gap-4 px-4 py-4 bg-transparent md:py-5 md:bg-white">
                   {messages.length === 0 && (
                     <>
-                      {/* Mobile (< 768px) Executive Starting Screen */}
-                      <div className="mm-mitra-mobile-enter my-auto flex min-h-full w-full flex-1 select-none flex-col items-center justify-center px-0.5 py-3 text-center md:hidden">
-                        {/* Refined Tactile 3D Mitra AI Emblem Badge (original 4-point sparkle mark) */}
-                        <div className="mb-5 rounded-full bg-gradient-to-b from-emerald-950/[0.06] to-emerald-950/[0.015] p-1.5 shadow-[inset_0_1px_2px_rgba(11,46,32,0.06)]">
-                          <div className="relative grid size-[68px] place-items-center overflow-hidden rounded-full border border-emerald-950/15 bg-gradient-to-b from-white via-[#fcfefd] to-[#f1f6f3] shadow-[0_14px_28px_-8px_rgba(11,46,32,0.22),0_4px_10px_-2px_rgba(15,23,42,0.08),inset_0_1.5px_0_rgba(255,255,255,1),inset_0_-2px_4px_rgba(11,46,32,0.07)]">
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-x-3 top-0.5 h-px bg-gradient-to-r from-transparent via-white to-transparent"
-                            />
-                            <MitraAiLogo size="md" pulse={false} withOrb={false} />
+                      {/* Mobile (< 768px) Premium Tactile 3D Starting Screen */}
+                      <div className="my-auto flex min-h-full w-full flex-1 select-none flex-col items-center justify-center px-0.5 py-2 text-center md:hidden">
+                        {/* Hero Medallion & Executive Greeting */}
+                        <motion.div
+                          initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.28, ease: "easeOut" }}
+                          className="flex flex-col items-center"
+                        >
+                          {/* 3D Sculpted Circular Medallion with Soft Emerald Outer Aura */}
+                          <div className="mb-3.5 rounded-full bg-[radial-gradient(circle,rgba(20,83,45,0.11)_0%,rgba(16,185,129,0.045)_54%,transparent_74%)] p-2">
+                            <div className="rounded-full border border-emerald-950/[0.08] bg-gradient-to-b from-white to-emerald-50/70 p-1.5 shadow-[0_16px_32px_-10px_rgba(15,23,42,0.14),0_6px_14px_-4px_rgba(20,83,45,0.12),inset_0_1px_0_rgba(255,255,255,0.98)]">
+                              <div className="relative grid size-[60px] place-items-center overflow-hidden rounded-full border border-slate-900/[0.06] bg-gradient-to-b from-white via-[#ffffff] to-[#f2f7f4] shadow-[0_4px_10px_-2px_rgba(15,23,42,0.08),inset_0_1.5px_0_rgba(255,255,255,1),inset_0_-2px_4px_rgba(20,83,45,0.06)]">
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-x-3 top-0.5 h-px bg-gradient-to-r from-transparent via-white to-transparent"
+                                />
+                                <MitraAiLogo size="md" pulse={false} withOrb={false} />
+                              </div>
+                            </div>
                           </div>
-                        </div>
 
-                        {/* Well-Proportioned Executive Greeting & Concise Subtitle */}
-                        <p className="text-[13px] font-bold tracking-tight text-[#14532d]">
-                          {mobileGreetingLead}
-                        </p>
+                          {/* Refined High-Contrast Greeting Hierarchy */}
+                          <p className="text-[13.5px] font-semibold tracking-tight text-slate-600">
+                            {mobileGreetingPrefix}{" "}
+                            <span className="font-extrabold text-[#14532d]">
+                              {greetingName}
+                              {mobileGreetingPunctuation}
+                            </span>
+                          </p>
 
-                        <h2 className="mt-1 max-w-[17.5rem] font-display text-[22px] font-extrabold leading-[1.2] tracking-[-0.025em] text-slate-900">
-                          {copy.mobileGreetingPrompt[lang]}
-                        </h2>
+                          <h2 className="mt-1 max-w-[17.5rem] font-display text-[22px] font-extrabold leading-[1.18] tracking-[-0.025em] text-slate-900">
+                            {copy.mobileGreetingPrompt[lang]}
+                          </h2>
 
-                        <p className="mt-2 max-w-[18.5rem] font-sans text-[12.5px] font-medium leading-relaxed text-slate-500">
-                          {copy.mobileGreetingSubtitle[lang]}
-                        </p>
+                          <p className="mt-2 max-w-[18.5rem] font-sans text-[12.5px] font-medium leading-relaxed text-slate-500">
+                            {copy.mobileGreetingSubtitle[lang]}
+                          </p>
+                        </motion.div>
 
-                        {/* Balanced 2x2 Tactile 3D Quick-Prompt Grid */}
-                        <div className="mt-6 grid w-full max-w-[360px] grid-cols-2 gap-2.5 text-left">
-                          {suggestionChips[lang].map((chip) => {
+                        {/* Balanced 2x2 Tactile 3D Quick-Action Cards with Distinct Color Accents */}
+                        <div className="mt-5 grid w-full max-w-[372px] grid-cols-2 gap-3 text-left">
+                          {suggestionChips[lang].map((chip, index) => {
                             const Icon = chip.icon;
+                            const accent = MOBILE_CARD_ACCENTS[index % MOBILE_CARD_ACCENTS.length]!;
                             return (
-                              <button
+                              <motion.button
                                 key={chip.label}
                                 type="button"
                                 data-app-control="true"
+                                initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{
+                                  duration: 0.28,
+                                  delay: reducedMotion ? 0 : index * 0.04,
+                                  ease: "easeOut",
+                                }}
                                 onClick={() => send(chip.prompt)}
-                                className="group press relative flex h-full min-h-[108px] select-none flex-col justify-between overflow-hidden rounded-2xl border border-emerald-950/[0.09] bg-gradient-to-b from-white via-white to-[#f5f9f6] p-3.5 text-left shadow-[0_10px_20px_-10px_rgba(11,46,32,0.18),0_2px_6px_-2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,1)] transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-emerald-800/25 hover:shadow-[0_14px_26px_-10px_rgba(11,46,32,0.22),0_4px_10px_-2px_rgba(15,23,42,0.08)] active:translate-y-[0.5px] active:scale-[0.98] active:shadow-[0_3px_8px_-4px_rgba(11,46,32,0.18),inset_0_1px_2px_rgba(11,46,32,0.06)]"
+                                className={`group relative flex h-full min-h-[112px] select-none flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/[0.08] bg-gradient-to-b ${accent.surface} p-3.5 text-left shadow-[0_12px_24px_-8px_rgba(15,23,42,0.09),0_4px_10px_-4px_rgba(20,83,45,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-200 hover:-translate-y-0.5 ${accent.hoverBorder} hover:shadow-[0_16px_28px_-8px_rgba(15,23,42,0.12),0_6px_12px_-4px_rgba(20,83,45,0.10),inset_0_1px_0_rgba(255,255,255,1)] active:translate-y-0.5 active:scale-[0.98] active:shadow-[0_4px_10px_-4px_rgba(15,23,42,0.10),inset_0_1px_2px_rgba(15,23,42,0.06)]`}
                               >
                                 <span
                                   aria-hidden="true"
@@ -2198,21 +2250,25 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 />
 
                                 <div className="flex w-full items-start justify-between gap-2">
-                                  <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-emerald-900/10 bg-emerald-50/90 text-[#10432c] shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] transition-colors group-hover:bg-emerald-100/80">
-                                    <Icon className="size-[18px]" strokeWidth={2.1} />
+                                  <span
+                                    className={`grid size-9 shrink-0 place-items-center rounded-xl border ${accent.badge} shadow-[0_2px_6px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.85)] transition-transform duration-200 group-hover:scale-105`}
+                                  >
+                                    <Icon className="size-[18px]" strokeWidth={2.15} />
                                   </span>
-                                  <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 text-slate-300 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-emerald-700" />
+                                  <ArrowUpRight
+                                    className={`mt-0.5 size-3.5 shrink-0 text-slate-400/75 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${accent.arrowHover}`}
+                                  />
                                 </div>
 
                                 <div className="mt-3 min-w-0">
-                                  <p className="font-display text-[13px] font-bold leading-snug tracking-tight text-slate-900">
+                                  <p className="font-display text-[13.5px] font-bold leading-snug tracking-tight text-slate-900">
                                     {chip.label}
                                   </p>
-                                  <p className="mt-0.5 truncate text-[11px] font-medium leading-tight text-slate-500">
+                                  <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-500">
                                     {chip.hint}
                                   </p>
                                 </div>
-                              </button>
+                              </motion.button>
                             );
                           })}
                         </div>
@@ -2327,13 +2383,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               <ConversationScrollButton />
             </Conversation>
 
-            <div className="shrink-0 border-t border-slate-200/75 bg-white/95 px-3 pt-2.5 pb-[max(0.875rem,calc(env(safe-area-inset-bottom,0px)+0.5rem))] backdrop-blur-md md:border-slate-100 md:bg-white md:p-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:backdrop-blur-none">
+            <div className="shrink-0 border-t border-slate-200/70 bg-white/90 px-3.5 pt-2.5 pb-[max(0.875rem,calc(env(safe-area-inset-bottom,0px)+0.5rem))] backdrop-blur-xl md:border-slate-100 md:bg-white md:p-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:backdrop-blur-none">
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
                   send(text);
                 }}
-                className="group relative flex items-center gap-2 rounded-[26px] border border-emerald-950/10 bg-[#f7faf8] pl-3.5 pr-1.5 py-1.5 shadow-[0_8px_20px_-8px_rgba(11,46,32,0.16),0_2px_6px_-2px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-200 focus-within:border-emerald-700/30 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-600/15 md:gap-2.5 md:rounded-full md:border-0 md:bg-white md:px-3.5 md:shadow-[0_8px_20px_-3px_rgba(0,0,0,0.08),0_3px_8px_-2px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,1)] md:ring-1 md:ring-slate-900/[0.05] md:hover:-translate-y-0.5 md:hover:shadow-[0_12px_28px_-4px_rgba(0,0,0,0.12),0_4px_10px_-2px_rgba(0,0,0,0.05)] md:focus-within:-translate-y-0.5 md:focus-within:ring-2 md:focus-within:ring-emerald-600/30 md:focus-within:shadow-[0_12px_28px_-4px_rgba(16,185,129,0.18)]"
+                className="group relative flex items-center gap-2 rounded-[26px] border border-slate-900/[0.09] bg-white/95 pl-4 pr-1.5 py-1.5 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.12),0_4px_12px_-4px_rgba(20,83,45,0.10),inset_0_1px_0_rgba(255,255,255,0.98)] backdrop-blur-md transition-all duration-200 focus-within:border-[#14532d]/30 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-700/15 focus-within:shadow-[0_14px_30px_-8px_rgba(20,83,45,0.16),0_4px_12px_-4px_rgba(15,23,42,0.08)] md:gap-2.5 md:rounded-full md:border-0 md:bg-white md:px-3.5 md:shadow-[0_8px_20px_-3px_rgba(0,0,0,0.08),0_3px_8px_-2px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,1)] md:ring-1 md:ring-slate-900/[0.05] md:backdrop-blur-none md:hover:-translate-y-0.5 md:hover:shadow-[0_12px_28px_-4px_rgba(0,0,0,0.12),0_4px_10px_-2px_rgba(0,0,0,0.05)] md:focus-within:-translate-y-0.5 md:focus-within:ring-2 md:focus-within:ring-emerald-600/30 md:focus-within:shadow-[0_12px_28px_-4px_rgba(16,185,129,0.18)]"
               >
                 <textarea
                   ref={inputRef}
@@ -2409,7 +2465,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                     type="submit"
                     disabled={!text.trim() || busy}
                     aria-label="Send message"
-                    className="press grid size-9 place-items-center rounded-full bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_4px_12px_rgba(16,185,129,0.35),0_1px_2px_rgba(0,0,0,0.1),inset_0_1px_0_rgba(255,255,255,0.35)] transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(16,185,129,0.45)] active:translate-y-0.5 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] disabled:opacity-30 disabled:pointer-events-none disabled:shadow-none"
+                    className="press grid size-9 place-items-center rounded-full bg-gradient-to-b from-[#166534] to-[#14532d] text-white shadow-[0_6px_14px_-3px_rgba(20,83,45,0.45),0_2px_4px_-1px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-3px_rgba(20,83,45,0.5)] active:translate-y-0.5 active:scale-[0.97] active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.22)] disabled:opacity-35 disabled:pointer-events-none disabled:shadow-none md:from-emerald-500 md:to-emerald-700 md:shadow-[0_4px_12px_rgba(16,185,129,0.35),0_1px_2px_rgba(0,0,0,0.1),inset_0_1px_0_rgba(255,255,255,0.35)] md:hover:shadow-[0_6px_16px_rgba(16,185,129,0.45)] md:disabled:opacity-30"
                   >
                     <CornerDownLeft className="size-3.5" />
                   </button>
