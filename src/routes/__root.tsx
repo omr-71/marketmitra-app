@@ -36,11 +36,16 @@ const LazySystemNotices = lazy(() =>
   })),
 );
 
+const APK_EARLY_DETECT_SCRIPT = `(function(){try{if(window.MarketMitraAndroidNotifications||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1)){document.documentElement.setAttribute("data-apk","true");}}catch(e){}})();`;
+
 const BOOT_SPLASH_CSS = `
 html, body {
   margin: 0;
   background-color: #f9fafb;
   overflow-x: clip;
+}
+html[data-apk="true"] #mm-boot-splash {
+  display: none !important;
 }
 #mm-boot-splash {
   position: fixed;
@@ -463,6 +468,12 @@ function BootSplash() {
   const [phase, setPhase] = useState<"visible" | "fading" | "gone">("visible");
 
   useEffect(() => {
+    // Inside the installed Android APK, skip the web boot splash completely so there is zero flash.
+    if (isNativeAndroidApp() || document.documentElement.getAttribute("data-apk") === "true") {
+      setPhase("gone");
+      return;
+    }
+
     // Dismiss immediately once React hydrates the app shell (no artificial boot wait).
     setPhase("fading");
     const fallbackTimer = window.setTimeout(() => {
@@ -520,6 +531,7 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: APK_EARLY_DETECT_SCRIPT }} />
         <style dangerouslySetInnerHTML={{ __html: BOOT_SPLASH_CSS }} />
         <HeadContent />
       </head>

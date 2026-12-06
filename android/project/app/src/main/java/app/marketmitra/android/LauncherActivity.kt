@@ -9,11 +9,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaPlayer
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
@@ -32,14 +33,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -53,6 +51,9 @@ import java.util.Locale
 class LauncherActivity : Activity() {
     companion object {
         private const val HOME_URL = "https://www.marketmitra.app/home"
+        private const val OFFLINE_BASE_URL = "https://offline.marketmitra.local/"
+        private const val OFFLINE_RETRY_URL = "marketmitra://retry"
+        private const val APK_UA_TOKEN = "MarketMitraAPK"
         private const val REQUEST_PERMISSIONS = 1001
         private const val REQUEST_FILE_PICKER = 1002
         private const val REQUEST_CAMERA = 1003
@@ -60,20 +61,26 @@ class LauncherActivity : Activity() {
     }
 
     private lateinit var webView: WebView
-    private lateinit var offlineOverlay: LinearLayout
-    private lateinit var offlineRetryButton: Button
-    private lateinit var offlineStatus: TextView
     private val mainHandler = Handler(Looper.getMainLooper())
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastAttemptedUrl: String = HOME_URL
     private var isShowingOffline: Boolean = false
+    private var isRetrying: Boolean = false
     private var hasMainFrameError: Boolean = false
+    private var hasRevealedWebView: Boolean = false
+    private var pendingHistoryClearAfterRecovery: Boolean = false
+    private var lastOfflineRenderAtMs: Long = 0L
+
     private val autoRetryRunnable = Runnable {
         if (isShowingOffline && isNetworkAvailable()) {
             retryLoad(auto = true)
         }
     }
+    private val revealFallbackRunnable = Runnable {
+        revealWebView(animated = true)
+    }
+
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraImageUri: Uri? = null
     private var pendingPermissionRequest: PermissionRequest? = null
@@ -81,7 +88,15 @@ class LauncherActivity : Activity() {
     private var pendingGeolocationCallback: GeolocationPermissions.Callback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_MarketMitra)
         super.onCreate(savedInstanceState)
+
+        // Eliminate Android 12+ splash icon exit animation so launch flows seamlessly into #F9FAFB.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.remove()
+            }
+        }
 
         // Edge-to-edge with crisp dark status & nav bar icons on MarketMitra's light surface.
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -114,13 +129,7 @@ class LauncherActivity : Activity() {
         ViewCompat.requestApplyInsets(rootContainer)
 
         webView = findViewById(R.id.webview)
-        offlineOverlay = findViewById(R.id.offline_overlay)
-        offlineRetryButton = findViewById(R.id.offline_retry_button)
-        offlineStatus = findViewById(R.id.offline_status)
-        offlineRetryButton.setOnClickListener {
-            retryLoad(auto = false)
-        }
-
+        webView.alpha = 0f
         webView.setBackgroundColor(ContextCompat.getColor(this, R.color.market_mitra_surface))
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         configureWebView()
@@ -131,7 +140,12 @@ class LauncherActivity : Activity() {
         lastAttemptedUrl = initialUrl
         syncCacheMode()
         webView.addJavascriptInterface(NativeNotificationBridge(), "MarketMitraAndroidNotifications")
+        webView.addJavascriptInterface(OfflineBridge(), "MarketMitraOffline")
+
+        // Reveal safety net so WebView never remains hidden on slow networks.
+        mainHandler.postDelayed(revealFallbackRunnable, 1800)
         webView.loadUrl(initialUrl)
+
         FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
             publishFcmToken(token)
             getSharedPreferences("market_mitra_native", Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
@@ -165,6 +179,9 @@ class LauncherActivity : Activity() {
             textZoom = 100
             useWideViewPort = true
             loadWithOverviewMode = true
+            if (!userAgentString.contains(APK_UA_TOKEN)) {
+                userAgentString = "$userAgentString $APK_UA_TOKEN"
+            }
         }
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         webView.isVerticalScrollBarEnabled = false
@@ -174,47 +191,84 @@ class LauncherActivity : Activity() {
         webView.setOnCreateContextMenuListener { _, _, _ -> }
 
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val url = request.url.toString()
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
                 return handleUrl(url)
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = handleUrl(url)
+            @Deprecated("Deprecated in Java")
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                if (url.isNullOrBlank()) return false
+                return handleUrl(url)
+            }
 
-            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (!url.isNullOrBlank() && url != "about:blank") {
-                    hasMainFrameError = false
-                    if (isMarketMitraUrl(url)) {
-                        lastAttemptedUrl = url
-                    }
+                if (url.isNullOrBlank() || url == "about:blank" || isOfflineUrl(url)) return
+                hasMainFrameError = false
+                if (isMarketMitraUrl(url)) {
+                    lastAttemptedUrl = url
                 }
             }
 
             override fun onReceivedError(
-                view: WebView,
-                request: WebResourceRequest,
-                error: WebResourceError
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
             ) {
-                if (!request.isForMainFrame) return
+                if (view == null || request?.isForMainFrame != true) return
                 val failedUrl = request.url?.toString()
-                if (isMarketMitraUrl(failedUrl)) {
-                    lastAttemptedUrl = failedUrl!!
-                }
-                handleMainFrameLoadError(view)
+                handleMainFrameLoadError(view, failedUrl)
             }
 
-            override fun onPageCommitVisible(view: WebView, url: String?) {
+            @Deprecated("Deprecated in Java")
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            override fun onReceivedError(
+                view: WebView?,
+                errorCode: Int,
+                description: String?,
+                failingUrl: String?
+            ) {
+                if (view == null) return
+                val normalizedFailed = failingUrl?.trimEnd('/')
+                val isMainFrame =
+                    failingUrl.isNullOrBlank() ||
+                        normalizedFailed == lastAttemptedUrl.trimEnd('/') ||
+                        normalizedFailed == view.url?.trimEnd('/') ||
+                        normalizedFailed == view.originalUrl?.trimEnd('/')
+                if (!isMainFrame) return
+                handleMainFrameLoadError(view, failingUrl)
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
+                if (isOfflineUrl(url)) {
+                    revealWebView(animated = true)
+                    return
+                }
                 if (!hasMainFrameError && !url.isNullOrBlank() && url != "about:blank") {
-                    hideOfflineScreen()
+                    isShowingOffline = false
+                    isRetrying = false
+                    revealWebView(animated = true)
                 }
             }
 
-            override fun onPageFinished(view: WebView, url: String) {
+            override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (view == null || url.isNullOrBlank()) return
+                if (isOfflineUrl(url)) {
+                    revealWebView(animated = true)
+                    return
+                }
                 if (hasMainFrameError || url == "about:blank") return
-                hideOfflineScreen()
+                isShowingOffline = false
+                isRetrying = false
+                revealWebView(animated = true)
+                if (pendingHistoryClearAfterRecovery) {
+                    pendingHistoryClearAfterRecovery = false
+                    view.clearHistory()
+                }
                 getSharedPreferences("market_mitra_native", Context.MODE_PRIVATE).getString("fcm_token", "")?.let { token ->
                     if (token.isNotBlank()) publishFcmToken(token)
                 }
@@ -346,7 +400,25 @@ class LauncherActivity : Activity() {
         }
     }
 
+    private fun revealWebView(animated: Boolean) {
+        if (hasRevealedWebView) return
+        hasRevealedWebView = true
+        mainHandler.removeCallbacks(revealFallbackRunnable)
+        runOnUiThread {
+            if (animated) {
+                webView.animate().alpha(1f).setDuration(120L).start()
+            } else {
+                webView.alpha = 1f
+            }
+        }
+    }
+
     private fun handleUrl(url: String): Boolean {
+        if (url == OFFLINE_RETRY_URL) {
+            retryLoad(auto = false)
+            return true
+        }
+        if (isOfflineUrl(url)) return false
         val uri = Uri.parse(url)
         if (isMarketMitraUrl(url)) return false
         if (uri.scheme == "mailto" || uri.scheme == "tel") {
@@ -359,6 +431,10 @@ class LauncherActivity : Activity() {
         } catch (_: ActivityNotFoundException) {
             false
         }
+    }
+
+    private fun isOfflineUrl(url: String?): Boolean {
+        return !url.isNullOrBlank() && url.startsWith(OFFLINE_BASE_URL)
     }
 
     private fun isMarketMitraUrl(url: String?): Boolean {
@@ -375,11 +451,20 @@ class LauncherActivity : Activity() {
         return FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
     }
 
+    private inner class OfflineBridge {
+        @JavascriptInterface
+        fun retry() {
+            runOnUiThread {
+                retryLoad(auto = false)
+            }
+        }
+    }
+
     private inner class NativeNotificationBridge {
         @JavascriptInterface
         fun requestPermission() {
             runOnUiThread {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this@LauncherActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     ActivityCompat.requestPermissions(this@LauncherActivity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATION_PERMISSION)
                 } else {
@@ -390,7 +475,7 @@ class LauncherActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun getPermissionStatus(): String = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        fun getPermissionStatus(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (!NotificationManagerCompat.from(this@LauncherActivity).areNotificationsEnabled()) {
                 "global-disabled"
             } else if (ContextCompat.checkSelfPermission(this@LauncherActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
@@ -445,6 +530,7 @@ class LauncherActivity : Activity() {
     private fun publishFcmToken(token: String) {
         val escaped = token.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
         runOnUiThread {
+            if (isShowingOffline) return@runOnUiThread
             webView.evaluateJavascript(
                 "window.dispatchEvent(new CustomEvent('marketmitra:fcm-token',{detail:{token:\"$escaped\"}}));",
                 null
@@ -455,13 +541,14 @@ class LauncherActivity : Activity() {
     private fun publishPermissionState() {
         val state = getNativePermissionStatus()
         runOnUiThread {
+            if (isShowingOffline) return@runOnUiThread
             webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('marketmitra:notification-permission',{detail:{state:\"$state\"}}));", null)
         }
     }
 
     private fun getNativePermissionState(): String {
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return "global-disabled"
-        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             "denied"
         } else {
@@ -497,7 +584,7 @@ class LauncherActivity : Activity() {
             override fun onAvailable(network: Network) {
                 runOnUiThread {
                     if (isShowingOffline) {
-                        offlineStatus.text = "Connection restored. Reconnecting…"
+                        updateOfflineStatus("Connection restored. Reconnecting…", busy = true, buttonLabel = "Reconnecting…")
                         mainHandler.removeCallbacks(autoRetryRunnable)
                         mainHandler.postDelayed(autoRetryRunnable, 450)
                     } else {
@@ -514,47 +601,235 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun handleMainFrameLoadError(view: WebView) {
+    private fun handleMainFrameLoadError(view: WebView, failedUrl: String?) {
+        if (isOfflineUrl(failedUrl)) return
+        if (isMarketMitraUrl(failedUrl)) {
+            lastAttemptedUrl = failedUrl!!
+        }
         hasMainFrameError = true
+        isShowingOffline = true
+        isRetrying = false
+        pendingHistoryClearAfterRecovery = true
+
+        val now = System.currentTimeMillis()
+        if (now - lastOfflineRenderAtMs < 250L) {
+            return
+        }
+        lastOfflineRenderAtMs = now
+
         view.stopLoading()
         runOnUiThread {
-            showOfflineScreen()
+            loadOfflineHtml(view)
         }
     }
 
-    private fun showOfflineScreen() {
-        isShowingOffline = true
-        webView.visibility = View.INVISIBLE
-        offlineOverlay.visibility = View.VISIBLE
-        offlineRetryButton.isEnabled = true
-        offlineRetryButton.text = "Retry"
-        offlineStatus.text = "We'll reconnect automatically when internet returns."
+    private fun loadOfflineHtml(view: WebView) {
+        view.loadDataWithBaseURL(
+            OFFLINE_BASE_URL,
+            buildOfflineHtml(),
+            "text/html",
+            "UTF-8",
+            null
+        )
     }
 
-    private fun hideOfflineScreen() {
-        if (!isShowingOffline && webView.visibility == View.VISIBLE) return
-        isShowingOffline = false
-        offlineOverlay.visibility = View.GONE
-        webView.visibility = View.VISIBLE
-        offlineRetryButton.isEnabled = true
-        offlineRetryButton.text = "Retry"
+    private fun updateOfflineStatus(message: String, busy: Boolean, buttonLabel: String = "Retry") {
+        val escapedMessage = message.replace("\\", "\\\\").replace("'", "\\'")
+        val escapedLabel = buttonLabel.replace("\\", "\\\\").replace("'", "\\'")
+        runOnUiThread {
+            if (!isShowingOffline) return@runOnUiThread
+            webView.evaluateJavascript(
+                "window.__mmSetOfflineStatus && window.__mmSetOfflineStatus('$escapedMessage', $busy, '$escapedLabel');",
+                null
+            )
+        }
     }
 
     private fun retryLoad(auto: Boolean) {
         mainHandler.removeCallbacks(autoRetryRunnable)
+        if (isRetrying) return
         if (!isNetworkAvailable()) {
-            offlineRetryButton.isEnabled = true
-            offlineRetryButton.text = "Retry"
-            offlineStatus.text = "Still offline. Check mobile data or Wi-Fi and try again."
+            updateOfflineStatus(
+                "Still offline. Check mobile data or Wi-Fi and try again.",
+                busy = false,
+                buttonLabel = "Retry"
+            )
             return
         }
-        offlineRetryButton.isEnabled = false
-        offlineRetryButton.text = if (auto) "Reconnecting…" else "Retrying…"
-        offlineStatus.text = "Connecting to MarketMitra…"
+        isRetrying = true
+        updateOfflineStatus(
+            "Connecting to MarketMitra…",
+            busy = true,
+            buttonLabel = if (auto) "Reconnecting…" else "Retrying…"
+        )
         hasMainFrameError = false
         webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
         webView.loadUrl(lastAttemptedUrl)
     }
+
+    private fun buildOfflineHtml(): String = """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+          <title>MarketMitra — Offline</title>
+          <style>
+            * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+            html, body {
+              margin: 0;
+              padding: 0;
+              width: 100%;
+              min-height: 100%;
+              background: #f9fafb;
+              color: #0f172a;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+              overscroll-behavior: none;
+              touch-action: manipulation;
+            }
+            body {
+              min-height: 100dvh;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              padding: 28px 24px;
+            }
+            .wrap {
+              width: 100%;
+              max-width: 340px;
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              text-align: center;
+            }
+            .badge-icon {
+              width: 80px;
+              height: 80px;
+              border-radius: 24px;
+              background: #ffffff;
+              border: 1px solid rgba(15, 23, 42, 0.08);
+              box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(20, 83, 45, 0.10);
+              display: grid;
+              place-items: center;
+              padding: 12px;
+            }
+            .pill {
+              margin-top: 20px;
+              display: inline-flex;
+              align-items: center;
+              gap: 6px;
+              padding: 5px 12px;
+              border-radius: 9999px;
+              background: #ecfdf5;
+              border: 1px solid rgba(20, 83, 45, 0.14);
+              color: #14532d;
+              font-size: 11px;
+              font-weight: 700;
+              letter-spacing: 0.08em;
+              text-transform: uppercase;
+            }
+            .dot {
+              width: 6px;
+              height: 6px;
+              border-radius: 9999px;
+              background: #15803d;
+            }
+            h1 {
+              margin: 14px 0 0;
+              font-size: 22px;
+              font-weight: 800;
+              letter-spacing: -0.02em;
+              color: #0f172a;
+            }
+            p.desc {
+              margin: 10px 0 0;
+              font-size: 14px;
+              line-height: 1.55;
+              color: #475569;
+            }
+            button.retry {
+              margin-top: 26px;
+              min-width: 192px;
+              height: 48px;
+              padding: 0 28px;
+              border: none;
+              border-radius: 16px;
+              background: linear-gradient(135deg, #15803d 0%, #14532d 100%);
+              color: #ffffff;
+              font-size: 15px;
+              font-weight: 700;
+              letter-spacing: -0.01em;
+              box-shadow: 0 10px 22px -8px rgba(20, 83, 45, 0.45);
+              cursor: pointer;
+              transition: transform 120ms ease, opacity 120ms ease;
+            }
+            button.retry:active {
+              transform: scale(0.97);
+            }
+            button.retry:disabled {
+              opacity: 0.72;
+            }
+            p.status {
+              margin: 14px 0 0;
+              min-height: 18px;
+              font-size: 12px;
+              line-height: 1.45;
+              color: #64748b;
+            }
+          </style>
+        </head>
+        <body>
+          <main class="wrap">
+            <div class="badge-icon" aria-hidden="true">
+              <svg viewBox="0 0 64 64" width="56" height="56" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="mmg" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#16a34a" />
+                    <stop offset="100%" stop-color="#14532d" />
+                  </linearGradient>
+                </defs>
+                <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#mmg)" />
+                <path d="M32 34c0-9 5-16 14-18-1 9-6 15-14 17z" fill="#ffffff" />
+                <path d="M31 35c0-7-4-12-11-14 1 7 5 12 11 14z" fill="#dcfce7" />
+                <path d="M16 47l9-8 7 5 14-13" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M40 31h7v7" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+            <div class="pill"><span class="dot"></span>No Internet</div>
+            <h1>You're offline</h1>
+            <p class="desc">MarketMitra needs an internet connection to load live market rates and farm weather. Check your mobile data or Wi-Fi and try again.</p>
+            <button id="retryBtn" class="retry" type="button">Retry</button>
+            <p id="statusText" class="status">We'll reconnect automatically when internet returns.</p>
+          </main>
+          <script>
+            (function () {
+              var btn = document.getElementById('retryBtn');
+              var statusEl = document.getElementById('statusText');
+              window.__mmSetOfflineStatus = function (msg, busy, label) {
+                if (statusEl && typeof msg === 'string') statusEl.textContent = msg;
+                if (btn) {
+                  btn.disabled = Boolean(busy);
+                  if (typeof label === 'string') btn.textContent = label;
+                }
+              };
+              function triggerRetry() {
+                window.__mmSetOfflineStatus('Checking connection…', true, 'Retrying…');
+                if (window.MarketMitraOffline && typeof window.MarketMitraOffline.retry === 'function') {
+                  window.MarketMitraOffline.retry();
+                } else {
+                  window.location.href = '$OFFLINE_RETRY_URL';
+                }
+              }
+              if (btn) btn.addEventListener('click', triggerRetry);
+              window.addEventListener('online', function () {
+                window.__mmSetOfflineStatus('Connection restored. Reconnecting…', true, 'Reconnecting…');
+                setTimeout(triggerRetry, 350);
+              });
+            })();
+          </script>
+        </body>
+        </html>
+    """.trimIndent()
 
     override fun onPause() {
         webView.onPause()
@@ -582,6 +857,7 @@ class LauncherActivity : Activity() {
             if (isShowingOffline || targetUrl != webView.url) {
                 syncCacheMode()
                 hasMainFrameError = false
+                isRetrying = false
                 webView.loadUrl(targetUrl)
             }
         }
@@ -622,7 +898,13 @@ class LauncherActivity : Activity() {
     override fun onBackPressed() {
         if (isShowingOffline) {
             super.onBackPressed()
-        } else if (webView.canGoBack()) {
+            return
+        }
+        val backList = webView.copyBackForwardList()
+        val prevIndex = backList.currentIndex - 1
+        val prevUrl = if (prevIndex >= 0) backList.getItemAtIndex(prevIndex)?.url else null
+        val prevIsOffline = prevUrl == null || prevUrl == "about:blank" || isOfflineUrl(prevUrl)
+        if (webView.canGoBack() && !prevIsOffline) {
             webView.goBack()
         } else {
             super.onBackPressed()
@@ -631,6 +913,7 @@ class LauncherActivity : Activity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(autoRetryRunnable)
+        mainHandler.removeCallbacks(revealFallbackRunnable)
         networkCallback?.let { callback ->
             try {
                 connectivityManager?.unregisterNetworkCallback(callback)

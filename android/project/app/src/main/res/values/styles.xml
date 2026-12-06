@@ -11,6 +11,6 @@
         <item name="android:navigationBarDividerColor">@color/market_mitra_navigation</item>
     </style>
     <style name="Theme.MarketMitra.Splash" parent="Theme.MarketMitra">
-        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:windowBackground">@color/market_mitra_surface</item>
     </style>
 </resources>
