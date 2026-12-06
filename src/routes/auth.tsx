@@ -21,8 +21,11 @@ import { useAuth } from "@/lib/auth";
 import { getOAuthCallbackUrl, getPostAuthRedirect } from "@/lib/auth-redirect";
 import {
   hasLocalSupabaseSession,
+  isApkEnvironment,
   notifyNativeReady,
+  startNativeGoogleOAuth,
   syncNativeSurface,
+  type NativeOAuthCallbackPayload,
 } from "@/lib/native-surface";
 import { buildPageHead } from "@/lib/seo";
 import marketMitraLogo from "@/assets/marketmitra-logo-256.png";
@@ -77,24 +80,101 @@ function AuthPage() {
   const [busy, setBusy] = useState<"google" | "email" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [apkReturnUrl] = useState<string | null>(() =>
+    typeof window !== "undefined" && !isApkEnvironment()
+      ? (window.__mmApkOAuthReturnUrl ?? null)
+      : null,
+  );
 
   useEffect(() => {
     syncNativeSurface("auth");
   }, []);
 
   useEffect(() => {
-    if (user) return;
+    if (apkReturnUrl || user) return;
     if (authLoading && hasLocalSupabaseSession()) return;
     return notifyNativeReady("auth");
-  }, [authLoading, user]);
+  }, [apkReturnUrl, authLoading, user]);
+
+  // Complete Google OAuth handoff returned from Chrome Custom Tabs directly inside the APK WebView.
+  useEffect(() => {
+    if (typeof window === "undefined" || !isApkEnvironment()) return;
+
+    const completeApkOAuth = async (payload: NativeOAuthCallbackPayload) => {
+      setError(null);
+      setNotice(null);
+
+      if (payload.error) {
+        clearPendingAuthRedirect();
+        setBusy(null);
+        setError(
+          payload.errorDescription ||
+            payload.error ||
+            "Google sign-in was cancelled. Please try again.",
+        );
+        return;
+      }
+
+      setBusy("google");
+      try {
+        if (payload.accessToken && payload.refreshToken) {
+          const { error: sessionError } = await supabase.auth.setSession({
+            access_token: payload.accessToken,
+            refresh_token: payload.refreshToken,
+          });
+          if (sessionError) throw sessionError;
+        } else if (payload.code) {
+          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(payload.code);
+          if (exchangeError) throw exchangeError;
+        } else {
+          setBusy(null);
+          return;
+        }
+
+        if (!hasRedirected.current) {
+          hasRedirected.current = true;
+          clearPendingAuthRedirect();
+          syncNativeSurface("app");
+          router.history.replace(postAuthTarget);
+        }
+      } catch (err) {
+        clearPendingAuthRedirect();
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to complete Google sign-in. Please try again.",
+        );
+        setBusy(null);
+      }
+    };
+
+    const handleOAuthCancelled = () => {
+      setBusy((current) => (current === "google" ? null : current));
+    };
+
+    window.__mmCompleteApkOAuth = (payload) => {
+      void completeApkOAuth(payload);
+    };
+    window.addEventListener("marketmitra:oauth-cancelled", handleOAuthCancelled);
+
+    return () => {
+      if (window.__mmCompleteApkOAuth) {
+        delete window.__mmCompleteApkOAuth;
+      }
+      window.removeEventListener("marketmitra:oauth-cancelled", handleOAuthCancelled);
+    };
+  }, [postAuthTarget, router]);
 
   useEffect(() => {
-    if (authLoading || !user || hasRedirected.current) return;
+    if (apkReturnUrl || authLoading || !user || hasRedirected.current) return;
 
     hasRedirected.current = true;
     clearPendingAuthRedirect();
+    if (isApkEnvironment()) {
+      syncNativeSurface("app");
+    }
     router.history.replace(postAuthTarget);
-  }, [authLoading, postAuthTarget, router, user]);
+  }, [apkReturnUrl, authLoading, postAuthTarget, router, user]);
 
   const google = async () => {
     setError(null);
@@ -103,15 +183,24 @@ function AuthPage() {
 
     try {
       window.sessionStorage.setItem(PENDING_AUTH_REDIRECT_KEY, postAuthTarget);
+      const isApk = isApkEnvironment();
 
-      const { error: googleError } = await supabase.auth.signInWithOAuth({
+      const { data, error: googleError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
           redirectTo: getOAuthCallbackUrl(window.location.origin),
+          skipBrowserRedirect: isApk,
         },
       });
 
       if (googleError) throw googleError;
+
+      if (isApk && data?.url) {
+        const launched = startNativeGoogleOAuth(data.url);
+        if (!launched) {
+          window.location.assign(data.url);
+        }
+      }
     } catch (err) {
       clearPendingAuthRedirect();
       setError(
@@ -171,6 +260,29 @@ function AuthPage() {
   };
 
   const isSignin = mode === "signin";
+
+  if (apkReturnUrl) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#07130d] px-6 text-white">
+        <div className="w-full max-w-sm rounded-3xl border border-white/[0.10] bg-white/[0.03] p-7 text-center shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-400/20 bg-white/[0.045]">
+            <img src={marketMitraLogo} alt="Market Mitra" className="h-9 w-9 object-contain" />
+          </div>
+          <h1 className="mt-5 text-xl font-bold tracking-tight">Returning to Market Mitra</h1>
+          <p className="mt-2 text-sm leading-6 text-slate-400">
+            Your Google sign-in is complete. Tap below if the app doesn&apos;t open automatically.
+          </p>
+          <a
+            href={apkReturnUrl}
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-green-500 px-4 py-3.5 text-sm font-semibold text-white shadow-[0_10px_30px_rgba(16,185,129,0.25)]"
+          >
+            Open Market Mitra App
+            <ArrowRight className="h-4 w-4" />
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#020907] text-white">

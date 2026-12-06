@@ -44,6 +44,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -52,6 +53,9 @@ import java.util.Locale
 class LauncherActivity : Activity() {
     companion object {
         private const val HOME_URL = "https://www.marketmitra.app/home"
+        private const val AUTH_URL = "https://www.marketmitra.app/auth"
+        private const val AUTH_CALLBACK_SCHEME = "marketmitra"
+        private const val AUTH_CALLBACK_HOST = "auth-callback"
         private const val OFFLINE_BASE_URL = "https://offline.marketmitra.local/"
         private const val OFFLINE_RETRY_URL = "marketmitra://retry"
         private const val APK_UA_TOKEN = "MarketMitraAPK"
@@ -80,6 +84,7 @@ class LauncherActivity : Activity() {
     private var hasMainFrameError: Boolean = false
     private var hasRevealedWebView: Boolean = false
     private var hasNotifiedReady: Boolean = false
+    private var isAwaitingOAuthCallback: Boolean = false
     private var pendingHistoryClearAfterRecovery: Boolean = false
     private var lastOfflineRenderAtMs: Long = 0L
 
@@ -94,6 +99,17 @@ class LauncherActivity : Activity() {
     private val postLoadRevealRunnable = Runnable {
         revealWebView(animated = true)
     }
+    private val oauthCancelNotifyRunnable = Runnable {
+        if (isAwaitingOAuthCallback) {
+            isAwaitingOAuthCallback = false
+            if (!isShowingOffline) {
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('marketmitra:oauth-cancelled'));",
+                    null
+                )
+            }
+        }
+    }
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraImageUri: Uri? = null
@@ -102,8 +118,12 @@ class LauncherActivity : Activity() {
     private var pendingGeolocationCallback: GeolocationPermissions.Callback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val launchedUrl = intent?.data?.toString()
-        val initialUrl = if (isMarketMitraUrl(launchedUrl)) launchedUrl!! else HOME_URL
+        val launchedUri = intent?.data
+        val initialUrl = when {
+            isAuthCallbackUri(launchedUri) -> buildWebAuthCallbackUrl(launchedUri!!)
+            isMarketMitraUrl(launchedUri?.toString()) -> launchedUri.toString()
+            else -> HOME_URL
+        }
         val initialSurface = resolveInitialSurfaceMode(initialUrl)
         setTheme(if (initialSurface == SURFACE_AUTH) R.style.Theme_MarketMitra_Dark else R.style.Theme_MarketMitra)
         super.onCreate(savedInstanceState)
@@ -155,6 +175,7 @@ class LauncherActivity : Activity() {
         syncCacheMode()
         webView.addJavascriptInterface(NativeNotificationBridge(), "MarketMitraAndroidNotifications")
         webView.addJavascriptInterface(NativeSurfaceBridge(), "MarketMitraAndroidSurface")
+        webView.addJavascriptInterface(NativeAuthBridge(), "MarketMitraAndroidAuth")
         webView.addJavascriptInterface(OfflineBridge(), "MarketMitraOffline")
 
         // Reveal safety net so WebView never remains hidden on slow networks or non-app pages.
@@ -234,11 +255,16 @@ class LauncherActivity : Activity() {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (url.isNullOrBlank() || url == "about:blank" || isOfflineUrl(url)) return
                 if (isMarketMitraUrl(url)) {
-                    val surfaceMode = if (isDarkSurfaceUrl(url)) SURFACE_AUTH else SURFACE_APP
-                    applySurfaceTheme(surfaceMode, persist = true)
-                    if (!hasRevealedWebView && !hasNotifiedReady && surfaceMode == SURFACE_AUTH) {
-                        mainHandler.removeCallbacks(postLoadRevealRunnable)
-                        mainHandler.postDelayed(postLoadRevealRunnable, 220)
+                    val isDark = isDarkSurfaceUrl(url)
+                    if (isDark) {
+                        applySurfaceTheme(SURFACE_AUTH, persist = true)
+                        if (!hasRevealedWebView && !hasNotifiedReady) {
+                            mainHandler.removeCallbacks(postLoadRevealRunnable)
+                            mainHandler.postDelayed(postLoadRevealRunnable, 220)
+                        }
+                    } else if (hasRevealedWebView) {
+                        // Never flip dark cold-start window to #F9FAFB before auth settles and WebView reveals.
+                        applySurfaceTheme(SURFACE_APP, persist = true)
                     }
                 }
             }
@@ -505,6 +531,14 @@ class LauncherActivity : Activity() {
         }
         if (isOfflineUrl(url)) return false
         val uri = Uri.parse(url)
+        if (isAuthCallbackUri(uri)) {
+            deliverOAuthCallbackToWebView(uri)
+            return true
+        }
+        if (isSupabaseOAuthAuthorizeUrl(uri)) {
+            openOAuthInCustomTab(wrapForApkOAuthRelay(url))
+            return true
+        }
         if (isMarketMitraUrl(url)) return false
         if (uri.scheme == "mailto" || uri.scheme == "tel") {
             startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -515,6 +549,153 @@ class LauncherActivity : Activity() {
             true
         } catch (_: ActivityNotFoundException) {
             false
+        }
+    }
+
+    private fun isAuthCallbackUri(uri: Uri?): Boolean {
+        return uri?.scheme == AUTH_CALLBACK_SCHEME && uri.host == AUTH_CALLBACK_HOST
+    }
+
+    private fun isSupabaseOAuthAuthorizeUrl(uri: Uri?): Boolean {
+        if (uri == null || uri.scheme != "https") return false
+        val host = uri.host ?: return false
+        val path = uri.path ?: return false
+        return host.endsWith(".supabase.co") && path.startsWith("/auth/v1/authorize")
+    }
+
+    private fun wrapForApkOAuthRelay(oauthUrl: String): String {
+        return Uri.parse(AUTH_URL)
+            .buildUpon()
+            .appendQueryParameter("apk_oauth_start", oauthUrl)
+            .build()
+            .toString()
+    }
+
+    private fun buildWebAuthCallbackUrl(callbackUri: Uri): String {
+        val builder = Uri.parse(AUTH_URL).buildUpon()
+        for (name in callbackUri.queryParameterNames) {
+            if (name == "apk_auth" || name == "apk_oauth_start") continue
+            callbackUri.getQueryParameter(name)?.let { value ->
+                builder.appendQueryParameter(name, value)
+            }
+        }
+        callbackUri.encodedFragment?.takeIf { it.isNotBlank() }?.let { fragment ->
+            builder.encodedFragment(fragment)
+        }
+        return builder.build().toString()
+    }
+
+    private fun parseQueryStringParams(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<String, String>()
+        for (pair in raw.split("&")) {
+            if (pair.isBlank()) continue
+            val idx = pair.indexOf('=')
+            val key = if (idx >= 0) Uri.decode(pair.substring(0, idx)) else Uri.decode(pair)
+            val value = if (idx >= 0) Uri.decode(pair.substring(idx + 1)) else ""
+            if (key.isNotBlank()) {
+                result[key] = value
+            }
+        }
+        return result
+    }
+
+    private fun deliverOAuthCallbackToWebView(callbackUri: Uri) {
+        mainHandler.removeCallbacks(oauthCancelNotifyRunnable)
+        isAwaitingOAuthCallback = false
+
+        val fragmentParams = parseQueryStringParams(callbackUri.encodedFragment)
+        val queryParams = parseQueryStringParams(callbackUri.encodedQuery)
+        val accessToken = fragmentParams["access_token"] ?: queryParams["access_token"]
+        val refreshToken = fragmentParams["refresh_token"] ?: queryParams["refresh_token"]
+        val code = queryParams["code"] ?: fragmentParams["code"]
+        val error = fragmentParams["error"] ?: queryParams["error"]
+        val errorDescription =
+            fragmentParams["error_description"] ?: queryParams["error_description"]
+
+        val fallbackUrl = buildWebAuthCallbackUrl(callbackUri)
+        val payload = JSONObject().apply {
+            if (!accessToken.isNullOrBlank()) put("accessToken", accessToken)
+            if (!refreshToken.isNullOrBlank()) put("refreshToken", refreshToken)
+            if (!code.isNullOrBlank()) put("code", code)
+            if (!error.isNullOrBlank()) put("error", error)
+            if (!errorDescription.isNullOrBlank()) put("errorDescription", errorDescription)
+        }.toString()
+
+        runOnUiThread {
+            if (isShowingOffline) {
+                hasMainFrameError = false
+                isShowingOffline = false
+                webView.loadUrl(fallbackUrl)
+                return@runOnUiThread
+            }
+            val script = """
+                (function () {
+                  if (typeof window.__mmCompleteApkOAuth === 'function') {
+                    window.__mmCompleteApkOAuth($payload);
+                    return 'handled';
+                  }
+                  return 'unhandled';
+                })();
+            """.trimIndent()
+            webView.evaluateJavascript(script) { result ->
+                if (result == null || !result.contains("handled")) {
+                    webView.loadUrl(fallbackUrl)
+                }
+            }
+        }
+    }
+
+    private fun resolveCustomTabsPackage(): String? {
+        val preferredPackages = listOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.sec.android.app.sbrowser",
+            "com.microsoft.emmx",
+            "org.mozilla.firefox"
+        )
+        val serviceIntent = Intent("android.support.customtabs.action.CustomTabsService")
+        for (pkg in preferredPackages) {
+            serviceIntent.setPackage(pkg)
+            if (packageManager.resolveService(serviceIntent, 0) != null) {
+                return pkg
+            }
+        }
+        return null
+    }
+
+    private fun openOAuthInCustomTab(url: String) {
+        val uri = Uri.parse(url)
+        if (uri.scheme != "https") return
+        mainHandler.removeCallbacks(oauthCancelNotifyRunnable)
+        isAwaitingOAuthCallback = true
+
+        val customTabIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            val extras = Bundle().apply {
+                putBinder("android.support.customtabs.extra.SESSION", null)
+            }
+            putExtras(extras)
+            putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", AUTH_SURFACE_COLOR)
+            putExtra("androidx.browser.customtabs.extra.NAVIGATION_BAR_COLOR", AUTH_SURFACE_COLOR)
+            putExtra("android.support.customtabs.extra.SHARE_MENU_ITEM", false)
+            putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 0)
+            putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true)
+        }
+
+        val customTabPkg = resolveCustomTabsPackage()
+        if (customTabPkg != null) {
+            customTabIntent.setPackage(customTabPkg)
+        }
+
+        try {
+            startActivity(customTabIntent)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+            } catch (_: ActivityNotFoundException) {
+                isAwaitingOAuthCallback = false
+            }
         }
     }
 
@@ -534,6 +715,19 @@ class LauncherActivity : Activity() {
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val file = File(directory, "MarketMitra_${timestamp}.jpg")
         return FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+    }
+
+    private inner class NativeAuthBridge {
+        @JavascriptInterface
+        fun startOAuth(url: String?) {
+            if (url.isNullOrBlank()) return
+            val uri = Uri.parse(url)
+            if (!isMarketMitraUrl(url) && !isSupabaseOAuthAuthorizeUrl(uri)) return
+            val launchUrl = if (isSupabaseOAuthAuthorizeUrl(uri)) wrapForApkOAuthRelay(url) else url
+            runOnUiThread {
+                openOAuthInCustomTab(launchUrl)
+            }
+        }
     }
 
     private inner class NativeSurfaceBridge {
@@ -951,13 +1145,23 @@ class LauncherActivity : Activity() {
             }
             return
         }
+        if (isAwaitingOAuthCallback) {
+            mainHandler.removeCallbacks(oauthCancelNotifyRunnable)
+            mainHandler.postDelayed(oauthCancelNotifyRunnable, 350)
+        }
         publishPermissionState()
         refreshFcmToken()
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        intent?.data?.toString()?.takeIf { isMarketMitraUrl(it) }?.let { targetUrl ->
+        setIntent(intent)
+        val uri = intent?.data ?: return
+        if (isAuthCallbackUri(uri)) {
+            deliverOAuthCallbackToWebView(uri)
+            return
+        }
+        uri.toString().takeIf { isMarketMitraUrl(it) }?.let { targetUrl ->
             lastAttemptedUrl = targetUrl
             if (isShowingOffline || targetUrl != webView.url) {
                 syncCacheMode()
@@ -1020,6 +1224,7 @@ class LauncherActivity : Activity() {
         mainHandler.removeCallbacks(autoRetryRunnable)
         mainHandler.removeCallbacks(revealFallbackRunnable)
         mainHandler.removeCallbacks(postLoadRevealRunnable)
+        mainHandler.removeCallbacks(oauthCancelNotifyRunnable)
         networkCallback?.let { callback ->
             try {
                 connectivityManager?.unregisterNetworkCallback(callback)

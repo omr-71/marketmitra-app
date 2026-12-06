@@ -1,11 +1,24 @@
 export type NativeSurfaceMode = "auth" | "app";
 
+export type NativeOAuthCallbackPayload = {
+  accessToken?: string;
+  refreshToken?: string;
+  code?: string;
+  error?: string;
+  errorDescription?: string;
+};
+
 declare global {
   interface Window {
     MarketMitraAndroidSurface?: {
       setSurface(mode: NativeSurfaceMode): void;
       notifyReady(mode: NativeSurfaceMode): void;
     };
+    MarketMitraAndroidAuth?: {
+      startOAuth(url: string): void;
+    };
+    __mmCompleteApkOAuth?: (payload: NativeOAuthCallbackPayload) => void;
+    __mmApkOAuthReturnUrl?: string;
   }
 }
 
@@ -14,6 +27,7 @@ export function isApkEnvironment(): boolean {
   return Boolean(
     window.MarketMitraAndroidNotifications ||
       window.MarketMitraAndroidSurface ||
+      window.MarketMitraAndroidAuth ||
       document.documentElement.getAttribute("data-apk") === "true" ||
       (typeof navigator !== "undefined" && navigator.userAgent.includes("MarketMitraAPK")),
   );
@@ -63,6 +77,10 @@ export function syncNativeSurface(mode: NativeSurfaceMode): void {
   } else {
     document.documentElement.removeAttribute("data-auth-surface");
   }
+  const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.content = mode === "auth" ? "#07130d" : "#f9fafb";
+  }
   try {
     window.MarketMitraAndroidSurface?.setSurface(mode);
   } catch {
@@ -93,4 +111,20 @@ export function notifyNativeReady(mode: NativeSurfaceMode): () => void {
     window.cancelAnimationFrame(outerRaf);
     if (innerRaf) window.cancelAnimationFrame(innerRaf);
   };
+}
+
+export function startNativeGoogleOAuth(oauthUrl: string): boolean {
+  if (typeof window === "undefined") return false;
+  const authBridge = window.MarketMitraAndroidAuth;
+  if (!authBridge || typeof authBridge.startOAuth !== "function") {
+    return false;
+  }
+  const relayBase =
+    window.location.hostname === "marketmitra.app" ||
+    window.location.hostname === "www.marketmitra.app"
+      ? "https://www.marketmitra.app/auth"
+      : `${window.location.origin}/auth`;
+  const relayUrl = `${relayBase}?apk_oauth_start=${encodeURIComponent(oauthUrl)}`;
+  authBridge.startOAuth(relayUrl);
+  return true;
 }
