@@ -7,11 +7,17 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.webkit.CookieManager
@@ -21,11 +27,15 @@ import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -50,6 +60,20 @@ class LauncherActivity : Activity() {
     }
 
     private lateinit var webView: WebView
+    private lateinit var offlineOverlay: LinearLayout
+    private lateinit var offlineRetryButton: Button
+    private lateinit var offlineStatus: TextView
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastAttemptedUrl: String = HOME_URL
+    private var isShowingOffline: Boolean = false
+    private var hasMainFrameError: Boolean = false
+    private val autoRetryRunnable = Runnable {
+        if (isShowingOffline && isNetworkAvailable()) {
+            retryLoad(auto = true)
+        }
+    }
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraImageUri: Uri? = null
     private var pendingPermissionRequest: PermissionRequest? = null
@@ -90,11 +114,22 @@ class LauncherActivity : Activity() {
         ViewCompat.requestApplyInsets(rootContainer)
 
         webView = findViewById(R.id.webview)
+        offlineOverlay = findViewById(R.id.offline_overlay)
+        offlineRetryButton = findViewById(R.id.offline_retry_button)
+        offlineStatus = findViewById(R.id.offline_status)
+        offlineRetryButton.setOnClickListener {
+            retryLoad(auto = false)
+        }
+
         webView.setBackgroundColor(ContextCompat.getColor(this, R.color.market_mitra_surface))
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         configureWebView()
+        registerNetworkObserver()
 
         val launchedUrl = intent?.data?.toString()
         val initialUrl = if (isMarketMitraUrl(launchedUrl)) launchedUrl!! else HOME_URL
+        lastAttemptedUrl = initialUrl
+        syncCacheMode()
         webView.addJavascriptInterface(NativeNotificationBridge(), "MarketMitraAndroidNotifications")
         webView.loadUrl(initialUrl)
         FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
@@ -146,8 +181,40 @@ class LauncherActivity : Activity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = handleUrl(url)
 
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (!url.isNullOrBlank() && url != "about:blank") {
+                    hasMainFrameError = false
+                    if (isMarketMitraUrl(url)) {
+                        lastAttemptedUrl = url
+                    }
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                if (!request.isForMainFrame) return
+                val failedUrl = request.url?.toString()
+                if (isMarketMitraUrl(failedUrl)) {
+                    lastAttemptedUrl = failedUrl!!
+                }
+                handleMainFrameLoadError(view)
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                super.onPageCommitVisible(view, url)
+                if (!hasMainFrameError && !url.isNullOrBlank() && url != "about:blank") {
+                    hideOfflineScreen()
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
+                if (hasMainFrameError || url == "about:blank") return
+                hideOfflineScreen()
                 getSharedPreferences("market_mitra_native", Context.MODE_PRIVATE).getString("fcm_token", "")?.let { token ->
                     if (token.isNotBlank()) publishFcmToken(token)
                 }
@@ -404,16 +471,119 @@ class LauncherActivity : Activity() {
 
     private fun getNativePermissionStatus(): String = getNativePermissionState()
 
+    private fun isNetworkAvailable(): Boolean {
+        val cm = connectivityManager
+            ?: (getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager).also {
+                connectivityManager = it
+            }
+            ?: return true
+        val activeNetwork = cm.activeNetwork ?: return false
+        val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun syncCacheMode() {
+        webView.settings.cacheMode = if (isNetworkAvailable()) {
+            WebSettings.LOAD_DEFAULT
+        } else {
+            WebSettings.LOAD_CACHE_ELSE_NETWORK
+        }
+    }
+
+    private fun registerNetworkObserver() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        connectivityManager = cm
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnUiThread {
+                    if (isShowingOffline) {
+                        offlineStatus.text = "Connection restored. Reconnecting…"
+                        mainHandler.removeCallbacks(autoRetryRunnable)
+                        mainHandler.postDelayed(autoRetryRunnable, 450)
+                    } else {
+                        webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    }
+                }
+            }
+        }
+        networkCallback = callback
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) {
+            networkCallback = null
+        }
+    }
+
+    private fun handleMainFrameLoadError(view: WebView) {
+        hasMainFrameError = true
+        view.stopLoading()
+        runOnUiThread {
+            showOfflineScreen()
+        }
+    }
+
+    private fun showOfflineScreen() {
+        isShowingOffline = true
+        webView.visibility = View.INVISIBLE
+        offlineOverlay.visibility = View.VISIBLE
+        offlineRetryButton.isEnabled = true
+        offlineRetryButton.text = "Retry"
+        offlineStatus.text = "We'll reconnect automatically when internet returns."
+    }
+
+    private fun hideOfflineScreen() {
+        if (!isShowingOffline && webView.visibility == View.VISIBLE) return
+        isShowingOffline = false
+        offlineOverlay.visibility = View.GONE
+        webView.visibility = View.VISIBLE
+        offlineRetryButton.isEnabled = true
+        offlineRetryButton.text = "Retry"
+    }
+
+    private fun retryLoad(auto: Boolean) {
+        mainHandler.removeCallbacks(autoRetryRunnable)
+        if (!isNetworkAvailable()) {
+            offlineRetryButton.isEnabled = true
+            offlineRetryButton.text = "Retry"
+            offlineStatus.text = "Still offline. Check mobile data or Wi-Fi and try again."
+            return
+        }
+        offlineRetryButton.isEnabled = false
+        offlineRetryButton.text = if (auto) "Reconnecting…" else "Retrying…"
+        offlineStatus.text = "Connecting to MarketMitra…"
+        hasMainFrameError = false
+        webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+        webView.loadUrl(lastAttemptedUrl)
+    }
+
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        webView.onResume()
+        syncCacheMode()
+        if (isShowingOffline) {
+            if (isNetworkAvailable()) {
+                retryLoad(auto = true)
+            }
+            return
+        }
         publishPermissionState()
         refreshFcmToken()
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        intent?.data?.toString()?.takeIf { isMarketMitraUrl(it) }?.let {
-            webView.loadUrl(it)
+        intent?.data?.toString()?.takeIf { isMarketMitraUrl(it) }?.let { targetUrl ->
+            lastAttemptedUrl = targetUrl
+            if (isShowingOffline || targetUrl != webView.url) {
+                syncCacheMode()
+                hasMainFrameError = false
+                webView.loadUrl(targetUrl)
+            }
         }
     }
 
@@ -450,10 +620,25 @@ class LauncherActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+        if (isShowingOffline) {
+            super.onBackPressed()
+        } else if (webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(autoRetryRunnable)
+        networkCallback?.let { callback ->
+            try {
+                connectivityManager?.unregisterNetworkCallback(callback)
+            } catch (_: Exception) {
+                // Ignore if already unregistered.
+            }
+        }
+        networkCallback = null
         MarketMitraMessagingService.tokenListener = null
         webView.stopLoading()
         webView.destroy()

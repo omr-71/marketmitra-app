@@ -535,6 +535,16 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
+  // Automatically refresh active queries once connectivity returns after being offline.
+  useEffect(() => {
+    const handleOnline = () => {
+      void queryClient.refetchQueries({ type: "active" });
+    };
+
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [queryClient]);
+
   useEffect(() => {
     const preventAppUiContextMenu = (event: MouseEvent | PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;

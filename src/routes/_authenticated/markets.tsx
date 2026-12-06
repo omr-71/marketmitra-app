@@ -320,9 +320,9 @@ function MarketsPage() {
   return (
     <Screen>
       <div className="mm-market-page relative isolate min-h-full">
-        {/* Ambient atmospheric lighting layer */}
+        {/* Ambient atmospheric lighting layer (desktop only to keep mobile scrolling light) */}
         <div
-          className="mm-market-world pointer-events-none absolute inset-x-0 top-0 -z-10 overflow-hidden"
+          className="mm-market-world pointer-events-none absolute inset-x-0 top-0 -z-10 hidden overflow-hidden md:block"
           aria-hidden="true"
         >
           <div className="mm-market-world-grid opacity-30 dark:opacity-15" />
@@ -395,7 +395,7 @@ function MarketsPage() {
 
               {/* Right Column: Key Metrics Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 shrink-0">
-                <div className="rounded-2xl border border-border/60 bg-muted/30 dark:bg-muted/15 p-2.5 sm:p-3 backdrop-blur-md min-w-0">
+                <div className="rounded-2xl border border-border/60 bg-muted/45 dark:bg-muted/20 p-2.5 sm:p-3 md:bg-muted/30 md:backdrop-blur-md min-w-0">
                   <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
                     {t("peakModalRate")}
                   </p>
@@ -405,7 +405,7 @@ function MarketsPage() {
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-border/60 bg-muted/30 dark:bg-muted/15 p-2.5 sm:p-3 backdrop-blur-md min-w-0">
+                <div className="rounded-2xl border border-border/60 bg-muted/45 dark:bg-muted/20 p-2.5 sm:p-3 md:bg-muted/30 md:backdrop-blur-md min-w-0">
                   <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
                     {t("estimatedGross")}
                   </p>
@@ -414,7 +414,7 @@ function MarketsPage() {
                   </p>
                 </div>
 
-                <div className="col-span-2 sm:col-span-1 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 p-2.5 sm:p-3 backdrop-blur-md min-w-0">
+                <div className="col-span-2 sm:col-span-1 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 p-2.5 sm:p-3 md:backdrop-blur-md min-w-0">
                   <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-emerald-700 dark:text-emerald-400">
                     {t("topNetInHand")}
                   </p>
@@ -432,7 +432,7 @@ function MarketsPage() {
           <div className="mb-4 flex flex-col sm:flex-row gap-2 sm:gap-2.5 items-stretch sm:items-center justify-between">
             {/* Search Input */}
             <div className="relative flex-1 min-w-0">
-              <label className="relative flex h-10 sm:h-11 w-full items-center gap-2 rounded-2xl border border-white/60 dark:border-white/10 bg-white/70 dark:bg-card/70 px-3 shadow-sm backdrop-blur-md sm:backdrop-blur-xl transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20">
+              <label className="relative flex h-10 sm:h-11 w-full items-center gap-2 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-card px-3 shadow-xs transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 md:border-white/60 md:bg-white/70 md:shadow-sm md:backdrop-blur-xl dark:md:bg-card/70">
                 <Search className="size-4 shrink-0 text-muted-foreground" />
                 <input
                   value={query}
@@ -446,7 +446,7 @@ function MarketsPage() {
 
             {/* Sort Controls & Filter Button */}
             <div className="flex min-w-0 items-center gap-2 justify-between sm:shrink-0 sm:justify-start">
-              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-2xl border border-border/60 bg-muted/40 p-1 text-xs font-bold backdrop-blur-md sm:flex-none">
+              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-2xl border border-border/60 bg-muted/60 p-1 text-xs font-bold md:bg-muted/40 md:backdrop-blur-md sm:flex-none">
                 <button
                   type="button"
                   onClick={() => setSortBy("profit")}
@@ -488,7 +488,7 @@ function MarketsPage() {
                 className={`press flex h-10 sm:h-11 items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 text-xs font-bold transition-all shrink-0 ${
                   showFilters
                     ? "bg-primary text-primary-foreground shadow-md"
-                    : "border border-white/60 dark:border-white/10 bg-white/70 dark:bg-card/70 text-muted-foreground hover:text-foreground shadow-sm backdrop-blur-md sm:backdrop-blur-xl"
+                    : "border border-slate-200/90 dark:border-white/10 bg-white dark:bg-card text-muted-foreground hover:text-foreground shadow-xs md:border-white/60 md:bg-white/70 md:shadow-sm md:backdrop-blur-xl dark:md:bg-card/70"
                 }`}
                 aria-label={t("filters")}
               >
@@ -595,8 +595,8 @@ function MarketsPage() {
             <>
               {/* Highlight Hero Spotlight for Top Market */}
               {bestPrice && (
-                <section className="relative mb-4 sm:mb-5 overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent p-4 sm:p-6 shadow-xl md:backdrop-blur-xl">
-                  <div className="pointer-events-none absolute -right-12 -top-12 size-48 rounded-full bg-amber-500/10 blur-3xl" />
+                <section className="relative mb-4 sm:mb-5 overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-white dark:to-card p-4 sm:p-6 shadow-sm md:shadow-xl md:to-transparent md:backdrop-blur-xl">
+                  <div className="pointer-events-none absolute -right-12 -top-12 hidden size-48 rounded-full bg-amber-500/10 blur-3xl md:block" />
 
                   <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4">
                     <div className="min-w-0">
@@ -703,10 +703,10 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
         state: row.record.state,
         district: row.record.district,
       }}
-      className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-all duration-200 active:scale-[0.99] hover:-translate-y-1 hover:shadow-2xl md:rounded-3xl ${
+      className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-colors duration-150 active:scale-[0.99] md:transition-all md:duration-200 md:hover:-translate-y-1 md:hover:shadow-2xl md:rounded-3xl ${
         isBestPractical || isBestModal
-          ? "border-emerald-500/40 bg-white dark:bg-card md:bg-white/85 dark:md:bg-card/85 shadow-lg shadow-emerald-500/5 ring-1 ring-emerald-500/20"
-          : "border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/75 dark:md:bg-card/75 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
+          ? "border-emerald-500/40 bg-white dark:bg-card md:bg-white/85 dark:md:bg-card/85 shadow-sm md:shadow-lg md:shadow-emerald-500/5 ring-1 ring-emerald-500/20"
+          : "border-slate-200/80 dark:border-white/10 bg-white dark:bg-card md:border-white/70 md:bg-white/75 dark:md:bg-card/75 shadow-xs md:shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:md:shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
       } p-3.5 md:p-6 md:backdrop-blur-xl`}
     >
         {/* Top specular reflection line */}
@@ -751,7 +751,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
         </div>
 
         {/* Tabular Price Breakdown: Min, Modal, Max */}
-        <div className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-xl bg-muted/40 dark:bg-muted/20 p-2 text-center border border-border/40 backdrop-blur-sm md:mt-3.5 md:gap-2 md:rounded-2xl md:p-3">
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-xl bg-muted/45 dark:bg-muted/20 p-2 text-center border border-border/40 md:mt-3.5 md:gap-2 md:rounded-2xl md:bg-muted/40 md:p-3 md:backdrop-blur-sm">
           <div className="min-w-0">
             <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
               {t("minPrice") || "Min Rate"}

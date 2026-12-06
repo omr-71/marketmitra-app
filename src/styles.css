@@ -564,18 +564,15 @@
     position: relative;
     isolation: isolate;
     transform: translateZ(0);
-    will-change: transform;
-    background: rgba(236, 243, 239, 0.94);
-    backdrop-filter: blur(40px) saturate(180%);
-    -webkit-backdrop-filter: blur(40px) saturate(180%);
+    background: rgba(238, 244, 241, 0.96);
+    backdrop-filter: blur(12px) saturate(135%);
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
     border: 1px solid rgba(2, 44, 34, 0.10);
     box-shadow:
-      0 12px 32px -6px rgba(15, 23, 42, 0.14),
-      0 4px 12px -2px rgba(20, 83, 45, 0.08),
+      0 8px 22px -6px rgba(15, 23, 42, 0.12),
+      0 2px 8px -2px rgba(20, 83, 45, 0.07),
       inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
-      inset 0 -1px 1px rgba(2, 44, 34, 0.05),
-      inset 1px 0 0 rgba(255, 255, 255, 0.65),
-      inset -1px 0 0 rgba(255, 255, 255, 0.65);
+      inset 0 -1px 1px rgba(2, 44, 34, 0.05);
   }
 
   .liquid-glass-dock::before {
@@ -807,15 +804,14 @@
     top: auto;
     margin: 0;
     transform: translateZ(0);
-    will-change: transform;
     border-radius: 26px;
-    background: rgba(236, 243, 239, 0.94);
-    backdrop-filter: blur(40px) saturate(180%);
-    -webkit-backdrop-filter: blur(40px) saturate(180%);
+    background: rgba(238, 244, 241, 0.96);
+    backdrop-filter: blur(12px) saturate(135%);
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
     border: 1px solid rgba(2, 44, 34, 0.10);
     box-shadow:
-      0 10px 28px -6px rgba(15, 23, 42, 0.12),
-      0 4px 10px -2px rgba(20, 83, 45, 0.07),
+      0 8px 20px -6px rgba(15, 23, 42, 0.10),
+      0 2px 8px -2px rgba(20, 83, 45, 0.06),
       inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
       inset 0 -1px 1px rgba(2, 44, 34, 0.05);
   }
@@ -6441,6 +6437,33 @@ html[data-apk="true"] body {
     -webkit-touch-callout: default;
     -webkit-user-select: text;
     user-select: text;
+  }
+
+  /* Mobile & APK (< 768px) performance: eliminate expensive full-screen blurred ambient
+     pseudo-elements and infinite background animations that cause scroll/tab lag on Android GPUs. */
+  .app-canvas::before,
+  .app-canvas::after,
+  [data-route] main::before,
+  [data-route] main::after,
+  .mm-market-world,
+  .mm-market-world-grid,
+  .mm-market-orb {
+    display: none !important;
+    animation: none !important;
+  }
+
+  /* Inside Android APK (< 768px), replace per-frame backdrop-filter blur on fixed/sticky chrome
+     with crisp high-alpha frosted surfaces for locked 60/120fps scrolling. */
+  html[data-apk="true"] .liquid-glass-dock,
+  html[data-apk="true"] .app-topbar.mobile-glass {
+    background: rgba(240, 246, 242, 0.97);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  html[data-apk="true"].dark .liquid-glass-dock,
+  html[data-apk="true"].dark .app-topbar.mobile-glass {
+    background: rgba(18, 26, 22, 0.97);
   }
 }
 
