@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -21,6 +22,9 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
@@ -35,6 +39,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -72,6 +79,9 @@ class LauncherActivity : Activity() {
     }
 
     private lateinit var rootContainer: FrameLayout
+    private lateinit var startupLoader: LinearLayout
+    private lateinit var startupBrand: TextView
+    private lateinit var startupSpinner: ProgressBar
     private lateinit var insetsController: WindowInsetsControllerCompat
     private lateinit var webView: WebView
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -148,6 +158,9 @@ class LauncherActivity : Activity() {
 
         insetsController = WindowInsetsControllerCompat(window, window.decorView)
         rootContainer = findViewById(R.id.root_container)
+        startupLoader = findViewById(R.id.startup_loader)
+        startupBrand = findViewById(R.id.startup_brand)
+        startupSpinner = findViewById(R.id.startup_spinner)
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
             val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
@@ -183,19 +196,22 @@ class LauncherActivity : Activity() {
         webView.addJavascriptInterface(OfflineBridge(), "MarketMitraOffline")
 
         // Reveal safety net so WebView never remains hidden on slow networks or non-app pages.
-        mainHandler.postDelayed(revealFallbackRunnable, 3500)
+        mainHandler.postDelayed(revealFallbackRunnable, 2200)
         webView.loadUrl(initialUrl)
 
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-            publishFcmToken(token)
-            getSharedPreferences("market_mitra_native", Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
-        }
-            .addOnFailureListener {
-                webView.postDelayed({ refreshFcmToken() }, 3000)
+        // Defer FCM token registration slightly so WebView starts fetching immediately on cold boot.
+        webView.post {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                publishFcmToken(token)
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
             }
-        MarketMitraMessagingService.tokenListener = { token ->
-            publishFcmToken(token)
-            getSharedPreferences("market_mitra_native", Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
+                .addOnFailureListener {
+                    webView.postDelayed({ refreshFcmToken() }, 3000)
+                }
+            MarketMitraMessagingService.tokenListener = { token ->
+                publishFcmToken(token)
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
+            }
         }
     }
 
@@ -397,7 +413,11 @@ class LauncherActivity : Activity() {
                 )
                 if (!hasRevealedWebView && !hasNotifiedReady) {
                     mainHandler.removeCallbacks(postLoadRevealRunnable)
-                    val delayMs = if (isDarkSurfaceUrl(url)) 450L else 1400L
+                    val delayMs = when {
+                        isDarkSurfaceUrl(url) -> 180L
+                        activeSurfaceMode == SURFACE_APP -> 280L
+                        else -> 650L
+                    }
                     mainHandler.postDelayed(postLoadRevealRunnable, delayMs)
                 }
             }
@@ -498,6 +518,17 @@ class LauncherActivity : Activity() {
         if (::rootContainer.isInitialized) {
             rootContainer.setBackgroundColor(color)
         }
+        if (::startupLoader.isInitialized) {
+            startupLoader.setBackgroundColor(color)
+            val baseTextColor = if (isDark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+            val accentColor = if (isDark) 0xFF34D399.toInt() else 0xFF15803D.toInt()
+            val brandText = SpannableString("MarketMitra").apply {
+                setSpan(ForegroundColorSpan(baseTextColor), 0, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(accentColor), 6, 11, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            startupBrand.text = brandText
+            startupSpinner.indeterminateTintList = ColorStateList.valueOf(accentColor)
+        }
         if (::webView.isInitialized) {
             webView.setBackgroundColor(color)
         }
@@ -521,9 +552,19 @@ class LauncherActivity : Activity() {
         runOnUiThread {
             webView.visibility = View.VISIBLE
             if (animated) {
-                webView.animate().alpha(1f).setDuration(90L).start()
+                webView.animate().alpha(1f).setDuration(80L).start()
+                if (::startupLoader.isInitialized && startupLoader.visibility == View.VISIBLE) {
+                    startupLoader.animate()
+                        .alpha(0f)
+                        .setDuration(80L)
+                        .withEndAction { startupLoader.visibility = View.GONE }
+                        .start()
+                }
             } else {
                 webView.alpha = 1f
+                if (::startupLoader.isInitialized) {
+                    startupLoader.visibility = View.GONE
+                }
             }
         }
     }
