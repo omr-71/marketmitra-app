@@ -19,6 +19,11 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { getOAuthCallbackUrl, getPostAuthRedirect } from "@/lib/auth-redirect";
+import {
+  hasLocalSupabaseSession,
+  notifyNativeReady,
+  syncNativeSurface,
+} from "@/lib/native-surface";
 import { buildPageHead } from "@/lib/seo";
 import marketMitraLogo from "@/assets/marketmitra-logo-256.png";
 
@@ -72,6 +77,16 @@ function AuthPage() {
   const [busy, setBusy] = useState<"google" | "email" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    syncNativeSurface("auth");
+  }, []);
+
+  useEffect(() => {
+    if (user) return;
+    if (authLoading && hasLocalSupabaseSession()) return;
+    return notifyNativeReady("auth");
+  }, [authLoading, user]);
 
   useEffect(() => {
     if (authLoading || !user || hasRedirected.current) return;

@@ -11,6 +11,7 @@ import {
 
 import { supabase } from "@/integrations/supabase/client";
 import { deactivateNativeFcmDevice } from "@/lib/native-notifications";
+import { syncNativeSurface } from "@/lib/native-surface";
 
 type AuthCtx = {
   user: User | null;
@@ -39,7 +40,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { data } = supabase.auth.onAuthStateChange((event, next) => {
         if (!active) return;
         if (event === "SIGNED_OUT") {
+          syncNativeSurface("auth");
           void deactivateNativeFcmDevice();
+        } else if (event === "SIGNED_IN") {
+          syncNativeSurface("app");
         }
         setSession(next);
         if (event === "INITIAL_SESSION") {

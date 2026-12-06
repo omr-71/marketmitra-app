@@ -3,13 +3,13 @@
     android:id="@+id/root_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/market_mitra_surface">
+    android:background="?android:attr/windowBackground">
 
     <WebView
         android:id="@+id/webview"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/market_mitra_surface"
+        android:background="?android:attr/windowBackground"
         android:overScrollMode="never"
         android:scrollbars="none" />
 </FrameLayout>

@@ -18,4 +18,5 @@
     <color name="market_mitra_surface">#F9FAFB</color>
     <color name="market_mitra_status">#F9FAFB</color>
     <color name="market_mitra_navigation">#F9FAFB</color>
+    <color name="market_mitra_auth_surface">#07130D</color>
 </resources>

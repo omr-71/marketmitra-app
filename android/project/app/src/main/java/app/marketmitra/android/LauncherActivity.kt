@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.media.MediaPlayer
 import android.net.ConnectivityManager
 import android.net.Network
@@ -54,21 +55,31 @@ class LauncherActivity : Activity() {
         private const val OFFLINE_BASE_URL = "https://offline.marketmitra.local/"
         private const val OFFLINE_RETRY_URL = "marketmitra://retry"
         private const val APK_UA_TOKEN = "MarketMitraAPK"
+        private const val PREFS_NAME = "market_mitra_native"
+        private const val PREF_SURFACE_MODE = "last_surface_mode"
+        private const val SURFACE_AUTH = "auth"
+        private const val SURFACE_APP = "app"
+        private const val AUTH_SURFACE_COLOR = 0xFF07130D.toInt()
+        private const val APP_SURFACE_COLOR = 0xFFF9FAFB.toInt()
         private const val REQUEST_PERMISSIONS = 1001
         private const val REQUEST_FILE_PICKER = 1002
         private const val REQUEST_CAMERA = 1003
         private const val REQUEST_NOTIFICATION_PERMISSION = 1004
     }
 
+    private lateinit var rootContainer: FrameLayout
+    private lateinit var insetsController: WindowInsetsControllerCompat
     private lateinit var webView: WebView
     private val mainHandler = Handler(Looper.getMainLooper())
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastAttemptedUrl: String = HOME_URL
+    private var activeSurfaceMode: String = SURFACE_AUTH
     private var isShowingOffline: Boolean = false
     private var isRetrying: Boolean = false
     private var hasMainFrameError: Boolean = false
     private var hasRevealedWebView: Boolean = false
+    private var hasNotifiedReady: Boolean = false
     private var pendingHistoryClearAfterRecovery: Boolean = false
     private var lastOfflineRenderAtMs: Long = 0L
 
@@ -80,6 +91,9 @@ class LauncherActivity : Activity() {
     private val revealFallbackRunnable = Runnable {
         revealWebView(animated = true)
     }
+    private val postLoadRevealRunnable = Runnable {
+        revealWebView(animated = true)
+    }
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraImageUri: Uri? = null
@@ -88,19 +102,21 @@ class LauncherActivity : Activity() {
     private var pendingGeolocationCallback: GeolocationPermissions.Callback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        setTheme(R.style.Theme_MarketMitra)
+        val launchedUrl = intent?.data?.toString()
+        val initialUrl = if (isMarketMitraUrl(launchedUrl)) launchedUrl!! else HOME_URL
+        val initialSurface = resolveInitialSurfaceMode(initialUrl)
+        setTheme(if (initialSurface == SURFACE_AUTH) R.style.Theme_MarketMitra_Dark else R.style.Theme_MarketMitra)
         super.onCreate(savedInstanceState)
 
-        // Eliminate Android 12+ splash icon exit animation so launch flows seamlessly into #F9FAFB.
+        // Eliminate Android 12+ splash icon exit animation so launch flows seamlessly into the active surface.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
                 splashScreenView.remove()
             }
         }
 
-        // Edge-to-edge with crisp dark status & nav bar icons on MarketMitra's light surface.
+        // Edge-to-edge with system bars matched to the active auth (#07130D) or app (#F9FAFB) surface.
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.setBackgroundDrawableResource(R.color.market_mitra_surface)
         @Suppress("DEPRECATION")
         window.statusBarColor = Color.TRANSPARENT
         @Suppress("DEPRECATION")
@@ -108,11 +124,8 @@ class LauncherActivity : Activity() {
 
         setContentView(R.layout.activity_launcher)
 
-        val insetsController = WindowInsetsControllerCompat(window, window.decorView)
-        insetsController.isAppearanceLightStatusBars = true
-        insetsController.isAppearanceLightNavigationBars = true
-
-        val rootContainer: FrameLayout = findViewById(R.id.root_container)
+        insetsController = WindowInsetsControllerCompat(window, window.decorView)
+        rootContainer = findViewById(R.id.root_container)
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
             val bars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -130,20 +143,19 @@ class LauncherActivity : Activity() {
 
         webView = findViewById(R.id.webview)
         webView.alpha = 0f
-        webView.setBackgroundColor(ContextCompat.getColor(this, R.color.market_mitra_surface))
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        applySurfaceTheme(initialSurface, persist = false)
         configureWebView()
         registerNetworkObserver()
 
-        val launchedUrl = intent?.data?.toString()
-        val initialUrl = if (isMarketMitraUrl(launchedUrl)) launchedUrl!! else HOME_URL
         lastAttemptedUrl = initialUrl
         syncCacheMode()
         webView.addJavascriptInterface(NativeNotificationBridge(), "MarketMitraAndroidNotifications")
+        webView.addJavascriptInterface(NativeSurfaceBridge(), "MarketMitraAndroidSurface")
         webView.addJavascriptInterface(OfflineBridge(), "MarketMitraOffline")
 
         // Reveal safety net so WebView never remains hidden on slow networks.
-        mainHandler.postDelayed(revealFallbackRunnable, 1800)
+        mainHandler.postDelayed(revealFallbackRunnable, 2200)
         webView.loadUrl(initialUrl)
 
         FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
@@ -209,6 +221,22 @@ class LauncherActivity : Activity() {
                 hasMainFrameError = false
                 if (isMarketMitraUrl(url)) {
                     lastAttemptedUrl = url
+                    if (isDarkSurfaceUrl(url)) {
+                        applySurfaceTheme(SURFACE_AUTH, persist = false)
+                    }
+                }
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (url.isNullOrBlank() || url == "about:blank" || isOfflineUrl(url)) return
+                if (isMarketMitraUrl(url)) {
+                    val surfaceMode = if (isDarkSurfaceUrl(url)) SURFACE_AUTH else SURFACE_APP
+                    applySurfaceTheme(surfaceMode, persist = true)
+                    if (!hasRevealedWebView && !hasNotifiedReady && surfaceMode == SURFACE_AUTH) {
+                        mainHandler.removeCallbacks(postLoadRevealRunnable)
+                        mainHandler.postDelayed(postLoadRevealRunnable, 90)
+                    }
                 }
             }
 
@@ -244,13 +272,16 @@ class LauncherActivity : Activity() {
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
                 if (isOfflineUrl(url)) {
+                    applySurfaceTheme(SURFACE_APP, persist = false)
                     revealWebView(animated = true)
                     return
                 }
                 if (!hasMainFrameError && !url.isNullOrBlank() && url != "about:blank") {
                     isShowingOffline = false
                     isRetrying = false
-                    revealWebView(animated = true)
+                    if (isDarkSurfaceUrl(url)) {
+                        applySurfaceTheme(SURFACE_AUTH, persist = false)
+                    }
                 }
             }
 
@@ -258,18 +289,21 @@ class LauncherActivity : Activity() {
                 super.onPageFinished(view, url)
                 if (view == null || url.isNullOrBlank()) return
                 if (isOfflineUrl(url)) {
+                    applySurfaceTheme(SURFACE_APP, persist = false)
                     revealWebView(animated = true)
                     return
                 }
                 if (hasMainFrameError || url == "about:blank") return
                 isShowingOffline = false
                 isRetrying = false
-                revealWebView(animated = true)
+                if (isDarkSurfaceUrl(url)) {
+                    applySurfaceTheme(SURFACE_AUTH, persist = true)
+                }
                 if (pendingHistoryClearAfterRecovery) {
                     pendingHistoryClearAfterRecovery = false
                     view.clearHistory()
                 }
-                getSharedPreferences("market_mitra_native", Context.MODE_PRIVATE).getString("fcm_token", "")?.let { token ->
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("fcm_token", "")?.let { token ->
                     if (token.isNotBlank()) publishFcmToken(token)
                 }
                 refreshFcmToken()
@@ -289,7 +323,7 @@ class LauncherActivity : Activity() {
                       if (!document.getElementById('mm-apk-native-lock')) {
                         var style = document.createElement('style');
                         style.id = 'mm-apk-native-lock';
-                        style.textContent = 'html, body { background-color: #f9fafb; touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } img, picture, svg { -webkit-user-drag: none; } @media (max-width: 767px) { html[data-apk="true"], html[data-apk="true"] body, html[data-apk="true"] body * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; } html[data-apk="true"] input, html[data-apk="true"] textarea, html[data-apk="true"] [contenteditable="true"], html[data-apk="true"] [data-selectable="true"], html[data-apk="true"] [data-selectable="true"] * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; } }';
+                        style.textContent = 'html, body { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } html[data-auth-surface="dark"], html[data-auth-surface="dark"] body { background-color: #07130d !important; } html[data-apk="true"] #mm-boot-splash, html[data-apk="true"] [data-route-shell-skeleton="true"] { display: none !important; animation: none !important; } img, picture, svg { -webkit-user-drag: none; } @media (max-width: 767px) { html[data-apk="true"], html[data-apk="true"] body, html[data-apk="true"] body * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; } html[data-apk="true"] input, html[data-apk="true"] textarea, html[data-apk="true"] [contenteditable="true"], html[data-apk="true"] [data-selectable="true"], html[data-apk="true"] [data-selectable="true"] * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; } }';
                         document.head.appendChild(style);
                       }
 
@@ -328,6 +362,11 @@ class LauncherActivity : Activity() {
                     """.trimIndent(),
                     null
                 )
+                if (!hasRevealedWebView && !hasNotifiedReady) {
+                    mainHandler.removeCallbacks(postLoadRevealRunnable)
+                    val delayMs = if (isDarkSurfaceUrl(url)) 140L else 550L
+                    mainHandler.postDelayed(postLoadRevealRunnable, delayMs)
+                }
             }
         }
 
@@ -400,13 +439,55 @@ class LauncherActivity : Activity() {
         }
     }
 
+    private fun resolveInitialSurfaceMode(initialUrl: String): String {
+        if (isDarkSurfaceUrl(initialUrl)) return SURFACE_AUTH
+        val saved = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(PREF_SURFACE_MODE, SURFACE_AUTH)
+        return if (saved == SURFACE_APP) SURFACE_APP else SURFACE_AUTH
+    }
+
+    private fun isDarkSurfaceUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val path = (Uri.parse(url).path ?: "").trimEnd('/')
+        return path.isEmpty() ||
+            path == "/auth" ||
+            path.startsWith("/auth/") ||
+            path == "/reset-password" ||
+            path.startsWith("/reset-password/")
+    }
+
+    private fun applySurfaceTheme(mode: String, persist: Boolean) {
+        val normalized = if (mode == SURFACE_AUTH) SURFACE_AUTH else SURFACE_APP
+        val isDark = normalized == SURFACE_AUTH
+        val color = if (isDark) AUTH_SURFACE_COLOR else APP_SURFACE_COLOR
+        activeSurfaceMode = normalized
+        window.setBackgroundDrawable(ColorDrawable(color))
+        if (::rootContainer.isInitialized) {
+            rootContainer.setBackgroundColor(color)
+        }
+        if (::webView.isInitialized) {
+            webView.setBackgroundColor(color)
+        }
+        if (::insetsController.isInitialized) {
+            insetsController.isAppearanceLightStatusBars = !isDark
+            insetsController.isAppearanceLightNavigationBars = !isDark
+        }
+        if (persist) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(PREF_SURFACE_MODE, normalized)
+                .apply()
+        }
+    }
+
     private fun revealWebView(animated: Boolean) {
         if (hasRevealedWebView) return
         hasRevealedWebView = true
         mainHandler.removeCallbacks(revealFallbackRunnable)
+        mainHandler.removeCallbacks(postLoadRevealRunnable)
         runOnUiThread {
             if (animated) {
-                webView.animate().alpha(1f).setDuration(120L).start()
+                webView.animate().alpha(1f).setDuration(90L).start()
             } else {
                 webView.alpha = 1f
             }
@@ -449,6 +530,26 @@ class LauncherActivity : Activity() {
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val file = File(directory, "MarketMitra_${timestamp}.jpg")
         return FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+    }
+
+    private inner class NativeSurfaceBridge {
+        @JavascriptInterface
+        fun setSurface(mode: String?) {
+            val normalized = if (mode == SURFACE_AUTH) SURFACE_AUTH else SURFACE_APP
+            runOnUiThread {
+                applySurfaceTheme(normalized, persist = true)
+            }
+        }
+
+        @JavascriptInterface
+        fun notifyReady(mode: String?) {
+            val normalized = if (mode == SURFACE_AUTH) SURFACE_AUTH else SURFACE_APP
+            hasNotifiedReady = true
+            runOnUiThread {
+                applySurfaceTheme(normalized, persist = true)
+                revealWebView(animated = true)
+            }
+        }
     }
 
     private inner class OfflineBridge {
@@ -914,6 +1015,7 @@ class LauncherActivity : Activity() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(autoRetryRunnable)
         mainHandler.removeCallbacks(revealFallbackRunnable)
+        mainHandler.removeCallbacks(postLoadRevealRunnable)
         networkCallback?.let { callback ->
             try {
                 connectivityManager?.unregisterNetworkCallback(callback)

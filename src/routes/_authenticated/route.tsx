@@ -6,6 +6,12 @@ import { MitraAILauncher } from "@/components/mitra-ai-launcher";
 import { SideNav, BottomNav, ShellContext } from "@/components/app-shell";
 import { RouteShellSkeleton } from "@/components/skeletons";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  hasLocalSupabaseSession,
+  isApkOrMobileViewport,
+  notifyNativeReady,
+  syncNativeSurface,
+} from "@/lib/native-surface";
 
 let cachedUser: User | null = null;
 
@@ -15,7 +21,20 @@ if (typeof window !== "undefined") {
   });
 }
 
+function hasAuthCallbackParams(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.location.hash.includes("access_token") ||
+    window.location.search.includes("code=")
+  );
+}
+
 function AuthenticatedPendingLayout() {
+  if (isApkOrMobileViewport()) {
+    const surfaceBg = hasLocalSupabaseSession() ? "#f9fafb" : "#07130d";
+    return <div className="min-h-screen w-full" style={{ backgroundColor: surfaceBg }} />;
+  }
+
   return (
     <ShellContext.Provider value={{ hasOuterShell: true }}>
       <div className="app-canvas min-h-screen overflow-x-clip bg-[#f9fafb]">
@@ -44,19 +63,30 @@ export const Route = createFileRoute("/_authenticated")({
     }
 
     // 2. Client-side local session check: reads token from local storage (0ms, no network call)
+    let localSessionResolved = false;
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData?.session?.user) {
-        cachedUser = sessionData.session.user;
-        return { user: cachedUser };
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (!sessionError) {
+        localSessionResolved = true;
+        if (sessionData?.session?.user) {
+          cachedUser = sessionData.session.user;
+          return { user: cachedUser };
+        }
       }
     } catch {
       // Fall through to remote check on unexpected storage error
     }
 
-    // 3. Fallback: remote network verification only when initial session is unverified
+    // Fast-path redirect when local storage cleanly confirms there is no active session.
+    if (localSessionResolved && !hasAuthCallbackParams()) {
+      syncNativeSurface("auth");
+      throw redirect({ to: "/auth", search: { redirect: location.href } });
+    }
+
+    // 3. Fallback: remote network verification only when storage failed or OAuth callback params are present
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) {
+      syncNativeSurface("auth");
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
     cachedUser = data.user;
@@ -77,6 +107,12 @@ const IDLE_PRELOAD_ROUTES = [
 
 function AuthenticatedLayout() {
   const router = useRouter();
+  const suppressMobileSkeleton = isApkOrMobileViewport();
+
+  // Sync light app surface and reveal native Android WebView once the authenticated shell paints.
+  useEffect(() => {
+    return notifyNativeReady("app");
+  }, []);
 
   // Warm primary lazy route chunks during browser idle time for 0ms tab switches.
   useEffect(() => {
@@ -118,7 +154,7 @@ function AuthenticatedLayout() {
         <SideNav />
 
         <div className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4">
-          <Suspense fallback={<RouteShellSkeleton />}>
+          <Suspense fallback={suppressMobileSkeleton ? null : <RouteShellSkeleton />}>
             <Outlet />
           </Suspense>
         </div>

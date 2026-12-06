@@ -1,7 +1,13 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { RouteShellSkeleton } from "./components/skeletons";
+import { isApkOrMobileViewport } from "./lib/native-surface";
 import { routeTree } from "./routeTree.gen";
+
+function AdaptiveRoutePending() {
+  if (isApkOrMobileViewport()) return null;
+  return <RouteShellSkeleton />;
+}
 
 export const getRouter = () => {
   const queryClient = new QueryClient({
@@ -21,7 +27,7 @@ export const getRouter = () => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
-    defaultPendingComponent: RouteShellSkeleton,
+    defaultPendingComponent: AdaptiveRoutePending,
     defaultPendingMs: 120,
     defaultPendingMinMs: 0,
     // Prefetch route code + data immediately upon intent with zero lag.

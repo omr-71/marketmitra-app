@@ -6384,6 +6384,11 @@ html[data-motion="reduced"] .mm-loading-track {
 }
 
 /* Native Android APK feel: prevent browser-like pinch/double-tap zoom and rubber-band overscroll */
+html[data-auth-surface="dark"],
+html[data-auth-surface="dark"] body {
+  background-color: #07130d;
+}
+
 html[data-apk="true"] {
   overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
@@ -6395,7 +6400,19 @@ html[data-apk="true"] body {
   overscroll-behavior: none;
 }
 
+html[data-apk="true"] #mm-boot-splash,
+html[data-apk="true"] [data-route-shell-skeleton="true"] {
+  display: none !important;
+  animation: none !important;
+}
+
 @media (max-width: 767px) {
+  #mm-boot-splash,
+  [data-route-shell-skeleton="true"] {
+    display: none !important;
+    animation: none !important;
+  }
+
   /* Subtle, crisp entrance motion for mobile Mitra AI starting screen (< 768px only) */
   .mm-mitra-mobile-enter {
     animation: mm-mitra-mobile-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;

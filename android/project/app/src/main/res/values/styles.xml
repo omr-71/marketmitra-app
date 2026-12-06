@@ -10,7 +10,19 @@
         <item name="android:navigationBarColor">@color/market_mitra_navigation</item>
         <item name="android:navigationBarDividerColor">@color/market_mitra_navigation</item>
     </style>
-    <style name="Theme.MarketMitra.Splash" parent="Theme.MarketMitra">
-        <item name="android:windowBackground">@color/market_mitra_surface</item>
+
+    <style name="Theme.MarketMitra.Dark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/market_mitra_auth_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/market_mitra_auth_surface</item>
+        <item name="android:navigationBarColor">@color/market_mitra_auth_surface</item>
+        <item name="android:navigationBarDividerColor">@color/market_mitra_auth_surface</item>
+    </style>
+
+    <style name="Theme.MarketMitra.Splash" parent="Theme.MarketMitra.Dark">
+        <item name="android:windowBackground">@color/market_mitra_auth_surface</item>
     </style>
 </resources>

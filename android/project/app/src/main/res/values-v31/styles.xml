@@ -12,10 +12,31 @@
         <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowSplashScreenBackground">@color/market_mitra_surface</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_transparent</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/market_mitra_surface</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
         <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
-    <style name="Theme.MarketMitra.Splash" parent="Theme.MarketMitra">
-        <item name="android:windowBackground">@color/market_mitra_surface</item>
+
+    <style name="Theme.MarketMitra.Dark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/market_mitra_auth_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/market_mitra_auth_surface</item>
+        <item name="android:navigationBarColor">@color/market_mitra_auth_surface</item>
+        <item name="android:navigationBarDividerColor">@color/market_mitra_auth_surface</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowSplashScreenBackground">@color/market_mitra_auth_surface</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_transparent</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+
+    <style name="Theme.MarketMitra.Splash" parent="Theme.MarketMitra.Dark">
+        <item name="android:windowBackground">@color/market_mitra_auth_surface</item>
+        <item name="android:windowSplashScreenBackground">@color/market_mitra_auth_surface</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_transparent</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
 </resources>

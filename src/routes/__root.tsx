@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
@@ -18,6 +19,12 @@ import { ThemeProvider } from "../lib/theme";
 import { AuthProvider } from "../lib/auth";
 import { SettingsProvider } from "../lib/settings";
 import { isNativeAndroidApp } from "../lib/native-notifications";
+import {
+  isApkOrMobileViewport,
+  isDarkSurfacePath,
+  notifyNativeReady,
+  syncNativeSurface,
+} from "../lib/native-surface";
 import {
   DEFAULT_DESCRIPTION,
   DEFAULT_OG_IMAGE,
@@ -36,7 +43,7 @@ const LazySystemNotices = lazy(() =>
   })),
 );
 
-const APK_EARLY_DETECT_SCRIPT = `(function(){try{if(window.MarketMitraAndroidNotifications||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1)){document.documentElement.setAttribute("data-apk","true");}}catch(e){}})();`;
+const APK_EARLY_DETECT_SCRIPT = `(function(){try{var isApk=Boolean(window.MarketMitraAndroidNotifications||window.MarketMitraAndroidSurface||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1));if(isApk){document.documentElement.setAttribute("data-apk","true");}var path=(window.location.pathname||"/").replace(/\\/+$/,"")||"/";var isDarkPath=path==="/"||path==="/auth"||path.indexOf("/auth/")===0||path==="/reset-password"||path.indexOf("/reset-password/")===0;var hasSession=false;try{for(var i=0;i<window.localStorage.length;i++){var k=window.localStorage.key(i);if(!k||!/^sb-[a-z0-9-]+-auth-token$/i.test(k))continue;var raw=window.localStorage.getItem(k);if(!raw)continue;var parsed=JSON.parse(raw);if(parsed&&((typeof parsed.access_token==="string"&&parsed.access_token.length>0)||(parsed.currentSession&&typeof parsed.currentSession.access_token==="string"&&parsed.currentSession.access_token.length>0))){hasSession=true;break;}}}catch(e){}var useDark=isDarkPath||(isApk&&!hasSession);if(useDark){document.documentElement.setAttribute("data-auth-surface","dark");}else{document.documentElement.removeAttribute("data-auth-surface");}if(window.MarketMitraAndroidSurface&&typeof window.MarketMitraAndroidSurface.setSurface==="function"){window.MarketMitraAndroidSurface.setSurface(useDark?"auth":"app");}}catch(e){}})();`;
 
 const BOOT_SPLASH_CSS = `
 html, body {
@@ -44,8 +51,21 @@ html, body {
   background-color: #f9fafb;
   overflow-x: clip;
 }
-html[data-apk="true"] #mm-boot-splash {
+html[data-auth-surface="dark"],
+html[data-auth-surface="dark"] body {
+  background-color: #07130d !important;
+}
+html[data-apk="true"] #mm-boot-splash,
+html[data-apk="true"] [data-route-shell-skeleton="true"] {
   display: none !important;
+  animation: none !important;
+}
+@media (max-width: 767px) {
+  #mm-boot-splash,
+  [data-route-shell-skeleton="true"] {
+    display: none !important;
+    animation: none !important;
+  }
 }
 #mm-boot-splash {
   position: fixed;
@@ -468,8 +488,8 @@ function BootSplash() {
   const [phase, setPhase] = useState<"visible" | "fading" | "gone">("visible");
 
   useEffect(() => {
-    // Inside the installed Android APK, skip the web boot splash completely so there is zero flash.
-    if (isNativeAndroidApp() || document.documentElement.getAttribute("data-apk") === "true") {
+    // Inside the installed Android APK or mobile view (< 768px), skip the web boot splash completely so there is zero flash.
+    if (isApkOrMobileViewport()) {
       setPhase("gone");
       return;
     }
@@ -546,6 +566,23 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  // Keep native Android surface matched on public routes without revealing early during /_authenticated auth redirects.
+  useEffect(() => {
+    const normalized = pathname.replace(/\/+$/, "") || "/";
+    if (isDarkSurfacePath(normalized)) {
+      syncNativeSurface("auth");
+      if (normalized !== "/auth" && !normalized.startsWith("/auth/")) {
+        return notifyNativeReady("auth");
+      }
+      return undefined;
+    }
+    if (normalized === "/about" || normalized === "/terms" || normalized === "/admin") {
+      return notifyNativeReady("app");
+    }
+    return undefined;
+  }, [pathname]);
 
   // Automatically refresh active queries once connectivity returns after being offline.
   useEffect(() => {
