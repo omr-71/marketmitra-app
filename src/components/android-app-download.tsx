@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, Smartphone, X } from "lucide-react";
 
-import { useAndroidRelease } from "@/lib/android-release";
+import { getCacheBustedDownloadUrl, useAndroidRelease } from "@/lib/android-release";
 import { shouldShowAndroidAppDownload } from "@/lib/android-app-download-policy";
 
 type NativeAndroidWindow = Window & { MarketMitraAndroidNotifications?: object };
@@ -56,6 +56,8 @@ export function AndroidAppDownload({
 
   if (dismissed || !showPrompt || !release?.available) return null;
 
+  const downloadHref = getCacheBustedDownloadUrl(release);
+
   return (
     <section
       aria-label="Download the official MarketMitra Android app"
@@ -92,7 +94,7 @@ export function AndroidAppDownload({
         </div>
         <div className="border-t border-primary/10 px-3.5 py-2.5">
           <a
-            href={release.download}
+            href={downloadHref}
             download="marketmitra-android.apk"
             onClick={() => setStarted(true)}
             className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground press"

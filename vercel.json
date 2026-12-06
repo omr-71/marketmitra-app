@@ -4,5 +4,29 @@
       "path": "/api/notifications/run?job=all",
       "schedule": "30 1 * * *"
     }
+  ],
+  "headers": [
+    {
+      "source": "/android-release.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/downloads/marketmitra-android.apk",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        },
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        }
+      ]
+    }
   ]
 }

@@ -1,8 +1,12 @@
 {
   "available": true,
-  "versionName": "2.0.1",
-  "versionCode": 3,
+  "versionName": "2.0.2",
+  "versionCode": 4,
   "packageId": "app.marketmitra.android",
-  "fileSize": "1.90 MB",
-  "download": "/downloads/marketmitra-android.apk"
+  "fileSize": "3.13 MB",
+  "fileSizeBytes": 3279256,
+  "buildType": "debug",
+  "builtAt": "2026-12-06T13:13:23.962Z",
+  "buildId": "20261206131323",
+  "download": "/downloads/marketmitra-android.apk?v=2.0.2-20261206131323"
 }
