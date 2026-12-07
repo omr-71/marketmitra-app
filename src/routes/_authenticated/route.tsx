@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
@@ -7,11 +7,14 @@ import { MitraAILauncher } from "@/components/mitra-ai-launcher";
 import { SideNav, BottomNav, ShellContext } from "@/components/app-shell";
 import { RouteShellSkeleton } from "@/components/skeletons";
 import { supabase } from "@/integrations/supabase/client";
+import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
 import {
   isApkEnvironment,
   notifyNativeReady,
   syncNativeSurface,
 } from "@/lib/native-surface";
+import { useSession } from "@/lib/session";
+import { readDeviceAlertPreferences } from "@/lib/web-push";
 
 let cachedUser: User | null = null;
 
@@ -143,12 +146,83 @@ const SECONDARY_PRELOAD_ROUTES = [
 
 function AuthenticatedLayout() {
   const router = useRouter();
+  const { profile, loading: profileLoading } = useSession();
   const suppressApkSkeleton = isApkEnvironment();
+  const lastApkNotifSyncAt = useRef(0);
+  const profileSyncRef = useRef({
+    savedCrops: profile.saved_crops,
+    state: profile.state,
+    district: profile.district,
+  });
+  profileSyncRef.current = {
+    savedCrops: profile.saved_crops,
+    state: profile.state,
+    district: profile.district,
+  };
 
   // Sync light app surface and reveal native Android WebView once the authenticated shell paints.
   useEffect(() => {
     return notifyNativeReady("app");
   }, []);
+
+  // Keep Android APK FCM token active and notification preferences seeded on launch,
+  // re-login, token refresh, and resume without requiring the user to open /settings.
+  useEffect(() => {
+    if (!isNativeAndroidApp()) return;
+
+    const runSync = (options?: { token?: string | undefined; force?: boolean | undefined }) => {
+      const now = Date.now();
+      if (!options?.force && now - lastApkNotifSyncAt.current < 30_000) return;
+      lastApkNotifSyncAt.current = now;
+      const latest = profileSyncRef.current;
+      void ensureApkNotificationSync({
+        token: options?.token,
+        savedCrops: latest.savedCrops,
+        state: latest.state,
+        district: latest.district,
+        defaultAlerts: readDeviceAlertPreferences(),
+      });
+    };
+
+    runSync({ force: true });
+
+    const onFcmToken = (event: Event) => {
+      const token = (event as CustomEvent<{ token?: string }>).detail?.token;
+      runSync({ token: token || undefined, force: true });
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") runSync();
+    };
+    const onFocus = () => runSync();
+
+    window.addEventListener("marketmitra:fcm-token", onFcmToken);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+        runSync({ force: true });
+      }
+    });
+
+    return () => {
+      window.removeEventListener("marketmitra:fcm-token", onFcmToken);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Backfill notification preference crops/location once the farmer's profile finishes hydrating.
+  useEffect(() => {
+    if (!isNativeAndroidApp() || profileLoading) return;
+    if (!profile.saved_crops?.length && !profile.state && !profile.district) return;
+    void ensureApkNotificationSync({
+      savedCrops: profile.saved_crops,
+      state: profile.state,
+      district: profile.district,
+      defaultAlerts: readDeviceAlertPreferences(),
+    });
+  }, [profileLoading, profile.saved_crops, profile.state, profile.district]);
 
   // Warm primary bottom-tab route chunks right away on idle, then secondary routes, for instant 0ms tab switches.
   useEffect(() => {

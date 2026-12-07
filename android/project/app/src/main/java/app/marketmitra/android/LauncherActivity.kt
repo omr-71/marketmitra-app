@@ -868,7 +868,10 @@ class LauncherActivity : Activity() {
     }
 
     private fun refreshFcmToken() {
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { publishFcmToken(it) }
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
+            publishFcmToken(token)
+        }
     }
 
     private fun publishFcmToken(token: String) {

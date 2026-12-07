@@ -586,13 +586,13 @@ function LeafInsightMark({
 
 function Bullets({ items, empty }: { items: string[]; empty: string }) {
   if (items.length === 0)
-    return <p className="text-[14px] leading-relaxed text-[#6B7280]">{empty}</p>;
+    return <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">{empty}</p>;
   return (
     <ul className="space-y-2">
       {items.map((item) => (
-        <li key={item} className="flex gap-2.5 text-[14px] leading-[1.6] text-[#374151]">
+        <li key={item} className="mm-diagnose-body flex gap-2.5 text-[14px] leading-[1.55] text-[#1F2937]">
           <span className="mt-2 size-1.5 shrink-0 rounded-full bg-[#14532D]/75" />
-          <span>{item}</span>
+          <span className="mm-diagnose-body min-w-0 flex-1">{item}</span>
         </li>
       ))}
     </ul>
@@ -1467,11 +1467,11 @@ function DiagnosePage() {
             </div>
             <div id="treatment-category-panel" role="tabpanel" className="space-y-2.5">
               {treatmentCategory === "organic" ? (
-                <section className="diagnose-block diagnose-organic mm-diagnose-card-3d rounded-2xl border border-[#DCEBE2] bg-white p-3 sm:p-3.5">
-                  <h3 className="mm-diagnose-heading text-[14.5px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+                <section className="diagnose-block diagnose-organic mm-diagnose-card-3d rounded-2xl border border-[#DCEBE2] bg-white p-3.5 sm:p-4">
+                  <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#111827]">
                     {s("treatmentOrganic")}
                   </h3>
-                  <div className="mt-2">
+                  <div className="mt-2.5">
                     {treatmentGuidance.data?.organic_sprays && treatmentGuidance.data.organic_sprays.length > 0 ? (
                       <div className="space-y-2">
                         {treatmentGuidance.data.organic_sprays.map((spray, idx) => {
@@ -1480,16 +1480,21 @@ function DiagnosePage() {
                           return (
                             <article
                               key={`${idx}-${spray.name}`}
-                              className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] sm:px-3.5"
+                              className="overflow-visible rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)]"
                             >
-                              <div className="flex items-center justify-between gap-2.5">
-                                <h4 className="mm-diagnose-body min-w-0 flex-1 pr-2 text-[14px] font-medium leading-snug text-[#111827] break-words">
+                              <div className="min-w-0 flex-1">
+                                <h4 className="mm-diagnose-heading text-[14.5px] font-semibold leading-snug text-[#111827] break-words">
                                   {cleanName}
                                 </h4>
                                 {cleanDosage && (
-                                  <span className="mm-diagnose-mono shrink-0 whitespace-nowrap rounded-lg border border-[#14532D]/20 bg-[#F2F8F4] px-2.5 py-1 text-[12.5px] font-medium text-[#14532D]">
-                                    {cleanDosage}
-                                  </span>
+                                  <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12.5px] leading-snug text-[#6B7280]">
+                                    <span className="mm-diagnose-body font-medium text-[#6B7280]">
+                                      {s("dosageLabel")}:
+                                    </span>
+                                    <span className="mm-diagnose-mono text-[13px] font-medium text-[#14532D] break-words">
+                                      {cleanDosage}
+                                    </span>
+                                  </p>
                                 )}
                               </div>
                             </article>
@@ -1499,24 +1504,24 @@ function DiagnosePage() {
                     ) : treatmentGuidance.data?.organicBiological?.length ? (
                       renderTreatmentOptions(treatmentGuidance.data.organicBiological)
                     ) : treatmentGuidance.isError ? (
-                      <p className="text-[13.5px] leading-relaxed text-[#6B7280]">
+                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">
                         {s("noInfo")}
                       </p>
                     ) : treatmentGuidance.isFetching ? (
-                      <p className="text-[13px] text-[#6B7280]">{s("treatmentLoading")}</p>
+                      <p className="mm-diagnose-body text-[13.5px] text-[#6B7280]">{s("treatmentLoading")}</p>
                     ) : (
-                      <p className="text-[13.5px] leading-relaxed text-[#6B7280]">
+                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">
                         {s("noSpraysFound")}
                       </p>
                     )}
                   </div>
                 </section>
               ) : (
-                <section className="diagnose-block diagnose-chemical mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-3 sm:p-3.5">
-                  <h3 className="mm-diagnose-heading text-[14.5px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+                <section className="diagnose-block diagnose-chemical mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-3.5 sm:p-4">
+                  <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#111827]">
                     {s("treatmentChemical")}
                   </h3>
-                  <div className="mt-2">
+                  <div className="mt-2.5">
                     {treatmentGuidance.data?.inorganic_sprays && treatmentGuidance.data.inorganic_sprays.length > 0 ? (
                       <div className="space-y-2">
                         {treatmentGuidance.data.inorganic_sprays.map((spray, idx) => {
@@ -1525,16 +1530,21 @@ function DiagnosePage() {
                           return (
                             <article
                               key={`${idx}-${spray.name}`}
-                              className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] sm:px-3.5"
+                              className="overflow-visible rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)]"
                             >
-                              <div className="flex items-center justify-between gap-2.5">
-                                <h4 className="mm-diagnose-body min-w-0 flex-1 pr-2 text-[14px] font-medium leading-snug text-[#111827] break-words">
+                              <div className="min-w-0 flex-1">
+                                <h4 className="mm-diagnose-heading text-[14.5px] font-semibold leading-snug text-[#111827] break-words">
                                   {cleanName}
                                 </h4>
                                 {cleanDosage && (
-                                  <span className="mm-diagnose-mono shrink-0 whitespace-nowrap rounded-lg border border-[#14532D]/20 bg-[#F2F8F4] px-2.5 py-1 text-[12.5px] font-medium text-[#14532D]">
-                                    {cleanDosage}
-                                  </span>
+                                  <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12.5px] leading-snug text-[#6B7280]">
+                                    <span className="mm-diagnose-body font-medium text-[#6B7280]">
+                                      {s("dosageLabel")}:
+                                    </span>
+                                    <span className="mm-diagnose-mono text-[13px] font-medium text-[#14532D] break-words">
+                                      {cleanDosage}
+                                    </span>
+                                  </p>
                                 )}
                               </div>
                             </article>
@@ -1544,13 +1554,13 @@ function DiagnosePage() {
                     ) : treatmentGuidance.data?.chemical?.length ? (
                       renderTreatmentOptions(treatmentGuidance.data.chemical)
                     ) : treatmentGuidance.isError ? (
-                      <p className="text-[13.5px] leading-relaxed text-[#6B7280]">
+                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">
                         {s("noInfo")}
                       </p>
                     ) : treatmentGuidance.isFetching ? (
-                      <p className="text-[13px] text-[#6B7280]">{s("treatmentLoading")}</p>
+                      <p className="mm-diagnose-body text-[13.5px] text-[#6B7280]">{s("treatmentLoading")}</p>
                     ) : (
-                      <p className="text-[13.5px] leading-relaxed text-[#6B7280]">
+                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">
                         {s("noSpraysFound")}
                       </p>
                     )}

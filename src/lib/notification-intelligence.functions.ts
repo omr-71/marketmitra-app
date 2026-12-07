@@ -7,7 +7,7 @@ const intelligencePreferencesSchema = z.object({
   enabled: z.boolean().default(true),
   marketUpdates: z.boolean().default(true),
   weatherAlerts: z.boolean().default(true),
-  dailySummary: z.boolean().default(false),
+  dailySummary: z.boolean().default(true),
   cropAlerts: z.boolean().default(true),
   summaryTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default("07:00"),
   priceThreshold: z.number().int().min(1).max(100).default(10),

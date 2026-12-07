@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Accessibility,
   Bell,
@@ -40,6 +40,7 @@ import { crops, type Lang } from "@/lib/crops";
 import { toast } from "sonner";
 import {
   canUseApkNotifications,
+  fetchNotificationPreferences,
   isNativeAndroidApp,
   getNativeNotificationPermissionStatus,
   openNativeNotificationSettings,
@@ -303,6 +304,7 @@ function SettingsPage() {
   }, [canEnableNotifications]);
 
   const sendPriceAlert = useServerFn(sendUserPriceAlertTest);
+  const saveIntelligencePrefs = useServerFn(saveNotificationIntelligencePreferences);
   const [testPushLoading, setTestPushLoading] = useState(false);
   const [showDebugTools, setShowDebugTools] = useState(false);
 
@@ -318,17 +320,11 @@ function SettingsPage() {
       if (!canEnableNotifications) return;
 
       const anyEnabled = next.morningUpdate || next.rateChange || next.weatherAlert;
-
-      void syncNotificationPreference({
-        enabled: anyEnabled,
-        market_updates: next.rateChange || next.morningUpdate,
-        weather_alerts: next.weatherAlert,
-        government_schemes: false,
-        app_updates: next.morningUpdate,
-      });
+      const preferredState = location?.state ?? profile.state ?? null;
+      const preferredDistrict = location?.district ?? profile.district ?? null;
 
       try {
-        await saveNotificationIntelligencePreferences({
+        await saveIntelligencePrefs({
           data: {
             enabled: anyEnabled,
             marketUpdates: next.rateChange || next.morningUpdate,
@@ -338,8 +334,8 @@ function SettingsPage() {
             summaryTime: DAILY_SUMMARY_TIME,
             priceThreshold: 10,
             selectedCrops: cropIds,
-            preferredState: location?.state ?? profile.state,
-            preferredDistrict: location?.district ?? profile.district,
+            preferredState,
+            preferredDistrict,
             preferredMarket: null,
             quietHours: true,
             quietFrom: "22:00",
@@ -347,11 +343,74 @@ function SettingsPage() {
           },
         });
       } catch {
-        // Keep local APK alert preferences intact if temporarily offline.
+        // Fallback to direct authenticated Supabase upsert with the complete preference set
+        // so daily_summary_enabled is never left false if the server function is temporarily unreachable.
+        await syncNotificationPreference({
+          enabled: anyEnabled,
+          market_updates: next.rateChange || next.morningUpdate,
+          weather_alerts: next.weatherAlert,
+          weather_intelligence_enabled: next.weatherAlert,
+          daily_summary_enabled: next.morningUpdate,
+          crop_alerts_enabled: next.rateChange,
+          government_schemes: false,
+          app_updates: next.morningUpdate,
+          summary_time: DAILY_SUMMARY_TIME,
+          price_threshold_percent: 10,
+          selected_crops: cropIds,
+          preferred_state: preferredState,
+          preferred_district: preferredDistrict,
+          preferred_market: null,
+          quiet_hours_enabled: true,
+          quiet_from: "22:00",
+          quiet_to: "06:00",
+        });
       }
     },
-    [canEnableNotifications, location?.district, location?.state, profile.district, profile.state],
+    [
+      canEnableNotifications,
+      location?.district,
+      location?.state,
+      profile.district,
+      profile.state,
+      saveIntelligencePrefs,
+    ],
   );
+
+  const latestSyncRef = useRef({ saved, syncAlertsToBackend });
+  latestSyncRef.current = { saved, syncAlertsToBackend };
+
+  // Hydrate alert switches once on mount from Supabase notification_preferences so UI
+  // always matches backend state, and persist defaults if the APK user has no row yet.
+  useEffect(() => {
+    if (!canEnableNotifications) return;
+    let cancelled = false;
+
+    const reconcilePreferences = async () => {
+      const stored = await fetchNotificationPreferences();
+      if (cancelled) return;
+
+      if (stored.status === "loaded" && stored.row) {
+        const synced: EssentialAlertPreferences = {
+          morningUpdate: Boolean(stored.row.enabled && stored.row.daily_summary_enabled),
+          rateChange: Boolean(stored.row.enabled && stored.row.crop_alerts_enabled),
+          weatherAlert: Boolean(stored.row.enabled && stored.row.weather_alerts),
+        };
+        setAlerts(synced);
+        writeDeviceAlertPreferences(synced);
+        return;
+      }
+
+      if (stored.status === "missing" && getNativeNotificationPermissionStatus() === "granted") {
+        const { saved: currentSaved, syncAlertsToBackend: syncFn } = latestSyncRef.current;
+        void syncFn(readDeviceAlertPreferences(), currentSaved);
+      }
+    };
+
+    void reconcilePreferences();
+    return () => {
+      cancelled = true;
+    };
+  }, [canEnableNotifications]);
 
   const persistAlerts = useCallback(
     (next: EssentialAlertPreferences, cropIds = saved) => {

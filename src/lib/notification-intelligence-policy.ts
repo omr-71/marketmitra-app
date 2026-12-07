@@ -2,9 +2,10 @@ import type { PriceRecord } from "@/lib/market-providers.server";
 import { isCurrentMarketDate, istToday } from "./market-freshness.ts";
 
 const DAILY_SUMMARY_START_MINUTE_IST = 6 * 60;
-const DAILY_SUMMARY_END_MINUTE_IST = 8 * 60;
+const DAILY_SUMMARY_END_MINUTE_IST = 12 * 60;
 const VERIFIED_MARKET_PROVIDER = "agmarknet_variety";
 const VERIFIED_MARKET_SOURCE = "AGMARKNET · Government of India";
+const FALLBACK_MARKET_PROVIDER = "market_fallback";
 
 export type WeatherForecastDay = {
   date: string;
@@ -105,6 +106,44 @@ export function isDailySummaryWindow(now = new Date()) {
   const minuteOfDay = hour * 60 + minute;
   return minuteOfDay >= DAILY_SUMMARY_START_MINUTE_IST &&
     minuteOfDay < DAILY_SUMMARY_END_MINUTE_IST;
+}
+
+export function selectDailySummaryCrops(
+  selectedCrops: string[] | null | undefined,
+  savedCrops: string[] | null | undefined,
+  limit = 4,
+): string[] {
+  const normalizedSelected = Array.isArray(selectedCrops)
+    ? selectedCrops.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    : [];
+  if (normalizedSelected.length > 0) return normalizedSelected.slice(0, limit);
+  const normalizedSaved = Array.isArray(savedCrops)
+    ? savedCrops.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    : [];
+  return normalizedSaved.slice(0, limit);
+}
+
+export function isValidRealMarketRecord(record: PriceRecord | null | undefined): record is PriceRecord {
+  if (!record) return false;
+  if (record.providerId === FALLBACK_MARKET_PROVIDER) return false;
+  return (
+    Boolean(record.commodity) &&
+    Boolean(record.market) &&
+    isIsoDate(record.date) &&
+    Number.isFinite(record.modalPrice) &&
+    record.modalPrice > 0 &&
+    record.currency === "INR"
+  );
+}
+
+export function formatMorningWeatherSummary(forecast: WeatherForecastDay): string {
+  const maxTemp = Math.round(forecast.temperatureMax);
+  const rainChance = Math.round(forecast.precipitationProbabilityMax);
+  const wind = Math.round(forecast.windSpeedMax);
+  if (rainChance >= 50) {
+    return `Weather (${forecast.date}): High ${maxTemp}°C, ${rainChance}% rain chance (${forecast.precipitationSum.toFixed(1)} mm)`;
+  }
+  return `Weather (${forecast.date}): High ${maxTemp}°C, ${rainChance}% rain chance, wind up to ${wind} km/h`;
 }
 
 export async function collectKeysetPages<T extends { user_id: string }>(

@@ -98,6 +98,15 @@ export async function syncNotificationPreference(
     weather_alerts?: boolean;
     government_schemes?: boolean;
     app_updates?: boolean;
+    daily_summary_enabled?: boolean;
+    crop_alerts_enabled?: boolean;
+    weather_intelligence_enabled?: boolean;
+    summary_time?: string;
+    price_threshold_percent?: number;
+    selected_crops?: string[];
+    preferred_state?: string | null;
+    preferred_district?: string | null;
+    preferred_market?: string | null;
     sound?: "signature" | "soft" | "silent";
     quiet_hours_enabled?: boolean;
     quiet_from?: string;
@@ -107,12 +116,129 @@ export async function syncNotificationPreference(
   if (!isNativeAndroidApp()) return false;
   const { data } = await supabase.auth.getSession();
   if (!data.session?.user) return false;
-  const { error } = await supabase.from("notification_preferences").upsert({
-    user_id: data.session.user.id,
-    ...preferences,
-    updated_at: new Date().toISOString(),
-  });
+  const { error } = await supabase.from("notification_preferences").upsert(
+    {
+      user_id: data.session.user.id,
+      ...preferences,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id" },
+  );
   return !error;
+}
+
+export type StoredNotificationPreferences = {
+  enabled: boolean;
+  daily_summary_enabled: boolean;
+  crop_alerts_enabled: boolean;
+  weather_alerts: boolean;
+  market_updates: boolean;
+  selected_crops: string[] | null;
+  preferred_state: string | null;
+  preferred_district: string | null;
+};
+
+export async function fetchNotificationPreferences(): Promise<{
+  status: "loaded" | "missing" | "unavailable";
+  row?: StoredNotificationPreferences;
+}> {
+  if (!isNativeAndroidApp()) return { status: "unavailable" };
+  const { data: sessionData } = await supabase.auth.getSession();
+  const userId = sessionData.session?.user?.id;
+  if (!userId) return { status: "unavailable" };
+
+  const { data, error } = await supabase
+    .from("notification_preferences")
+    .select(
+      "enabled,daily_summary_enabled,crop_alerts_enabled,weather_alerts,market_updates,selected_crops,preferred_state,preferred_district",
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) return { status: "unavailable" };
+  if (!data) return { status: "missing" };
+  return { status: "loaded", row: data as StoredNotificationPreferences };
+}
+
+export async function ensureApkNotificationSync(options?: {
+  token?: string | undefined;
+  savedCrops?: string[] | null | undefined;
+  state?: string | null | undefined;
+  district?: string | null | undefined;
+  defaultAlerts?:
+    | {
+        morningUpdate: boolean;
+        rateChange: boolean;
+        weatherAlert: boolean;
+      }
+    | undefined;
+}): Promise<boolean> {
+  if (!isNativeAndroidApp()) return false;
+  const { data: sessionData } = await supabase.auth.getSession();
+  const user = sessionData.session?.user;
+  if (!user) return false;
+
+  const tokenOk = options?.token
+    ? (await registerNativeFcmToken(options.token)).status === "success"
+    : await syncNativeFcmToken();
+
+  if (getNativeNotificationPermissionStatus() !== "granted") {
+    return tokenOk;
+  }
+
+  const stored = await fetchNotificationPreferences();
+  const savedCrops = Array.isArray(options?.savedCrops)
+    ? options.savedCrops.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    : [];
+  const preferredState = options?.state?.trim() || null;
+  const preferredDistrict = options?.district?.trim() || null;
+
+  if (stored.status === "missing") {
+    const defaults = options?.defaultAlerts ?? {
+      morningUpdate: true,
+      rateChange: true,
+      weatherAlert: true,
+    };
+    const anyEnabled = defaults.morningUpdate || defaults.rateChange || defaults.weatherAlert;
+    await syncNotificationPreference({
+      enabled: anyEnabled,
+      daily_summary_enabled: defaults.morningUpdate,
+      crop_alerts_enabled: defaults.rateChange,
+      market_updates: defaults.rateChange || defaults.morningUpdate,
+      weather_alerts: defaults.weatherAlert,
+      weather_intelligence_enabled: defaults.weatherAlert,
+      government_schemes: false,
+      app_updates: defaults.morningUpdate,
+      summary_time: "07:00",
+      price_threshold_percent: 10,
+      selected_crops: savedCrops,
+      preferred_state: preferredState,
+      preferred_district: preferredDistrict,
+      preferred_market: null,
+      quiet_hours_enabled: true,
+      quiet_from: "22:00",
+      quiet_to: "06:00",
+    });
+    return tokenOk;
+  }
+
+  if (stored.status === "loaded" && stored.row && stored.row.enabled) {
+    const patch: Parameters<typeof syncNotificationPreference>[0] = {};
+    if ((!stored.row.selected_crops || stored.row.selected_crops.length === 0) && savedCrops.length > 0) {
+      patch.selected_crops = savedCrops;
+    }
+    if (!stored.row.preferred_state && preferredState) {
+      patch.preferred_state = preferredState;
+    }
+    if (!stored.row.preferred_district && preferredDistrict) {
+      patch.preferred_district = preferredDistrict;
+    }
+    if (Object.keys(patch).length > 0) {
+      await syncNotificationPreference(patch);
+    }
+  }
+
+  return tokenOk;
 }
 
 export async function deactivateNativeFcmDevice() {

@@ -222,8 +222,14 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       blockedByPreferences += 1;
       continue;
     }
+    const isDailySummary = Boolean(data.dedupeKey?.startsWith("daily-summary:"));
     const preferenceColumn = categoryColumn[data.category];
-    if (preference && preferenceColumn !== "enabled" && !preference[preferenceColumn]) {
+    if (
+      preference &&
+      preferenceColumn !== "enabled" &&
+      !preference[preferenceColumn] &&
+      !(isDailySummary && preference.daily_summary_enabled)
+    ) {
       blockedByPreferences += 1;
       continue;
     }

@@ -8,32 +8,37 @@ import {
   comparableMarketMovements,
   fetchValidatedWeatherForecast,
   forEachIsolatedUser,
+  formatMorningWeatherSummary,
   isDailySummaryWindow,
+  isValidRealMarketRecord,
+  selectDailySummaryCrops,
+  type WeatherForecastResult,
 } from "@/lib/notification-intelligence-policy";
 
 type IntelligenceJob = "daily_summary" | "market_monitor" | "weather_monitor";
 type JobOptions = { testUserId?: string };
 type IntelligencePreference = {
   user_id: string;
+  enabled?: boolean;
   daily_summary_enabled: boolean;
   crop_alerts_enabled: boolean;
   weather_alerts: boolean;
   weather_intelligence_enabled: boolean;
   market_updates: boolean;
-  selected_crops: string[];
+  selected_crops: string[] | null;
   preferred_state: string | null;
   preferred_district: string | null;
   preferred_market: string | null;
   price_threshold_percent: number;
   quiet_hours_enabled: boolean;
-  quiet_from: string;
-  quiet_to: string;
+  quiet_from: string | null;
+  quiet_to: string | null;
 };
 type IntelligenceProfile = {
   id: string;
   state: string | null;
   district: string | null;
-  saved_crops: string[];
+  saved_crops: string[] | null;
   latitude: number | null;
   longitude: number | null;
 };
@@ -94,11 +99,10 @@ function hhmm(minutes: number) {
 
 function userInQuietHours(preference: IntelligencePreference) {
   if (!preference.quiet_hours_enabled) return false;
-  return withinQuietHours(
-    hhmm(istMinutes()),
-    preference.quiet_from.slice(0, 5),
-    preference.quiet_to.slice(0, 5),
-  );
+  const from = (preference.quiet_from ?? "").slice(0, 5);
+  const to = (preference.quiet_to ?? "").slice(0, 5);
+  if (!from || !to) return false;
+  return withinQuietHours(hhmm(istMinutes()), from, to);
 }
 
 async function recordEvent(userId: string, eventType: string, eventKey: string, observation: Json) {
@@ -130,67 +134,152 @@ async function marketCropRecord(profile: IntelligenceProfile, preference: Intell
   return { crop, records: result.records, latestDate: result.latestDate, source: result.source };
 }
 
-async function runDailySummaries(users: IntelligenceUser[]): Promise<IntelligenceJobResult> {
+async function fetchDailyWeatherForCoords(
+  latitude: number,
+  longitude: number,
+  cache: Map<string, Promise<WeatherForecastResult>>,
+): Promise<WeatherForecastResult> {
+  const key = `${latitude.toFixed(2)},${longitude.toFixed(2)}`;
+  let pending = cache.get(key);
+  if (!pending) {
+    const url = new URL("https://api.open-meteo.com/v1/forecast");
+    url.searchParams.set("latitude", String(latitude));
+    url.searchParams.set("longitude", String(longitude));
+    url.searchParams.set("daily", "temperature_2m_max,precipitation_probability_max,precipitation_sum,wind_speed_10m_max");
+    url.searchParams.set("timezone", "Asia/Kolkata");
+    url.searchParams.set("forecast_days", "2");
+    pending = fetchValidatedWeatherForecast(url);
+    cache.set(key, pending);
+  }
+  return pending;
+}
+
+async function runDailySummaries(
+  users: IntelligenceUser[],
+  options: JobOptions = {},
+): Promise<IntelligenceJobResult> {
   let generated = 0;
   let accepted = 0;
   let skippedQuietHours = 0;
   const freshness: Array<string | null> = [];
-  if (!isDailySummaryWindow()) {
-    return { generated, accepted, freshness, skippedQuietHours };
+  const providerFailures: Record<string, number> = {};
+  const processingFailures: Record<string, number> = {};
+  const addFailure = (failures: Record<string, number>, reason: string) => {
+    failures[reason] = (failures[reason] ?? 0) + 1;
+  };
+
+  if (!options.testUserId && !isDailySummaryWindow()) {
+    return { generated, accepted, freshness, skippedQuietHours, providerFailures, processingFailures };
   }
-  for (const user of users) {
+
+  const marketCache = new Map<string, ReturnType<typeof marketCropRecord>>();
+  const weatherCache = new Map<string, Promise<WeatherForecastResult>>();
+
+  const getCachedMarketRecord = (
+    profile: IntelligenceProfile,
+    preference: IntelligencePreference,
+    cropId: string,
+  ) => {
+    const state = String(preference.preferred_state || profile.state || "").trim();
+    const district = String(preference.preferred_district || profile.district || "").trim();
+    const market = String(preference.preferred_market || "").trim();
+    const cacheKey = `${cropId}|${state.toLowerCase()}|${district.toLowerCase()}|${market.toLowerCase()}`;
+    let pending = marketCache.get(cacheKey);
+    if (!pending) {
+      pending = marketCropRecord(profile, preference, cropId).catch(() => {
+        addFailure(providerFailures, "market_fetch_error");
+        return null;
+      });
+      marketCache.set(cacheKey, pending);
+    }
+    return pending;
+  };
+
+  await forEachIsolatedUser(users, async (user) => {
     const preference = user.preference;
-    if (preference.daily_summary_enabled !== true) continue;
+    if (preference.enabled === false || preference.daily_summary_enabled !== true) return;
     if (userInQuietHours(preference)) {
       skippedQuietHours += 1;
-      continue;
+      return;
     }
-    const selected = preference.selected_crops;
-    const cropIds = selected.length ? selected : user.profile.saved_crops.slice(0, 5);
-    if (!cropIds.length) continue;
-    const parts: string[] = [];
-    for (const cropId of cropIds.slice(0, 4)) {
-      const data = await marketCropRecord(user.profile, preference, cropId);
+
+    const cropIds = selectDailySummaryCrops(preference.selected_crops, user.profile.saved_crops, 4);
+    const latitude = user.profile.latitude ?? Number.NaN;
+    const longitude = user.profile.longitude ?? Number.NaN;
+    const hasCoords = Number.isFinite(latitude) && Number.isFinite(longitude);
+
+    const [marketResults, weatherResult] = await Promise.all([
+      Promise.all(cropIds.map((cropId) => getCachedMarketRecord(user.profile, preference, cropId))),
+      hasCoords ? fetchDailyWeatherForCoords(latitude, longitude, weatherCache) : Promise.resolve(null),
+    ]);
+
+    const marketParts: string[] = [];
+    for (const data of marketResults) {
       if (!data?.records.length) continue;
-      const record = [...data.records].sort((a, b) => b.date.localeCompare(a.date))[0];
+      const validRecords = data.records.filter(isValidRealMarketRecord);
+      const record = [...validRecords].sort((a, b) => b.date.localeCompare(a.date))[0];
       if (!record) continue;
       freshness.push(record.date);
-      parts.push(`${data.crop.commodity}: ₹${record.modalPrice}/quintal at ${record.market} (${record.date})`);
+      marketParts.push(`${data.crop.commodity}: ₹${record.modalPrice}/quintal at ${record.market} (${record.date})`);
     }
-    if (!parts.length) continue;
+
+    let weatherSummary: string | null = null;
+    if (weatherResult) {
+      if (weatherResult.ok) {
+        freshness.push(weatherResult.forecast.date);
+        weatherSummary = formatMorningWeatherSummary(weatherResult.forecast);
+      } else {
+        addFailure(providerFailures, weatherResult.reason);
+      }
+    }
+
+    const summaryParts = weatherSummary ? [...marketParts, weatherSummary] : marketParts;
+    if (!summaryParts.length) return;
+
     const date = istDate();
     const eventKey = date;
-    await recordEvent(user.id, "daily_summary", eventKey, { crops: parts });
+    await recordEvent(user.id, "daily_summary", eventKey, {
+      crops: marketParts,
+      weather: weatherSummary,
+    });
+
+    const hasMarket = marketParts.length > 0;
     const result = await sendDataNotification(user.id, {
-      category: "market",
-      title: "Good morning market update",
-      body: parts.join("; "),
-      url: "/markets",
+      category: hasMarket ? "market" : preference.weather_alerts ? "weather" : "general",
+      title: hasMarket ? "Good morning market update" : "Good morning farm update",
+      body: summaryParts.join(" · "),
+      url: hasMarket ? "/markets" : "/weather",
       dedupeKey: `daily-summary:${date}`,
       userId: user.id,
     });
     generated += 1;
     accepted += result.accepted;
-  }
-  return { generated, accepted, freshness, skippedQuietHours };
+  }, () => addFailure(processingFailures, "user_processing_error"));
+
+  return { generated, accepted, freshness, skippedQuietHours, providerFailures, processingFailures };
 }
 
 async function runMarketAlerts(users: IntelligenceUser[]): Promise<IntelligenceJobResult> {
   let generated = 0;
   let accepted = 0;
   const freshness: Array<string | null> = [];
-  for (const user of users) {
+  const processingFailures: Record<string, number> = {};
+  const addFailure = (failures: Record<string, number>, reason: string) => {
+    failures[reason] = (failures[reason] ?? 0) + 1;
+  };
+
+  await forEachIsolatedUser(users, async (user) => {
     const preference = user.preference;
-    if (preference.crop_alerts_enabled !== true || preference.market_updates !== true) continue;
-    if (userInQuietHours(preference)) continue;
-    const selected = preference.selected_crops;
-    const cropIds = selected.length ? selected : user.profile.saved_crops.slice(0, 5);
+    if (preference.enabled === false) return;
+    if (preference.crop_alerts_enabled !== true || preference.market_updates !== true) return;
+    if (userInQuietHours(preference)) return;
+    const cropIds = selectDailySummaryCrops(preference.selected_crops, user.profile.saved_crops, 5);
     const state = String(preference.preferred_state || user.profile.state || "").trim();
     const district = String(preference.preferred_district || user.profile.district || "").trim();
     const market = String(preference.preferred_market || "").trim();
-    if (!cropIds.length || !state || !district) continue;
+    if (!cropIds.length || !state || !district) return;
     const threshold = Number(preference.price_threshold_percent ?? 10);
-    for (const cropId of cropIds.slice(0, 5)) {
+    for (const cropId of cropIds) {
       const crop = crops.find((item) => item.id === cropId);
       if (!crop) continue;
       const history = await fetchAgmarknetHistory({
@@ -240,8 +329,8 @@ async function runMarketAlerts(users: IntelligenceUser[]): Promise<IntelligenceJ
         accepted += result.accepted;
       }
     }
-  }
-  return { generated, accepted, freshness };
+  }, () => addFailure(processingFailures, "user_processing_error"));
+  return { generated, accepted, freshness, processingFailures };
 }
 
 async function runWeatherAlerts(users: IntelligenceUser[]): Promise<IntelligenceJobResult> {
@@ -256,6 +345,7 @@ async function runWeatherAlerts(users: IntelligenceUser[]): Promise<Intelligence
 
   await forEachIsolatedUser(users, async (user) => {
     const preference = user.preference;
+    if (preference.enabled === false) return;
     if (preference.weather_alerts !== true || preference.weather_intelligence_enabled !== true) return;
     if (userInQuietHours(preference)) return;
     const latitude = user.profile.latitude ?? Number.NaN;
@@ -326,7 +416,7 @@ export async function runNotificationIntelligence(jobType: IntelligenceJob, opti
   const preferences = await collectKeysetPages<IntelligencePreference>(async (afterUserId, pageSize) => {
     let usersQuery = supabaseAdmin
       .from("notification_preferences")
-      .select("user_id,daily_summary_enabled,crop_alerts_enabled,weather_alerts,weather_intelligence_enabled,market_updates,summary_time,price_threshold_percent,selected_crops,preferred_state,preferred_district,preferred_market,quiet_hours_enabled,quiet_from,quiet_to")
+      .select("user_id,enabled,daily_summary_enabled,crop_alerts_enabled,weather_alerts,weather_intelligence_enabled,market_updates,summary_time,price_threshold_percent,selected_crops,preferred_state,preferred_district,preferred_market,quiet_hours_enabled,quiet_from,quiet_to")
       .order("user_id", { ascending: true })
       .limit(pageSize);
     if (afterUserId) usersQuery = usersQuery.gt("user_id", afterUserId);
@@ -356,7 +446,7 @@ export async function runNotificationIntelligence(jobType: IntelligenceJob, opti
     return [{ id: preference.user_id, profile, preference }];
   });
   const result: IntelligenceJobResult = jobType === "daily_summary"
-    ? await runDailySummaries(users)
+    ? await runDailySummaries(users, options)
     : jobType === "market_monitor"
       ? await runMarketAlerts(users)
       : await runWeatherAlerts(users);

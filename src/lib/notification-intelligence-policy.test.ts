@@ -6,8 +6,11 @@ import {
   comparableMarketMovements,
   fetchValidatedWeatherForecast,
   forEachIsolatedUser,
+  formatMorningWeatherSummary,
   isDailySummaryWindow,
+  isValidRealMarketRecord,
   parseWeatherForecast,
+  selectDailySummaryCrops,
 } from "./notification-intelligence-policy.ts";
 import type { PriceRecord } from "./market-providers.server";
 
@@ -70,12 +73,54 @@ test("stale, invalid-date, and unverified market observations are rejected", () 
   ], undefined, now).length, 0);
 });
 
-test("daily summary eligibility covers Vercel Hobby's conservative 06:00–08:00 IST window", () => {
-  assert.equal(isDailySummaryWindow(new Date("2026-11-01T01:30:00.000Z")), true);
-  assert.equal(isDailySummaryWindow(new Date("2026-11-01T02:29:00.000Z")), true);
-  assert.equal(isDailySummaryWindow(new Date("2026-11-01T00:29:00.000Z")), false);
-  assert.equal(isDailySummaryWindow(new Date("2026-11-01T00:30:00.000Z")), true);
-  assert.equal(isDailySummaryWindow(new Date("2026-11-01T02:30:00.000Z")), false);
+test("daily summary eligibility covers the 06:00–12:00 IST morning window against cron jitter", () => {
+  assert.equal(isDailySummaryWindow(new Date("2026-11-01T00:29:00.000Z")), false); // 05:59 IST
+  assert.equal(isDailySummaryWindow(new Date("2026-11-01T00:30:00.000Z")), true);  // 06:00 IST
+  assert.equal(isDailySummaryWindow(new Date("2026-11-01T01:30:00.000Z")), true);  // 07:00 IST
+  assert.equal(isDailySummaryWindow(new Date("2026-11-01T03:00:00.000Z")), true);  // 08:30 IST (delayed Hobby cron)
+  assert.equal(isDailySummaryWindow(new Date("2026-11-01T06:29:00.000Z")), true);  // 11:59 IST
+  assert.equal(isDailySummaryWindow(new Date("2026-11-01T06:30:00.000Z")), false); // 12:00 IST
+});
+
+test("daily summary crop selection safely handles null or empty crop lists", () => {
+  assert.deepEqual(selectDailySummaryCrops(null, null), []);
+  assert.deepEqual(selectDailySummaryCrops([], null), []);
+  assert.deepEqual(selectDailySummaryCrops([], ["onion", "wheat", "cotton", "soybean", "tomato"], 4), [
+    "onion",
+    "wheat",
+    "cotton",
+    "soybean",
+  ]);
+  assert.deepEqual(selectDailySummaryCrops(["onion"], ["wheat"], 4), ["onion"]);
+});
+
+test("daily summary rejects market_fallback records and formats validated morning weather", () => {
+  assert.equal(
+    isValidRealMarketRecord(record({ date: "2026-11-01", market: "Nashik APMC", modalPrice: 1500 })),
+    true,
+  );
+  assert.equal(
+    isValidRealMarketRecord(
+      record({
+        providerId: "market_fallback",
+        source: "Mandi Benchmark Rate",
+        date: "2026-11-01",
+        market: "District APMC",
+        modalPrice: 1500,
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    formatMorningWeatherSummary({
+      date: "2026-11-01",
+      temperatureMax: 33.4,
+      precipitationProbabilityMax: 65,
+      precipitationSum: 12.4,
+      windSpeedMax: 18,
+    }),
+    "Weather (2026-11-01): High 33°C, 65% rain chance (12.4 mm)",
+  );
 });
 
 test("notification preference pages use a strict keyset without duplicates", async () => {

@@ -6002,9 +6002,12 @@ html[data-motion="reduced"] .mm-float-c {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Body copy, symptoms, descriptions, labels, and spray names -> Inter */
+/* Body copy, bullet steps, descriptions, labels -> Inter */
 [data-diagnose-page] p,
 [data-diagnose-page] li,
+[data-diagnose-page] li span,
+[data-diagnose-page] .diagnose-care li,
+[data-diagnose-page] .diagnose-care li span,
 [data-diagnose-page] label,
 [data-diagnose-page] select,
 [data-diagnose-page] summary,
@@ -6013,10 +6016,16 @@ html[data-motion="reduced"] .mm-float-c {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-/* Headings, disease title, tab pills, and buttons -> Plus Jakarta Sans (wins over base p/body) */
+/* Card headings, spray titles, disease title, tab pills, and buttons -> Plus Jakarta Sans */
 [data-diagnose-page] h1,
 [data-diagnose-page] h2,
 [data-diagnose-page] h3,
+[data-diagnose-page] h4,
+[data-diagnose-page] .diagnose-organic h3,
+[data-diagnose-page] .diagnose-organic h4,
+[data-diagnose-page] .diagnose-chemical h3,
+[data-diagnose-page] .diagnose-chemical h4,
+[data-diagnose-page] .diagnose-care h3,
 [data-diagnose-page] button,
 [data-diagnose-page] [role="tab"],
 [data-diagnose-page] p.mm-diagnose-heading,
@@ -6027,7 +6036,9 @@ html[data-motion="reduced"] .mm-float-c {
 
 /* Dosages, percentages, and timestamps -> JetBrains Mono tabular-nums (highest precedence) */
 [data-diagnose-page] .mm-diagnose-mono,
-[data-diagnose-page] span.mm-diagnose-mono {
+[data-diagnose-page] span.mm-diagnose-mono,
+[data-diagnose-page] .diagnose-organic .mm-diagnose-mono,
+[data-diagnose-page] .diagnose-chemical .mm-diagnose-mono {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace !important;
   font-variant-numeric: tabular-nums !important;
   letter-spacing: -0.015em;
