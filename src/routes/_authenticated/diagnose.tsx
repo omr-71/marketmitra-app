@@ -1,13 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Screen, TopBar } from "@/components/app-shell";
-import {
-  DiagnosisHistorySkeleton,
-  Shimmer,
-  TreatmentGuidanceSkeleton,
-} from "@/components/skeletons";
+import { DiagnosisHistorySkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
@@ -27,18 +23,16 @@ import { buildDiagnosisManagementFallback } from "@/lib/treatments.presentation"
 import { dedupedFetch, readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import {
   AlertTriangle,
-  BookOpen,
   Camera,
+  ChevronDown,
   FlaskConical,
   History as HistoryIcon,
   ImageIcon,
   Leaf,
   Loader2,
   RefreshCw,
-  Sparkles,
   Stethoscope,
-  Thermometer,
-  UploadCloud,
+  Trash2,
   X,
 } from "lucide-react";
 
@@ -66,15 +60,15 @@ const L = {
     hi: "आपकी फ़सल की असली फ़ोटो से AI-सहायित पहचान",
   },
   intro: {
-    en: "Take a close-up of the affected leaf, fruit or stem in daylight. Your photo is checked with AI — use it as a guide, not a lab test.",
-    mr: "प्रभावित पान, फळ किंवा खोडाचा दिवसाच्या उजेडात जवळून फोटो घ्या. फोटोचे AI विश्लेषण होते — हा सल्ला आहे, प्रयोगशाळा चाचणी नाही.",
-    hi: "प्रभावित पत्ता, फल या तना दिन के उजाले में नज़दीक से फ़ोटो लें. फ़ोटो का AI विश्लेषण होता है — यह मार्गदर्शन है, प्रयोगशाला जाँच नहीं.",
+    en: "Take a close-up of the affected leaf, fruit, or stem in daylight.",
+    mr: "प्रभावित पान, फळ किंवा खोडाचा दिवसाच्या उजेडात जवळून फोटो घ्या.",
+    hi: "प्रभावित पत्ता, फल या तने की दिन के उजाले में नज़दीक से फ़ोटो लें।",
   },
   camera: { en: "Take photo", mr: "फोटो घ्या", hi: "फ़ोटो लें" },
   gallery: { en: "Upload from gallery", mr: "गॅलरीतून अपलोड", hi: "गैलरी से अपलोड" },
   cropHint: { en: "Crop (optional)", mr: "पीक (ऐच्छिक)", hi: "फ़सल (वैकल्पिक)" },
   notSure: { en: "Not sure", mr: "माहीत नाही", hi: "पता नहीं" },
-  analyse: { en: "Analyse photo", mr: "फोटो तपासा", hi: "फ़ोटो जाँचें" },
+  analyse: { en: "Analyze crop", mr: "पीक तपासा", hi: "फ़सल जाँचें" },
   analysing: { en: "Analysing the photo…", mr: "फोटो तपासत आहे…", hi: "फ़ोटो जाँच रहे हैं…" },
   remove: { en: "Remove photo", mr: "फोटो काढा", hi: "फ़ोटो हटाएँ" },
   change: { en: "Change photo", mr: "फोटो बदला", hi: "फ़ोटो बदलें" },
@@ -213,19 +207,29 @@ const L = {
     hi: "स्वस्थ और खराब दोनों हिस्से शामिल करें",
   },
   loading1: {
-    en: "Analysing crop image…",
+    en: "Reading your crop photo…",
     mr: "पिकाचा फोटो तपासत आहे…",
     hi: "फ़सल की फ़ोटो जाँची जा रही है…",
   },
   loading2: {
-    en: "Examining visible symptoms…",
-    mr: "दिसणारी लक्षणे तपासत आहे…",
-    hi: "दिखने वाले लक्षण जाँचे जा रहे हैं…",
+    en: "Inspecting leaf & stem symptoms…",
+    mr: "पाने व खोडावरील लक्षणे तपासत आहे…",
+    hi: "पत्ती और तने के लक्षण जाँचे जा रहे हैं…",
   },
   loading3: {
-    en: "Preparing agricultural guidance…",
-    mr: "कृषी मार्गदर्शन तयार करत आहे…",
-    hi: "कृषि मार्गदर्शन तैयार किया जा रहा है…",
+    en: "Checking visible spots & discoloration…",
+    mr: "दिसणारे डाग व रंगबदल तपासत आहे…",
+    hi: "दिखने वाले धब्बे और रंग-बदलाव जाँच रहे हैं…",
+  },
+  loading4: {
+    en: "Matching crop condition & care…",
+    mr: "पीक स्थिती व योग्य काळजी जुळवत आहे…",
+    hi: "फ़सल की स्थिति और सही देखभाल मिला रहे हैं…",
+  },
+  loading5: {
+    en: "Preparing clear treatment steps…",
+    mr: "स्पष्ट उपचार व उपाय तयार करत आहे…",
+    hi: "स्पष्ट उपचार के कदम तैयार किए जा रहे हैं…",
   },
   noInfo: {
     en: "This information is not available for the current diagnosis.",
@@ -509,6 +513,15 @@ const L = {
     hi: "आपकी सफल जाँचें यहाँ निजी रूप से सुरक्षित रहती हैं, बाद में तुलना कर सकते हैं.",
   },
   historyDelete: { en: "Delete this check", mr: "ही तपासणी हटवा", hi: "यह जाँच हटाएँ" },
+  historyDeleteError: {
+    en: "Could not delete this check. Please try again.",
+    mr: "ही तपासणी हटवता आली नाही. कृपया पुन्हा प्रयत्न करा.",
+    hi: "यह जाँच हटाई नहीं जा सकी। कृपया फिर कोशिश करें।",
+  },
+  clearHistory: { en: "Clear all", mr: "सर्व हटवा", hi: "सभी हटाएँ" },
+  confirmClearHistory: { en: "Confirm clear", mr: "हटवण्याची खात्री", hi: "हटाने की पुष्टि" },
+  clearingHistory: { en: "Clearing…", mr: "हटवत आहे…", hi: "हटा रहे हैं…" },
+  cancel: { en: "Cancel", mr: "रद्द करा", hi: "रद्द करें" },
   historyPhotoUnavailable: {
     en: "This saved photo could not be reopened. Your diagnosis is still available below.",
     mr: "हा जतन केलेला फोटो पुन्हा उघडता आला नाही. तुमचे निदान खाली उपलब्ध आहे.",
@@ -518,16 +531,67 @@ const L = {
 
 const langLabel = { en: "English", mr: "मराठी", hi: "हिंदी" } as const;
 
-type TabId = "overview" | "treatment" | "prevention" | "sources";
+type TabId = "overview" | "treatment" | "prevention";
+
+function formatSprayName(raw: string): string {
+  const cleaned = raw
+    .replace(/\([^)]*?(?:cfu|spores?|×\s*10|x\s*10\^|10\^\d|\bha\b|\bacre\b)[^)]*\)/gi, "")
+    .replace(/\b\d+(?:\.\d+)?\s*(?:x|×)\s*10(?:\^\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)\s*(?:cfu\s*\/?\s*(?:ml|g|gm|l)?)?/gi, "")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .trim();
+  return cleaned || raw.trim();
+}
+
+function formatSprayDosage(raw: string): string {
+  const cleaned = raw
+    .replace(/\(\s*=\s*[^)]*\)/gi, "")
+    .replace(/\([^)]*(?:\/\s*ha\b|per\s*ha\b|\/\s*acre\b|per\s*acre\b|hectare|cfu)[^)]*\)/gi, "")
+    .replace(/,?\s*=\s*[\d.,–\- ]+\s*(?:ml|mL|l|L|g|gm|kg)\s*\/\s*(?:ha|acre)\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/[;,:\-–]\s*$/, "")
+    .trim();
+  return cleaned || raw.trim();
+}
+
+function LeafInsightMark({
+  size = 18,
+  color = "#14532D",
+  className = "",
+}: {
+  size?: number;
+  color?: string;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M25.9 2C23.2 4.6 19.8 5.1 15.8 5.6C8 6.6 3.6 12.2 4.5 21.2C7.3 17 11.7 14.1 17.8 12.9C12.6 15.3 8.5 18.7 6.1 23C4.8 25.1 4.3 26.8 4.3 28.4C4.3 30.1 6.6 30.2 6.7 28.2C6.8 26.1 7.6 24.5 10.2 24.3C18.6 24.6 26.6 19.6 27.1 11C27.4 7.4 26.9 4.5 25.9 2ZM21.3 8.4A1.95 1.95 0 1 0 21.3 12.3A1.95 1.95 0 1 0 21.3 8.4Z"
+        fill={color}
+      />
+    </svg>
+  );
+}
 
 function Bullets({ items, empty }: { items: string[]; empty: string }) {
   if (items.length === 0)
-    return <p className="text-sm leading-relaxed text-muted-foreground">{empty}</p>;
+    return <p className="text-[14px] leading-relaxed text-[#6B7280]">{empty}</p>;
   return (
-    <ul className="space-y-2.5">
+    <ul className="space-y-2">
       {items.map((item) => (
-        <li key={item} className="flex gap-2.5 text-sm leading-relaxed text-muted-foreground">
-          <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary/70" />
+        <li key={item} className="flex gap-2.5 text-[14px] leading-[1.6] text-[#374151]">
+          <span className="mt-2 size-1.5 shrink-0 rounded-full bg-[#14532D]/75" />
           <span>{item}</span>
         </li>
       ))}
@@ -546,42 +610,46 @@ function Block({
 }) {
   return (
     <section
-      className={`diagnose-block rounded-2xl border border-border/80 !bg-white dark:!bg-card p-3.5 md:p-6 !shadow-md transition-all ${className}`}
+      className={`diagnose-block mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 ${className}`}
     >
-      <h3 className="text-sm font-bold sm:text-base text-foreground tracking-tight">{title}</h3>
-      <div className="mt-2 md:mt-3">{children}</div>
+      <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A] sm:text-[15.5px]">
+        {title}
+      </h3>
+      <div className="mt-2.5">{children}</div>
     </section>
   );
 }
 
-/** Circular AI-confidence indicator (SVG, no animation loops). */
-function ConfidenceDial({ value, label, note }: { value: number; label: string; note: string }) {
-  const r = 34;
+/** Compact circular AI-confidence indicator (SVG, no animation loops). */
+function ConfidenceDial({ value, label }: { value: number; label: string }) {
+  const r = 24;
   const c = 2 * Math.PI * r;
   return (
-    <div className="flex items-center gap-3">
-      <div className="relative size-[72px] shrink-0 md:size-[86px]">
-        <svg viewBox="0 0 80 80" className="size-full -rotate-90">
-          <circle cx="40" cy="40" r={r} fill="none" strokeWidth="8" className="stroke-muted" />
+    <div className="flex items-center gap-2.5">
+      <div className="relative size-[52px] shrink-0 sm:size-[58px]">
+        <svg viewBox="0 0 60 60" className="size-full -rotate-90">
+          <circle cx="30" cy="30" r={r} fill="none" strokeWidth="5.5" stroke="#EEF0F2" />
           <circle
-            cx="40"
-            cy="40"
+            cx="30"
+            cy="30"
             r={r}
             fill="none"
-            strokeWidth="8"
+            strokeWidth="5.5"
             strokeLinecap="round"
-            className="stroke-primary transition-[stroke-dashoffset] duration-700 ease-out"
+            stroke="#14532D"
+            className="transition-[stroke-dashoffset] duration-700 ease-out"
             strokeDasharray={c}
             strokeDashoffset={c - (c * Math.max(0, Math.min(100, value))) / 100}
           />
         </svg>
         <div className="absolute inset-0 grid place-items-center">
-          <span className="font-display text-lg font-bold text-primary">{value}%</span>
+          <span className="mm-diagnose-mono text-[13px] font-semibold text-[#14532D] sm:text-[14px]">
+            {value}%
+          </span>
         </div>
       </div>
-      <div className="min-w-0">
-        <p className="text-sm font-bold">{label}</p>
-        <p className="text-xs leading-relaxed text-muted-foreground">{note}</p>
+      <div className="hidden min-w-0 sm:block">
+        <p className="mm-diagnose-heading text-[12.5px] font-semibold text-[#374151]">{label}</p>
       </div>
     </div>
   );
@@ -611,6 +679,11 @@ function DiagnosePage() {
   const [busy, setBusy] = useState(false);
   const [result, setResultState] = useState<DiagnosisResult | null>(() => cachedDiagnoseState.result);
   const [error, setError] = useState<string | null>(null);
+  const [historyActionError, setHistoryActionError] = useState<string | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [canRetry, setCanRetry] = useState(true);
   const [photoRefreshError, setPhotoRefreshError] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -667,7 +740,7 @@ function DiagnosePage() {
       setLoadStep(0);
       return;
     }
-    const id = setInterval(() => setLoadStep((n) => (n + 1) % 3), 2200);
+    const id = setInterval(() => setLoadStep((n) => (n + 1) % 5), 950);
     return () => clearInterval(id);
   }, [busy]);
 
@@ -808,12 +881,6 @@ function DiagnosePage() {
     );
   };
 
-  const remove = useMutation({
-    mutationFn: (vars: { id: string }) => deleteFn({ data: vars }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["crop-diagnoses"] }),
-    onError: () => setError(L.historyError[lang]),
-  });
-
   const openSaved = (h: SavedDiagnosis) => {
     analysisGenerationRef.current += 1;
     setBusy(false);
@@ -928,6 +995,7 @@ function DiagnosePage() {
     setResult(null);
     setError(null);
     setPhotoRefreshError(false);
+    setPhotoModalOpen(false);
     setCanRetry(true);
     scanRequestIdRef.current = null;
     setTab("overview");
@@ -935,36 +1003,126 @@ function DiagnosePage() {
     if (galleryRef.current) galleryRef.current.value = "";
   };
 
+  const handleDeleteSaved = async (id: string) => {
+    if (deletingIds.has(id) || clearingAll) return;
+    setHistoryActionError(null);
+    setConfirmClearAll(false);
+    setDeletingIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+
+    const previous = qc.getQueryData<SavedDiagnosis[]>(["crop-diagnoses"]) ?? history.data ?? [];
+    const optimistic = previous.filter((item) => item.id !== id);
+    qc.setQueryData<SavedDiagnosis[]>(["crop-diagnoses"], optimistic);
+    writeSwrCache("crop-diagnoses", optimistic);
+
+    const wasViewingDeleted = diagnosis?.savedId === id;
+    if (wasViewingDeleted) {
+      reset();
+    }
+
+    try {
+      await deleteFn({ data: { id } });
+      void qc.invalidateQueries({ queryKey: ["crop-diagnoses"] });
+    } catch {
+      qc.setQueryData<SavedDiagnosis[]>(["crop-diagnoses"], previous);
+      writeSwrCache("crop-diagnoses", previous);
+      setHistoryActionError(L.historyDeleteError[lang]);
+    } finally {
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const handleClearAllHistory = async () => {
+    const items = qc.getQueryData<SavedDiagnosis[]>(["crop-diagnoses"]) ?? history.data ?? [];
+    if (items.length === 0 || clearingAll) {
+      setConfirmClearAll(false);
+      return;
+    }
+
+    setHistoryActionError(null);
+    setClearingAll(true);
+    setConfirmClearAll(false);
+
+    const results = await Promise.allSettled(
+      items.map((item) => deleteFn({ data: { id: item.id } }).then(() => item.id)),
+    );
+
+    const deletedIds = new Set<string>();
+    for (const outcome of results) {
+      if (outcome.status === "fulfilled") {
+        deletedIds.add(outcome.value);
+      }
+    }
+
+    const remaining = items.filter((item) => !deletedIds.has(item.id));
+    qc.setQueryData<SavedDiagnosis[]>(["crop-diagnoses"], remaining);
+    writeSwrCache("crop-diagnoses", remaining);
+
+    if (diagnosis?.savedId && deletedIds.has(diagnosis.savedId)) {
+      reset();
+    }
+
+    if (remaining.length > 0) {
+      setHistoryActionError(L.historyDeleteError[lang]);
+    }
+
+    setClearingAll(false);
+    void qc.invalidateQueries({ queryKey: ["crop-diagnoses"] });
+  };
+
   const tabs = [
     { id: "overview" as const, label: s("diagnosisTab"), icon: Stethoscope },
     { id: "treatment" as const, label: s("treatment"), icon: FlaskConical },
     { id: "prevention" as const, label: s("prevention"), icon: Leaf },
-    { id: "sources" as const, label: s("sourcesTab"), icon: BookOpen },
   ];
 
   const uploader = (
-    <section className="diagnose-uploader card-surface !overflow-visible !max-h-none rounded-2xl border border-border/80 !bg-white dark:!bg-card p-3.5 md:p-6 !shadow-md">
-      <h2 className="flex items-center gap-2 text-sm font-bold">
-        <Stethoscope className="size-4 text-primary" />
-        {s("aiAnalysis")}
-      </h2>
-      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground lg:text-sm">
+    <section
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        void pick(e.dataTransfer.files?.[0]);
+      }}
+      className={`diagnose-uploader rounded-2xl border bg-white p-4 sm:p-6 transition-colors ${
+        dragging ? "border-[#14532D] ring-2 ring-[#14532D]/20 bg-[#F7FBF8]" : "border-[#E5E7EB]"
+      }`}
+    >
+      <div className="flex items-center gap-2">
+        <LeafInsightMark size={18} color="#14532D" className="shrink-0" />
+        <h2 className="font-display text-base font-bold text-[#0F172A]">
+          {s("aiAnalysis")}
+        </h2>
+      </div>
+      <p className="mt-1.5 text-sm leading-relaxed text-[#6B7280]">
         {s("intro")}
       </p>
+
       {photoRefreshError && (
-        <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs leading-relaxed text-muted-foreground">
+        <p className="mt-3 rounded-xl border border-amber-300/70 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
           {s("historyPhotoUnavailable")}
         </p>
       )}
 
-      {preview ? (
-        <div className="diagnose-photo animate-scale-in relative mt-4 overflow-hidden rounded-2xl border border-border/70">
+      {preview && (
+        <div className="diagnose-photo animate-scale-in relative mt-4 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC]">
           <img
             src={preview}
             alt="Crop photo selected for analysis"
             loading="lazy"
             decoding="async"
-            className="aspect-[4/3] max-h-[240px] w-full object-cover sm:max-h-[280px] lg:aspect-[4/3] lg:h-auto lg:max-h-none"
+            className="aspect-[4/3] max-h-[260px] w-full object-cover sm:max-h-[300px]"
             onError={() => {
               const diagnosisId = diagnosis?.savedId;
               if (!diagnosisId || refreshedPhotoIdsRef.current.has(diagnosisId)) return;
@@ -985,11 +1143,11 @@ function DiagnosePage() {
                 });
             }}
           />
-          <div className="absolute right-2 top-2 flex gap-2">
+          <div className="absolute right-2.5 top-2.5 flex gap-2">
             <button
               type="button"
               onClick={() => galleryRef.current?.click()}
-              className="press min-h-10 rounded-full bg-background/90 px-3 text-xs font-bold shadow-sm backdrop-blur transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="press min-h-9 rounded-full border border-[#E5E7EB] bg-white/95 px-3 text-xs font-bold text-[#111827] shadow-xs backdrop-blur transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
             >
               {s("change")}
             </button>
@@ -997,129 +1155,108 @@ function DiagnosePage() {
               type="button"
               onClick={reset}
               aria-label={s("remove")}
-              className="press grid size-10 place-items-center rounded-full bg-background/90 shadow-sm backdrop-blur transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="press grid size-9 place-items-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#111827] shadow-xs backdrop-blur transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
             >
               <X className="size-4" />
             </button>
           </div>
         </div>
-      ) : (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            void pick(e.dataTransfer.files?.[0]);
-          }}
-          onClick={() => galleryRef.current?.click()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              galleryRef.current?.click();
-            }
-          }}
-          role="button"
-          tabIndex={0}
-          aria-label={s("gallery")}
-          className={`diagnose-dropzone mt-4 grid min-h-32 cursor-pointer place-items-center rounded-2xl border border-dashed px-4 py-5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-5 lg:min-h-52 lg:py-8 ${
-            dragging
-              ? "border-primary bg-primary/8"
-              : "border-border/80 bg-muted/40 hover:border-primary/60"
-          }`}
-        >
-          <UploadCloud className="size-7 text-primary/80" />
-          <p className="mt-3 max-w-md text-sm font-semibold">{s("emptyTitle")}</p>
-          <p className="mt-1.5 text-xs text-muted-foreground">{s("dropHint")}</p>
-        </div>
       )}
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => cameraRef.current?.click()}
-          className="press flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2.5 py-2.5 text-center text-xs font-bold leading-tight text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:gap-2 sm:px-3 sm:text-sm"
-        >
-          <Camera className="size-4 shrink-0" />
-          <span>{s("camera")}</span>
-        </button>
+      {/* Prominent Camera (clean white surface + cool dynamic glow) & Gallery tiles */}
+      <div className="mt-4 grid grid-cols-2 gap-3.5">
+        <div className="mm-diagnose-photo-glow">
+          <span aria-hidden="true" className="mm-diagnose-photo-glow-aura" />
+          <span aria-hidden="true" className="mm-diagnose-photo-glow-ring" />
+          <button
+            type="button"
+            onClick={() => cameraRef.current?.click()}
+            className="press relative z-10 flex h-full min-h-[110px] w-full flex-col items-center justify-center gap-2.5 rounded-[15px] bg-white px-3 py-4 text-center text-[#0F172A] transition-[background-color,transform] duration-150 hover:bg-[#FAFDFB] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 sm:min-h-[120px] sm:px-4"
+          >
+            <span className="grid size-11 place-items-center rounded-full bg-[#14532D]/10 text-[#14532D]">
+              <Camera className="size-5" strokeWidth={2} />
+            </span>
+            <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#0F172A] sm:text-[15px]">
+              {s("camera")}
+            </span>
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={() => galleryRef.current?.click()}
-          className="press flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border/70 bg-background px-2.5 py-2.5 text-center text-xs font-bold leading-tight text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:gap-2 sm:px-3 sm:text-sm"
+          className="mm-diagnose-card-3d mm-diagnose-card-3d-interactive press flex min-h-[114px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E5E7EB] bg-white px-3 py-4 text-center text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 sm:min-h-[124px] sm:px-4"
         >
-          <ImageIcon className="size-4 shrink-0" />
-          <span>{s("gallery")}</span>
+          <span className="grid size-11 place-items-center rounded-full bg-[#F3F4F6] text-[#374151]">
+            <ImageIcon className="size-5" strokeWidth={2} />
+          </span>
+          <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#111827] sm:text-[15px]">
+            {s("gallery")}
+          </span>
         </button>
       </div>
 
-      <input
-        ref={cameraRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/avif"
-        capture="environment"
-        className="sr-only"
-        aria-label={s("camera")}
-        onChange={(e) => void pick(e.target.files?.[0])}
-      />
-      <input
-        ref={galleryRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/avif"
-        className="sr-only"
-        aria-label={s("gallery")}
-        onChange={(e) => void pick(e.target.files?.[0])}
-      />
+      <div className="mt-5 border-t border-[#EAECEF] pt-4">
+        <label
+          htmlFor="crop-hint"
+          className="block text-[11px] font-bold uppercase tracking-wide text-[#6B7280]"
+        >
+          {s("cropHint")}
+        </label>
+        <select
+          id="crop-hint"
+          value={cropHint}
+          onChange={(e) => {
+            setCropHint(e.target.value);
+            scanRequestIdRef.current = null;
+            if (busy) {
+              analysisGenerationRef.current += 1;
+              setBusy(false);
+            }
+          }}
+          className="mt-1.5 min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#9CA3AF] focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
+        >
+          <option value="">{s("notSure")}</option>
+          {crops.map((c) => (
+            <option key={c.id} value={c.commodity}>
+              {c.name[lang]}
+            </option>
+          ))}
+        </select>
 
-      <label
-        htmlFor="crop-hint"
-        className="mt-4 block text-[11px] font-bold uppercase tracking-wide text-muted-foreground"
-      >
-        {s("cropHint")}
-      </label>
-      <select
-        id="crop-hint"
-        value={cropHint}
-        onChange={(e) => {
-          setCropHint(e.target.value);
-          scanRequestIdRef.current = null;
-          if (busy) {
-            analysisGenerationRef.current += 1;
-            setBusy(false);
-          }
-        }}
-        className="mt-1.5 min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        <option value="">{s("notSure")}</option>
-        {crops.map((c) => (
-          <option key={c.id} value={c.commodity}>
-            {c.name[lang]}
-          </option>
-        ))}
-      </select>
-
-      <button
-        type="button"
-        disabled={!preview || busy || analysisInFlightRef.current}
-        onClick={() => void run()}
-        className="press mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-        {busy ? s("analysing") : preview ? s("analyse") : s("pickFirst")}
-      </button>
+        <button
+          type="button"
+          disabled={!preview || busy || analysisInFlightRef.current}
+          onClick={() => void run()}
+          className={`mt-3.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 ${
+            preview
+              ? "bg-[#14532D] text-white hover:bg-[#114425] disabled:cursor-wait disabled:bg-[#14532D]/85"
+              : "cursor-not-allowed border border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563]"
+          }`}
+        >
+          {busy ? (
+            <Loader2 className="size-4 animate-spin text-white" />
+          ) : (
+            <LeafInsightMark
+              size={16}
+              color={preview ? "#FFFFFF" : "#14532D"}
+              className="shrink-0"
+            />
+          )}
+          <span>{busy ? s("analysing") : preview ? s("analyse") : s("pickFirst")}</span>
+        </button>
+      </div>
 
       {!preview && (
-        <details className="mt-3 rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5">
-          <summary className="min-h-8 cursor-pointer text-xs font-bold text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-            {s("tips")}
+        <details className="group mt-4 border-t border-[#EAECEF] pt-3.5">
+          <summary className="flex cursor-pointer list-none items-center justify-between py-1 text-xs font-bold text-[#374151] transition-colors hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] [&::-webkit-details-marker]:hidden">
+            <span>{s("tips")}</span>
+            <ChevronDown className="size-4 shrink-0 text-[#6B7280] transition-transform duration-200 group-open:rotate-180" />
           </summary>
-          <ul className="mt-2 space-y-1.5">
+          <ul className="mt-2.5 space-y-1.5 pb-1">
             {[s("tip1"), s("tip2"), s("tip3"), s("tip4")].map((tip) => (
-              <li key={tip} className="flex gap-2 text-xs leading-relaxed text-muted-foreground">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary/70" />
+              <li key={tip} className="flex gap-2 text-xs leading-relaxed text-[#6B7280]">
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#14532D]/70" />
                 <span>{tip}</span>
               </li>
             ))}
@@ -1254,9 +1391,22 @@ function DiagnosePage() {
         return (
           <div className="space-y-3">
             {treatmentGuidance.isFetching && !treatmentGuidance.data && (
-              <div role="status" aria-live="polite" aria-busy="true">
-                <span className="sr-only">{s("treatmentLoading")}</span>
-                <TreatmentGuidanceSkeleton count={2} />
+              <div
+                role="status"
+                aria-live="polite"
+                aria-busy="true"
+                className="mm-diagnose-card-3d flex items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3.5"
+              >
+                <span className="mm-mitra-loader-orb shrink-0">
+                  <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
+                  <span aria-hidden="true" className="mm-mitra-aura-core" />
+                  <span className="mm-mitra-loader-leaf">
+                    <LeafInsightMark size={16} color="#14532D" />
+                  </span>
+                </span>
+                <p className="mm-diagnose-heading text-[13.5px] font-medium text-[#374151]">
+                  {s("treatmentLoading")}
+                </p>
               </div>
             )}
             {treatmentGuidance.isError &&
@@ -1287,24 +1437,10 @@ function DiagnosePage() {
                 {s("treatmentNeedsSaved")}
               </p>
             )}
-            <Block title={s("nonChemicalSteps")} className="diagnose-care">
-              {treatmentGuidance.data?.non_chemical_steps && treatmentGuidance.data.non_chemical_steps.length > 0 ? (
-                <Bullets items={treatmentGuidance.data.non_chemical_steps} empty={s("noInfo")} />
-              ) : treatmentGuidance.data?.generalCare && treatmentGuidance.data.generalCare.length > 0 ? (
-                <Bullets items={treatmentGuidance.data.generalCare} empty={s("noInfo")} />
-              ) : !treatmentGuidance.isLoading && treatmentGuidance.isError ? (
-                <Bullets items={diagnosisManagementFallback} empty={s("noInfo")} />
-              ) : (
-                <Bullets items={[]} empty={s("noInfo")} />
-              )}
-              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                {s("treatmentNote")}
-              </p>
-            </Block>
             <div
               role="tablist"
               aria-label={s("organicSection")}
-              className="grid grid-cols-2 gap-2 rounded-2xl border border-border/70 bg-muted/40 p-1.5 shadow-inner"
+              className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-1"
             >
               {(
                 [
@@ -1319,103 +1455,120 @@ function DiagnosePage() {
                   aria-controls="treatment-category-panel"
                   aria-selected={treatmentCategory === category}
                   onClick={() => setTreatmentCategory(category)}
-                  className={`min-h-11 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-4 sm:text-sm ${
+                  className={`mm-diagnose-heading h-10 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] sm:text-[13.5px] ${
                     treatmentCategory === category
-                      ? "bg-card text-foreground shadow-[0_2px_8px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.4)] border border-border/80 scale-[0.99]"
-                      : "text-muted-foreground hover:text-foreground hover:bg-background/40"
+                      ? "border border-[#E5E7EB] bg-white font-semibold text-[#111827] shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
+                      : "text-[#6B7280] hover:text-[#111827]"
                   }`}
                 >
                   {label}
                 </button>
               ))}
             </div>
-            <div id="treatment-category-panel" role="tabpanel" className="space-y-3">
+            <div id="treatment-category-panel" role="tabpanel" className="space-y-2.5">
               {treatmentCategory === "organic" ? (
-                <Block title={s("treatmentOrganic")} className="diagnose-organic">
-                  {treatmentGuidance.data?.organic_sprays && treatmentGuidance.data.organic_sprays.length > 0 ? (
-                    <div className="space-y-2.5 md:space-y-3">
-                      {treatmentGuidance.data.organic_sprays.map((spray, idx) => (
-                        <article
-                          key={`${idx}-${spray.name}`}
-                          className="group relative rounded-xl border border-border/80 !bg-white dark:!bg-card p-3 md:p-5 !shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:!shadow-lg"
-                        >
-                          <div className="flex flex-row items-center justify-between gap-2.5 md:gap-4">
-                            <div className="min-w-0 flex-1">
-                              <h4 className="text-sm font-bold text-foreground sm:text-base">
-                                {spray.name}
-                              </h4>
-                              <p className="mt-0.5 text-xs text-muted-foreground md:mt-1">
-                                <span className="font-semibold text-foreground/75">{s("dosageLabel")}:</span> {spray.dosage}
-                              </p>
-                            </div>
-                            <div className="shrink-0">
-                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 shadow-xs md:px-3 md:py-1.5 md:text-xs">
-                                <span className="size-1.5 rounded-full bg-emerald-500" />
-                                {spray.dosage}
-                              </span>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : treatmentGuidance.data?.organicBiological?.length ? (
-                    renderTreatmentOptions(treatmentGuidance.data.organicBiological)
-                  ) : treatmentGuidance.isError ? (
-                    <p className="rounded-xl border border-border/70 p-3 text-sm leading-relaxed text-muted-foreground">
-                      {s("noInfo")}
-                    </p>
-                  ) : treatmentGuidance.isLoading ? (
-                    <TreatmentGuidanceSkeleton count={2} />
-                  ) : (
-                    <p className="rounded-xl border border-border/70 p-3 text-sm leading-relaxed text-muted-foreground">
-                      {s("noSpraysFound")}
-                    </p>
-                  )}
-                </Block>
+                <section className="diagnose-block diagnose-organic mm-diagnose-card-3d rounded-2xl border border-[#DCEBE2] bg-white p-3 sm:p-3.5">
+                  <h3 className="mm-diagnose-heading text-[14.5px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+                    {s("treatmentOrganic")}
+                  </h3>
+                  <div className="mt-2">
+                    {treatmentGuidance.data?.organic_sprays && treatmentGuidance.data.organic_sprays.length > 0 ? (
+                      <div className="space-y-2">
+                        {treatmentGuidance.data.organic_sprays.map((spray, idx) => {
+                          const cleanName = formatSprayName(spray.name);
+                          const cleanDosage = formatSprayDosage(spray.dosage);
+                          return (
+                            <article
+                              key={`${idx}-${spray.name}`}
+                              className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] sm:px-3.5"
+                            >
+                              <div className="flex items-center justify-between gap-2.5">
+                                <h4 className="mm-diagnose-body min-w-0 flex-1 pr-2 text-[14px] font-medium leading-snug text-[#111827] break-words">
+                                  {cleanName}
+                                </h4>
+                                {cleanDosage && (
+                                  <span className="mm-diagnose-mono shrink-0 whitespace-nowrap rounded-lg border border-[#14532D]/20 bg-[#F2F8F4] px-2.5 py-1 text-[12.5px] font-medium text-[#14532D]">
+                                    {cleanDosage}
+                                  </span>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    ) : treatmentGuidance.data?.organicBiological?.length ? (
+                      renderTreatmentOptions(treatmentGuidance.data.organicBiological)
+                    ) : treatmentGuidance.isError ? (
+                      <p className="text-[13.5px] leading-relaxed text-[#6B7280]">
+                        {s("noInfo")}
+                      </p>
+                    ) : treatmentGuidance.isFetching ? (
+                      <p className="text-[13px] text-[#6B7280]">{s("treatmentLoading")}</p>
+                    ) : (
+                      <p className="text-[13.5px] leading-relaxed text-[#6B7280]">
+                        {s("noSpraysFound")}
+                      </p>
+                    )}
+                  </div>
+                </section>
               ) : (
-                <Block title={s("treatmentChemical")} className="diagnose-chemical">
-                  {treatmentGuidance.data?.inorganic_sprays && treatmentGuidance.data.inorganic_sprays.length > 0 ? (
-                    <div className="space-y-2.5 md:space-y-3">
-                      {treatmentGuidance.data.inorganic_sprays.map((spray, idx) => (
-                        <article
-                          key={`${idx}-${spray.name}`}
-                          className="group relative rounded-xl border border-border/80 !bg-white dark:!bg-card p-3 md:p-5 !shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:!shadow-lg"
-                        >
-                          <div className="flex flex-row items-center justify-between gap-2.5 md:gap-4">
-                            <div className="min-w-0 flex-1">
-                              <h4 className="text-sm font-bold text-foreground sm:text-base">
-                                {spray.name}
-                              </h4>
-                              <p className="mt-0.5 text-xs text-muted-foreground md:mt-1">
-                                <span className="font-semibold text-foreground/75">{s("dosageLabel")}:</span> {spray.dosage}
-                              </p>
-                            </div>
-                            <div className="shrink-0">
-                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 shadow-xs md:px-3 md:py-1.5 md:text-xs">
-                                <span className="size-1.5 rounded-full bg-emerald-500" />
-                                {spray.dosage}
-                              </span>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : treatmentGuidance.data?.chemical?.length ? (
-                    renderTreatmentOptions(treatmentGuidance.data.chemical)
-                  ) : treatmentGuidance.isError ? (
-                    <p className="rounded-xl border border-border/70 p-3 text-sm leading-relaxed text-muted-foreground">
-                      {s("noInfo")}
-                    </p>
-                  ) : treatmentGuidance.isLoading ? (
-                    <TreatmentGuidanceSkeleton count={2} />
-                  ) : (
-                    <p className="rounded-xl border border-border/70 p-3 text-sm leading-relaxed text-muted-foreground">
-                      {s("noSpraysFound")}
-                    </p>
-                  )}
-                </Block>
+                <section className="diagnose-block diagnose-chemical mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-3 sm:p-3.5">
+                  <h3 className="mm-diagnose-heading text-[14.5px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+                    {s("treatmentChemical")}
+                  </h3>
+                  <div className="mt-2">
+                    {treatmentGuidance.data?.inorganic_sprays && treatmentGuidance.data.inorganic_sprays.length > 0 ? (
+                      <div className="space-y-2">
+                        {treatmentGuidance.data.inorganic_sprays.map((spray, idx) => {
+                          const cleanName = formatSprayName(spray.name);
+                          const cleanDosage = formatSprayDosage(spray.dosage);
+                          return (
+                            <article
+                              key={`${idx}-${spray.name}`}
+                              className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] sm:px-3.5"
+                            >
+                              <div className="flex items-center justify-between gap-2.5">
+                                <h4 className="mm-diagnose-body min-w-0 flex-1 pr-2 text-[14px] font-medium leading-snug text-[#111827] break-words">
+                                  {cleanName}
+                                </h4>
+                                {cleanDosage && (
+                                  <span className="mm-diagnose-mono shrink-0 whitespace-nowrap rounded-lg border border-[#14532D]/20 bg-[#F2F8F4] px-2.5 py-1 text-[12.5px] font-medium text-[#14532D]">
+                                    {cleanDosage}
+                                  </span>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    ) : treatmentGuidance.data?.chemical?.length ? (
+                      renderTreatmentOptions(treatmentGuidance.data.chemical)
+                    ) : treatmentGuidance.isError ? (
+                      <p className="text-[13.5px] leading-relaxed text-[#6B7280]">
+                        {s("noInfo")}
+                      </p>
+                    ) : treatmentGuidance.isFetching ? (
+                      <p className="text-[13px] text-[#6B7280]">{s("treatmentLoading")}</p>
+                    ) : (
+                      <p className="text-[13.5px] leading-relaxed text-[#6B7280]">
+                        {s("noSpraysFound")}
+                      </p>
+                    )}
+                  </div>
+                </section>
               )}
             </div>
+            <Block title={s("nonChemicalSteps")} className="diagnose-care">
+              {treatmentGuidance.data?.non_chemical_steps && treatmentGuidance.data.non_chemical_steps.length > 0 ? (
+                <Bullets items={treatmentGuidance.data.non_chemical_steps} empty={s("noInfo")} />
+              ) : treatmentGuidance.data?.generalCare && treatmentGuidance.data.generalCare.length > 0 ? (
+                <Bullets items={treatmentGuidance.data.generalCare} empty={s("noInfo")} />
+              ) : !treatmentGuidance.isLoading && treatmentGuidance.isError ? (
+                <Bullets items={diagnosisManagementFallback} empty={s("noInfo")} />
+              ) : (
+                <Bullets items={[]} empty={s("noInfo")} />
+              )}
+            </Block>
           </div>
         );
       case "prevention":
@@ -1427,85 +1580,12 @@ function DiagnosePage() {
             <Block title={s("monitoring")} className="diagnose-care">
               <Bullets items={d.monitoring} empty={s("noInfo")} />
             </Block>
-            <p className="rounded-3xl border border-border/70 p-4 text-xs leading-relaxed text-muted-foreground">
-              {s("disclaimer")}
-            </p>
-          </div>
-        );
-      case "sources":
-        return (
-          <div className="space-y-3">
-            <Block title={s("sourceAi")}>
-              <p className="text-sm leading-relaxed text-muted-foreground">{s("sourceAiBody")}</p>
-            </Block>
-            <Block title={s("sourceVerified")}>
-              {treatmentGuidance.isLoading ? (
-                <div className="space-y-2.5" role="status" aria-busy="true">
-                  <span className="sr-only">{s("treatmentLoading")}</span>
-                  <Shimmer className="h-3.5 w-44 rounded-md" />
-                  <Shimmer className="h-4 w-3/4 rounded-md" />
-                  <Shimmer className="h-4 w-2/3 rounded-md" />
-                </div>
-              ) : !diagnosis?.savedId ? (
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  {s("treatmentNeedsSaved")}
-                </p>
-              ) : treatmentGuidance.isError ? (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    {s("treatmentError")}
-                  </p>
-                  {treatmentCanRetry() && (
-                    <button
-                      type="button"
-                      onClick={() => void treatmentGuidance.refetch()}
-                      className="press rounded-lg underline"
-                    >
-                      {s("treatmentRetry")}
-                    </button>
-                  )}
-                </div>
-              ) : treatmentGuidance.data?.sources.length ? (
-                <>
-                  <p className="mb-3 text-xs text-muted-foreground">
-                    {s("treatmentRetrievedAt")}:{" "}
-                    {new Intl.DateTimeFormat(
-                      lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN",
-                      {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                        timeZone: "Asia/Kolkata",
-                      },
-                    ).format(new Date(treatmentGuidance.data.retrievedAt))}
-                  </p>
-                  <ul className="space-y-2">
-                    {treatmentGuidance.data.sources.map((source) => (
-                      <li key={source.url}>
-                        <a
-                          href={source.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-sm font-semibold text-primary underline"
-                        >
-                          {source.name}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  {s("sourcesUnavailable")}
-                </p>
-              )}
-            </Block>
-            <p className="rounded-3xl border border-border/70 p-4 text-sm leading-relaxed text-muted-foreground">
-              {s("askExpert")}
-            </p>
           </div>
         );
     }
   };
+
+  const showingDiagnosis = Boolean(!busy && diagnosis);
 
   return (
     <Screen className="sm:max-w-3xl">
@@ -1528,308 +1608,467 @@ function DiagnosePage() {
         }
       />
 
-      <div className="diagnose-page px-4 pb-8 pt-2.5 sm:px-5 md:pt-4 lg:px-0 lg:pt-7">
-        {/* Desktop workspace header */}
-        <header className="diagnose-workspace-title mb-6 hidden items-end justify-between gap-6 rounded-2xl border border-border/70 p-5 backdrop-blur-[20px] backdrop-saturate-[180%] lg:flex">
+      <div
+        data-diagnose-page="true"
+        className="diagnose-page mx-auto w-full max-w-xl px-0.5 pb-8 pt-3 sm:px-2 md:pt-4 lg:max-w-2xl lg:px-0 lg:pt-6"
+      >
+        {/* Always-mounted file inputs so camera & gallery triggers work from both upload & result views */}
+        <input
+          ref={cameraRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif"
+          capture="environment"
+          className="sr-only"
+          aria-label={s("camera")}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.currentTarget.value = "";
+            void pick(file);
+          }}
+        />
+        <input
+          ref={galleryRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif"
+          className="sr-only"
+          aria-label={s("gallery")}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.currentTarget.value = "";
+            void pick(file);
+          }}
+        />
+
+        {/* Desktop workspace header matching other MarketMitra screens */}
+        <header className="mb-6 hidden items-end justify-between gap-6 border-b border-[#E5E7EB] pb-5 lg:flex">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
+            <p className="mm-diagnose-heading text-[11px] font-bold uppercase tracking-[0.16em] text-[#14532D]">
               {s("workspace")}
             </p>
-            <h1 className="mt-1 font-display text-3xl font-bold">{s("title")}</h1>
-            <p className="mt-1.5 text-sm text-muted-foreground">{s("deskSubtitle")}</p>
+            <h1 className="mm-diagnose-heading mt-1 text-3xl font-bold tracking-[-0.02em] text-[#0F172A]">
+              {s("title")}
+            </h1>
+            <p className="mt-1 text-sm text-[#6B7280]">{s("deskSubtitle")}</p>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <span className="rounded-full border border-border/70 px-3 py-1.5 text-xs font-bold text-muted-foreground">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#6B7280]">
               {langLabel[lang]}
             </span>
-            <button
-              type="button"
-              onClick={reset}
-              className="press flex items-center gap-2 rounded-2xl bg-muted px-4 py-2.5 text-sm font-bold transition-colors hover:bg-muted/70"
-            >
-              <RefreshCw className="size-4" />
-              {s("again")}
-            </button>
+            {(preview || result) && (
+              <button
+                type="button"
+                onClick={reset}
+                className="press flex items-center gap-2 rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-2 text-sm font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB]"
+              >
+                <RefreshCw className="size-4" />
+                {s("again")}
+              </button>
+            )}
           </div>
         </header>
 
-        <div className="diagnose-workspace grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(340px,0.85fr)_minmax(0,1.15fr)] lg:gap-8 lg:items-start">
-          <div className="min-w-0 lg:sticky lg:top-4 lg:self-start">{uploader}</div>
+        <div className="diagnose-workspace mx-auto w-full space-y-3.5">
+          {!showingDiagnosis && <div className="min-w-0">{uploader}</div>}
 
-          <div className="min-w-0 space-y-4">
-            {busy && (
-              <div className="animate-fade-in grid place-items-center rounded-3xl border border-border/70 bg-card/40 p-8 text-center lg:min-h-[360px]">
-                <div>
-                  <Loader2 className="mx-auto size-8 animate-spin text-primary" />
-                  <p className="mt-4 text-sm font-bold">
-                    {[s("loading1"), s("loading2"), s("loading3")][loadStep]}
-                  </p>
-                  <p className="mt-1.5 text-xs text-muted-foreground">{s("confidenceNote")}</p>
-                </div>
-              </div>
-            )}
-
-            {!busy && error && (
-              <div className="animate-fade-in flex items-start gap-2 rounded-3xl border border-destructive/40 bg-destructive/10 p-4 text-sm font-semibold text-destructive">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <div className="space-y-2">
-                  <p>{error}</p>
-                  {preview && canRetry && (
-                    <button type="button" onClick={() => void run()} className="press underline">
-                      {s("retry")}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {!busy && result?.ok && !result.usable && (
-              <div className="animate-fade-in rounded-3xl border border-amber-500/40 bg-amber-500/10 p-4 lg:p-5">
-                <p className="flex items-center gap-2 text-sm font-bold text-amber-700 dark:text-amber-400">
-                  <AlertTriangle className="size-4" />
-                  {result.issueType === "not_crop"
-                    ? s("unusableNotCrop")
-                    : result.issueType === "inconclusive"
-                      ? s("unusableInconclusive")
-                      : s("unusableQuality")}
-                </p>
-                <ul className="mt-2 space-y-1.5">
-                  {result.imageIssues.map((issue) => (
-                    <li
-                      key={issue}
-                      className="flex gap-2 text-sm leading-relaxed text-muted-foreground"
-                    >
-                      <span className="mt-2 size-1.5 shrink-0 rounded-full bg-amber-500" />
-                      <span>{issue}</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                  {result.advice}
-                </p>
-                <button
-                  type="button"
-                  onClick={reset}
-                  className="press mt-3 flex items-center gap-2 rounded-2xl bg-muted px-4 py-2.5 text-xs font-bold"
+          {busy && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mm-diagnose-card-3d animate-fade-in grid place-items-center rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center"
+            >
+              <div className="flex flex-col items-center gap-3.5">
+                <span className="mm-mitra-loader-orb shrink-0">
+                  <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
+                  <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
+                  <span aria-hidden="true" className="mm-mitra-aura-core" />
+                  <span className="mm-mitra-loader-leaf">
+                    <LeafInsightMark size={19} color="#14532D" />
+                  </span>
+                </span>
+                <p
+                  key={loadStep}
+                  className="mm-diagnose-heading mm-mitra-status-shimmer mm-mitra-stage-text text-[14.5px] font-semibold tracking-[-0.01em]"
                 >
-                  <RefreshCw className="size-3.5" />
-                  {s("again")}
-                </button>
+                  {[s("loading1"), s("loading2"), s("loading3"), s("loading4"), s("loading5")][loadStep]}
+                </p>
               </div>
-            )}
+            </div>
+          )}
 
-            {!busy && !error && !result && (
-              <div className="hidden place-items-center rounded-3xl border border-dashed border-border/70 bg-card/30 p-10 text-center lg:grid lg:min-h-[360px]">
-                <div className="max-w-md">
-                  <Leaf className="mx-auto size-8 text-primary/70" />
-                  <p className="mt-3 font-display text-lg font-bold">{s("workspace")}</p>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    {s("emptyTitle")}
-                  </p>
-                </div>
+          {!busy && error && (
+            <div className="mm-diagnose-card-3d animate-fade-in flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/70 p-4 text-sm font-medium text-red-700">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <div className="space-y-2">
+                <p>{error}</p>
+                {preview && canRetry && (
+                  <button
+                    type="button"
+                    onClick={() => void run()}
+                    className="font-semibold text-[#14532D] underline underline-offset-2"
+                  >
+                    {s("retry")}
+                  </button>
+                )}
               </div>
-            )}
+            </div>
+          )}
 
-            {!busy && diagnosis && (
-              <div className="diagnose-results animate-fade-in space-y-3 md:space-y-4">
-                <div className="diagnose-summary card-surface !bg-white dark:!bg-card rounded-2xl border border-border/80 p-3.5 md:p-6 !shadow-md">
-                  <div className="grid gap-3.5 md:gap-5 lg:grid-cols-2 lg:items-center">
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                        {s("cropDetected")}
+          {!busy && result?.ok && !result.usable && (
+            <div className="mm-diagnose-card-3d animate-fade-in rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5">
+              <p className="mm-diagnose-heading flex items-center gap-2 text-sm font-semibold text-amber-800">
+                <AlertTriangle className="size-4 shrink-0" />
+                {result.issueType === "not_crop"
+                  ? s("unusableNotCrop")
+                  : result.issueType === "inconclusive"
+                    ? s("unusableInconclusive")
+                    : s("unusableQuality")}
+              </p>
+              <ul className="mt-2.5 space-y-1.5">
+                {result.imageIssues.map((issue) => (
+                  <li
+                    key={issue}
+                    className="flex gap-2 text-sm leading-relaxed text-[#4B5563]"
+                  >
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-amber-500" />
+                    <span>{issue}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-sm leading-relaxed text-[#4B5563]">{result.advice}</p>
+              <button
+                type="button"
+                onClick={reset}
+                className="press mt-3.5 inline-flex h-10 items-center gap-2 rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB]"
+              >
+                <RefreshCw className="size-3.5" />
+                {s("again")}
+              </button>
+            </div>
+          )}
+
+          {showingDiagnosis && diagnosis && (
+            <div className="diagnose-results animate-fade-in space-y-3.5">
+              {/* Compact single-row 3D Summary Card (zero severity clutter, immediate access to treatments) */}
+              <div className="diagnose-summary mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-3.5 sm:p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    {preview ? (
+                      <button
+                        type="button"
+                        onClick={() => setPhotoModalOpen(true)}
+                        aria-label="Preview crop photo"
+                        className="group relative size-14 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] shadow-xs transition-transform hover:scale-[1.03] active:scale-[0.98] sm:size-16"
+                      >
+                        <img
+                          src={preview}
+                          alt="Crop photo thumbnail"
+                          loading="lazy"
+                          decoding="async"
+                          className="size-full object-cover"
+                          onError={() => {
+                            const diagnosisId = diagnosis.savedId;
+                            if (!diagnosisId || refreshedPhotoIdsRef.current.has(diagnosisId)) return;
+                            refreshedPhotoIdsRef.current.add(diagnosisId);
+                            void listFn()
+                              .then((saved) => {
+                                qc.setQueryData(["crop-diagnoses"], saved);
+                                const refreshed = saved.find((item) => item.id === diagnosisId);
+                                if (refreshed?.imageUrl) setPreview(refreshed.imageUrl);
+                                else {
+                                  setPreview(null);
+                                  setPhotoRefreshError(true);
+                                }
+                              })
+                              .catch(() => {
+                                setPreview(null);
+                                setPhotoRefreshError(true);
+                              });
+                          }}
+                        />
+                      </button>
+                    ) : (
+                      <span className="grid size-14 shrink-0 place-items-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] sm:size-16">
+                        <LeafInsightMark size={22} color="#14532D" />
+                      </span>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[12px] font-medium text-[#6B7280]">
+                        {diagnosis.crop}
                       </p>
-                      <p className="font-display text-xl font-bold lg:text-2xl">{diagnosis.crop}</p>
-                      <p className="mt-3 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                        {s("condition")}
-                      </p>
-                      <p className="font-display text-lg font-bold text-primary lg:text-xl">
-                        {(diagnosis.uncertaintyNote || (diagnosis.confidence ?? 100) < 70) && (
-                          <span className="mr-1 text-sm font-semibold text-muted-foreground">
-                            {s("likely")}
-                          </span>
-                        )}
+                      <p className="mm-diagnose-heading mt-0.5 line-clamp-2 text-[16.5px] font-bold leading-snug tracking-[-0.015em] text-[#0F172A] sm:text-[18.5px]">
                         {diagnosis.condition}
                       </p>
-                      {diagnosis.severity && (
-                        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-bold">
-                          <Thermometer className="size-3.5 text-primary" />
-                          {s("severity")}: {diagnosis.severity}
-                        </p>
-                      )}
                     </div>
-                    {diagnosis.confidence !== null && (
-                      <ConfidenceDial
-                        value={diagnosis.confidence}
-                        label={s("confidence")}
-                        note={s("confidenceNote")}
-                      />
-                    )}
                   </div>
 
-                  {diagnosis.uncertaintyNote && (
-                    <p className="mt-4 rounded-2xl bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-700 dark:text-amber-400">
-                      <span className="font-bold">{s("uncertain")}: </span>
-                      {diagnosis.uncertaintyNote}
-                    </p>
+                  {diagnosis.confidence !== null && (
+                    <div className="shrink-0">
+                      <ConfidenceDial value={diagnosis.confidence} label={s("confidence")} />
+                    </div>
                   )}
                 </div>
 
-                <div
-                  role="tablist"
-                  aria-label={s("aiAnalysis")}
-                  onKeyDown={(event) => {
-                    const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
-                    if (!keys.includes(event.key)) return;
-                    event.preventDefault();
-                    const buttons = Array.from(
-                      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-                    );
-                    const currentIndex = buttons.findIndex(
-                      (button) => button === event.currentTarget.ownerDocument.activeElement,
-                    );
-                    const nextIndex =
-                      event.key === "Home"
-                        ? 0
-                        : event.key === "End"
-                          ? buttons.length - 1
-                          : (currentIndex +
-                              (event.key === "ArrowRight" ? 1 : -1) +
-                              buttons.length) %
-                            buttons.length;
-                    buttons[nextIndex]?.focus();
-                    buttons[nextIndex]?.click();
-                  }}
-                  className="diagnose-tabs no-scrollbar flex w-full flex-nowrap items-center gap-2 overflow-x-auto p-1 pb-2 sm:gap-2.5"
-                >
-                  {tabs.map(({ id, label, icon: Icon }) => {
-                    const active = tab === id;
-                    return (
-                      <button
-                        key={id}
-                        role="tab"
-                        id={`diagnosis-tab-${id}`}
-                        aria-controls="diagnosis-panel"
-                        type="button"
-                        aria-selected={active}
-                        tabIndex={active ? 0 : -1}
-                        onClick={() => setTab(id)}
-                        className={`press flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:gap-2 sm:px-4 sm:text-sm lg:flex-1 ${
-                          active
-                            ? "border-primary/80 bg-primary text-primary-foreground shadow-[0_4px_12px_rgba(25,45,34,0.22),inset_0_1px_1px_rgba(255,255,255,0.4)] -translate-y-0.5"
-                            : "border-border/80 !bg-white dark:!bg-card text-muted-foreground shadow-[0_2px_5px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.8)] hover:bg-muted/50 hover:text-foreground hover:-translate-y-0.5"
-                        }`}
-                      >
-                        <span
-                          className={`grid size-6 shrink-0 place-items-center rounded-full transition-all duration-200 sm:size-7 ${
-                            active
-                              ? "bg-white/20 text-white shadow-[inset_0_1px_2px_rgba(0,0,0,0.25),0_1px_1px_rgba(255,255,255,0.3)]"
-                              : "bg-muted/70 text-foreground/80 shadow-[0_1px_2px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]"
-                          }`}
-                        >
-                          <Icon className="size-3.5" />
-                        </span>
-                        <span>{label}</span>
-                      </button>
-                    );
-                  })}
+                {/* Compact quick-action bar inside summary card */}
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#F1F3F5] pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => galleryRef.current?.click()}
+                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[12px] font-semibold text-[#374151] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB]"
+                  >
+                    <ImageIcon className="size-3.5 text-[#14532D]" />
+                    <span>{s("change")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={reset}
+                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[12px] font-semibold text-[#374151] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB]"
+                  >
+                    <RefreshCw className="size-3.5 text-[#14532D]" />
+                    <span>{s("again")}</span>
+                  </button>
                 </div>
-
-                <div
-                  key={tab}
-                  id="diagnosis-panel"
-                  role="tabpanel"
-                  aria-labelledby={`diagnosis-tab-${tab}`}
-                  tabIndex={0}
-                  className="diagnose-tab-panel animate-fade-in space-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  {tabContent(diagnosis)}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={reset}
-                  className="press flex w-full items-center justify-center gap-2 rounded-2xl bg-muted px-4 py-3 text-sm font-bold transition-colors hover:bg-muted/70"
-                >
-                  <RefreshCw className="size-4" />
-                  {s("again")}
-                </button>
               </div>
-            )}
-          </div>
+
+              <div
+                role="tablist"
+                aria-label={s("aiAnalysis")}
+                onKeyDown={(event) => {
+                  const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+                  if (!keys.includes(event.key)) return;
+                  event.preventDefault();
+                  const buttons = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+                  );
+                  const currentIndex = buttons.findIndex(
+                    (button) => button === event.currentTarget.ownerDocument.activeElement,
+                  );
+                  const nextIndex =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? buttons.length - 1
+                        : (currentIndex +
+                            (event.key === "ArrowRight" ? 1 : -1) +
+                            buttons.length) %
+                          buttons.length;
+                  buttons[nextIndex]?.focus();
+                  buttons[nextIndex]?.click();
+                }}
+                className="diagnose-tabs grid w-full grid-cols-3 gap-2 py-0.5"
+              >
+                {tabs.map(({ id, label, icon: Icon }) => {
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      role="tab"
+                      id={`diagnosis-tab-${id}`}
+                      aria-controls="diagnosis-panel"
+                      type="button"
+                      aria-selected={active}
+                      tabIndex={active ? 0 : -1}
+                      onClick={() => setTab(id)}
+                      className={`mm-diagnose-heading flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-[13px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 sm:px-3.5 sm:text-[13.5px] ${
+                        active
+                          ? "border-[#14532D] bg-[#14532D] text-white shadow-[0_4px_12px_-4px_rgba(20,83,45,0.35)]"
+                          : "border-[#E5E7EB] bg-white text-[#4B5563] shadow-[0_2px_6px_-2px_rgba(15,23,42,0.05)] hover:border-[#D1D5DB] hover:bg-[#F9FAFB] hover:text-[#111827]"
+                      }`}
+                    >
+                      <Icon className="size-3.5 shrink-0" strokeWidth={1.9} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                id="diagnosis-panel"
+                role="tabpanel"
+                aria-labelledby={`diagnosis-tab-${tab}`}
+                tabIndex={0}
+                className="diagnose-tab-panel space-y-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+              >
+                {tabContent(diagnosis)}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ---------------------------------------------- saved history */}
-        <section className="diagnose-history mt-5 border-t border-border/70 pt-4 md:mt-8 md:pt-5">
-          <div className="flex items-center gap-2">
-            <HistoryIcon className="size-4 text-primary" />
-            <h2 className="font-display text-base font-bold">{s("historyTitle")}</h2>
+        <section className="diagnose-history mx-auto mt-6 w-full border-t border-[#E5E7EB] pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <HistoryIcon className="size-4 text-[#14532D]" strokeWidth={2} />
+              <h2 className="mm-diagnose-heading text-base font-bold text-[#0F172A]">
+                {s("historyTitle")}
+              </h2>
+            </div>
+
+            {(history.data?.length ?? 0) > 0 && (
+              <div className="flex items-center gap-2">
+                {confirmClearAll ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={clearingAll}
+                      onClick={() => void handleClearAllHistory()}
+                      className="press inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-600 px-2.5 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:opacity-60"
+                    >
+                      {clearingAll && <Loader2 className="size-3 animate-spin" />}
+                      <span>{clearingAll ? s("clearingHistory") : s("confirmClearHistory")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={clearingAll}
+                      onClick={() => setConfirmClearAll(false)}
+                      className="press inline-flex h-8 items-center rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-xs font-semibold text-[#374151] transition-colors hover:bg-[#F9FAFB]"
+                    >
+                      {s("cancel")}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={clearingAll}
+                    onClick={() => setConfirmClearAll(true)}
+                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-semibold text-[#6B7280] transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                  >
+                    <Trash2 className="size-3.5" />
+                    <span>{s("clearHistory")}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
+
+          {historyActionError && (
+            <p className="mt-2.5 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-xs font-semibold text-red-700">
+              {historyActionError}
+            </p>
+          )}
+
           {history.isLoading ? (
             <DiagnosisHistorySkeleton count={3} />
           ) : history.isError ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-sm text-red-700">
               <span>{s("historyError")}</span>
               <button
                 type="button"
                 onClick={() => void history.refetch()}
-                className="press rounded-lg underline"
+                className="font-bold text-[#14532D] underline underline-offset-2"
               >
                 {s("retry")}
               </button>
             </div>
           ) : (history.data?.length ?? 0) === 0 ? (
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              {s("historyEmpty")}
-            </p>
+            <p className="mt-2 text-sm leading-relaxed text-[#6B7280]">{s("historyEmpty")}</p>
           ) : (
-            <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {history.data?.map((h) => (
-                <li key={h.id} className="group card-surface flex min-w-0 items-center gap-3 p-3">
-                  <button
-                    type="button"
-                    onClick={() => openSaved(h)}
-                    className="press flex min-w-0 flex-1 items-center gap-3 text-left"
+            <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {history.data?.map((h) => {
+                const isDeleting = deletingIds.has(h.id) || clearingAll;
+                return (
+                  <li
+                    key={h.id}
+                    className={`mm-diagnose-card-3d mm-diagnose-card-3d-interactive group flex min-w-0 items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 ${
+                      isDeleting ? "opacity-50" : ""
+                    }`}
                   >
-                    {h.imageUrl ? (
-                      <img
-                        src={h.imageUrl}
-                        alt={h.condition ?? s("historyTitle")}
-                        loading="lazy"
-                        className="size-14 shrink-0 rounded-2xl object-cover"
-                      />
-                    ) : (
-                      <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-muted">
-                        <Leaf className="size-5 text-primary/70" />
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={() => openSaved(h)}
+                      className="press flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      {h.imageUrl ? (
+                        <img
+                          src={h.imageUrl}
+                          alt={h.condition ?? s("historyTitle")}
+                          loading="lazy"
+                          className="size-14 shrink-0 rounded-xl border border-[#E5E7EB] object-cover"
+                        />
+                      ) : (
+                        <span className="grid size-14 shrink-0 place-items-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]">
+                          <Leaf className="size-5 text-[#14532D]/70" />
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="mm-diagnose-heading line-clamp-2 break-words text-[14px] font-semibold leading-snug text-[#111827] group-hover:text-[#14532D]">
+                          {h.condition || s("condition")}
+                        </span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-[#6B7280]">
+                          <span className="truncate font-medium text-[#4B5563]">
+                            {h.crop || s("notSure")}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="mm-diagnose-mono text-[11.5px] text-[#6B7280]">
+                            {new Date(h.createdAt).toLocaleString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            })}
+                          </span>
+                          {h.confidence ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="mm-diagnose-mono text-[11.5px] font-medium text-[#14532D]">
+                                {h.confidence}%
+                              </span>
+                            </>
+                          ) : null}
+                        </span>
                       </span>
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="line-clamp-2 break-words text-sm font-bold leading-snug">
-                        {h.condition}
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                        {h.crop} ·{" "}
-                        {new Date(h.createdAt).toLocaleString("en-IN", {
-                          timeZone: "Asia/Kolkata",
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
-                        {h.confidence ? ` · ${h.confidence}%` : ""}
-                      </span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={s("historyDelete")}
-                    onClick={() => remove.mutate({ id: h.id })}
-                    className="press grid size-8 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted"
-                  >
-                    <X className="size-4" />
-                  </button>
-                </li>
-              ))}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      aria-label={s("historyDelete")}
+                      title={s("historyDelete")}
+                      onClick={() => void handleDeleteSaved(h.id)}
+                      className="press grid size-9 shrink-0 place-items-center rounded-xl text-[#6B7280] transition-colors hover:bg-red-50 hover:text-red-600 disabled:pointer-events-none"
+                    >
+                      {isDeleting ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <X className="size-4" />
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
+
+        {/* Lightweight tap-to-preview photo lightbox modal */}
+        {photoModalOpen && preview && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Crop photo preview"
+            onClick={() => setPhotoModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white p-2 shadow-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => setPhotoModalOpen(false)}
+                aria-label="Close photo preview"
+                className="press absolute right-4 top-4 z-10 grid size-9 place-items-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#111827] shadow-sm hover:bg-white"
+              >
+                <X className="size-4" />
+              </button>
+              <img
+                src={preview}
+                alt="Full crop photo"
+                className="max-h-[75vh] w-full rounded-xl object-contain bg-[#F8FAFC]"
+              />
+            </div>
+          </div>
+        )}
       </div>
     </Screen>
   );

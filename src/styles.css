@@ -5975,35 +5975,216 @@ html[data-motion="reduced"] .mm-float-c {
   }
 }
 
-/* Diagnosis workspace */
+/* Diagnosis workspace — pure #FFFFFF canvas, clean typography & dynamic Take Photo glow */
+.app-canvas:has([data-route="/diagnose"]),
+[data-route="/diagnose"] {
+  background-color: #ffffff !important;
+}
+
 [data-route="/diagnose"] main::after {
   display: none;
 }
 
-[data-route="/diagnose"] .diagnose-page {
+[data-route="/diagnose"] .app-topbar h1 {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+
+[data-route="/diagnose"] .app-topbar p {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+
+[data-diagnose-page] {
   overflow-x: clip;
+  background-color: #ffffff;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif !important;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Body copy, symptoms, descriptions, labels, and spray names -> Inter */
+[data-diagnose-page] p,
+[data-diagnose-page] li,
+[data-diagnose-page] label,
+[data-diagnose-page] select,
+[data-diagnose-page] summary,
+[data-diagnose-page] .mm-diagnose-body {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif !important;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Headings, disease title, tab pills, and buttons -> Plus Jakarta Sans (wins over base p/body) */
+[data-diagnose-page] h1,
+[data-diagnose-page] h2,
+[data-diagnose-page] h3,
+[data-diagnose-page] button,
+[data-diagnose-page] [role="tab"],
+[data-diagnose-page] p.mm-diagnose-heading,
+[data-diagnose-page] span.mm-diagnose-heading,
+[data-diagnose-page] .mm-diagnose-heading {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+
+/* Dosages, percentages, and timestamps -> JetBrains Mono tabular-nums (highest precedence) */
+[data-diagnose-page] .mm-diagnose-mono,
+[data-diagnose-page] span.mm-diagnose-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace !important;
+  font-variant-numeric: tabular-nums !important;
+  letter-spacing: -0.015em;
+}
+
+@keyframes mm-diagnose-orbit-spin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes mm-diagnose-aura-breathe {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.82;
+  }
+}
+
+/* Smooth, calm, continuous rotating orbital glow around & behind the white "Take photo" tile */
+.mm-diagnose-photo-glow {
+  position: relative;
+  border-radius: 1.0625rem;
+  padding: 2px;
+  isolation: isolate;
+  box-shadow:
+    0 8px 24px -8px rgba(20, 83, 45, 0.16),
+    0 2px 8px -2px rgba(15, 23, 42, 0.05);
+  transition: box-shadow 260ms ease, transform 200ms ease;
+}
+
+.mm-diagnose-photo-glow-aura {
+  position: absolute;
+  inset: -5px;
+  z-index: -2;
+  border-radius: 1.35rem;
+  overflow: hidden;
+  pointer-events: none;
+  filter: blur(14px);
+  animation: mm-diagnose-aura-breathe 5.4s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.mm-diagnose-photo-glow-aura::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 340px;
+  height: 340px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    rgba(20, 83, 45, 0.14) 0deg,
+    rgba(16, 185, 129, 0.58) 65deg,
+    rgba(134, 239, 172, 0.72) 130deg,
+    rgba(20, 83, 45, 0.18) 200deg,
+    rgba(22, 163, 74, 0.52) 275deg,
+    rgba(20, 83, 45, 0.14) 360deg
+  );
+  transform: translate(-50%, -50%) rotate(0deg);
+  will-change: transform;
+  animation: mm-diagnose-orbit-spin 8.5s linear infinite;
+}
+
+.mm-diagnose-photo-glow-ring {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 1.0625rem;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgba(20, 83, 45, 0.12);
+}
+
+.mm-diagnose-photo-glow-ring::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 360px;
+  height: 360px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    rgba(229, 231, 235, 0.65) 0deg,
+    rgba(134, 239, 172, 0.95) 45deg,
+    rgba(22, 163, 74, 0.85) 95deg,
+    rgba(20, 83, 45, 0.75) 140deg,
+    rgba(229, 231, 235, 0.55) 200deg,
+    rgba(187, 247, 208, 0.95) 265deg,
+    rgba(22, 163, 74, 0.6) 315deg,
+    rgba(229, 231, 235, 0.65) 360deg
+  );
+  transform: translate(-50%, -50%) rotate(0deg);
+  will-change: transform;
+  animation: mm-diagnose-orbit-spin 6.4s linear infinite;
+}
+
+.mm-diagnose-photo-glow:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 12px 28px -8px rgba(20, 83, 45, 0.22),
+    0 4px 12px -2px rgba(22, 163, 74, 0.14);
+}
+
+.mm-diagnose-card-3d {
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  background-color: #ffffff;
+  box-shadow:
+    0 6px 20px -6px rgba(15, 23, 42, 0.08),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.mm-diagnose-card-3d-interactive:hover {
+  transform: translateY(-1.5px);
+  border-color: #d1d5db;
+  box-shadow:
+    0 10px 26px -8px rgba(15, 23, 42, 0.12),
+    0 3px 8px -2px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.mm-diagnose-card-3d-interactive:active {
+  transform: translateY(0);
 }
 
 [data-route="/diagnose"] .diagnose-uploader {
-  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
-  border-radius: 1.25rem;
-  background: color-mix(in oklab, var(--card) 92%, transparent);
-  box-shadow: 0 8px 24px rgb(25 45 34 / 0.045);
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  background: #ffffff;
+  box-shadow:
+    0 6px 20px -6px rgba(15, 23, 42, 0.08),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 [data-route="/diagnose"] .diagnose-photo {
-  background: color-mix(in oklab, var(--muted) 55%, transparent);
-}
-
-[data-route="/diagnose"] .diagnose-dropzone {
-  min-height: 8rem;
+  background: #f8fafc;
 }
 
 [data-route="/diagnose"] .diagnose-summary {
-  border: 1px solid color-mix(in oklab, var(--primary) 20%, transparent);
-  border-radius: 1.25rem;
-  background: color-mix(in oklab, var(--card) 96%, transparent);
-  box-shadow: 0 8px 24px rgb(25 45 34 / 0.045);
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  background: #ffffff;
+  box-shadow:
+    0 6px 20px -6px rgba(15, 23, 42, 0.08),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 [data-route="/diagnose"] .diagnose-summary .font-display {
@@ -6011,73 +6192,62 @@ html[data-motion="reduced"] .mm-float-c {
 }
 
 [data-route="/diagnose"] .diagnose-block {
-  border-radius: 1.125rem;
-  background: color-mix(in oklab, var(--card) 78%, transparent);
-  box-shadow: 0 3px 12px rgb(25 45 34 / 0.025);
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  background: #ffffff;
+  box-shadow:
+    0 6px 20px -6px rgba(15, 23, 42, 0.08),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 [data-route="/diagnose"] .diagnose-organic {
-  border-color: color-mix(in oklab, var(--primary) 22%, transparent);
-  background: color-mix(in oklab, var(--primary) 3.5%, var(--card));
+  border-color: #dcebe2;
+  background: #ffffff;
 }
 
 [data-route="/diagnose"] .diagnose-chemical {
-  border-color: hsl(38 70% 55% / 0.28);
-  background: hsl(38 70% 55% / 0.045);
+  border-color: #e5e7eb;
+  background: #ffffff;
 }
 
 [data-route="/diagnose"] .diagnose-treatment-alert {
-  color: var(--foreground);
+  color: #111827;
 }
 
 [data-route="/diagnose"] .diagnose-tabs {
-  scroll-snap-type: x mandatory;
-  scroll-padding-inline: 1rem;
-}
-
-[data-route="/diagnose"] .diagnose-tabs > [role="tab"] {
-  scroll-snap-align: start;
+  margin-inline: 0;
+  padding-inline: 0;
 }
 
 [data-route="/diagnose"] .diagnose-tab-panel {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 [data-route="/diagnose"] .diagnose-history {
-  scroll-margin-bottom: 7rem;
+  scroll-margin-bottom: 8rem;
 }
 
 @media (min-width: 1024px) {
   [data-route="/diagnose"] .diagnose-workspace {
     align-items: start;
   }
-
-  [data-route="/diagnose"] .diagnose-uploader {
-    max-height: calc(100vh - 3rem);
-    overflow-y: auto;
-  }
 }
 
 @media (max-width: 639px) {
-  [data-route="/diagnose"] .diagnose-page {
-    padding-bottom: 1.5rem;
-  }
-
-  [data-route="/diagnose"] .diagnose-uploader {
-    padding: 1rem;
-  }
-
-  [data-route="/diagnose"] .diagnose-tabs {
-    margin-inline: -1rem;
-    padding-inline: 1rem;
-  }
-
   [data-route="/diagnose"] .diagnose-summary .grid {
     gap: 0.875rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mm-diagnose-photo-glow-aura,
+  .mm-diagnose-photo-glow-aura::before,
+  .mm-diagnose-photo-glow-ring::before {
+    animation: none !important;
+  }
+
   [data-route="/diagnose"] *,
   [data-route="/diagnose"] *::before,
   [data-route="/diagnose"] *::after {
@@ -6086,6 +6256,12 @@ html[data-motion="reduced"] .mm-float-c {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+html[data-motion="reduced"] .mm-diagnose-photo-glow-aura,
+html[data-motion="reduced"] .mm-diagnose-photo-glow-aura::before,
+html[data-motion="reduced"] .mm-diagnose-photo-glow-ring::before {
+  animation: none !important;
 }
 
 @media (min-width: 1024px) {
