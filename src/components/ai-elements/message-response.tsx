@@ -53,6 +53,7 @@ function useWordPacedText(
   useEffect(() => {
     if (targetText.length < displayedLenRef.current) {
       displayedLenRef.current = targetText.length;
+      lastStepTimeRef.current = 0;
       setDisplayedLen(targetText.length);
     }
   }, [targetText]);
@@ -82,20 +83,27 @@ function useWordPacedText(
       }
 
       const remaining = target.length - cur;
-      const intervalMs = !isStreaming ? 8 : remaining > 100 ? 11 : 14;
+      const isFirstReveal = cur === 0;
+      const intervalMs = isFirstReveal ? 0 : !isStreaming ? 6 : remaining > 90 ? 8 : 11;
 
-      if (now - lastStepTimeRef.current >= intervalMs) {
+      if (isFirstReveal || now - lastStepTimeRef.current >= intervalMs) {
         lastStepTimeRef.current = now;
-        const wordsPerStep = !isStreaming
-          ? remaining > 80
-            ? 5
-            : 3
-          : remaining > 180
-            ? 4
-            : remaining > 70
-              ? 2
-              : 1;
-        const nextLen = advanceWordBoundary(target, cur, wordsPerStep);
+        const nextLen =
+          !isStreaming && remaining <= 18
+            ? target.length
+            : advanceWordBoundary(
+                target,
+                cur,
+                !isStreaming
+                  ? remaining > 60
+                    ? 6
+                    : 3
+                  : remaining > 140
+                    ? 4
+                    : remaining > 50
+                      ? 2
+                      : 1,
+              );
         displayedLenRef.current = nextLen;
         setDisplayedLen(nextLen);
       }

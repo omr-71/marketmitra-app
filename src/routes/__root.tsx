@@ -20,7 +20,6 @@ import { AuthProvider } from "../lib/auth";
 import { SettingsProvider } from "../lib/settings";
 import { isNativeAndroidApp } from "../lib/native-notifications";
 import {
-  isApkEnvironment,
   isDarkSurfacePath,
   notifyNativeReady,
   syncNativeSurface,
@@ -34,7 +33,7 @@ import {
   buildSiteStructuredData,
 } from "../lib/seo";
 
-import { LogoMark, MARKETMITRA_LOGO_SRC, Wordmark } from "@/components/brand";
+import { MARKETMITRA_LOGO_SRC, Wordmark } from "@/components/brand";
 import { Toaster } from "@/components/ui/sonner";
 
 const LazySystemNotices = lazy(() =>
@@ -56,20 +55,19 @@ html[data-apk="true"] {
 }
 html, body {
   margin: 0;
-  background-color: #f9fafb;
+  background-color: #ffffff;
   overflow-x: clip;
 }
 html[data-auth-surface="dark"],
 html[data-auth-surface="dark"] body {
   background-color: #07130d !important;
 }
-html[data-apk="true"] #mm-boot-splash,
-html[data-apk="true"] [data-route-shell-skeleton="true"],
-html[data-apk-oauth-handoff="true"] #mm-boot-splash {
+html[data-apk-oauth-handoff="true"] #mm-launch-splash {
   display: none !important;
   animation: none !important;
 }
-#mm-boot-splash {
+#mm-launch-splash,
+.mm-launch-splash-surface {
   position: fixed;
   inset: 0;
   min-height: 100dvh;
@@ -79,28 +77,19 @@ html[data-apk-oauth-handoff="true"] #mm-boot-splash {
   justify-content: center;
   overflow: hidden;
   padding: env(safe-area-inset-top, 0px) 24px env(safe-area-inset-bottom, 0px);
-  background: #f9fafb;
-  color: #0f172a;
+  background: #ffffff;
+  color: #111827;
   font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   opacity: 1;
   visibility: visible;
-  transform: scale(1);
   transition:
-    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 240ms ease;
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 200ms ease;
   will-change: opacity;
 }
-#mm-boot-splash[data-ready="true"] {
+#mm-launch-splash[data-ready="true"] {
   opacity: 0;
   visibility: hidden;
-  pointer-events: none;
-}
-.mm-boot-veil {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background:
-    radial-gradient(circle at 50% 42%, rgba(21, 128, 61, 0.08) 0%, rgba(16, 185, 129, 0.03) 38%, transparent 66%);
   pointer-events: none;
 }
 .mm-boot-card {
@@ -109,191 +98,124 @@ html[data-apk-oauth-handoff="true"] #mm-boot-splash {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 28px 34px;
-  border-radius: 32px;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  box-shadow:
-    0 24px 60px -18px rgba(15, 23, 42, 0.16),
-    0 8px 24px -6px rgba(20, 83, 45, 0.12),
-    inset 0 1.5px 0 rgba(255, 255, 255, 1);
-  backdrop-filter: blur(20px) saturate(170%);
-  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  gap: 14px;
   text-align: center;
-  animation: mm-boot-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mm-boot-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .mm-boot-stage {
   position: relative;
-  width: 118px;
-  height: 118px;
+  width: 88px;
+  height: 88px;
   display: grid;
   place-items: center;
 }
-@media (min-width: 640px) {
-  .mm-boot-stage {
-    width: 126px;
-    height: 126px;
-  }
-}
 .mm-boot-glow {
   position: absolute;
-  inset: -14px;
+  inset: 2px;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(34, 197, 94, 0.24) 0%, rgba(134, 239, 172, 0.08) 50%, transparent 72%);
-  animation: mm-boot-breathe 2.2s ease-in-out infinite;
-  pointer-events: none;
-}
-.mm-boot-track-ring {
-  position: absolute;
-  inset: 3px;
-  border-radius: 9999px;
-  border: 1.5px solid rgba(20, 83, 45, 0.10);
-  pointer-events: none;
-}
-.mm-boot-orbit-outer {
-  position: absolute;
-  inset: -5px;
-  border-radius: 9999px;
-  background: conic-gradient(
-    from 180deg,
-    transparent 0deg,
-    transparent 230deg,
-    rgba(21, 128, 61, 0.18) 295deg,
-    rgba(34, 197, 94, 0.45) 345deg,
-    transparent 360deg
-  );
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
-  animation: mm-boot-spin 2.05s linear infinite reverse;
-  will-change: transform;
-  pointer-events: none;
-}
-.mm-boot-orbit {
-  position: absolute;
-  inset: 1px;
-  border-radius: 9999px;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg,
-    transparent 205deg,
-    rgba(34, 197, 94, 0.35) 265deg,
-    #16a34a 322deg,
-    #14532d 350deg,
-    transparent 360deg
-  );
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-  animation: mm-boot-spin 1.3s linear infinite;
-  will-change: transform;
+  background: radial-gradient(circle, rgba(20, 83, 45, 0.14) 0%, rgba(20, 83, 45, 0.04) 55%, transparent 74%);
+  animation: mm-boot-breathe 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
   pointer-events: none;
 }
 .mm-boot-ripple {
   position: absolute;
-  inset: 8px;
+  inset: 10px;
   border-radius: 9999px;
-  border: 1px solid rgba(22, 163, 74, 0.34);
-  animation: mm-boot-ripple 1.95s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  border: 1.5px solid rgba(20, 83, 45, 0.24);
+  animation: mm-boot-ripple 1.55s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+.mm-boot-ripple-delay {
+  position: absolute;
+  inset: 10px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(20, 83, 45, 0.16);
+  animation: mm-boot-ripple 1.55s cubic-bezier(0.16, 1, 0.3, 1) 0.55s infinite;
   will-change: transform, opacity;
   pointer-events: none;
 }
 .mm-boot-emblem {
   position: relative;
   z-index: 1;
-  width: 76px;
-  height: 76px;
-  padding: 5px;
-  border-radius: 22px;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #ffffff 0%, #f0fdf4 100%);
+  background: #ffffff;
   border: 1px solid rgba(20, 83, 45, 0.12);
   box-shadow:
-    0 14px 32px -10px rgba(20, 83, 45, 0.28),
-    0 4px 10px -2px rgba(15, 23, 42, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 1);
+    0 10px 28px -10px rgba(20, 83, 45, 0.22),
+    0 2px 8px -2px rgba(15, 23, 42, 0.06);
+  animation: mm-boot-leaf-pulse 1.6s ease-in-out infinite;
+  will-change: transform;
 }
-@media (min-width: 640px) {
-  .mm-boot-emblem {
-    width: 82px;
-    height: 82px;
-    border-radius: 24px;
-  }
-}
-.mm-boot-logo {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
-}
-#mm-boot-splash .mm-boot-title {
+.mm-boot-title {
   margin: 0;
-  font-size: clamp(1.5rem, 4.2vw, 1.8rem);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-  color: #0f172a;
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: #111827;
 }
-#mm-boot-splash .mm-boot-title span > span {
-  color: #15803d;
+.mm-boot-title span > span {
+  color: #14532d;
 }
 .mm-boot-progress {
   position: relative;
-  width: 152px;
-  height: 4px;
+  width: 124px;
+  height: 3px;
   border-radius: 9999px;
   background: rgba(20, 83, 45, 0.10);
-  box-shadow: inset 0 0 0 1px rgba(20, 83, 45, 0.06);
   overflow: hidden;
 }
-.mm-boot-progress-bar,
-.mm-boot-progress-trail {
+.mm-boot-progress-bar {
   position: absolute;
   inset: 0;
   border-radius: 9999px;
   transform-origin: left center;
+  background: linear-gradient(90deg, transparent 0%, #14532d 38%, #16a34a 72%, transparent 100%);
+  animation: mm-boot-sweep-primary 1.05s cubic-bezier(0.65, 0, 0.35, 1) infinite;
   will-change: transform, opacity;
-}
-.mm-boot-progress-bar {
-  background: linear-gradient(90deg, transparent 0%, #16a34a 32%, #15803d 70%, #4ade80 94%, transparent 100%);
-  animation: mm-boot-sweep-primary 1.25s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-}
-.mm-boot-progress-trail {
-  background: linear-gradient(90deg, transparent 0%, rgba(22, 163, 74, 0.55) 40%, #86efac 84%, transparent 100%);
-  animation: mm-boot-sweep-secondary 1.25s cubic-bezier(0.65, 0, 0.35, 1) 0.52s infinite;
 }
 @keyframes mm-boot-enter {
   0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.96);
+    transform: translateY(6px) scale(0.97);
   }
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
-@keyframes mm-boot-spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
 @keyframes mm-boot-breathe {
   0%, 100% {
     opacity: 0.65;
-    transform: scale(0.95);
+    transform: scale(0.94);
   }
   50% {
     opacity: 1;
-    transform: scale(1.06);
+    transform: scale(1.08);
+  }
+}
+@keyframes mm-boot-leaf-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
   }
 }
 @keyframes mm-boot-ripple {
   0% {
-    opacity: 0.5;
-    transform: scale(0.88);
+    opacity: 0.55;
+    transform: scale(0.84);
   }
   100% {
     opacity: 0;
-    transform: scale(1.26);
+    transform: scale(1.36);
   }
 }
 @keyframes mm-boot-sweep-primary {
@@ -302,58 +224,33 @@ html[data-apk-oauth-handoff="true"] #mm-boot-splash {
     opacity: 0.55;
   }
   45% {
-    transform: translateX(16%) scaleX(0.68);
+    transform: translateX(18%) scaleX(0.68);
     opacity: 1;
   }
   100% {
-    transform: translateX(110%) scaleX(0.35);
+    transform: translateX(112%) scaleX(0.35);
     opacity: 0.35;
   }
 }
-@keyframes mm-boot-sweep-secondary {
-  0% {
-    transform: translateX(-100%) scaleX(0.22);
-    opacity: 0;
-  }
-  40% {
-    transform: translateX(8%) scaleX(0.45);
-    opacity: 0.85;
-  }
-  100% {
-    transform: translateX(115%) scaleX(0.2);
-    opacity: 0;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  #mm-boot-splash {
-    transition: opacity 150ms ease, visibility 150ms ease;
-    transform: none;
-  }
-  #mm-boot-splash[data-ready="true"] {
-    transform: none;
+  #mm-launch-splash {
+    transition: opacity 140ms ease, visibility 140ms ease;
   }
   .mm-boot-glow,
-  .mm-boot-orbit-outer,
-  .mm-boot-orbit,
   .mm-boot-ripple,
+  .mm-boot-ripple-delay,
+  .mm-boot-emblem,
   .mm-boot-card,
-  .mm-boot-progress-bar,
-  .mm-boot-progress-trail {
+  .mm-boot-progress-bar {
     animation: none;
   }
   .mm-boot-ripple,
-  .mm-boot-orbit-outer {
+  .mm-boot-ripple-delay {
     display: none;
-  }
-  .mm-boot-orbit {
-    background: rgba(21, 128, 61, 0.25);
   }
   .mm-boot-progress-bar {
     transform: translateX(0) scaleX(0.55);
     opacity: 0.8;
-  }
-  .mm-boot-progress-trail {
-    display: none;
   }
 }
 `;
@@ -490,21 +387,27 @@ function BootSplash() {
   const [phase, setPhase] = useState<"visible" | "fading" | "gone">("visible");
 
   useEffect(() => {
-    // Inside the installed Android APK, skip the web boot splash so there is zero flash.
-    // Mobile Chrome (< 768px) and desktop Chrome keep the smooth boot loading animation.
-    if (isApkEnvironment()) {
+    if (document.documentElement.getAttribute("data-apk-oauth-handoff") === "true") {
       setPhase("gone");
       return;
     }
 
-    // Dismiss immediately once React hydrates the app shell (no artificial boot wait).
-    setPhase("fading");
-    const fallbackTimer = window.setTimeout(() => {
-      setPhase("gone");
-    }, 260);
+    // Dismiss smoothly as soon as React hydrates and paints the initial app frame (zero artificial delay).
+    let innerRaf = 0;
+    let fallbackTimer = 0;
+    const outerRaf = window.requestAnimationFrame(() => {
+      innerRaf = window.requestAnimationFrame(() => {
+        setPhase("fading");
+        fallbackTimer = window.setTimeout(() => {
+          setPhase("gone");
+        }, 230);
+      });
+    });
 
     return () => {
-      window.clearTimeout(fallbackTimer);
+      window.cancelAnimationFrame(outerRaf);
+      if (innerRaf) window.cancelAnimationFrame(innerRaf);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
     };
   }, []);
 
@@ -512,7 +415,7 @@ function BootSplash() {
 
   return (
     <div
-      id="mm-boot-splash"
+      id="mm-launch-splash"
       data-ready={phase === "fading" ? "true" : "false"}
       aria-hidden={phase === "fading"}
       role="status"
@@ -523,19 +426,20 @@ function BootSplash() {
         }
       }}
     >
-      {/* Subtle ambient tint on MarketMitra's light surface */}
-      <div className="mm-boot-veil" aria-hidden="true" />
-
-      {/* Centered glass brand emblem + kinetic multi-ring & liquid sweep */}
       <div className="mm-boot-card">
         <div className="mm-boot-stage" aria-hidden="true">
           <span className="mm-boot-glow" />
-          <span className="mm-boot-track-ring" />
-          <span className="mm-boot-orbit-outer" />
-          <span className="mm-boot-orbit" />
           <span className="mm-boot-ripple" />
+          <span className="mm-boot-ripple-delay" />
           <div className="mm-boot-emblem">
-            <LogoMark priority className="mm-boot-logo" />
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path
+                fillRule="evenodd"
+                clipRule="evenodd"
+                d="M25.9 2C23.2 4.6 19.8 5.1 15.8 5.6C8 6.6 3.6 12.2 4.5 21.2C7.3 17 11.7 14.1 17.8 12.9C12.6 15.3 8.5 18.7 6.1 23C4.8 25.1 4.3 26.8 4.3 28.4C4.3 30.1 6.6 30.2 6.7 28.2C6.8 26.1 7.6 24.5 10.2 24.3C18.6 24.6 26.6 19.6 27.1 11C27.4 7.4 26.9 4.5 25.9 2ZM21.3 8.4A1.95 1.95 0 1 0 21.3 12.3A1.95 1.95 0 1 0 21.3 8.4Z"
+                fill="#14532D"
+              />
+            </svg>
           </div>
         </div>
         <p className="mm-boot-title">
@@ -543,7 +447,6 @@ function BootSplash() {
         </p>
         <span className="mm-boot-progress" aria-hidden="true">
           <span className="mm-boot-progress-bar" />
-          <span className="mm-boot-progress-trail" />
         </span>
       </div>
     </div>

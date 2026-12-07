@@ -1299,7 +1299,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     setWaitingPhase(0);
     const interval = window.setInterval(() => {
       setWaitingPhase((prev) => prev + 1);
-    }, 1300);
+    }, 850);
     return () => window.clearInterval(interval);
   }, [busy]);
 
@@ -1388,6 +1388,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       console.error("Unable to preload the Mitra response renderer", cause);
     });
   }, []);
+
+  useEffect(() => {
+    if (open) {
+      preloadResponseRenderer();
+    }
+  }, [open, preloadResponseRenderer]);
 
   const toggleSidebar = useCallback(() => {
     setSidebarOpen((prev) => {
