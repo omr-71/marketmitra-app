@@ -20,7 +20,7 @@ const sizeConfig: Record<LogoSize, { container: string; svgSize: number }> = {
 /**
  * Minimalist, Modern 3D Floating White Mitra AI Logo
  * Features a pure white circular button with a clean 3D drop shadow,
- * a crisp border, and an elegant MarketMitra dark green spark / neural leaf icon.
+ * a crisp border, and the flat deep forest green (#14532D) "Leaf & Insight Dot" mark.
  */
 export function MitraAiLogo({
   size = "md",
@@ -49,47 +49,24 @@ export function MitraAiLogo({
         </>
       )}
 
-      {/* Clean, Modern Geometric AI Spark & Node in MarketMitra Brand Dark Green (#0b2e20 / #10432c) */}
+      {/* Flat, solid deep forest green (#14532D) "Leaf & Insight Dot" brand mark */}
       <svg
         width={svgSize}
         height={svgSize}
         viewBox="0 0 32 32"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
         className={`relative z-10 transition-transform duration-300 group-hover:scale-110 ${
           active ? "scale-105" : ""
         }`}
       >
-        <defs>
-          {/* MarketMitra Primary Dark Green Gradient */}
-          <linearGradient id="mitraGreenGrad" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#10432c" />
-            <stop offset="60%" stopColor="#0b2e20" />
-            <stop offset="100%" stopColor="#051f15" />
-          </linearGradient>
-
-          {/* Secondary Emerald Accent */}
-          <linearGradient id="mitraAccentGrad" x1="16" y1="4" x2="16" y2="28" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#10b981" />
-            <stop offset="100%" stopColor="#059669" />
-          </linearGradient>
-        </defs>
-
-        {/* Primary 4-Point Geometric AI Spark Core */}
         <path
-          d="M16 2 C16 10.5 19.5 14 28 16 C19.5 18 16 21.5 16 30 C16 21.5 12.5 18 4 16 C12.5 14 16 10.5 16 2 Z"
-          fill="url(#mitraGreenGrad)"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M25.9 2C23.2 4.6 19.8 5.1 15.8 5.6C8 6.6 3.6 12.2 4.5 21.2C7.3 17 11.7 14.1 17.8 12.9C12.6 15.3 8.5 18.7 6.1 23C4.8 25.1 4.3 26.8 4.3 28.4C4.3 30.1 6.6 30.2 6.7 28.2C6.8 26.1 7.6 24.5 10.2 24.3C18.6 24.6 26.6 19.6 27.1 11C27.4 7.4 26.9 4.5 25.9 2ZM21.3 8.4A1.95 1.95 0 1 0 21.3 12.3A1.95 1.95 0 1 0 21.3 8.4Z"
+          fill="#14532D"
         />
-
-        {/* Upper-Right Secondary Spark (Dynamic Intelligence Satellite) */}
-        <path
-          d="M24 4 C24 6.8 25.2 8 28 8.8 C25.2 9.6 24 10.8 24 13.6 C24 10.8 22.8 9.6 20 8.8 C22.8 8 24 6.8 24 4 Z"
-          fill="url(#mitraAccentGrad)"
-        />
-
-        {/* Inner Luminous Core Jewel */}
-        <circle cx="16" cy="16" r="2.2" fill="#ffffff" />
-        <circle cx="16" cy="16" r="1.2" fill="#10b981" />
       </svg>
     </div>
   );

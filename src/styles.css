@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap");
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
@@ -6527,4 +6528,781 @@ html[data-apk="true"] [data-route-shell-skeleton="true"] {
 
 html[data-motion="reduced"] .mm-mitra-mobile-enter {
   animation: none !important;
+}
+
+/* =========================================================
+   MITRA AI NEW CHAT SEARCH CAPSULE — AMBIENT DYNAMIC GLOW
+   ========================================================= */
+
+@keyframes mm-mitra-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.16;
+    transform: scale(0.992);
+  }
+
+  50% {
+    opacity: 0.26;
+    transform: scale(1.012);
+  }
+}
+
+@keyframes mm-mitra-halo-breathe-active {
+  0%,
+  100% {
+    opacity: 0.24;
+    transform: scale(0.996);
+  }
+
+  50% {
+    opacity: 0.34;
+    transform: scale(1.016);
+  }
+}
+
+@keyframes mm-mitra-rim-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.mm-mitra-glow-shell {
+  position: relative;
+  border-radius: 9999px;
+  padding: 1.5px;
+  isolation: isolate;
+  box-shadow:
+    0 6px 22px -6px rgba(20, 83, 45, 0.14),
+    0 0 16px rgba(22, 163, 74, 0.08);
+  transition: box-shadow 300ms ease, transform 300ms ease;
+}
+
+.mm-mitra-glow-shell::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  z-index: -2;
+  border-radius: 9999px;
+  pointer-events: none;
+  background:
+    radial-gradient(65% 120% at 24% 50%, rgba(20, 83, 45, 0.72), transparent 70%),
+    radial-gradient(65% 120% at 76% 50%, rgba(22, 163, 74, 0.58), transparent 72%),
+    radial-gradient(90% 100% at 50% 50%, rgba(220, 252, 231, 0.92), transparent 80%);
+  filter: blur(14px);
+  will-change: opacity, transform;
+  animation: mm-mitra-halo-breathe 5.6s ease-in-out infinite;
+  transition: filter 300ms ease, opacity 300ms ease;
+}
+
+.mm-mitra-glow-ring {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9999px;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgba(20, 83, 45, 0.18);
+  transition: background-color 300ms ease;
+}
+
+.mm-mitra-glow-ring::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 560px;
+  height: 560px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    rgba(20, 83, 45, 0.16) 0deg,
+    rgba(220, 252, 231, 0.92) 55deg,
+    rgba(22, 163, 74, 0.34) 115deg,
+    rgba(20, 83, 45, 0.42) 170deg,
+    rgba(20, 83, 45, 0.16) 235deg,
+    rgba(220, 252, 231, 0.88) 295deg,
+    rgba(22, 163, 74, 0.28) 335deg,
+    rgba(20, 83, 45, 0.16) 360deg
+  );
+  will-change: transform;
+  animation: mm-mitra-rim-spin 6s linear infinite;
+}
+
+.mm-mitra-glow-shell:hover {
+  box-shadow:
+    0 8px 26px -6px rgba(20, 83, 45, 0.18),
+    0 0 20px rgba(22, 163, 74, 0.11);
+}
+
+.mm-mitra-glow-shell:focus-within,
+.mm-mitra-glow-shell[data-active="true"] {
+  box-shadow:
+    0 10px 30px -6px rgba(20, 83, 45, 0.22),
+    0 0 24px rgba(22, 163, 74, 0.16);
+}
+
+.mm-mitra-glow-shell:focus-within::before,
+.mm-mitra-glow-shell[data-active="true"]::before {
+  filter: blur(15px);
+  animation: mm-mitra-halo-breathe-active 5.2s ease-in-out infinite;
+}
+
+.mm-mitra-glow-shell:focus-within .mm-mitra-glow-ring,
+.mm-mitra-glow-shell[data-active="true"] .mm-mitra-glow-ring {
+  background: rgba(20, 83, 45, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-mitra-glow-shell::before,
+  .mm-mitra-glow-ring::before {
+    animation: none !important;
+  }
+
+  .mm-mitra-glow-shell::before {
+    opacity: 0.2;
+  }
+}
+
+html[data-motion="reduced"] .mm-mitra-glow-shell::before,
+html[data-motion="reduced"] .mm-mitra-glow-ring::before {
+  animation: none !important;
+}
+
+html[data-motion="reduced"] .mm-mitra-glow-shell::before {
+  opacity: 0.2;
+}
+
+/* =========================================================
+   MITRA AI PURE WHITE SURFACE & DYNAMIC LOADER
+   ========================================================= */
+
+.mm-mitra-pure-white {
+  --background: #ffffff;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --secondary: #f8fafc;
+  background-color: #ffffff !important;
+  color: #111827;
+}
+
+.mm-mitra-pure-white [role="log"],
+.mm-mitra-pure-white [role="log"] > div {
+  background-color: #ffffff !important;
+}
+
+@keyframes mm-mitra-pulse-ring {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.9;
+  }
+
+  70% {
+    transform: scale(1.48);
+    opacity: 0.18;
+  }
+
+  100% {
+    transform: scale(1.62);
+    opacity: 0;
+  }
+}
+
+@keyframes mm-mitra-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mm-mitra-core-breathe {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.85;
+  }
+
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes mm-mitra-leaf-float {
+  0%,
+  100% {
+    transform: translateY(0px) scale(0.95) rotate(-5deg);
+  }
+
+  50% {
+    transform: translateY(-1.5px) scale(1.07) rotate(5deg);
+  }
+}
+
+@keyframes mm-mitra-status-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes mm-mitra-wave-dot {
+  0%,
+  65%,
+  100% {
+    transform: translateY(0px) scale(0.88);
+    opacity: 0.36;
+  }
+
+  32% {
+    transform: translateY(-3.5px) scale(1.12);
+    opacity: 1;
+  }
+}
+
+.mm-mitra-loader-orb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+}
+
+.mm-mitra-pulse-ring-1,
+.mm-mitra-pulse-ring-2 {
+  position: absolute;
+  inset: 1px;
+  border-radius: 9999px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: mm-mitra-pulse-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.mm-mitra-pulse-ring-1 {
+  border: 1.5px solid rgba(20, 83, 45, 0.22);
+  background: radial-gradient(circle, rgba(20, 83, 45, 0.14) 0%, transparent 72%);
+}
+
+.mm-mitra-pulse-ring-2 {
+  border: 1.5px solid rgba(22, 163, 74, 0.2);
+  background: radial-gradient(circle, rgba(22, 163, 74, 0.1) 0%, transparent 74%);
+  animation-delay: 1.2s;
+}
+
+.mm-mitra-aura-core {
+  position: absolute;
+  inset: 3px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(220, 252, 231, 0.88) 0%, rgba(20, 83, 45, 0.08) 100%);
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: mm-mitra-core-breathe 2.4s ease-in-out infinite;
+}
+
+.mm-mitra-orbit-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  will-change: transform;
+  animation: mm-mitra-orbit-spin 3.2s linear infinite;
+}
+
+.mm-mitra-orbit-dot {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 4.5px;
+  height: 4.5px;
+  transform: translate(-50%, -1px);
+  border-radius: 9999px;
+  background-color: #16a34a;
+  box-shadow: 0 0 6px rgba(22, 163, 74, 0.55);
+}
+
+.mm-mitra-loader-leaf {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  will-change: transform;
+  animation: mm-mitra-leaf-float 2.2s ease-in-out infinite;
+}
+
+@keyframes mm-mitra-status-shimmer {
+  0% {
+    background-position: 120% 50%;
+  }
+
+  100% {
+    background-position: -120% 50%;
+  }
+}
+
+.mm-mitra-status-shimmer {
+  background: linear-gradient(
+    90deg,
+    #4b5563 0%,
+    #4b5563 32%,
+    #14532d 50%,
+    #4b5563 68%,
+    #4b5563 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: mm-mitra-status-shimmer 2.1s ease-in-out infinite;
+}
+
+.mm-mitra-loader-label {
+  animation: mm-mitra-status-breathe 2s ease-in-out infinite;
+}
+
+.mm-mitra-wave-dot {
+  display: inline-block;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 9999px;
+  background-color: #14532d;
+  will-change: transform, opacity;
+  animation: mm-mitra-wave-dot 1.35s ease-in-out infinite;
+}
+
+@keyframes mm-mitra-word-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+    background-color: rgba(22, 163, 74, 0.22);
+    color: #14532d;
+  }
+
+  48% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    background-color: rgba(22, 163, 74, 0.11);
+    color: #111827;
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    background-color: transparent;
+    color: inherit;
+  }
+}
+
+@keyframes mm-mitra-caret-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+
+  50% {
+    opacity: 0.28;
+    transform: scaleY(0.84);
+  }
+}
+
+.mm-mitra-streaming [data-sd-animate="true"] {
+  display: inline-block;
+  border-radius: 3px;
+  will-change: transform, opacity;
+  animation: mm-mitra-word-in var(--sd-duration, 260ms)
+    var(--sd-easing, cubic-bezier(0.22, 1, 0.36, 1)) var(--sd-delay, 0ms) both;
+}
+
+.mm-mitra-streaming > :last-child:is(p, h1, h2, h3, h4, blockquote)::after,
+.mm-mitra-streaming > :last-child > :last-child:is(p, h1, h2, h3, h4, blockquote)::after,
+.mm-mitra-streaming > :last-child:is(ul, ol) > li:last-child::after,
+.mm-mitra-streaming > :last-child > :last-child:is(ul, ol) > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1.04em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  border-radius: 9999px;
+  background-color: #14532d;
+  box-shadow: 0 0 6px rgba(20, 83, 45, 0.25);
+  animation: mm-mitra-caret-pulse 0.85s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-mitra-pulse-ring-1,
+  .mm-mitra-pulse-ring-2,
+  .mm-mitra-orbit-track,
+  .mm-mitra-aura-core,
+  .mm-mitra-loader-leaf,
+  .mm-mitra-loader-label,
+  .mm-mitra-status-shimmer,
+  .mm-mitra-wave-dot,
+  .mm-mitra-streaming [data-sd-animate="true"],
+  .mm-mitra-streaming::after {
+    animation: none !important;
+  }
+
+  .mm-mitra-status-shimmer {
+    color: #4b5563;
+    -webkit-text-fill-color: #4b5563;
+  }
+}
+
+html[data-motion="reduced"] .mm-mitra-pulse-ring-1,
+html[data-motion="reduced"] .mm-mitra-pulse-ring-2,
+html[data-motion="reduced"] .mm-mitra-orbit-track,
+html[data-motion="reduced"] .mm-mitra-aura-core,
+html[data-motion="reduced"] .mm-mitra-loader-leaf,
+html[data-motion="reduced"] .mm-mitra-loader-label,
+html[data-motion="reduced"] .mm-mitra-status-shimmer,
+html[data-motion="reduced"] .mm-mitra-wave-dot,
+html[data-motion="reduced"] .mm-mitra-streaming [data-sd-animate="true"] {
+  animation: none !important;
+}
+
+html[data-motion="reduced"] .mm-mitra-status-shimmer {
+  color: #4b5563;
+  -webkit-text-fill-color: #4b5563;
+}
+
+.mm-mitra-ui {
+  font-family:
+    "Inter",
+    "Plus Jakarta Sans",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.mm-mitra-wordmark {
+  font-family:
+    "Instrument Sans",
+    "Plus Jakarta Sans",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.mm-mitra-hero {
+  font-family:
+    "Plus Jakarta Sans",
+    "Instrument Sans",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.mm-mitra-control {
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.mm-mitra-user-msg {
+  font-family:
+    "Instrument Sans",
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  font-weight: 500;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-size: 0.90625rem;
+  line-height: 1.52;
+  letter-spacing: -0.008em;
+  color: #111827;
+}
+
+@media (min-width: 768px) {
+  .mm-mitra-user-msg {
+    font-size: 0.9375rem;
+  }
+}
+
+.mm-mitra-user-msg p {
+  margin: 0;
+  font-weight: 500;
+  color: #111827;
+}
+
+.mm-mitra-prose {
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  font-weight: 400;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  letter-spacing: -0.004em;
+  color: #111827;
+}
+
+@media (min-width: 768px) {
+  .mm-mitra-prose {
+    font-size: 0.96875rem;
+  }
+}
+
+.mm-mitra-prose p {
+  margin-top: 0;
+  margin-bottom: 0.55rem;
+  color: #111827;
+  line-height: 1.65;
+  letter-spacing: -0.004em;
+}
+
+.mm-mitra-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.mm-mitra-prose strong,
+.mm-mitra-prose b {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.mm-mitra-prose h1,
+.mm-mitra-prose h2 {
+  font-family:
+    "Plus Jakarta Sans",
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  margin-top: 0.8rem;
+  margin-bottom: 0.35rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.34;
+  letter-spacing: -0.018em;
+  color: #0f172a;
+}
+
+.mm-mitra-prose h3,
+.mm-mitra-prose h4 {
+  font-family:
+    "Plus Jakarta Sans",
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  margin-top: 0.75rem;
+  margin-bottom: 0.3rem;
+  font-size: 0.985rem;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
+  color: #0f172a;
+}
+
+.mm-mitra-prose > :first-child {
+  margin-top: 0;
+}
+
+.mm-mitra-prose ul,
+.mm-mitra-prose ol {
+  margin-top: 0.2rem;
+  margin-bottom: 0.55rem;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mm-mitra-prose ul {
+  list-style-type: disc;
+}
+
+.mm-mitra-prose ol {
+  list-style-type: decimal;
+}
+
+.mm-mitra-prose ul:has(> li.mm-mitra-check-item) {
+  list-style: none;
+  padding-left: 0;
+}
+
+.mm-mitra-prose li {
+  color: #111827;
+  line-height: 1.55;
+  letter-spacing: -0.004em;
+}
+
+.mm-mitra-prose li > p {
+  margin-bottom: 0.2rem;
+  line-height: 1.55;
+}
+
+.mm-mitra-prose li > p:last-child {
+  margin-bottom: 0;
+}
+
+.mm-mitra-prose li::marker {
+  color: #6b7280;
+}
+
+.mm-mitra-prose blockquote {
+  margin: 0.625rem 0;
+  border-left: 2.5px solid #14532d;
+  padding-left: 0.875rem;
+  color: #374151;
+}
+
+.mm-mitra-prose hr {
+  margin: 0.875rem 0;
+  border: 0;
+  border-top: 1px solid #eaecef;
+}
+
+.mm-mitra-prose code:not(pre code) {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+  border-radius: 0.375rem;
+  background-color: #f3f4f6;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.8125rem;
+  color: #111827;
+}
+
+.mm-mitra-prose a {
+  color: #14532d;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mm-mitra-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace !important;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  letter-spacing: -0.01em;
+}
+
+@keyframes mm-mitra-stage-fade {
+  0% {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mm-mitra-stage-text {
+  animation: mm-mitra-stage-fade 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-mitra-stage-text {
+    animation: none;
+  }
+}
+
+.mm-mitra-prose table,
+.mm-mitra-prose th,
+.mm-mitra-prose td {
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-mitra-prose th {
+  font-family:
+    "Plus Jakarta Sans",
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+}
+
+.mm-mitra-prose .mm-mitra-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+/* 2-column tables on BOTH mobile & desktop: clean 34% / 66% balance with zero skinny strips */
+.mm-mitra-prose .mm-mitra-table:has(tr > :first-child:nth-last-child(2)) {
+  table-layout: fixed;
+}
+
+.mm-mitra-prose .mm-mitra-table tr > :first-child:nth-last-child(2) {
+  width: 34%;
+  vertical-align: top;
+}
+
+.mm-mitra-prose .mm-mitra-table tbody tr > td:first-child:nth-last-child(2) {
+  font-weight: 500;
+  color: #111827;
+}
+
+.mm-mitra-prose .mm-mitra-table tr > :nth-child(2):last-child {
+  width: 66%;
+  color: #1f2937;
+  line-height: 1.58;
+  vertical-align: top;
+}
+
+/* 3+ column tables: generous readable widths without word-by-word narrow wrapping */
+.mm-mitra-prose .mm-mitra-table:has(tr > :nth-child(3)) {
+  table-layout: auto;
+  min-width: 340px;
+}
+
+.mm-mitra-prose .mm-mitra-table:has(tr > :nth-child(4)) {
+  min-width: 460px;
+}
+
+@media (min-width: 768px) {
+  .mm-mitra-prose .mm-mitra-table:has(tr > :nth-child(3)),
+  .mm-mitra-prose .mm-mitra-table:has(tr > :nth-child(4)) {
+    min-width: 100%;
+  }
+}
+
+.mm-mitra-prose .mm-mitra-table:has(tr > :nth-child(3)) th,
+.mm-mitra-prose .mm-mitra-table:has(tr > :nth-child(3)) td {
+  min-width: 96px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.mm-mitra-prose tbody tr:last-child td {
+  border-bottom: 0;
 }

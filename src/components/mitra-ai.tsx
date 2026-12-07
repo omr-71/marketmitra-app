@@ -5,26 +5,22 @@ import { useQuery } from "@tanstack/react-query";
 import { DefaultChatTransport } from "ai";
 import { motion } from "motion/react";
 import {
-  ArrowUpRight,
+  ArrowRight,
+  ArrowUp,
+  Check,
   ChevronLeft,
-  CloudSun,
-  CornerDownLeft,
+  Copy,
   GripHorizontal,
-  Landmark,
-  Leaf,
-  MapPin,
   MessageSquare,
   Mic,
   PanelLeft,
   PanelLeftClose,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
-  Sprout,
   Square,
-  Stethoscope,
   Trash2,
-  TrendingUp,
   Volume2,
   VolumeX,
   X,
@@ -65,14 +61,15 @@ import { useSession } from "@/lib/session";
 import {
   createThread,
   deleteThread,
+  deleteThreadMessages,
   listUserConversations,
   loadThread,
   saveMessage,
   titleThread,
   type ChatSessionMeta,
 } from "@/lib/chat-history";
+import { findCrop, type Lang } from "@/lib/crops";
 import { useReducedMotion } from "@/lib/motion";
-import { MitraAiLogo } from "./mitra-ai-logo";
 
 const ORB_STORAGE_KEY = "market-mitra-mitra-orb-v2";
 const PANEL_STORAGE_KEY = "market-mitra-mitra-panel-v2";
@@ -182,15 +179,27 @@ const copy = {
   },
 
   placeholder: {
-    en: "Ask Mitra anything…",
-    mr: "मित्रला काहीही विचारा…",
-    hi: "मित्र से कुछ भी पूछें…",
+    en: "Ask Mitra...",
+    mr: "मित्रला विचारा...",
+    hi: "मित्र से पूछें...",
+  },
+
+  newChat: {
+    en: "New chat",
+    mr: "नवीन संवाद",
+    hi: "नई बातचीत",
   },
 
   thinking: {
-    en: "Mitra is thinking",
-    mr: "मित्र विचार करत आहे",
-    hi: "मित्र सोच रहा है",
+    en: "Thinking...",
+    mr: "विचार करत आहे...",
+    hi: "सोच रहा है...",
+  },
+
+  crafting: {
+    en: "Crafting response...",
+    mr: "उत्तर तयार करत आहे...",
+    hi: "जवाब तैयार हो रहा है...",
   },
 
   online: {
@@ -260,9 +269,51 @@ const copy = {
   },
 
   retry: {
-    en: "Try again",
+    en: "Retry",
     mr: "पुन्हा प्रयत्न",
     hi: "फिर कोशिश",
+  },
+
+  copy: {
+    en: "Copy",
+    mr: "कॉपी",
+    hi: "कॉपी",
+  },
+
+  copied: {
+    en: "Copied",
+    mr: "कॉपी केले",
+    hi: "कॉपी किया",
+  },
+
+  edit: {
+    en: "Edit",
+    mr: "संपादित करा",
+    hi: "संपादित करें",
+  },
+
+  delete: {
+    en: "Delete",
+    mr: "हटवा",
+    hi: "हटाएं",
+  },
+
+  saveAndRegenerate: {
+    en: "Save & Regenerate",
+    mr: "जतन करा आणि पुन्हा उत्तर मिळवा",
+    hi: "सेव करें और फिर से जवाब पाएं",
+  },
+
+  deleteChatTitle: {
+    en: "Delete chat?",
+    mr: "संवाद हटवायचा?",
+    hi: "चैट हटाएं?",
+  },
+
+  deleteChatDesc: {
+    en: "This conversation will be permanently removed.",
+    mr: "हा संवाद कायमस्वरूपी हटवला जाईल.",
+    hi: "यह बातचीत स्थायी रूप से हटा दी जाएगी।",
   },
 
   replay: {
@@ -314,113 +365,432 @@ function getGreetingName(
   return name?.trim().split(/\s+/)[0] ?? "Om";
 }
 
-const suggestionChips = {
-  en: [
-    {
-      label: "Check onion prices",
-      hint: "Live market rates",
-      prompt: "Check onion prices in nearby markets today",
-      icon: TrendingUp,
-    },
-    {
-      label: "Diagnose crop",
-      hint: "Leaf & pest check",
-      prompt: "How can I diagnose a crop problem or disease?",
-      icon: Stethoscope,
-    },
-    {
-      label: "Weather forecast",
-      hint: "Rain & spray window",
-      prompt: "What is today's weather and spraying forecast?",
-      icon: CloudSun,
-    },
-    {
-      label: "Government schemes",
-      hint: "Subsidies & benefits",
-      prompt: "What government schemes are available for my farm?",
-      icon: Sprout,
-    },
-  ],
-  mr: [
-    {
-      label: "कांदा भाव तपासा",
-      hint: "थेट APMC बाजारभाव",
-      prompt: "जवळच्या बाजारातील आजचे कांदा भाव तपासा",
-      icon: TrendingUp,
-    },
-    {
-      label: "पीक रोग निदान",
-      hint: "पाने व कीड तपासणी",
-      prompt: "पिकावरील रोग किंवा समस्या कशी ओळखायची?",
-      icon: Stethoscope,
-    },
-    {
-      label: "हवामान अंदाज",
-      hint: "पाऊस व फवारणी वेळ",
-      prompt: "आजचे हवामान आणि फवारणीचा अंदाज काय आहे?",
-      icon: CloudSun,
-    },
-    {
-      label: "शासकीय योजना",
-      hint: "अनुदान व शेतकरी लाभ",
-      prompt: "माझ्या शेतीसाठी कोणत्या सरकारी योजना उपलब्ध आहेत?",
-      icon: Sprout,
-    },
-  ],
-  hi: [
-    {
-      label: "प्याज भाव देखें",
-      hint: "लाइव APMC भाव",
-      prompt: "नजदीकी मंडी में आज प्याज के भाव देखें",
-      icon: TrendingUp,
-    },
-    {
-      label: "फसल रोग निदान",
-      hint: "पत्ती व कीट जाँच",
-      prompt: "फसल के रोग या समस्या की पहचान कैसे करें?",
-      icon: Stethoscope,
-    },
-    {
-      label: "मौसम पूर्वानुमान",
-      hint: "बारिश व छिड़काव समय",
-      prompt: "आज का मौसम और छिड़काव का पूर्वानुमान क्या है?",
-      icon: CloudSun,
-    },
-    {
-      label: "सरकारी योजनाएँ",
-      hint: "सब्सिडी व किसान लाभ",
-      prompt: "मेरे खेत के लिए कौन सी सरकारी योजनाएँ उपलब्ध हैं?",
-      icon: Sprout,
-    },
-  ],
-} as const;
+/**
+ * Flat, solid deep forest green (#14532D) "Leaf & Insight Dot" brand mark for Mitra AI.
+ */
+function LeafInsightMark({
+  size = 24,
+  className = "",
+}: {
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M25.9 2C23.2 4.6 19.8 5.1 15.8 5.6C8 6.6 3.6 12.2 4.5 21.2C7.3 17 11.7 14.1 17.8 12.9C12.6 15.3 8.5 18.7 6.1 23C4.8 25.1 4.3 26.8 4.3 28.4C4.3 30.1 6.6 30.2 6.7 28.2C6.8 26.1 7.6 24.5 10.2 24.3C18.6 24.6 26.6 19.6 27.1 11C27.4 7.4 26.9 4.5 25.9 2ZM21.3 8.4A1.95 1.95 0 1 0 21.3 12.3A1.95 1.95 0 1 0 21.3 8.4Z"
+        fill="#14532D"
+      />
+    </svg>
+  );
+}
 
-const MOBILE_CARD_ACCENTS = [
-  {
-    badge: "bg-emerald-50 text-emerald-700 border-emerald-200/70",
-    surface: "from-white via-white to-emerald-50/45",
-    hoverBorder: "hover:border-emerald-300/75",
-    arrowHover: "group-hover:text-emerald-700",
-  },
-  {
-    badge: "bg-teal-50 text-teal-700 border-teal-200/70",
-    surface: "from-white via-white to-teal-50/45",
-    hoverBorder: "hover:border-teal-300/75",
-    arrowHover: "group-hover:text-teal-700",
-  },
-  {
-    badge: "bg-amber-50 text-amber-700 border-amber-200/70",
-    surface: "from-white via-white to-amber-50/45",
-    hoverBorder: "hover:border-amber-300/75",
-    arrowHover: "group-hover:text-amber-700",
-  },
-  {
-    badge: "bg-slate-100 text-slate-800 border-slate-200/80",
-    surface: "from-white via-white to-slate-100/55",
-    hoverBorder: "hover:border-slate-300/85",
-    arrowHover: "group-hover:text-slate-700",
-  },
-] as const;
+type DynamicSuggestion = {
+  label: string;
+  prompt: string;
+};
+
+function cleanStreamingMarkdown(text: string, isStreaming: boolean): string {
+  let out = text;
+  if (isStreaming) {
+    out = out.replace(/^(?:[ \t]*(?:[-*+•◦▪]|\d+[.)])[ \t]*\r?\n)+/gm, "");
+    let prev: string;
+    do {
+      prev = out;
+      out = out
+        .replace(/(?:\r?\n|^)[ \t]*(?:[-*+•◦▪]|\d+[.)])[ \t]*$/, "")
+        .replace(/(?:\r?\n|^)[ \t]*#{1,6}[ \t]*$/, "")
+        .replace(/(?:\r?\n)[ \t]*\|[\s|:-]*$/, "")
+        .replace(/[ \t]+\*{1,2}$/, "");
+    } while (out !== prev);
+  } else {
+    out = out.replace(/(?:\r?\n)+[ \t]*(?:[-*+•◦▪])[ \t]*$/, "");
+  }
+  return out;
+}
+
+function getLoadingStagesForPrompt(prompt: string, lang: Lang): readonly string[] {
+  const q = prompt.trim();
+
+  if (
+    /\b(mandi|price|prices|rate|rates|market|markets|apmc|sell|selling|quintal|bhav|dar|auction)\b|बाजार|भाव|दर|मंडी|मंडई|विक्री|बेच/i.test(
+      q,
+    )
+  ) {
+    if (lang === "mr") {
+      return [
+        "ताजे बाजारभाव कल तपासत आहे...",
+        "जवळच्या मंडई दरांची तुलना करत आहे...",
+        "आवक आणि दरांतील बदल पाहत आहे...",
+        "विक्री व योग्य वेळेचे पर्याय तयार करत आहे...",
+        "स्पष्ट दर तुलना मांडत आहे...",
+      ];
+    }
+    if (lang === "hi") {
+      return [
+        "ताज़ा मंडी भाव रुझान देख रहा है...",
+        "आसपास के बाजार दरों की तुलना कर रहा है...",
+        "आवक और कीमतों का उतार-चढ़ाव जांच रहा है...",
+        "बेचने और सही समय के विकल्प तैयार कर रहा है...",
+        "स्पष्ट भाव तुलना व्यवस्थित कर रहा है...",
+      ];
+    }
+    return [
+      "Fetching latest mandi price trends...",
+      "Comparing nearby market rates...",
+      "Checking arrival & price movement...",
+      "Summarizing selling & timing options...",
+      "Formatting clear price comparison...",
+    ];
+  }
+
+  if (
+    /\b(disease|pest|insect|fungus|blight|curl|spot|spots|lesion|lesions|yellow|leaf|leaves|stem|rot|wilt|fertilizer|fertiliser|dosage|dose|nutrient|fungicide|pesticide|cure|treat|treatment|symptom|symptoms|aphid|thrips|mite|borer|mildew)\b|रोग|कीड|पाने|डाग|पिवळ|खत|मात्रा|औषध|उपचार|बीमारी|कीट|पत्ती|धब्बे|खाद/i.test(
+      q,
+    )
+  ) {
+    if (lang === "mr") {
+      return [
+        "पाने व खोडावरील लक्षणे तपासत आहे...",
+        "रोगाचा प्रसार व आर्द्रतेचा परिणाम पाहत आहे...",
+        "पीक अवस्थेनुसार सुरक्षित उपाय जुळवत आहे...",
+        "शेतासाठी व्यावहारिक पायऱ्या मांडत आहे...",
+        "फवारणी व सुरक्षिततेची काळजी तपासत आहे...",
+      ];
+    }
+    if (lang === "hi") {
+      return [
+        "पत्ती और तने के लक्षण जांच रहा है...",
+        "रोग के फैलाव और नमी का असर देख रहा है...",
+        "फसल अवस्था के अनुसार सुरक्षित उपचार चुन रहा है...",
+        "खेत के लिए व्यावहारिक कदम तैयार कर रहा है...",
+        "छिड़काव और सुरक्षा सावधानियां जांच रहा है...",
+      ];
+    }
+    return [
+      "Inspecting leaf & stem symptoms...",
+      "Checking disease spread & humidity impact...",
+      "Matching safe crop-stage treatment...",
+      "Organizing practical field steps...",
+      "Verifying spray & safety precautions...",
+    ];
+  }
+
+  if (
+    /\b(weather|rain|forecast|spray|spraying|wind|temp|temperature|humidity|dew|monsoon|cloud|heat|irrigation|water|watering)\b|हवामान|पाऊस|फवारणी|वारा|तापमान|दव|सिंचन|मौसम|बारिश|छिड़काव|हवा|ओस/i.test(
+      q,
+    )
+  ) {
+    if (lang === "mr") {
+      return [
+        "तापमान व वाऱ्याची वेळ तपासत आहे...",
+        "आर्द्रता व दवाची परिस्थिती पाहत आहे...",
+        "फवारणीपूर्वी व नंतर पावसाचा धोका तपासत आहे...",
+        "शेतकामासाठी सर्वोत्तम तास ठरवत आहे...",
+        "स्पष्ट वेळापत्रक तयार करत आहे...",
+      ];
+    }
+    if (lang === "hi") {
+      return [
+        "तापमान और हवा का सही समय जांच रहा है...",
+        "नमी और ओस की स्थिति देख रहा है...",
+        "छिड़काव से पहले और बाद में बारिश का जोखिम जांच रहा है...",
+        "खेत के काम के लिए सबसे अच्छे घंटे तय कर रहा है...",
+        "स्पष्ट समय-सारणी तैयार कर रहा है...",
+      ];
+    }
+    return [
+      "Checking temperature & wind window...",
+      "Reviewing humidity & dew conditions...",
+      "Checking rain risk before & after spray...",
+      "Timing best hours for field work...",
+      "Putting together a clear schedule...",
+    ];
+  }
+
+  if (lang === "mr") {
+    return [
+      "तुमचा प्रश्न नीट वाचत आहे...",
+      "संबंधित शेती माहिती जोडत आहे...",
+      "स्पष्ट आणि सोपे मार्गदर्शन तयार करत आहे...",
+      "पुढच्या व्यावहारिक पायऱ्या तपासत आहे...",
+      "झटपट व सोपे उत्तर तयार करत आहे...",
+    ];
+  }
+  if (lang === "hi") {
+    return [
+      "आपका सवाल ध्यान से पढ़ रहा है...",
+      "जरूरी खेती जानकारी जोड़ रहा है...",
+      "स्पष्ट और आसान मार्गदर्शन बना रहा है...",
+      "आगे के व्यावहारिक कदम जांच रहा है...",
+      "त्वरित और सरल उत्तर तैयार कर रहा है...",
+    ];
+  }
+  return [
+    "Reading your question carefully...",
+    "Connecting relevant farm details...",
+    "Structuring clear, simple guidance...",
+    "Checking practical next steps...",
+    "Polishing a quick, easy answer...",
+  ];
+}
+
+function sanitizeSuggestionText(value: string): string {
+  return value
+    .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function buildDynamicSuggestions({
+  lang,
+  pathname,
+  cropName,
+  place,
+  stateName,
+  recentSessionTitle,
+  diagnosisCrop,
+  diagnosisCondition,
+}: {
+  lang: Lang;
+  pathname: string;
+  cropName: string;
+  place: string | null;
+  stateName: string | null;
+  recentSessionTitle: string | null;
+  diagnosisCrop: string | null;
+  diagnosisCondition: string | null;
+}): DynamicSuggestion[] {
+  const items: DynamicSuggestion[] = [];
+  const seen = new Set<string>();
+
+  const push = (label: string, prompt: string) => {
+    const cleanLabel = sanitizeSuggestionText(label);
+    const cleanPrompt = sanitizeSuggestionText(prompt);
+    if (!cleanLabel || !cleanPrompt) return;
+    const key = cleanLabel.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push({ label: cleanLabel, prompt: cleanPrompt });
+  };
+
+  const cleanTopic = recentSessionTitle ? sanitizeSuggestionText(recentSessionTitle) : "";
+  const hasUsefulRecentTopic =
+    cleanTopic.length >= 6 &&
+    cleanTopic.length <= 68 &&
+    !/^(untitled|new chat|hi|hello|hey|namaste|नमस्कार|नमस्ते)$/i.test(cleanTopic);
+
+  const area = place ? sanitizeSuggestionText(place) : "";
+  const state = stateName ? sanitizeSuggestionText(stateName) : "";
+
+  // 1. Contextual follow-up from recent crop diagnosis
+  if (diagnosisCrop && diagnosisCondition) {
+    if (lang === "mr") {
+      push(
+        `${diagnosisCrop} वरील ${diagnosisCondition} साठी पुढील काळजी व फवारणी वेळ सांगा`,
+        `${diagnosisCrop} पिकावरील ${diagnosisCondition} साठी पुढील उपचार, फवारणीची योग्य वेळ आणि प्रतिबंधात्मक उपाय सांगा`,
+      );
+    } else if (lang === "hi") {
+      push(
+        `${diagnosisCrop} में ${diagnosisCondition} के लिए अगली देखभाल और छिड़काव का समय बताएं`,
+        `${diagnosisCrop} फसल में ${diagnosisCondition} के लिए अगला उपचार, सही छिड़काव समय और रोकथाम के उपाय बताएं`,
+      );
+    } else {
+      push(
+        `Next steps and spray timing for ${diagnosisCondition} on ${diagnosisCrop}`,
+        `What are the recommended next steps, spray window, and prevention measures for ${diagnosisCondition} on my ${diagnosisCrop} crop?`,
+      );
+    }
+  }
+
+  // 2. Context-aware prompt from recent chat activity
+  if (hasUsefulRecentTopic) {
+    if (lang === "mr") {
+      push(
+        `"${cleanTopic}" या विषयावर पुढील सल्ला द्या`,
+        `माझ्या मागील संवादाच्या आधारे "${cleanTopic}" बद्दल पुढील व्यावहारिक पावले सांगा`,
+      );
+    } else if (lang === "hi") {
+      push(
+        `"${cleanTopic}" विषय पर आगे की सलाह दें`,
+        `मेरी पिछली बातचीत "${cleanTopic}" के आधार पर अगले व्यावहारिक कदम बताएं`,
+      );
+    } else {
+      push(
+        `Continue with next steps on "${cleanTopic}"`,
+        `Following up on "${cleanTopic}", what practical next steps should I take for my farm today?`,
+      );
+    }
+  }
+
+  // 3. Route-aware priority prompt
+  if (pathname.startsWith("/weather")) {
+    if (lang === "mr") {
+      push(
+        area
+          ? `${area} मध्ये आज फवारणी व सिंचनासाठी योग्य वेळ कोणती?`
+          : "आज फवारणी आणि सिंचनासाठी सर्वात योग्य वेळ कोणती?",
+        area
+          ? `${area} मधील आजच्या हवामानानुसार फवारणी, सिंचन आणि शेती कामांसाठी योग्य वेळ सांगा`
+          : "आजच्या हवामानानुसार फवारणी आणि सिंचनासाठी योग्य वेळ सांगा",
+      );
+    } else if (lang === "hi") {
+      push(
+        area
+          ? `${area} में आज छिड़काव और सिंचाई के लिए सबसे सही समय क्या है?`
+          : "आज छिड़काव और सिंचाई के लिए सबसे सही समय क्या है?",
+        area
+          ? `${area} के आज के मौसम के अनुसार छिड़काव, सिंचाई और खेती के कामों का सही समय बताएं`
+          : "आज के मौसम के अनुसार छिड़काव और सिंचाई का सही समय बताएं",
+      );
+    } else {
+      push(
+        area
+          ? `Best spraying and irrigation window in ${area} today`
+          : "Best spraying and irrigation window based on today's weather",
+        area
+          ? `Based on today's weather in ${area}, when is the safest window for spraying and irrigation?`
+          : "Based on today's weather forecast, when is the safest window for spraying and irrigation?",
+      );
+    }
+  } else if (pathname.startsWith("/schemes")) {
+    if (lang === "mr") {
+      push(
+        state
+          ? `${state} मधील शेतकऱ्यांसाठी सुरू असलेली अनुदान योजना कोणती?`
+          : "माझ्या शेतीसाठी उपलब्ध शासकीय अनुदान व योजना सांगा",
+        state
+          ? `${state} मधील शेतकऱ्यांसाठी सध्या उपलब्ध असलेल्या मुख्य शासकीय अनुदान आणि पीक विमा योजनांची माहिती द्या`
+          : "माझ्या शेतीसाठी उपलब्ध असलेल्या मुख्य शासकीय योजना आणि अर्ज प्रक्रिया सांगा",
+      );
+    } else if (lang === "hi") {
+      push(
+        state
+          ? `${state} के किसानों के लिए अभी कौन सी सब्सिडी योजनाएँ उपलब्ध हैं?`
+          : "मेरे खेत के लिए उपलब्ध सरकारी सब्सिडी और योजनाएँ बताएं",
+        state
+          ? `${state} के किसानों के लिए उपलब्ध प्रमुख सरकारी सब्सिडी और फसल बीमा योजनाओं की जानकारी दें`
+          : "मेरे खेत के लिए उपलब्ध प्रमुख सरकारी योजनाओं और आवेदन प्रक्रिया के बारे में बताएं",
+      );
+    } else {
+      push(
+        state
+          ? `Active farmer subsidies and crop insurance schemes in ${state}`
+          : "Government subsidies and schemes I can apply for this season",
+        state
+          ? `Which government agricultural subsidies and crop insurance schemes are currently active for farmers in ${state}?`
+          : "Which government agricultural subsidies and schemes can I apply for this season?",
+      );
+    }
+  } else if (pathname.startsWith("/diagnose")) {
+    if (lang === "mr") {
+      push(
+        `${cropName} पिकातील पानांवरील डाग किंवा कीड लक्षणे कशी ओळखावी?`,
+        `${cropName} पिकातील सामान्य रोग, पानांवरील डाग आणि कीड नियंत्रणाचे सुरक्षित उपाय सांगा`,
+      );
+    } else if (lang === "hi") {
+      push(
+        `${cropName} की पत्तियों के धब्बे या कीट लक्षण कैसे पहचानें?`,
+        `${cropName} फसल के आम रोग, पत्तियों के धब्बे और सुरक्षित कीट नियंत्रण के उपाय बताएं`,
+      );
+    } else {
+      push(
+        `How to spot early leaf disease or pest stress in ${cropName}`,
+        `What early leaf disease or pest symptoms should I watch for in ${cropName}, and how do I treat them safely?`,
+      );
+    }
+  }
+
+  // 4. Core farm / mandi / weather / crop care / scheme prompts (localized, zero emojis)
+  if (lang === "mr") {
+    push(
+      area
+        ? `${area} मधील आजचे ${cropName} बाजारभाव आणि विक्रीचा सल्ला`
+        : `जवळच्या बाजारातील आजचे ${cropName} दर तपासा`,
+      area
+        ? `${area} आणि जवळच्या APMC बाजारातील आजचे ${cropName} भाव सांगा आणि विक्रीसाठी योग्य बाजार सुचवा`
+        : `जवळच्या APMC बाजारातील आजचे ${cropName} दर तपासा`,
+    );
+    push(
+      area
+        ? `${area} मधील आजचा हवामान व फवारणीचा अंदाज`
+        : "आजचे हवामान आणि फवारणीसाठी योग्य वेळ सांगा",
+      area
+        ? `${area} मधील आजचा हवामान अंदाज, पाऊस शक्यता आणि फवारणीसाठी योग्य वेळ सांगा`
+        : "आजचे हवामान आणि फवारणीचा अंदाज काय आहे?",
+    );
+    push(
+      `${cropName} पिकाची कीड व रोग प्रतिबंधक काळजी कशी घ्यावी?`,
+      `${cropName} पिकावरील रोग आणि कीड टाळण्यासाठी व्यावहारिक प्रतिबंधात्मक उपाय सांगा`,
+    );
+    push(
+      "शेतकऱ्यांसाठी उपलब्ध शासकीय अनुदान आणि पीक विमा योजना सांगा",
+      "माझ्या शेतीसाठी कोणत्या सरकारी योजना आणि अनुदान उपलब्ध आहेत?",
+    );
+  } else if (lang === "hi") {
+    push(
+      area
+        ? `${area} में आज ${cropName} के मंडी भाव और बेचने की सलाह`
+        : `नजदीकी मंडी में आज ${cropName} के ताज़ा भाव देखें`,
+      area
+        ? `${area} और आसपास की APMC मंडियों में आज ${cropName} के भाव बताएं और बेचने के लिए बेहतर मंडी सुझाएं`
+        : `नजदीकी APMC मंडी में आज ${cropName} के भाव बताएं`,
+    );
+    push(
+      area
+        ? `${area} का आज का मौसम और छिड़काव का सही समय`
+        : "आज का मौसम और फसल छिड़काव का सही समय बताएं",
+      area
+        ? `${area} में आज का मौसम पूर्वानुमान, बारिश की संभावना और छिड़काव का सुरक्षित समय बताएं`
+        : "आज का मौसम और छिड़काव का पूर्वानुमान क्या है?",
+    );
+    push(
+      `${cropName} की फसल को रोग और कीटों से बचाने के उपाय`,
+      `${cropName} फसल में रोग और कीटों से बचाव के व्यावहारिक उपाय बताएं`,
+    );
+    push(
+      "किसानों के लिए उपलब्ध सरकारी सब्सिडी और फसल बीमा योजनाएँ",
+      "मेरे खेत के लिए कौन सी सरकारी योजनाएँ और सब्सिडी उपलब्ध हैं?",
+    );
+  } else {
+    push(
+      area
+        ? `Compare today's ${cropName} prices across ${area} mandis`
+        : `Check today's ${cropName} mandi prices near me`,
+      area
+        ? `Compare today's ${cropName} APMC mandi rates in and around ${area}, and tell me where I can earn more.`
+        : `Check today's ${cropName} prices in nearby APMC markets.`,
+    );
+    push(
+      area
+        ? `Today's weather and safe spraying window in ${area}`
+        : "Today's weather forecast and safe spraying window",
+      area
+        ? `What is today's weather forecast, rain chance, and safest spraying window in ${area}?`
+        : "What is today's weather and spraying forecast for my farm?",
+    );
+    push(
+      `Preventive crop care and pest checklist for ${cropName}`,
+      `Give me a practical preventive care and pest checklist for my ${cropName} crop this week.`,
+    );
+    push(
+      "Government subsidies and crop insurance schemes I qualify for",
+      "What government agricultural schemes and subsidies are available for my farm?",
+    );
+  }
+
+  return items.slice(0, 3);
+}
 
 function ChatHistorySidebar({
   sessions,
@@ -445,26 +815,26 @@ function ChatHistorySidebar({
     <aside
       className={
         isMobile
-          ? "absolute inset-y-0 left-0 z-30 flex w-[270px] max-w-[85vw] flex-col border-r border-slate-200/80 bg-white shadow-2xl animate-in slide-in-from-left duration-200"
-          : "relative flex w-56 sm:w-60 shrink-0 flex-col border-r border-slate-200/70 bg-slate-50/80 backdrop-blur-sm transition-all duration-200"
+          ? "absolute inset-y-0 left-0 z-30 flex w-[272px] max-w-[85vw] flex-col border-r border-[#EAECEB] bg-white shadow-xl animate-in slide-in-from-left duration-200"
+          : "relative flex w-56 sm:w-60 shrink-0 flex-col border-r border-[#EAECEB] bg-white transition-all duration-200"
       }
     >
       {/* Top New Chat Button */}
-      <div className="p-3 border-b border-slate-200/60 flex items-center gap-2">
+      <div className="flex items-center gap-2 border-b border-[#EAECEB] p-3">
         <button
           type="button"
           onClick={onNewChat}
-          className="press flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-[0_3px_10px_rgba(16,185,129,0.3),0_1px_2px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.3)] transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_14px_rgba(16,185,129,0.4)] active:translate-y-0"
+          className="press flex flex-1 items-center justify-center gap-2 rounded-full bg-[#14532D] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#114425]"
         >
-          <Plus className="size-3.5 stroke-[2.5]" />
-          <span>New Chat</span>
+          <Plus className="size-3.5 stroke-[2.25]" />
+          <span>New chat</span>
         </button>
         {isMobile && onClose && (
           <button
             type="button"
             onClick={onClose}
             aria-label="Close sidebar"
-            className="press grid size-9 place-items-center rounded-xl bg-slate-100 text-slate-600 hover:text-slate-900"
+            className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827]"
           >
             <ChevronLeft className="size-4" />
           </button>
@@ -472,27 +842,27 @@ function ChatHistorySidebar({
       </div>
 
       {/* Session List */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-1">
-        <div className="px-2.5 pt-2 pb-1.5 flex items-center justify-between">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Chat History
+      <div className="flex-1 space-y-0.5 overflow-y-auto bg-white p-2">
+        <div className="flex items-center justify-between px-2.5 pb-1.5 pt-2">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B7280]">
+            History
           </p>
-          <span className="text-[10px] font-semibold text-slate-400">
+          <span className="text-[10px] font-medium tabular-nums text-[#9CA3AF]">
             {sessions.length}
           </span>
         </div>
 
         {loading ? (
           <div className="space-y-2 p-2">
-            <div className="h-8 rounded-xl bg-slate-200/50 animate-pulse" />
-            <div className="h-8 rounded-xl bg-slate-200/50 animate-pulse" />
-            <div className="h-8 rounded-xl bg-slate-200/50 animate-pulse" />
+            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4]" />
+            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4]" />
+            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4]" />
           </div>
         ) : sessions.length === 0 ? (
-          <div className="py-8 px-3 text-center">
-            <MessageSquare className="mx-auto size-7 text-slate-300 stroke-[1.5]" />
-            <p className="mt-2 text-xs font-medium text-slate-400">No past conversations</p>
-            <p className="mt-0.5 text-[11px] text-slate-400">Your chats will appear here</p>
+          <div className="px-3 py-8 text-center">
+            <MessageSquare className="mx-auto size-6 stroke-[1.5] text-[#D1D5DB]" />
+            <p className="mt-2 text-xs font-medium text-[#6B7280]">No past conversations</p>
+            <p className="mt-0.5 text-[11px] text-[#9CA3AF]">Your chats will appear here</p>
           </div>
         ) : (
           sessions.map((session) => {
@@ -502,16 +872,16 @@ function ChatHistorySidebar({
                 key={session.id}
                 onClick={() => onSelect(session.id)}
                 className={[
-                  "group relative flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition-all cursor-pointer",
+                  "group relative flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition-colors",
                   isActive
-                    ? "!bg-white border border-emerald-500/30 text-emerald-900 font-semibold shadow-[0_2px_6px_-1px_rgba(16,185,129,0.12),0_1px_2px_rgba(0,0,0,0.04)]"
-                    : "text-slate-600 hover:bg-white/90 hover:text-slate-900 hover:shadow-xs",
+                    ? "bg-[#E8F3EC] font-semibold text-[#14532D]"
+                    : "text-[#374151] hover:bg-[#F5F7F6] hover:text-[#111827]",
                 ].join(" ")}
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
                   <MessageSquare
                     className={`size-3.5 shrink-0 transition-colors ${
-                      isActive ? "text-emerald-600" : "text-slate-400 group-hover:text-emerald-600"
+                      isActive ? "text-[#14532D]" : "text-[#9CA3AF] group-hover:text-[#14532D]"
                     }`}
                   />
                   <span className="truncate">{session.title || "Untitled Chat"}</span>
@@ -523,9 +893,10 @@ function ChatHistorySidebar({
                     onDelete(session.id);
                   }}
                   title="Delete chat"
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-destructive hover:bg-red-50 transition-all"
+                  aria-label="Delete chat"
+                  className="rounded-md p-1 text-[#9CA3AF] opacity-75 transition-all hover:bg-red-50 hover:text-destructive md:opacity-0 md:group-hover:opacity-100"
                 >
-                  <Trash2 className="size-3" />
+                  <Trash2 className="size-3.5" />
                 </button>
               </div>
             );
@@ -535,77 +906,6 @@ function ChatHistorySidebar({
     </aside>
   );
 }
-
-const suggestions = {
-  en: [
-    {
-      icon: Sprout,
-      title: "Today’s market",
-      text: "Check onion prices",
-    },
-    {
-      icon: CloudSun,
-      title: "Weather",
-      text: "Should I spray this week?",
-    },
-    {
-      icon: Stethoscope,
-      title: "Crop care",
-      text: "My leaves look unusual",
-    },
-    {
-      icon: Landmark,
-      title: "Government schemes",
-      text: "Find schemes for me",
-    },
-  ],
-
-  mr: [
-    {
-      icon: Sprout,
-      title: "आजचा बाजारभाव",
-      text: "कांद्याचे भाव तपासा",
-    },
-    {
-      icon: CloudSun,
-      title: "हवामान",
-      text: "या आठवड्यात फवारणी करू?",
-    },
-    {
-      icon: Stethoscope,
-      title: "पीक काळजी",
-      text: "पानांमध्ये बदल दिसतोय",
-    },
-    {
-      icon: Landmark,
-      title: "शासकीय योजना",
-      text: "माझ्यासाठी योजना शोधा",
-    },
-  ],
-
-  hi: [
-    {
-      icon: Sprout,
-      title: "आज का बाजार",
-      text: "प्याज़ के भाव देखें",
-    },
-    {
-      icon: CloudSun,
-      title: "मौसम",
-      text: "इस हफ्ते छिड़काव करूँ?",
-    },
-    {
-      icon: Stethoscope,
-      title: "फसल देखभाल",
-      text: "पत्तों में बदलाव है",
-    },
-    {
-      icon: Landmark,
-      title: "सरकारी योजनाएँ",
-      text: "मेरे लिए योजनाएँ खोजें",
-    },
-  ],
-} as const;
 
 function useKeyboardInset() {
   const [state, setState] = useState({
@@ -826,91 +1126,82 @@ function MitraMark({
 }
 
 export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
+  /*
+   * ---------------------------------------------------------
+   * All React Hooks (unconditional, fixed order on every render)
+   * ---------------------------------------------------------
+   */
+
   const { lang } = useLang();
   const { location } = useLocationContext();
   const reducedMotion = useReducedMotion();
-  const coarsePointer =
-    typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-  const simplifyMotion = reducedMotion || coarsePointer;
-
   const pathname = useRouterState({
     select: (s) => s.location.pathname,
   });
-
   const flag = useFeature("mitra_ai");
+  const { user, session } = useAuth();
+  const { profile } = useSession();
+  const { settings } = useSettings();
+  const isDesktop = useIsDesktop();
+  const { inset: keyboardInset, height: viewportHeight } = useKeyboardInset();
+  const diagnosisFn = useServerFn(latestDiagnosisContext);
+  const mic = useSpeechRecognition(lang);
+  const { setTranscript: setMicTranscript } = mic;
 
   const [open, setOpen] = useState(initialOpen);
   const [text, setText] = useState("");
-
   const [orbPosition, setOrbPosition] = useState<Position | null>(null);
-
   const [panelPosition, setPanelPosition] = useState<Position | null>(null);
   const [panelSize, setPanelSize] = useState<Size>(getDefaultPanelSize);
   const [isResizing, setIsResizing] = useState(false);
-
   const [panelReady, setPanelReady] = useState(false);
-
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const responseRendererPreloadRef = useRef(false);
-
-  const preloadResponseRenderer = useCallback(() => {
-    if (responseRendererPreloadRef.current) return;
-    responseRendererPreloadRef.current = true;
-    void preloadMessageResponse().catch((cause: unknown) => {
-      responseRendererPreloadRef.current = false;
-      console.error("Unable to preload the Mitra response renderer", cause);
-    });
-  }, []);
-
-  const { user, session } = useAuth();
-  const { profile } = useSession();
-  const greetingPeriod = getTimeGreetingPeriod();
-  const greetingName = getGreetingName(user, profile);
-  const localizedGreeting = copy.greetings[greetingPeriod][lang];
-  const welcomeGreeting = greetingName
-    ? `${localizedGreeting}, ${greetingName}.`
-    : `${localizedGreeting}.`;
-
-  const emptyGreeting =
-    {
-      en: `Hello, ${greetingName}. How can I help with your farm today?`,
-      mr: `नमस्कार, ${greetingName}. आज तुमच्या शेतीसाठी मी काय मदत करू?`,
-      hi: `नमस्ते, ${greetingName}। आज आपके खेत के लिए मैं क्या मदद करूँ?`,
-    }[lang] ?? `Hello, ${greetingName}. How can I help with your farm today?`;
-
-  const mobileGreetingPrefix =
-    {
-      en: "Hello,",
-      mr: "नमस्कार,",
-      hi: "नमस्ते,",
-    }[lang] ?? "Hello,";
-
-  const mobileGreetingPunctuation = lang === "hi" ? "।" : ".";
-
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState("");
+  const [revealedUserActionsId, setRevealedUserActionsId] = useState<string | null>(null);
+  const [pendingDeleteSessionId, setPendingDeleteSessionId] = useState<string | null>(null);
+  const [deletingSession, setDeletingSession] = useState(false);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sessions, setSessions] = useState<ChatSessionMeta[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [waitingPhase, setWaitingPhase] = useState<number>(0);
 
-  const isDesktop = useIsDesktop();
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarOpen((prev) => {
-      const next = !prev;
-      if (next && isDesktop && panelSize.width < 680) {
-        setPanelSize((s) => ({ ...s, width: Math.min(840, Math.max(s.width, 680)) }));
-      }
-      return next;
-    });
-  }, [isDesktop, panelSize.width]);
-
+  const copyResetTimerRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const responseRendererPreloadRef = useRef(false);
   const conversationIdRef = useRef<string | null>(null);
-
   const savedIdsRef = useRef<Set<string>>(new Set());
+  const savingIdsRef = useRef<Set<string>>(new Set());
+  const restoredForUserIdRef = useRef<string | null>(null);
+  const isSendingRef = useRef(false);
+  const activeRequestIdRef = useRef(0);
+  const pendingVoice = useRef(false);
+  const spokenRef = useRef("");
+  const transportStateRef = useRef({
+    accessToken: session?.access_token ?? null,
+    lang,
+    location,
+  });
+  transportStateRef.current = {
+    accessToken: session?.access_token ?? null,
+    lang,
+    location,
+  };
 
-  const { inset: keyboardInset, height: viewportHeight } = useKeyboardInset();
+  const voicePrefs = useMemo(
+    () => ({
+      voiceId: settings.voice.voiceId,
+      speed: settings.voice.speed,
+      volume: settings.voice.volume,
+      expressive: settings.voice.emotional,
+    }),
+    [settings.voice],
+  );
 
-  const diagnosisFn = useServerFn(latestDiagnosisContext);
+  const speech = useMitraSpeech(voicePrefs, resolveLang(settings.voice.lang, lang));
 
   const diagnosis = useQuery({
     queryKey: ["mitra-diagnosis-context"],
@@ -922,33 +1213,191 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
   const diagnosisCtx = diagnosis.data ?? null;
 
-  const { messages, setMessages, sendMessage, regenerate, status, error } = useChat({
-    transport: new DefaultChatTransport({
-      api: "/api/chat",
-      headers: () =>
-        session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
+  const primaryCropName = useMemo(() => {
+    const savedId = profile?.saved_crops?.[0] ?? "onion";
+    const found = findCrop(savedId);
+    return found?.name[lang] ?? (lang === "mr" ? "कांदा" : lang === "hi" ? "प्याज" : "Onion");
+  }, [profile?.saved_crops, lang]);
 
-      prepareSendMessagesRequest: ({ messages: msgs }) => ({
-        body: {
-          messages: msgs.slice(-24),
+  const dynamicSuggestions = useMemo(() => {
+    const latestSession = sessions.find((s) => s.id !== currentConversationId) ?? sessions[0] ?? null;
+    return buildDynamicSuggestions({
+      lang,
+      pathname,
+      cropName: primaryCropName,
+      place: location?.district || location?.place || null,
+      stateName: location?.state || null,
+      recentSessionTitle: latestSession?.title ?? null,
+      diagnosisCrop: diagnosisCtx?.crop ?? null,
+      diagnosisCondition: diagnosisCtx?.condition ?? null,
+    });
+  }, [
+    lang,
+    pathname,
+    primaryCropName,
+    location?.district,
+    location?.place,
+    location?.state,
+    sessions,
+    currentConversationId,
+    diagnosisCtx?.crop,
+    diagnosisCtx?.condition,
+  ]);
 
-          lang,
-
-          location: location
-            ? {
-                state: location.state,
-                district: location.district,
-                place: location.place,
-                latitude: location.latitude,
-                longitude: location.longitude,
-              }
-            : null,
+  const chatTransport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/chat",
+        headers: () => {
+          const token = transportStateRef.current.accessToken;
+          return token ? { Authorization: `Bearer ${token}` } : {};
+        },
+        prepareSendMessagesRequest: ({ messages: msgs }) => {
+          const loc = transportStateRef.current.location;
+          return {
+            body: {
+              messages: msgs.slice(-24),
+              lang: transportStateRef.current.lang,
+              location: loc
+                ? {
+                    state: loc.state,
+                    district: loc.district,
+                    place: loc.place,
+                    latitude: loc.latitude,
+                    longitude: loc.longitude,
+                  }
+                : null,
+            },
+          };
         },
       }),
-    }),
+    [],
+  );
+
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    regenerate,
+    stop: stopChat,
+    clearError,
+    status,
+    error,
+  } = useChat({
+    transport: chatTransport,
   });
 
   const busy = status === "submitted" || status === "streaming";
+  const userId = user?.id ?? null;
+
+  useEffect(() => {
+    if (!busy) {
+      isSendingRef.current = false;
+      setWaitingPhase(0);
+      return;
+    }
+    setWaitingPhase(0);
+    const interval = window.setInterval(() => {
+      setWaitingPhase((prev) => prev + 1);
+    }, 1300);
+    return () => window.clearInterval(interval);
+  }, [busy]);
+
+  const handleCopyMessage = useCallback((messageId: string, content: string) => {
+    const cleanText = content.trim();
+    if (!cleanText || typeof window === "undefined") return;
+
+    const markCopied = () => {
+      setCopiedMessageId(messageId);
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+      copyResetTimerRef.current = window.setTimeout(() => {
+        setCopiedMessageId((cur) => (cur === messageId ? null : cur));
+        copyResetTimerRef.current = null;
+      }, 1800);
+    };
+
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(cleanText).then(markCopied).catch(() => {
+        // Ignore clipboard errors on restricted contexts
+      });
+    }
+  }, []);
+
+  const cancelLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  }, []);
+
+  const handleLatestUserPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLElement>, messageId: string) => {
+      if (event.pointerType === "mouse" || busy) return;
+      cancelLongPress();
+      longPressOriginRef.current = { x: event.clientX, y: event.clientY };
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        longPressOriginRef.current = null;
+        setRevealedUserActionsId(messageId);
+        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          try {
+            navigator.vibrate(12);
+          } catch {
+            // Ignore haptics unsupported
+          }
+        }
+      }, 450);
+    },
+    [busy, cancelLongPress],
+  );
+
+  const handleLatestUserPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const origin = longPressOriginRef.current;
+      if (!origin) return;
+      if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) {
+        cancelLongPress();
+      }
+    },
+    [cancelLongPress],
+  );
+
+  const dismissRevealedActions = useCallback(() => {
+    setRevealedUserActionsId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null && typeof window !== "undefined") {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+      if (longPressTimerRef.current !== null && typeof window !== "undefined") {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const preloadResponseRenderer = useCallback(() => {
+    if (responseRendererPreloadRef.current) return;
+    responseRendererPreloadRef.current = true;
+    void preloadMessageResponse().catch((cause: unknown) => {
+      responseRendererPreloadRef.current = false;
+      console.error("Unable to preload the Mitra response renderer", cause);
+    });
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      if (next && isDesktop && panelSize.width < 680) {
+        setPanelSize((s) => ({ ...s, width: Math.min(840, Math.max(s.width, 680)) }));
+      }
+      return next;
+    });
+  }, [isDesktop, panelSize.width]);
 
   /*
    * ---------------------------------------------------------
@@ -1342,36 +1791,50 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
    */
 
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
+      restoredForUserIdRef.current = null;
       conversationIdRef.current = null;
       setCurrentConversationId(null);
       savedIdsRef.current = new Set();
+      savingIdsRef.current = new Set();
       setMessages([]);
       return;
     }
 
-    const activeSessionChatId = readSessionChatId(user.id);
+    // Only restore once per authenticated user id so auth token refreshes never
+    // wipe or overwrite newly sent messages or active streams.
+    if (restoredForUserIdRef.current === userId) {
+      return;
+    }
+    restoredForUserIdRef.current = userId;
+
+    const activeSessionChatId = readSessionChatId(userId);
     if (!activeSessionChatId) {
       conversationIdRef.current = null;
       setCurrentConversationId(null);
       savedIdsRef.current = new Set();
+      savingIdsRef.current = new Set();
       setMessages([]);
       return;
     }
 
     let cancelled = false;
+    const restoreRequestEpoch = activeRequestIdRef.current;
 
     void (async () => {
       try {
-        const thread = await loadThread(activeSessionChatId, user.id);
+        const thread = await loadThread(activeSessionChatId, userId);
 
-        if (cancelled) return;
+        if (cancelled || activeRequestIdRef.current !== restoreRequestEpoch || isSendingRef.current) {
+          return;
+        }
 
         if (!thread) {
-          writeSessionChatId(user.id, null);
+          writeSessionChatId(userId, null);
           conversationIdRef.current = null;
           setCurrentConversationId(null);
           savedIdsRef.current = new Set();
+          savingIdsRef.current = new Set();
           setMessages([]);
           return;
         }
@@ -1379,6 +1842,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
         conversationIdRef.current = thread.id;
         setCurrentConversationId(thread.id);
         savedIdsRef.current = new Set(thread.messages.map((message) => message.id));
+        savingIdsRef.current = new Set();
         setMessages(thread.messages);
       } catch (cause) {
         console.error("Unable to restore active session chat", cause);
@@ -1388,7 +1852,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [user, setMessages]);
+  }, [userId, setMessages]);
 
   /*
    * ---------------------------------------------------------
@@ -1397,7 +1861,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
    */
 
   useEffect(() => {
-    if (!user || busy || messages.length === 0) {
+    if (!userId || busy || messages.length === 0) {
       return;
     }
 
@@ -1411,31 +1875,35 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
           continue;
         }
 
-        if (savedIdsRef.current.has(message.id)) {
+        if (savedIdsRef.current.has(message.id) || savingIdsRef.current.has(message.id)) {
           continue;
         }
 
+        savingIdsRef.current.add(message.id);
+
         try {
           if (!conversationIdRef.current) {
-            conversationIdRef.current = await createThread(user.id, lang);
+            conversationIdRef.current = await createThread(userId, lang);
             setCurrentConversationId(conversationIdRef.current);
-            writeSessionChatId(user.id, conversationIdRef.current);
+            writeSessionChatId(userId, conversationIdRef.current);
           }
 
           await saveMessage({
             conversationId: conversationIdRef.current,
-            userId: user.id,
+            userId,
             role: message.role,
             message,
           });
 
           savedIdsRef.current.add(message.id);
+          savingIdsRef.current.delete(message.id);
 
           if (message.role === "user") {
             await titleThread(conversationIdRef.current, message);
             void refreshSessions();
           }
         } catch (cause) {
+          savingIdsRef.current.delete(message.id);
           console.error("Unable to save this message", cause);
           return;
         }
@@ -1445,7 +1913,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [messages, busy, user, lang, refreshSessions]);
+  }, [messages, busy, userId, lang, refreshSessions]);
 
   useEffect(() => {
     if (error) {
@@ -1477,32 +1945,27 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
   /*
    * ---------------------------------------------------------
-   * Voice
+   * Chat session actions & voice integration
    * ---------------------------------------------------------
    */
 
-  const { settings } = useSettings();
-
-  const voicePrefs = useMemo(
-    () => ({
-      voiceId: settings.voice.voiceId,
-      speed: settings.voice.speed,
-      volume: settings.voice.volume,
-      expressive: settings.voice.emotional,
-    }),
-    [settings.voice],
-  );
-
-  const speech = useMitraSpeech(voicePrefs, resolveLang(settings.voice.lang, lang));
-
   const handleNewChat = useCallback(() => {
+    activeRequestIdRef.current += 1;
+    isSendingRef.current = false;
+    clearError();
+    void stopChat();
     speech.stop();
+    cancelLongPress();
+    setRevealedUserActionsId(null);
+    setEditingMessageId(null);
+    setEditingText("");
     if (user) {
       writeSessionChatId(user.id, null);
     }
     conversationIdRef.current = null;
     setCurrentConversationId(null);
     savedIdsRef.current = new Set();
+    savingIdsRef.current = new Set();
     setMessages([]);
     setText("");
     if (!isDesktop) {
@@ -1511,19 +1974,27 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
-  }, [user, speech, setMessages, isDesktop]);
+  }, [user, clearError, stopChat, speech, cancelLongPress, setMessages, isDesktop]);
 
   const handleSelectSession = useCallback(
     async (sessionId: string) => {
-      if (!user || sessionId === currentConversationId || busy) return;
+      if (!user || sessionId === currentConversationId || busy || isSendingRef.current) return;
+      const requestEpoch = ++activeRequestIdRef.current;
+      clearError();
+      void stopChat();
       speech.stop();
+      cancelLongPress();
+      setRevealedUserActionsId(null);
+      setEditingMessageId(null);
+      setEditingText("");
       try {
         const thread = await loadThread(sessionId, user.id);
-        if (!thread) return;
+        if (!thread || activeRequestIdRef.current !== requestEpoch) return;
         conversationIdRef.current = thread.id;
         setCurrentConversationId(thread.id);
         writeSessionChatId(user.id, thread.id);
         savedIdsRef.current = new Set(thread.messages.map((m) => m.id));
+        savingIdsRef.current = new Set();
         setMessages(thread.messages);
         if (!isDesktop) {
           setSidebarOpen(false);
@@ -1532,49 +2003,86 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
         console.error("Unable to load chat session", err);
       }
     },
-    [user, currentConversationId, busy, speech, setMessages, isDesktop],
+    [user, currentConversationId, busy, clearError, stopChat, speech, cancelLongPress, setMessages, isDesktop],
   );
 
-  const handleDeleteSession = useCallback(
-    async (sessionId: string) => {
-      if (!user) return;
-      try {
-        await deleteThread(sessionId, user.id);
-        setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-        if (conversationIdRef.current === sessionId) {
-          handleNewChat();
-        }
-      } catch (err) {
-        console.error("Unable to delete chat session", err);
+  const handleDeleteSession = useCallback((sessionId: string) => {
+    setPendingDeleteSessionId(sessionId);
+  }, []);
+
+  const cancelDeleteSession = useCallback(() => {
+    if (deletingSession) return;
+    setPendingDeleteSessionId(null);
+  }, [deletingSession]);
+
+  const confirmDeleteSession = useCallback(async () => {
+    if (!user || !pendingDeleteSessionId || deletingSession) return;
+    const sessionId = pendingDeleteSessionId;
+    setDeletingSession(true);
+    try {
+      await deleteThread(sessionId, user.id);
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      if (conversationIdRef.current === sessionId) {
+        handleNewChat();
       }
-    },
-    [user, handleNewChat],
-  );
+      setPendingDeleteSessionId(null);
+    } catch (err) {
+      console.error("Unable to delete chat session", err);
+    } finally {
+      setDeletingSession(false);
+    }
+  }, [user, pendingDeleteSessionId, deletingSession, handleNewChat]);
 
-  const mic = useSpeechRecognition(lang);
-  const { setTranscript: setMicTranscript } = mic;
+  useEffect(() => {
+    if (!pendingDeleteSessionId) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        cancelDeleteSession();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [pendingDeleteSessionId, cancelDeleteSession]);
 
   const send = useCallback(
     (value: string) => {
       const trimmed = value.trim();
 
-      if (!trimmed || busy) return;
+      if (!trimmed || busy || isSendingRef.current) return;
 
+      isSendingRef.current = true;
+      const requestId = ++activeRequestIdRef.current;
+
+      clearError();
+      cancelLongPress();
+      setRevealedUserActionsId(null);
+      setEditingMessageId(null);
+      setEditingText("");
       setText("");
       speech.stop();
 
       track("mitra_ai_message");
       preloadResponseRenderer();
 
-      void sendMessage({
-        text: trimmed,
-      });
+      void Promise.resolve(
+        sendMessage({
+          text: trimmed,
+        }),
+      )
+        .catch((cause) => {
+          console.error("Unable to send Mitra message", cause);
+        })
+        .finally(() => {
+          if (activeRequestIdRef.current === requestId) {
+            isSendingRef.current = false;
+          }
+        });
 
       requestAnimationFrame(() => {
         inputRef.current?.focus();
       });
     },
-    [busy, preloadResponseRenderer, sendMessage, speech],
+    [busy, clearError, cancelLongPress, preloadResponseRenderer, sendMessage, speech],
   );
 
   useEffect(() => {
@@ -1582,8 +2090,6 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       setText(mic.transcript);
     }
   }, [mic.listening, mic.transcript]);
-
-  const pendingVoice = useRef(false);
 
   useEffect(() => {
     if (mic.listening) {
@@ -1605,9 +2111,48 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
   /*
    * ---------------------------------------------------------
-   * Latest assistant answer
+   * Latest assistant answer & normalized unique messages
    * ---------------------------------------------------------
    */
+
+  const renderedMessages = useMemo(() => {
+    const seenIds = new Set<string>();
+    const list: Array<{ message: (typeof messages)[number]; id: string; body: string }> = [];
+    const lastIdx = messages.length - 1;
+
+    for (let i = 0; i < messages.length; i += 1) {
+      const message = messages[i];
+      if (!message) continue;
+      if (message.role !== "user" && message.role !== "assistant") continue;
+      const rawBody = message.parts
+        .map((part) => (part.type === "text" ? part.text : ""))
+        .join("");
+      const isStreamingThisMessage = busy && message.role === "assistant" && i === lastIdx;
+      const body =
+        message.role === "assistant"
+          ? cleanStreamingMarkdown(rawBody, isStreamingThisMessage)
+          : rawBody;
+      const trimmedBody = body.trim();
+      if (!trimmedBody) continue;
+      const stableId = message.id || `${message.role}-${i}`;
+      if (seenIds.has(stableId)) continue;
+
+      // Guard against consecutive duplicate assistant bubbles for the same turn
+      const prev = list[list.length - 1];
+      if (
+        message.role === "assistant" &&
+        prev?.message.role === "assistant" &&
+        prev.body.trim() === trimmedBody
+      ) {
+        continue;
+      }
+
+      seenIds.add(stableId);
+      list.push({ message, id: stableId, body });
+    }
+
+    return list;
+  }, [messages, busy]);
 
   const lastAssistantText = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -1626,8 +2171,6 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
     return "";
   }, [messages]);
-
-  const spokenRef = useRef("");
 
   useEffect(() => {
     if (!settings.voice.autoPlay || busy || !lastAssistantText) {
@@ -1653,21 +2196,219 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     return null;
   }, [messages]);
 
-  const retry = useCallback(
-    (messageId: string) => {
-      if (busy) return;
+  const lastUserMessageIndex = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i]?.role === "user") {
+        return i;
+      }
+    }
 
+    return -1;
+  }, [messages]);
+
+  const lastUserMessageId =
+    lastUserMessageIndex >= 0 ? (messages[lastUserMessageIndex]?.id ?? null) : null;
+
+  useEffect(() => {
+    if (busy) {
+      setRevealedUserActionsId(null);
+      setEditingMessageId(null);
+      setEditingText("");
+      return;
+    }
+    if (revealedUserActionsId && revealedUserActionsId !== lastUserMessageId) {
+      setRevealedUserActionsId(null);
+    }
+    if (editingMessageId && editingMessageId !== lastUserMessageId) {
+      setEditingMessageId(null);
+      setEditingText("");
+    }
+  }, [busy, lastUserMessageId, revealedUserActionsId, editingMessageId]);
+
+  const startEditingLatestMessage = useCallback(
+    (messageId: string, body: string) => {
+      if (busy || messageId !== lastUserMessageId) return;
+      cancelLongPress();
+      setRevealedUserActionsId(null);
+      setEditingMessageId(messageId);
+      setEditingText(body);
+    },
+    [busy, lastUserMessageId, cancelLongPress],
+  );
+
+  const cancelEditingMessage = useCallback(() => {
+    setEditingMessageId(null);
+    setEditingText("");
+  }, []);
+
+  const removeTailFromPersistence = useCallback(
+    (removedIds: string[]) => {
+      for (const id of removedIds) {
+        savedIdsRef.current.delete(id);
+      }
+      const activeConversationId = conversationIdRef.current;
+      if (user && activeConversationId && removedIds.length > 0) {
+        void deleteThreadMessages(activeConversationId, user.id, removedIds).catch((cause) => {
+          console.error("Unable to remove messages from chat history", cause);
+        });
+      }
+    },
+    [user],
+  );
+
+  const deleteLatestUserMessage = useCallback(() => {
+    if (busy || isSendingRef.current || lastUserMessageIndex < 0) return;
+
+    activeRequestIdRef.current += 1;
+    clearError();
+    void stopChat();
+    cancelLongPress();
+    speech.stop();
+    spokenRef.current = "";
+    setRevealedUserActionsId(null);
+    setEditingMessageId(null);
+    setEditingText("");
+
+    const removed = messages.slice(lastUserMessageIndex);
+    const remaining = messages.slice(0, lastUserMessageIndex);
+
+    removeTailFromPersistence(removed.map((m) => m.id));
+    setMessages(remaining);
+  }, [
+    busy,
+    lastUserMessageIndex,
+    clearError,
+    stopChat,
+    cancelLongPress,
+    messages,
+    removeTailFromPersistence,
+    setMessages,
+    speech,
+  ]);
+
+  const saveAndRegenerateEditedMessage = useCallback(() => {
+    const trimmed = editingText.trim();
+    if (!trimmed || busy || isSendingRef.current || lastUserMessageIndex < 0) return;
+
+    isSendingRef.current = true;
+    const requestId = ++activeRequestIdRef.current;
+
+    clearError();
+    void stopChat();
+    cancelLongPress();
+    speech.stop();
+    spokenRef.current = "";
+    setRevealedUserActionsId(null);
+    setEditingMessageId(null);
+    setEditingText("");
+
+    const removed = messages.slice(lastUserMessageIndex);
+    const remaining = messages.slice(0, lastUserMessageIndex);
+
+    removeTailFromPersistence(removed.map((m) => m.id));
+    setMessages(remaining);
+
+    track("mitra_ai_message");
+    preloadResponseRenderer();
+
+    void Promise.resolve(
+      sendMessage({
+        text: trimmed,
+      }),
+    )
+      .catch((cause) => {
+        console.error("Unable to resend edited Mitra message", cause);
+      })
+      .finally(() => {
+        if (activeRequestIdRef.current === requestId) {
+          isSendingRef.current = false;
+        }
+      });
+  }, [
+    editingText,
+    busy,
+    lastUserMessageIndex,
+    clearError,
+    stopChat,
+    cancelLongPress,
+    messages,
+    removeTailFromPersistence,
+    setMessages,
+    speech,
+    preloadResponseRenderer,
+    sendMessage,
+  ]);
+
+  const retry = useCallback(
+    (messageId?: string) => {
+      if (busy || isSendingRef.current) return;
+
+      isSendingRef.current = true;
+      const requestId = ++activeRequestIdRef.current;
+
+      clearError();
+      cancelLongPress();
+      setRevealedUserActionsId(null);
       speech.stop();
       spokenRef.current = "";
 
       track("mitra_ai_retry");
 
-      void regenerate({
-        messageId,
-      });
+      void Promise.resolve(
+        messageId ? regenerate({ messageId }) : regenerate(),
+      )
+        .catch((cause) => {
+          console.error("Unable to regenerate Mitra reply", cause);
+        })
+        .finally(() => {
+          if (activeRequestIdRef.current === requestId) {
+            isSendingRef.current = false;
+          }
+        });
     },
-    [busy, regenerate, speech],
+    [busy, clearError, cancelLongPress, regenerate, speech],
   );
+
+  /*
+   * ---------------------------------------------------------
+   * Derived values (strictly after all hooks)
+   * ---------------------------------------------------------
+   */
+
+  const coarsePointer =
+    typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+  const simplifyMotion = reducedMotion || coarsePointer;
+
+  const latestMessage = messages[messages.length - 1];
+  const latestUserPromptText =
+    lastUserMessageIndex >= 0
+      ? (messages[lastUserMessageIndex]?.parts
+          .map((part) => (part.type === "text" ? part.text : ""))
+          .join(" ") ?? "")
+      : "";
+  const loadingStages = getLoadingStagesForPrompt(latestUserPromptText, lang);
+  const activeLoadingLabel =
+    loadingStages[waitingPhase % loadingStages.length] ?? loadingStages[0]!;
+  const latestAssistantStreamingBody =
+    latestMessage?.role === "assistant"
+      ? cleanStreamingMarkdown(
+          latestMessage.parts
+            .map((part) => (part.type === "text" ? part.text : ""))
+            .join(""),
+          true,
+        ).trim()
+      : "";
+  const showWaitingLoader = busy && latestAssistantStreamingBody.length === 0;
+
+  const isAbortError =
+    error instanceof Error &&
+    (error.name === "AbortError" || /abort/i.test(error.message));
+  const latestRendered = renderedMessages[renderedMessages.length - 1];
+  const hasValidLatestAssistantReply =
+    latestRendered?.message.role === "assistant" &&
+    latestRendered.body.trim().length > 0;
+  const showErrorCard =
+    Boolean(error) && !busy && !isAbortError && !hasValidLatestAssistantReply;
 
   /*
    * ---------------------------------------------------------
@@ -1745,16 +2486,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             "size-12 lg:size-14",
             "touch-none select-none",
             "cursor-grab active:cursor-grabbing",
-            "rounded-full",
-            "text-primary-foreground",
-            "shadow-[var(--shadow-float)]",
-            "ring-1 ring-white/20",
-            "transition-[transform,opacity] duration-300",
+            "rounded-full border border-[#EAECEB] bg-white",
+            "shadow-[0_10px_28px_-10px_rgba(17,24,39,0.2)]",
+            "transition-[transform,opacity] duration-200",
             simplifyMotion ? "" : "hover:scale-105 active:scale-95",
             hideOrb ? "pointer-events-none scale-90 opacity-0" : "opacity-100",
           ].join(" ")}
         >
-          <MitraAiLogo size="lg" pulse={false} withOrb={true} />
+          <LeafInsightMark size={26} />
         </button>
       )}
 
@@ -1784,13 +2523,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               : "translate-y-3 scale-[0.985] opacity-0",
           ].join(" ")}
         >
-          <div className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-[20px] border border-slate-200/80 bg-white shadow-[0_24px_60px_-15px_rgba(0,0,0,0.15),0_8px_20px_-6px_rgba(0,0,0,0.06)]">
-
+          <div className="mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden rounded-[20px] border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_24px_60px_-20px_rgba(17,24,39,0.14)]">
             <header
               onPointerDown={handlePanelPointerDown}
               onPointerMove={handlePanelPointerMove}
               onPointerUp={handlePanelPointerUp}
-              className="relative flex shrink-0 cursor-grab touch-none select-none items-center gap-3 border-b border-slate-100 bg-white px-4 py-3 active:cursor-grabbing"
+              className="relative z-10 flex shrink-0 cursor-grab touch-none select-none items-center gap-2.5 border-b border-[#EEF0F2] bg-[#FFFFFF] px-4 py-3 active:cursor-grabbing"
             >
               <button
                 type="button"
@@ -1798,35 +2536,31 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 title={sidebarOpen ? "Hide chat history" : "Show chat history"}
                 aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
                 aria-expanded={sidebarOpen}
-                className="press grid size-9 place-items-center rounded-xl bg-gradient-to-b from-white to-slate-100/90 text-slate-700 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] hover:-translate-y-0.5 hover:text-emerald-700 hover:shadow-[0_4px_10px_-1px_rgba(0,0,0,0.12)] transition-all active:translate-y-0.5 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.08)]"
+                className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
               >
                 {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeft className="size-4" />}
               </button>
 
-              <div className="relative size-10 shrink-0 overflow-hidden rounded-xl bg-gradient-to-b from-white to-slate-50 grid place-items-center shadow-[0_3px_8px_-2px_rgba(0,0,0,0.08),0_1px_3px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.9)]">
-                <MitraAiLogo size="xs" pulse={false} withOrb={false} />
-              </div>
-
-              <div className="relative min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="font-display text-[15px] font-bold tracking-[-0.01em] text-slate-900">
-                    {copy.title[lang]}
-                  </p>
-
-                  <span className="flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-800 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-                    <span className="size-1.5 rounded-full bg-emerald-600 shadow-[0_0_6px_rgba(16,185,129,0.5)]" />
-                    {copy.online[lang]}
-                  </span>
-                </div>
-
-                <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                  {location?.place ? location.place : copy.subtitle[lang]}
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <LeafInsightMark size={18} className="shrink-0" />
+                <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827]">
+                  {copy.title[lang]}
                 </p>
               </div>
 
               <div className="relative flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleNewChat}
+                  title={copy.newChat[lang]}
+                  aria-label={copy.newChat[lang]}
+                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+                >
+                  <Plus className="size-4" />
+                </button>
+
                 <div
-                  className="mr-1 hidden items-center gap-1 text-slate-400 xl:flex"
+                  className="mx-0.5 hidden items-center text-[#9CA3AF] xl:flex"
                   title={copy.dragHint[lang]}
                 >
                   <GripHorizontal className="size-4" />
@@ -1836,14 +2570,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   type="button"
                   onClick={closeMitra}
                   aria-label={copy.close[lang]}
-                  className="press grid size-9 place-items-center rounded-full bg-gradient-to-b from-white to-slate-100/90 text-slate-700 shadow-[0_3px_8px_-1px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,1)] transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_14px_-2px_rgba(0,0,0,0.12)] active:translate-y-0.5 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.08)]"
+                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827]"
                 >
                   <X className="size-4" />
                 </button>
               </div>
             </header>
 
-            <div className="relative flex flex-1 min-h-0 overflow-hidden">
+            <div className="relative flex min-h-0 flex-1 overflow-hidden bg-white">
               {sidebarOpen && (
                 <ChatHistorySidebar
                   sessions={sessions}
@@ -1855,208 +2589,374 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 />
               )}
 
-              <div className="flex flex-1 min-w-0 flex-col h-full overflow-hidden bg-white">
-                <Conversation className="min-h-0 flex-1 bg-white">
-                  <ConversationContent className="gap-6 px-5 py-6 bg-white">
-                    {messages.length === 0 && (
-                      <div className="flex min-h-full flex-1 flex-col items-center justify-center px-4 py-8 text-center my-auto">
-                        <div className="relative mb-5 grid size-16 place-items-center rounded-2xl bg-gradient-to-b from-white to-slate-50 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.08),0_4px_10px_-2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] ring-1 ring-slate-100">
-                          <MitraAiLogo size="md" pulse={false} withOrb={true} />
+              <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-white">
+                {messages.length === 0 ? (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-6">
+                    <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 flex-col items-center justify-center py-8">
+                      <div className="flex w-full flex-col items-center">
+                        <div className="flex flex-col items-center text-center">
+                          <LeafInsightMark size={38} className="mb-4" />
+                          <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] sm:max-w-md sm:text-[28px]">
+                            {copy.mobileGreetingPrompt[lang]}
+                          </h2>
                         </div>
 
-                        <h2 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 leading-snug max-w-md">
-                          {emptyGreeting}
-                        </h2>
-
-                        <p className="mt-2.5 text-xs sm:text-sm text-slate-500 max-w-sm leading-relaxed">
-                          {copy.greetingSmall[lang]}
-                        </p>
-
-                        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 max-w-lg">
-                          {suggestionChips[lang].map((chip) => {
-                            const Icon = chip.icon;
-                            return (
-                              <button
-                                key={chip.label}
-                                type="button"
-                                onClick={() => send(chip.prompt)}
-                                className="group press flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 shadow-[0_3px_8px_-1px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-400 hover:text-emerald-800 hover:shadow-[0_8px_18px_-2px_rgba(16,185,129,0.18)] active:translate-y-0 active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.06)]"
-                              >
-                                <span className="grid size-6 sm:size-7 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700 shadow-[0_1px_3px_rgba(16,185,129,0.12)] group-hover:bg-emerald-100 transition-colors">
-                                  <Icon className="size-3.5 sm:size-4" />
-                                </span>
-                                <span>{chip.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                {messages.map((message) => {
-                  const body = message.parts
-                    .map((part) => (part.type === "text" ? part.text : ""))
-                    .join("");
-
-                  if (!body.trim()) {
-                    return null;
-                  }
-
-                  const isAssistant = message.role === "assistant";
-
-                  return (
-                    <Message from={message.role} key={message.id}>
-                      <MessageContent
-                        data-selectable="true"
-                        className={
-                          isAssistant
-                            ? "rounded-2xl border border-gray-100 bg-white p-4 text-[14px] leading-[1.72] text-slate-800 shadow-md ring-1 ring-slate-900/[0.03] [&_table]:text-xs [&_table]:leading-relaxed"
-                            : "rounded-2xl border border-emerald-100/80 bg-emerald-50/90 p-4 text-[14px] leading-[1.55] text-slate-900 shadow-md ring-1 ring-emerald-900/[0.03]"
-                        }
-                      >
-                        <MessageResponse>{body}</MessageResponse>
-                      </MessageContent>
-
-                      {isAssistant && message.id === lastAssistantId && !busy && (
-                        <button
-                          type="button"
-                          onClick={() => retry(message.id)}
-                          aria-label={copy.retry[lang]}
-                          className="press ml-1 mt-1 flex w-fit items-center gap-1.5 rounded-full border border-gray-200/80 bg-gradient-to-b from-white to-slate-50 px-3 py-1 text-[10px] font-bold text-slate-600 shadow-xs hover:-translate-y-0.5 hover:text-emerald-700 hover:shadow-sm transition-all"
+                        <div
+                          data-active={text.trim().length > 0 ? "true" : undefined}
+                          className="mm-mitra-glow-shell mt-7 w-full max-w-[31rem] transition-all duration-300"
                         >
-                          <RefreshCw className="size-3" />
-                          {copy.retry[lang]}
-                        </button>
-                      )}
-                    </Message>
-                  );
-                })}
+                          <span aria-hidden="true" className="mm-mitra-glow-ring" />
+                          <form
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              if (!text.trim()) {
+                                inputRef.current?.focus();
+                                return;
+                              }
+                              if (!busy) {
+                                send(text);
+                              }
+                            }}
+                            className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5"
+                          >
+                            <textarea
+                              ref={inputRef}
+                              value={text}
+                              rows={1}
+                              onChange={(event) => {
+                                const val = event.currentTarget.value;
+                                if (val.trim()) preloadResponseRenderer();
+                                setText(val);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" && !e.shiftKey) {
+                                  e.preventDefault();
+                                  if (text.trim() && !busy) {
+                                    send(text);
+                                  }
+                                }
+                              }}
+                              placeholder={copy.placeholder[lang]}
+                              className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                            />
 
-                {busy && (
-                  <div className="flex items-start gap-2.5 px-1">
-                    <div className="flex items-center gap-2 rounded-2xl border border-gray-100 bg-white px-4 py-3 shadow-md ring-1 ring-slate-900/[0.03]">
-                      <span className="text-xs font-semibold text-slate-500">{copy.thinking[lang]}</span>
-                      <div className="flex items-center gap-1">
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.3s]" />
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.15s]" />
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600" />
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={!mic.supported}
+                                onClick={() => (mic.listening ? mic.stop() : mic.start())}
+                                aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                                title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                                className={[
+                                  "press relative grid size-9 place-items-center rounded-full transition-colors disabled:opacity-35",
+                                  mic.listening
+                                    ? "bg-[#14532D] text-white"
+                                    : "text-[#14532D] hover:bg-[#F3F7F4]",
+                                ].join(" ")}
+                              >
+                                {mic.listening ? (
+                                  <Square className="size-3 fill-current" />
+                                ) : (
+                                  <Mic className="size-[18px]" strokeWidth={1.9} />
+                                )}
+                              </button>
+
+                              <button
+                                type="submit"
+                                disabled={busy}
+                                aria-label="Send message"
+                                className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60"
+                              >
+                                <ArrowUp className="size-[18px] stroke-[2.2]" />
+                              </button>
+                            </div>
+                          </form>
+                        </div>
+
+                        <ul className="mt-7 mb-4 w-full max-w-[29.5rem] divide-y divide-[#F3F4F6]">
+                          {dynamicSuggestions.slice(0, 3).map((item) => (
+                            <li key={item.label}>
+                              <button
+                                type="button"
+                                onClick={() => send(item.prompt)}
+                                className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out hover:bg-[#F8FAFC] active:scale-[0.99] active:bg-[#F8FAFC]"
+                              >
+                                <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] md:text-[13.5px]">
+                                  {item.label}
+                                </span>
+                                <ArrowRight
+                                  className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D]"
+                                  strokeWidth={1.75}
+                                />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     </div>
                   </div>
-                )}
+                ) : (
+                  <>
+                <Conversation className="min-h-0 flex-1 bg-white">
+                  <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-5 pb-16 sm:px-6">
 
-                {error && !busy && (
-                  <div className="rounded-2xl border border-destructive/20 bg-destructive/[0.045] px-3.5 py-3">
-                    <p className="text-sm leading-relaxed text-destructive">{copy.error[lang]}</p>
+                    {renderedMessages.map(({ message, id, body }) => {
+                      const isAssistant = message.role === "assistant";
+                      const isLatestUser = !isAssistant && id === lastUserMessageId;
+                      const isStreamingMessage = busy && isAssistant && id === lastAssistantId;
 
-                    {lastAssistantId && (
+                      return (
+                        <Message
+                          from={message.role}
+                          key={id}
+                          className={isAssistant ? "w-full max-w-full" : "max-w-[85%]"}
+                        >
+                          {isAssistant ? (
+                            <div className="w-full min-w-0">
+                              <MessageContent
+                                data-selectable="true"
+                                data-streaming={isStreamingMessage ? "true" : undefined}
+                                className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
+                              >
+                                <MessageResponse isAnimating={isStreamingMessage}>{body}</MessageResponse>
+                              </MessageContent>
+
+                              {!busy && (
+                                <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280]">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyMessage(id, body)}
+                                    aria-label={copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
+                                    className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                  >
+                                    {copiedMessageId === id ? (
+                                      <Check className="size-3 text-[#14532D]" />
+                                    ) : (
+                                      <Copy className="size-3" />
+                                    )}
+                                    <span className={copiedMessageId === id ? "text-[#14532D]" : ""}>
+                                      {copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
+                                    </span>
+                                  </button>
+
+                                  {id === lastAssistantId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => retry(id)}
+                                      aria-label={copy.retry[lang]}
+                                      className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                    >
+                                      <RefreshCw className="size-3" />
+                                      <span>{copy.retry[lang]}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          ) : editingMessageId === id ? (
+                            <div className="ml-auto w-full max-w-[92%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm">
+                              <textarea
+                                value={editingText}
+                                rows={3}
+                                autoFocus
+                                onChange={(e) => setEditingText(e.currentTarget.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") {
+                                    e.preventDefault();
+                                    cancelEditingMessage();
+                                  } else if (e.key === "Enter" && !e.shiftKey) {
+                                    e.preventDefault();
+                                    saveAndRegenerateEditedMessage();
+                                  }
+                                }}
+                                className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0"
+                              />
+                              <div className="mt-2 flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={cancelEditingMessage}
+                                  className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC]"
+                                >
+                                  {copy.cancelMic[lang]}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!editingText.trim() || busy}
+                                  onClick={saveAndRegenerateEditedMessage}
+                                  className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50"
+                                >
+                                  {copy.saveAndRegenerate[lang]}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div
+                              className={
+                                isLatestUser
+                                  ? "group/latest-user ml-auto flex max-w-full flex-col items-end"
+                                  : "ml-auto flex max-w-full flex-col items-end"
+                              }
+                            >
+                              <MessageContent
+                                data-selectable="true"
+                                className="mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827]"
+                              >
+                                <MessageResponse>{body}</MessageResponse>
+                              </MessageContent>
+
+                              {isLatestUser && !busy && (
+                                <div className="mm-mitra-control pointer-events-none flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] opacity-0 transition-opacity duration-150 group-hover/latest-user:pointer-events-auto group-hover/latest-user:opacity-100 group-focus-within/latest-user:pointer-events-auto group-focus-within/latest-user:opacity-100">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditingLatestMessage(id, body)}
+                                    aria-label={copy.edit[lang]}
+                                    className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                  >
+                                    <Pencil className="size-3" />
+                                    <span>{copy.edit[lang]}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={deleteLatestUserMessage}
+                                    aria-label={copy.delete[lang]}
+                                    className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600"
+                                  >
+                                    <Trash2 className="size-3" />
+                                    <span>{copy.delete[lang]}</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </Message>
+                      );
+                    })}
+
+                    {showWaitingLoader && (
+                      <div className="flex items-center gap-2.5 py-1" role="status" aria-label={activeLoadingLabel}>
+                        <span className="mm-mitra-loader-orb shrink-0">
+                          <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
+                          <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
+                          <span aria-hidden="true" className="mm-mitra-aura-core" />
+                          <span className="mm-mitra-loader-leaf">
+                            <LeafInsightMark size={17} />
+                          </span>
+                        </span>
+                        <span
+                          key={activeLoadingLabel}
+                          className="mm-mitra-control mm-mitra-status-shimmer mm-mitra-stage-text text-[13.5px] font-medium tracking-[-0.01em]"
+                        >
+                          {activeLoadingLabel}
+                        </span>
+                      </div>
+                    )}
+
+                    {showErrorCard && (
+                      <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3">
+                        <p className="text-sm leading-relaxed text-red-700">{copy.error[lang]}</p>
+
+                        {renderedMessages.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => retry(lastAssistantId ?? undefined)}
+                            className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline"
+                          >
+                            <RefreshCw className="size-3" />
+                            {copy.retry[lang]}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </ConversationContent>
+
+                  <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:bg-white dark:hover:bg-[#F8FAFC]" />
+                </Conversation>
+
+                <div className="shrink-0 border-t border-[#EEF0F2] bg-white px-6 py-3.5">
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      send(text);
+                    }}
+                    className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12"
+                  >
+                    <textarea
+                      ref={inputRef}
+                      value={text}
+                      rows={1}
+                      onChange={(event) => {
+                        const val = event.currentTarget.value;
+                        if (val.trim()) preloadResponseRenderer();
+                        setText(val);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          if (text.trim() && !busy) {
+                            send(text);
+                          }
+                        }
+                      }}
+                      placeholder={copy.placeholder[lang]}
+                      className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[14.5px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                    />
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      {lastAssistantText && !mic.listening && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            speech.speaking ? speech.stop() : speech.speak(lastAssistantText)
+                          }
+                          aria-label={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
+                          title={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
+                          className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+                        >
+                          {speech.speaking ? (
+                            <VolumeX className="size-4 animate-pulse text-[#14532D]" />
+                          ) : spokenRef.current === lastAssistantText ? (
+                            <RotateCcw className="size-4" />
+                          ) : (
+                            <Volume2 className="size-4" />
+                          )}
+                        </button>
+                      )}
+
                       <button
                         type="button"
-                        onClick={() => retry(lastAssistantId)}
-                        className="press mt-2 flex items-center gap-1.5 rounded-full border border-border/60 bg-card px-2.5 py-1 text-[10px] font-semibold"
+                        disabled={!mic.supported}
+                        onClick={() => (mic.listening ? mic.stop() : mic.start())}
+                        aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                        title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                        className={[
+                          "press relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-35",
+                          mic.listening
+                            ? "bg-[#14532D] text-white"
+                            : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D]",
+                        ].join(" ")}
                       >
-                        <RefreshCw className="size-3" />
-                        {copy.retry[lang]}
+                        {mic.listening ? (
+                          <Square className="size-3 fill-current" />
+                        ) : (
+                          <Mic className="size-4" />
+                        )}
                       </button>
-                    )}
-                  </div>
-                )}
-              </ConversationContent>
 
-              <ConversationScrollButton />
-            </Conversation>
-
-            <div className="shrink-0 border-t border-slate-100 bg-white p-3 sm:p-4">
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  send(text);
-                }}
-                className="group relative flex items-center gap-2.5 rounded-full border-0 bg-white px-3.5 py-1.5 shadow-[0_8px_20px_-3px_rgba(0,0,0,0.08),0_3px_8px_-2px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,1)] ring-1 ring-slate-900/[0.05] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-4px_rgba(0,0,0,0.12),0_4px_10px_-2px_rgba(0,0,0,0.05)] focus-within:-translate-y-0.5 focus-within:ring-2 focus-within:ring-emerald-600/30 focus-within:shadow-[0_12px_28px_-4px_rgba(16,185,129,0.18)]"
-              >
-                <textarea
-                  ref={inputRef}
-                  value={text}
-                  rows={1}
-                  onChange={(event) => {
-                    const val = event.currentTarget.value;
-                    if (val.trim()) preloadResponseRenderer();
-                    setText(val);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      if (text.trim() && !busy) {
-                        send(text);
-                      }
-                    }
-                  }}
-                  placeholder={copy.placeholder[lang]}
-                  className="min-h-[38px] max-h-28 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-[14px] leading-relaxed text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
-                />
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {/* Inline Replay / Speaker Button */}
-                  {lastAssistantText && !mic.listening && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        speech.speaking ? speech.stop() : speech.speak(lastAssistantText)
-                      }
-                      aria-label={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                      title={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                      className="press grid size-9 place-items-center rounded-full bg-gradient-to-b from-white to-slate-100/80 text-slate-600 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] transition-all hover:-translate-y-0.5 hover:text-emerald-700 hover:shadow-[0_4px_10px_-1px_rgba(0,0,0,0.12)] active:translate-y-0.5 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.08)]"
-                    >
-                      {speech.speaking ? (
-                        <VolumeX className="size-4 text-emerald-600 animate-pulse" />
-                      ) : spokenRef.current === lastAssistantText ? (
-                        <RotateCcw className="size-4" />
-                      ) : (
-                        <Volume2 className="size-4" />
-                      )}
-                    </button>
-                  )}
-
-                  {/* Inline Microphone Voice Input */}
-                  <button
-                    type="button"
-                    disabled={!mic.supported}
-                    onClick={() => (mic.listening ? mic.stop() : mic.start())}
-                    aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                    title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                    className={[
-                      "press relative grid size-9 place-items-center rounded-full transition-all",
-                      "disabled:opacity-40",
-                      mic.listening
-                        ? "bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-[0_4px_12px_rgba(16,185,129,0.45),inset_0_1px_0_rgba(255,255,255,0.3)]"
-                        : "bg-gradient-to-b from-white to-slate-100/80 text-slate-600 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] hover:-translate-y-0.5 hover:text-emerald-700 hover:shadow-[0_4px_10px_-1px_rgba(0,0,0,0.12)] active:translate-y-0.5 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.08)]",
-                    ].join(" ")}
-                  >
-                    {mic.listening && (
-                      <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/30" />
-                    )}
-
-                    {mic.listening ? (
-                      <Square className="relative size-3.5 fill-current" />
-                    ) : (
-                      <Mic className="relative size-4" />
-                    )}
-                  </button>
-
-                  {/* Send Button */}
-                  <button
-                    type="submit"
-                    disabled={!text.trim() || busy}
-                    aria-label="Send message"
-                    className="press grid size-9 place-items-center rounded-full bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_4px_12px_rgba(16,185,129,0.35),0_1px_2px_rgba(0,0,0,0.1),inset_0_1px_0_rgba(255,255,255,0.35)] transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(16,185,129,0.45)] active:translate-y-0.5 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] disabled:opacity-30 disabled:pointer-events-none disabled:shadow-none"
-                  >
-                    <CornerDownLeft className="size-3.5" />
-                  </button>
+                      <button
+                        type="submit"
+                        disabled={!text.trim() || busy}
+                        aria-label="Send message"
+                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF]"
+                      >
+                        <ArrowUp className="size-4 stroke-[2.25]" />
+                      </button>
+                    </div>
+                  </form>
                 </div>
-              </form>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
 
         {/* Custom 3D Resize Handle (Bottom-Right Corner) */}
             <div
@@ -2119,13 +3019,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 : "translate-y-4 scale-[0.968] rounded-t-[28px] opacity-0",
             ].join(" ")}
           >
-          <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
-            <header className="relative flex shrink-0 select-none items-center gap-2.5 border-b border-slate-100 bg-white px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)]">
+          <div className="mm-mitra-pure-white mm-mitra-ui flex h-full min-h-0 flex-col overflow-hidden bg-[#FFFFFF]">
+            <header className="relative z-10 flex shrink-0 select-none items-center gap-2 border-b border-[#EEF0F2] bg-[#FFFFFF] px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)]">
               <button
                 type="button"
                 onClick={closeMitra}
                 aria-label={copy.close[lang]}
-                className="press relative grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-b from-white to-slate-100/90 text-slate-700 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)]"
+                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827]"
               >
                 <ChevronLeft className="size-5" />
               </button>
@@ -2135,37 +3035,35 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 onClick={() => setSidebarOpen((prev) => !prev)}
                 title={sidebarOpen ? "Hide chat history" : "Show chat history"}
                 aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                className="press relative grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-b from-white to-slate-100/90 text-slate-700 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] hover:text-emerald-700"
+                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
               >
                 {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeft className="size-4" />}
               </button>
 
-              <div className="relative size-9 shrink-0 overflow-hidden rounded-xl bg-gradient-to-b from-white to-slate-50 grid place-items-center shadow-[0_2px_6px_-1px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]">
-                <MitraAiLogo size="xs" pulse={false} withOrb={false} />
-              </div>
-
-              <div className="relative min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="font-display text-sm font-bold text-slate-900">{copy.title[lang]}</p>
-
-                  <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-800 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-                    <span className="size-1.5 rounded-full bg-emerald-600 shadow-[0_0_6px_rgba(16,185,129,0.5)]" />
-                    {copy.online[lang]}
-                  </span>
-                </div>
-
-                <p className="truncate text-[10px] text-slate-500">
-                  {location?.place || copy.subtitle[lang]}
+              <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
+                <LeafInsightMark size={18} className="shrink-0" />
+                <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827]">
+                  {copy.title[lang]}
                 </p>
               </div>
+
+              <button
+                type="button"
+                onClick={handleNewChat}
+                title={copy.newChat[lang]}
+                aria-label={copy.newChat[lang]}
+                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+              >
+                <Plus className="size-[18px]" />
+              </button>
             </header>
 
-            <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden bg-white">
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
               {sidebarOpen && (
                 <>
                   <div
                     onClick={() => setSidebarOpen(false)}
-                    className="absolute inset-0 z-20 bg-slate-900/30 backdrop-blur-[2px] transition-opacity"
+                    className="absolute inset-0 z-20 bg-black/20 backdrop-blur-[2px] transition-opacity"
                   />
                   <ChatHistorySidebar
                     sessions={sessions}
@@ -2180,302 +3078,469 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 </>
               )}
 
-              <Conversation className="min-h-0 flex-1 bg-gradient-to-b from-[#f4f8f5] via-[#fafcfa] to-white md:bg-none md:bg-white">
-                <ConversationContent className="gap-4 px-4 py-4 bg-transparent md:py-5 md:bg-white">
-                  {messages.length === 0 && (
-                    <>
-                      {/* Mobile (< 768px) Premium Tactile 3D Starting Screen */}
-                      <div className="my-auto flex min-h-full w-full flex-1 select-none flex-col items-center justify-center px-0.5 py-2 text-center md:hidden">
-                        {/* Hero Medallion & Executive Greeting */}
-                        <motion.div
-                          initial={reducedMotion ? false : { opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.28, ease: "easeOut" }}
-                          className="flex flex-col items-center"
+              {messages.length === 0 ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-5 md:px-8">
+                  <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 select-none flex-col items-center justify-center pt-6 pb-[calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+2.5rem)] md:py-10">
+                    <div className="flex w-full flex-col items-center">
+                      <motion.div
+                        initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.22, ease: "easeOut" }}
+                        className="flex flex-col items-center text-center"
+                      >
+                        <LeafInsightMark size={38} className="mb-4" />
+                        <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] md:max-w-md md:text-[28px]">
+                          {copy.mobileGreetingPrompt[lang]}
+                        </h2>
+                      </motion.div>
+
+                      <div
+                        data-active={text.trim().length > 0 ? "true" : undefined}
+                        className="mm-mitra-glow-shell mt-7 w-full max-w-[29rem] transition-all duration-300 md:max-w-[31rem]"
+                      >
+                        <span aria-hidden="true" className="mm-mitra-glow-ring" />
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            if (!text.trim()) {
+                              inputRef.current?.focus();
+                              return;
+                            }
+                            if (!busy) {
+                              send(text);
+                            }
+                          }}
+                          className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5"
                         >
-                          {/* 3D Sculpted Circular Medallion with Soft Emerald Outer Aura */}
-                          <div className="mb-3.5 rounded-full bg-[radial-gradient(circle,rgba(20,83,45,0.11)_0%,rgba(16,185,129,0.045)_54%,transparent_74%)] p-2">
-                            <div className="rounded-full border border-emerald-950/[0.08] bg-gradient-to-b from-white to-emerald-50/70 p-1.5 shadow-[0_16px_32px_-10px_rgba(15,23,42,0.14),0_6px_14px_-4px_rgba(20,83,45,0.12),inset_0_1px_0_rgba(255,255,255,0.98)]">
-                              <div className="relative grid size-[60px] place-items-center overflow-hidden rounded-full border border-slate-900/[0.06] bg-gradient-to-b from-white via-[#ffffff] to-[#f2f7f4] shadow-[0_4px_10px_-2px_rgba(15,23,42,0.08),inset_0_1.5px_0_rgba(255,255,255,1),inset_0_-2px_4px_rgba(20,83,45,0.06)]">
-                                <span
-                                  aria-hidden="true"
-                                  className="pointer-events-none absolute inset-x-3 top-0.5 h-px bg-gradient-to-r from-transparent via-white to-transparent"
-                                />
-                                <MitraAiLogo size="md" pulse={false} withOrb={false} />
+                          <textarea
+                            ref={inputRef}
+                            value={text}
+                            rows={1}
+                            onChange={(event) => {
+                              const val = event.currentTarget.value;
+                              if (val.trim()) preloadResponseRenderer();
+                              setText(val);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !e.shiftKey) {
+                                e.preventDefault();
+                                if (text.trim() && !busy) {
+                                  send(text);
+                                }
+                              }
+                            }}
+                            placeholder={copy.placeholder[lang]}
+                            className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                          />
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!mic.supported}
+                              onClick={() => (mic.listening ? mic.stop() : mic.start())}
+                              aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                              title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                              className={[
+                                "press relative grid size-9 place-items-center rounded-full transition-colors disabled:opacity-35",
+                                mic.listening
+                                  ? "bg-[#14532D] text-white"
+                                  : "text-[#14532D] hover:bg-[#F3F7F4]",
+                              ].join(" ")}
+                            >
+                              {mic.listening ? (
+                                <Square className="size-3 fill-current" />
+                              ) : (
+                                <Mic className="size-[18px]" strokeWidth={1.9} />
+                              )}
+                            </button>
+
+                            <button
+                              type="submit"
+                              disabled={busy}
+                              aria-label="Send message"
+                              className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60"
+                            >
+                              <ArrowUp className="size-[18px] stroke-[2.2]" />
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+
+                      <ul className="mt-7 mb-4 w-full max-w-[27.5rem] divide-y divide-[#F3F4F6] md:max-w-[29.5rem]">
+                        {dynamicSuggestions.slice(0, 3).map((item) => (
+                          <li key={item.label}>
+                            <button
+                              type="button"
+                              data-app-control="true"
+                              onClick={() => send(item.prompt)}
+                              className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] active:bg-[#F8FAFC] md:hover:bg-[#F8FAFC]"
+                            >
+                              <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] md:text-[13.5px]">
+                                {item.label}
+                              </span>
+                              <ArrowRight
+                                className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D]"
+                                strokeWidth={1.75}
+                              />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
+              <Conversation
+                onClick={() => {
+                  if (revealedUserActionsId) {
+                    dismissRevealedActions();
+                  }
+                }}
+                className="min-h-0 flex-1 bg-white"
+              >
+                <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-5 pb-16 sm:px-6 md:gap-5 md:pt-6">
+
+                  {renderedMessages.map(({ message, id, body }) => {
+                    const isAssistant = message.role === "assistant";
+                    const isLatestUser = !isAssistant && id === lastUserMessageId;
+                    const isStreamingMessage = busy && isAssistant && id === lastAssistantId;
+                    const isMobileActionsVisible = isLatestUser && revealedUserActionsId === id;
+
+                    return (
+                      <Message
+                        from={message.role}
+                        key={id}
+                        className={isAssistant ? "w-full max-w-full" : "max-w-[85%]"}
+                      >
+                        {isAssistant ? (
+                          <div className="w-full min-w-0">
+                            <MessageContent
+                              data-selectable="true"
+                              data-streaming={isStreamingMessage ? "true" : undefined}
+                              className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
+                            >
+                              <MessageResponse isAnimating={isStreamingMessage}>{body}</MessageResponse>
+                            </MessageContent>
+
+                            {!busy && (
+                              <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280]">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyMessage(id, body)}
+                                  aria-label={copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
+                                  className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                >
+                                  {copiedMessageId === id ? (
+                                    <Check className="size-3 text-[#14532D]" />
+                                  ) : (
+                                    <Copy className="size-3" />
+                                  )}
+                                  <span className={copiedMessageId === id ? "text-[#14532D]" : ""}>
+                                    {copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
+                                  </span>
+                                </button>
+
+                                {id === lastAssistantId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => retry(id)}
+                                    aria-label={copy.retry[lang]}
+                                    className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                  >
+                                    <RefreshCw className="size-3" />
+                                    <span>{copy.retry[lang]}</span>
+                                  </button>
+                                )}
                               </div>
+                            )}
+                          </div>
+                        ) : editingMessageId === id ? (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="ml-auto w-full max-w-[94%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm"
+                          >
+                            <textarea
+                              value={editingText}
+                              rows={3}
+                              autoFocus
+                              onChange={(e) => setEditingText(e.currentTarget.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  cancelEditingMessage();
+                                } else if (e.key === "Enter" && !e.shiftKey) {
+                                  e.preventDefault();
+                                  saveAndRegenerateEditedMessage();
+                                }
+                              }}
+                              className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0"
+                            />
+                            <div className="mt-2 flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={cancelEditingMessage}
+                                className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors active:bg-[#F8FAFC]"
+                              >
+                                {copy.cancelMic[lang]}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!editingText.trim() || busy}
+                                onClick={saveAndRegenerateEditedMessage}
+                                className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50"
+                              >
+                                {copy.saveAndRegenerate[lang]}
+                              </button>
                             </div>
                           </div>
+                        ) : (
+                          <div
+                            onClick={(e) => {
+                              if (isLatestUser && revealedUserActionsId === id) {
+                                e.stopPropagation();
+                              }
+                            }}
+                            className={
+                              isLatestUser
+                                ? "group/latest-user ml-auto flex max-w-full flex-col items-end"
+                                : "ml-auto flex max-w-full flex-col items-end"
+                            }
+                          >
+                            <MessageContent
+                              data-selectable={isLatestUser ? undefined : "true"}
+                              onPointerDown={
+                                isLatestUser
+                                  ? (e) => handleLatestUserPointerDown(e, id)
+                                  : undefined
+                              }
+                              onPointerMove={isLatestUser ? handleLatestUserPointerMove : undefined}
+                              onPointerUp={isLatestUser ? cancelLongPress : undefined}
+                              onPointerCancel={isLatestUser ? cancelLongPress : undefined}
+                              onPointerLeave={isLatestUser ? cancelLongPress : undefined}
+                              onContextMenu={
+                                isLatestUser
+                                  ? (e) => {
+                                      e.preventDefault();
+                                    }
+                                  : undefined
+                              }
+                              className={[
+                                "mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827]",
+                                isLatestUser
+                                  ? "select-none [-webkit-touch-callout:none] md:select-text"
+                                  : "",
+                              ].join(" ")}
+                            >
+                              <MessageResponse>{body}</MessageResponse>
+                            </MessageContent>
 
-                          {/* Refined High-Contrast Greeting Hierarchy */}
-                          <p className="text-[13.5px] font-semibold tracking-tight text-slate-600">
-                            {mobileGreetingPrefix}{" "}
-                            <span className="font-extrabold text-[#14532d]">
-                              {greetingName}
-                              {mobileGreetingPunctuation}
-                            </span>
-                          </p>
-
-                          <h2 className="mt-1 max-w-[17.5rem] font-display text-[22px] font-extrabold leading-[1.18] tracking-[-0.025em] text-slate-900">
-                            {copy.mobileGreetingPrompt[lang]}
-                          </h2>
-
-                          <p className="mt-2 max-w-[18.5rem] font-sans text-[12.5px] font-medium leading-relaxed text-slate-500">
-                            {copy.mobileGreetingSubtitle[lang]}
-                          </p>
-                        </motion.div>
-
-                        {/* Balanced 2x2 Tactile 3D Quick-Action Cards with Distinct Color Accents */}
-                        <div className="mt-5 grid w-full max-w-[372px] grid-cols-2 gap-3 text-left">
-                          {suggestionChips[lang].map((chip, index) => {
-                            const Icon = chip.icon;
-                            const accent = MOBILE_CARD_ACCENTS[index % MOBILE_CARD_ACCENTS.length]!;
-                            return (
-                              <motion.button
-                                key={chip.label}
-                                type="button"
-                                data-app-control="true"
-                                initial={reducedMotion ? false : { opacity: 0, y: 10 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{
-                                  duration: 0.28,
-                                  delay: reducedMotion ? 0 : index * 0.04,
-                                  ease: "easeOut",
-                                }}
-                                onClick={() => send(chip.prompt)}
-                                className={`group relative flex h-full min-h-[112px] select-none flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/[0.08] bg-gradient-to-b ${accent.surface} p-3.5 text-left shadow-[0_12px_24px_-8px_rgba(15,23,42,0.09),0_4px_10px_-4px_rgba(20,83,45,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-200 hover:-translate-y-0.5 ${accent.hoverBorder} hover:shadow-[0_16px_28px_-8px_rgba(15,23,42,0.12),0_6px_12px_-4px_rgba(20,83,45,0.10),inset_0_1px_0_rgba(255,255,255,1)] active:translate-y-0.5 active:scale-[0.98] active:shadow-[0_4px_10px_-4px_rgba(15,23,42,0.10),inset_0_1px_2px_rgba(15,23,42,0.06)]`}
+                            {isLatestUser && !busy && (
+                              <div
+                                className={[
+                                  "mm-mitra-control flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] transition-opacity duration-150",
+                                  isMobileActionsVisible
+                                    ? "pointer-events-auto opacity-100"
+                                    : "pointer-events-none max-h-0 overflow-hidden pt-0 opacity-0 md:max-h-10 md:overflow-visible md:pt-1.5 md:group-hover/latest-user:pointer-events-auto md:group-hover/latest-user:opacity-100 md:group-focus-within/latest-user:pointer-events-auto md:group-focus-within/latest-user:opacity-100",
+                                ].join(" ")}
                               >
-                                <span
-                                  aria-hidden="true"
-                                  className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent"
-                                />
+                                <button
+                                  type="button"
+                                  onClick={() => startEditingLatestMessage(id, body)}
+                                  aria-label={copy.edit[lang]}
+                                  className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                >
+                                  <Pencil className="size-3" />
+                                  <span>{copy.edit[lang]}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={deleteLatestUserMessage}
+                                  aria-label={copy.delete[lang]}
+                                  className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600"
+                                >
+                                  <Trash2 className="size-3" />
+                                  <span>{copy.delete[lang]}</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </Message>
+                    );
+                  })}
 
-                                <div className="flex w-full items-start justify-between gap-2">
-                                  <span
-                                    className={`grid size-9 shrink-0 place-items-center rounded-xl border ${accent.badge} shadow-[0_2px_6px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.85)] transition-transform duration-200 group-hover:scale-105`}
-                                  >
-                                    <Icon className="size-[18px]" strokeWidth={2.15} />
-                                  </span>
-                                  <ArrowUpRight
-                                    className={`mt-0.5 size-3.5 shrink-0 text-slate-400/75 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${accent.arrowHover}`}
-                                  />
-                                </div>
-
-                                <div className="mt-3 min-w-0">
-                                  <p className="font-display text-[13.5px] font-bold leading-snug tracking-tight text-slate-900">
-                                    {chip.label}
-                                  </p>
-                                  <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-500">
-                                    {chip.hint}
-                                  </p>
-                                </div>
-                              </motion.button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Tablet (768px–1023px) Layout Preserved Untouched */}
-                      <div className="my-auto hidden min-h-full flex-1 flex-col items-center justify-center px-4 py-8 text-center md:flex">
-                        <div className="relative mb-5 grid size-14 place-items-center rounded-2xl bg-gradient-to-b from-white to-slate-50 shadow-[0_8px_20px_-4px_rgba(0,0,0,0.08),0_2px_6px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] ring-1 ring-slate-100">
-                          <MitraAiLogo size="sm" pulse={false} withOrb={true} />
-                        </div>
-
-                        <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 leading-snug max-w-xs">
-                          {emptyGreeting}
-                        </h2>
-
-                        <p className="mt-2 text-xs text-slate-500 max-w-xs leading-relaxed font-sans">
-                          {copy.greetingSmall[lang]}
-                        </p>
-
-                        <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-sm">
-                          {suggestionChips[lang].map((chip) => {
-                            const Icon = chip.icon;
-                            return (
-                              <button
-                                key={chip.label}
-                                type="button"
-                                onClick={() => send(chip.prompt)}
-                                className="group press flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] transition-all hover:border-emerald-400 hover:text-emerald-800 active:scale-[0.98]"
-                              >
-                                <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
-                                  <Icon className="size-3.5" />
-                                </span>
-                                <span>{chip.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </>
+                  {showWaitingLoader && (
+                    <div className="flex items-center gap-2.5 py-1" role="status" aria-label={activeLoadingLabel}>
+                      <span className="mm-mitra-loader-orb shrink-0">
+                        <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
+                        <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
+                        <span aria-hidden="true" className="mm-mitra-aura-core" />
+                        <span className="mm-mitra-loader-leaf">
+                          <LeafInsightMark size={17} />
+                        </span>
+                      </span>
+                      <span
+                        key={activeLoadingLabel}
+                        className="mm-mitra-control mm-mitra-status-shimmer mm-mitra-stage-text text-[13.5px] font-medium tracking-[-0.01em]"
+                      >
+                        {activeLoadingLabel}
+                      </span>
+                    </div>
                   )}
 
-                {messages.map((message) => {
-                  const body = message.parts
-                    .map((part) => (part.type === "text" ? part.text : ""))
-                    .join("");
+                  {showErrorCard && (
+                    <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3">
+                      <p className="text-sm text-red-700">{copy.error[lang]}</p>
 
-                  if (!body.trim()) {
-                    return null;
-                  }
-
-                  const isAssistant = message.role === "assistant";
-
-                  return (
-                    <Message from={message.role} key={message.id}>
-                      <MessageContent
-                        data-selectable="true"
-                        className={
-                          isAssistant
-                            ? "rounded-2xl border border-gray-100 bg-white p-4 text-[14px] leading-[1.72] text-slate-800 shadow-md ring-1 ring-slate-900/[0.03] [&_table]:text-xs [&_table]:leading-relaxed"
-                            : "rounded-2xl border border-emerald-100/80 bg-emerald-50/90 p-4 text-[14px] leading-[1.55] text-slate-900 shadow-md ring-1 ring-emerald-900/[0.03]"
-                        }
-                      >
-                        <MessageResponse>{body}</MessageResponse>
-                      </MessageContent>
-
-                      {isAssistant && message.id === lastAssistantId && !busy && (
+                      {renderedMessages.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => retry(message.id)}
-                          aria-label={copy.retry[lang]}
-                          className="press ml-1 mt-1 flex w-fit items-center gap-1.5 rounded-full border border-gray-200/80 bg-gradient-to-b from-white to-slate-50 px-3 py-1 text-[10px] font-bold text-slate-600 shadow-xs hover:-translate-y-0.5 hover:text-emerald-700 hover:shadow-sm transition-all"
+                          onClick={() => retry(lastAssistantId ?? undefined)}
+                          className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline"
                         >
                           <RefreshCw className="size-3" />
                           {copy.retry[lang]}
                         </button>
                       )}
-                    </Message>
-                  );
-                })}
-
-                {busy && (
-                  <div className="flex items-start gap-2.5 px-1">
-                    <div className="flex items-center gap-2 rounded-2xl border border-gray-100 bg-white px-4 py-3 shadow-md ring-1 ring-slate-900/[0.03]">
-                      <span className="text-xs font-semibold text-slate-500">{copy.thinking[lang]}</span>
-                      <div className="flex items-center gap-1">
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.3s]" />
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.15s]" />
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-600" />
-                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </ConversationContent>
 
-                {error && !busy && (
-                  <div className="rounded-2xl border border-destructive/20 bg-destructive/[0.045] px-3.5 py-3">
-                    <p className="text-sm text-destructive">{copy.error[lang]}</p>
+                <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:bg-white dark:hover:bg-[#F8FAFC]" />
+              </Conversation>
 
-                    {lastAssistantId && (
+              <div className="shrink-0 border-t border-[#EEF0F2] bg-white px-4 pt-2.5 pb-[max(0.75rem,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:px-8 md:py-3.5">
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    send(text);
+                  }}
+                  className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12"
+                >
+                  <textarea
+                    ref={inputRef}
+                    value={text}
+                    rows={1}
+                    onChange={(event) => {
+                      const val = event.currentTarget.value;
+                      if (val.trim()) preloadResponseRenderer();
+                      setText(val);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        if (text.trim() && !busy) {
+                          send(text);
+                        }
+                      }
+                    }}
+                    placeholder={copy.placeholder[lang]}
+                    className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                  />
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    {lastAssistantText && !mic.listening && (
                       <button
                         type="button"
-                        onClick={() => retry(lastAssistantId)}
-                        className="press mt-2 flex items-center gap-1.5 rounded-full border border-border/60 bg-card px-2.5 py-1 text-[10px] font-semibold"
+                        onClick={() =>
+                          speech.speaking ? speech.stop() : speech.speak(lastAssistantText)
+                        }
+                        aria-label={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
+                        title={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
+                        className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
                       >
-                        <RefreshCw className="size-3" />
-                        {copy.retry[lang]}
+                        {speech.speaking ? (
+                          <VolumeX className="size-4 animate-pulse text-[#14532D]" />
+                        ) : spokenRef.current === lastAssistantText ? (
+                          <RotateCcw className="size-4" />
+                        ) : (
+                          <Volume2 className="size-4" />
+                        )}
                       </button>
                     )}
-                  </div>
-                )}
-              </ConversationContent>
 
-              <ConversationScrollButton />
-            </Conversation>
-
-            <div className="shrink-0 border-t border-slate-200/70 bg-white/90 px-3.5 pt-2.5 pb-[max(0.875rem,calc(env(safe-area-inset-bottom,0px)+0.5rem))] backdrop-blur-xl md:border-slate-100 md:bg-white md:p-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:backdrop-blur-none">
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  send(text);
-                }}
-                className="group relative flex items-center gap-2 rounded-[26px] border border-slate-900/[0.09] bg-white/95 pl-4 pr-1.5 py-1.5 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.12),0_4px_12px_-4px_rgba(20,83,45,0.10),inset_0_1px_0_rgba(255,255,255,0.98)] backdrop-blur-md transition-all duration-200 focus-within:border-[#14532d]/30 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-700/15 focus-within:shadow-[0_14px_30px_-8px_rgba(20,83,45,0.16),0_4px_12px_-4px_rgba(15,23,42,0.08)] md:gap-2.5 md:rounded-full md:border-0 md:bg-white md:px-3.5 md:shadow-[0_8px_20px_-3px_rgba(0,0,0,0.08),0_3px_8px_-2px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,1)] md:ring-1 md:ring-slate-900/[0.05] md:backdrop-blur-none md:hover:-translate-y-0.5 md:hover:shadow-[0_12px_28px_-4px_rgba(0,0,0,0.12),0_4px_10px_-2px_rgba(0,0,0,0.05)] md:focus-within:-translate-y-0.5 md:focus-within:ring-2 md:focus-within:ring-emerald-600/30 md:focus-within:shadow-[0_12px_28px_-4px_rgba(16,185,129,0.18)]"
-              >
-                <textarea
-                  ref={inputRef}
-                  value={text}
-                  rows={1}
-                  onChange={(event) => {
-                    const val = event.currentTarget.value;
-                    if (val.trim()) preloadResponseRenderer();
-                    setText(val);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      if (text.trim() && !busy) {
-                        send(text);
-                      }
-                    }
-                  }}
-                  placeholder={copy.placeholder[lang]}
-                  className="min-h-[38px] max-h-28 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-[14px] leading-snug text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 md:px-2 md:leading-relaxed"
-                />
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {/* Inline Replay / Speaker Button */}
-                  {lastAssistantText && !mic.listening && (
                     <button
                       type="button"
-                      onClick={() =>
-                        speech.speaking ? speech.stop() : speech.speak(lastAssistantText)
-                      }
-                      aria-label={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                      title={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                      className="press grid size-9 place-items-center rounded-full bg-gradient-to-b from-white to-slate-100/80 text-slate-600 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] transition-all hover:-translate-y-0.5 hover:text-emerald-700 hover:shadow-[0_4px_10px_-1px_rgba(0,0,0,0.12)] active:translate-y-0.5 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.08)]"
+                      disabled={!mic.supported}
+                      onClick={() => (mic.listening ? mic.stop() : mic.start())}
+                      aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                      title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                      className={[
+                        "press relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-35",
+                        mic.listening
+                          ? "bg-[#14532D] text-white"
+                          : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D]",
+                      ].join(" ")}
                     >
-                      {speech.speaking ? (
-                        <VolumeX className="size-4 text-emerald-600 animate-pulse" />
-                      ) : spokenRef.current === lastAssistantText ? (
-                        <RotateCcw className="size-4" />
+                      {mic.listening ? (
+                        <Square className="size-3 fill-current" />
                       ) : (
-                        <Volume2 className="size-4" />
+                        <Mic className="size-4" />
                       )}
                     </button>
-                  )}
 
-                  {/* Inline Microphone Voice Input */}
-                  <button
-                    type="button"
-                    disabled={!mic.supported}
-                    onClick={() => (mic.listening ? mic.stop() : mic.start())}
-                    aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                    title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                    className={[
-                      "press relative grid size-9 place-items-center rounded-full transition-all",
-                      "disabled:opacity-40",
-                      mic.listening
-                        ? "bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-[0_4px_12px_rgba(16,185,129,0.45),inset_0_1px_0_rgba(255,255,255,0.3)]"
-                        : "bg-gradient-to-b from-white to-slate-100/80 text-slate-600 shadow-[0_2px_6px_-1px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,1)] hover:-translate-y-0.5 hover:text-emerald-700 hover:shadow-[0_4px_10px_-1px_rgba(0,0,0,0.12)] active:translate-y-0.5 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.08)]",
-                    ].join(" ")}
-                  >
-                    {mic.listening && (
-                      <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/30" />
-                    )}
-
-                    {mic.listening ? (
-                      <Square className="relative size-3.5 fill-current" />
-                    ) : (
-                      <Mic className="relative size-4" />
-                    )}
-                  </button>
-
-                  {/* Send Button */}
-                  <button
-                    type="submit"
-                    disabled={!text.trim() || busy}
-                    aria-label="Send message"
-                    className="press grid size-9 place-items-center rounded-full bg-gradient-to-b from-[#166534] to-[#14532d] text-white shadow-[0_6px_14px_-3px_rgba(20,83,45,0.45),0_2px_4px_-1px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-3px_rgba(20,83,45,0.5)] active:translate-y-0.5 active:scale-[0.97] active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.22)] disabled:opacity-35 disabled:pointer-events-none disabled:shadow-none md:from-emerald-500 md:to-emerald-700 md:shadow-[0_4px_12px_rgba(16,185,129,0.35),0_1px_2px_rgba(0,0,0,0.1),inset_0_1px_0_rgba(255,255,255,0.35)] md:hover:shadow-[0_6px_16px_rgba(16,185,129,0.45)] md:disabled:opacity-30"
-                  >
-                    <CornerDownLeft className="size-3.5" />
-                  </button>
-                </div>
-              </form>
+                    <button
+                      type="submit"
+                      disabled={!text.trim() || busy}
+                      aria-label="Send message"
+                      className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF]"
+                    >
+                      <ArrowUp className="size-4 stroke-[2.25]" />
+                    </button>
+                  </div>
+                </form>
+              </div>
+                </>
+              )}
             </div>
+          </div>
+          </div>
+        </>
+    )}
+
+    {pendingDeleteSessionId && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mm-delete-chat-title"
+        aria-describedby="mm-delete-chat-desc"
+        onClick={cancelDeleteSession}
+        className="mm-mitra-ui fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-[340px] rounded-2xl border border-[#EAECEB] bg-white p-5 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.22)]"
+        >
+          <h3
+            id="mm-delete-chat-title"
+            className="text-[16px] font-semibold tracking-[-0.015em] text-[#111827]"
+          >
+            {copy.deleteChatTitle[lang]}
+          </h3>
+          <p id="mm-delete-chat-desc" className="mt-1.5 text-[13.5px] leading-relaxed text-[#4B5563]">
+            {copy.deleteChatDesc[lang]}
+          </p>
+          <div className="mt-5 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={deletingSession}
+              onClick={cancelDeleteSession}
+              className="press rounded-full border border-[#E5E7EB] bg-white px-4 py-2 text-[13px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC] disabled:opacity-50"
+            >
+              {copy.cancelMic[lang]}
+            </button>
+            <button
+              type="button"
+              disabled={deletingSession}
+              onClick={() => void confirmDeleteSession()}
+              className="press rounded-full bg-[#DC2626] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#B91C1C] disabled:opacity-60"
+            >
+              {copy.delete[lang]}
+            </button>
           </div>
         </div>
       </div>
-        </>
     )}
     </>
   );

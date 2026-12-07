@@ -74,6 +74,40 @@ export async function deleteThread(conversationId: string, userId: string): Prom
   if (error) throw new Error(error.message);
 }
 
+/** Deletes specific messages (matched by DB row id or client_message_id metadata) from a conversation. */
+export async function deleteThreadMessages(
+  conversationId: string,
+  userId: string,
+  messageIds: string[],
+): Promise<void> {
+  if (messageIds.length === 0) return;
+
+  const targetIds = new Set(messageIds);
+  const { data: rows, error: readError } = await supabase
+    .from("chat_messages")
+    .select("id,metadata")
+    .eq("conversation_id", conversationId)
+    .eq("user_id", userId);
+  if (readError) throw new Error(readError.message);
+
+  const rowIdsToDelete = (rows ?? [])
+    .filter((row) => {
+      const meta = row.metadata as { client_message_id?: string } | null;
+      return targetIds.has(row.id) || (meta?.client_message_id ? targetIds.has(meta.client_message_id) : false);
+    })
+    .map((row) => row.id);
+
+  if (rowIdsToDelete.length === 0) return;
+
+  const { error: deleteError } = await supabase
+    .from("chat_messages")
+    .delete()
+    .eq("conversation_id", conversationId)
+    .eq("user_id", userId)
+    .in("id", rowIdsToDelete);
+  if (deleteError) throw new Error(deleteError.message);
+}
+
 /** Loads the farmer's most recent conversation with its messages in order. */
 export async function loadLatestThread(userId: string): Promise<ChatThread | null> {
   const { data: conversation, error } = await supabase

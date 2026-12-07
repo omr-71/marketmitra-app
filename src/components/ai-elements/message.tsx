@@ -333,15 +333,7 @@ const LazyMessageResponse = lazy(() =>
 
 export const MessageResponse = memo(
   (props: MessageResponseProps) => (
-    <Suspense
-      fallback={
-        <span
-          aria-label="Loading formatted response"
-          className="inline-block h-4 w-24 animate-pulse rounded bg-muted/50"
-          role="status"
-        />
-      }
-    >
+    <Suspense fallback={null}>
       <LazyMessageResponse {...props} />
     </Suspense>
   ),
