@@ -2,7 +2,7 @@ import { Suspense, useEffect } from "react";
 import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
-import { Wordmark } from "@/components/brand";
+import { LogoMark, Wordmark } from "@/components/brand";
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
 import { SideNav, BottomNav, ShellContext } from "@/components/app-shell";
 import { RouteShellSkeleton } from "@/components/skeletons";
@@ -36,20 +36,17 @@ function ApkLaunchLoadingScreen() {
       role="status"
       aria-label="Loading MarketMitra"
     >
+      <div className="mm-boot-veil" aria-hidden="true" />
+
       <div className="mm-boot-card">
         <div className="mm-boot-stage" aria-hidden="true">
           <span className="mm-boot-glow" />
+          <span className="mm-boot-track-ring" />
+          <span className="mm-boot-orbit-outer" />
+          <span className="mm-boot-orbit" />
           <span className="mm-boot-ripple" />
-          <span className="mm-boot-ripple-delay" />
           <div className="mm-boot-emblem">
-            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path
-                fillRule="evenodd"
-                clipRule="evenodd"
-                d="M25.9 2C23.2 4.6 19.8 5.1 15.8 5.6C8 6.6 3.6 12.2 4.5 21.2C7.3 17 11.7 14.1 17.8 12.9C12.6 15.3 8.5 18.7 6.1 23C4.8 25.1 4.3 26.8 4.3 28.4C4.3 30.1 6.6 30.2 6.7 28.2C6.8 26.1 7.6 24.5 10.2 24.3C18.6 24.6 26.6 19.6 27.1 11C27.4 7.4 26.9 4.5 25.9 2ZM21.3 8.4A1.95 1.95 0 1 0 21.3 12.3A1.95 1.95 0 1 0 21.3 8.4Z"
-                fill="#14532D"
-              />
-            </svg>
+            <LogoMark priority className="mm-boot-logo" />
           </div>
         </div>
         <p className="mm-boot-title">
@@ -57,6 +54,7 @@ function ApkLaunchLoadingScreen() {
         </p>
         <span className="mm-boot-progress" aria-hidden="true">
           <span className="mm-boot-progress-bar" />
+          <span className="mm-boot-progress-trail" />
         </span>
       </div>
     </div>
