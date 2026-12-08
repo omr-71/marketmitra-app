@@ -74,7 +74,7 @@ class LauncherActivity : Activity() {
         private const val PREF_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
         private const val SURFACE_AUTH = "auth"
         private const val SURFACE_APP = "app"
-        private const val AUTH_SURFACE_COLOR = 0xFF07130D.toInt()
+        private const val AUTH_SURFACE_COLOR = 0xFF0A0A0B.toInt()
         private const val APP_SURFACE_COLOR = 0xFFF9FAFB.toInt()
         private const val REQUEST_PERMISSIONS = 1001
         private const val REQUEST_FILE_PICKER = 1002
@@ -377,7 +377,7 @@ class LauncherActivity : Activity() {
                       if (!document.getElementById('mm-apk-native-lock')) {
                         var style = document.createElement('style');
                         style.id = 'mm-apk-native-lock';
-                        style.textContent = 'html[data-apk="true"] { --mm-safe-top: 0px; --mm-safe-bottom: 0px; scroll-behavior: auto !important; } html, body { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } html[data-auth-surface="dark"], html[data-auth-surface="dark"] body { background-color: #07130d !important; } html[data-apk="true"] #mm-boot-splash, html[data-apk="true"] [data-route-shell-skeleton="true"] { display: none !important; animation: none !important; } img, picture, svg { -webkit-user-drag: none; } @media (max-width: 767px) { html[data-apk="true"], html[data-apk="true"] body, html[data-apk="true"] body * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; } html[data-apk="true"] input, html[data-apk="true"] textarea, html[data-apk="true"] [contenteditable="true"], html[data-apk="true"] [data-selectable="true"], html[data-apk="true"] [data-selectable="true"] * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; } }';
+                        style.textContent = 'html[data-apk="true"] { --mm-safe-top: 0px; --mm-safe-bottom: 0px; scroll-behavior: auto !important; } html, body { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-text-size-adjust: 100%; } html[data-auth-surface="dark"], html[data-auth-surface="dark"] body { background-color: #0a0a0b !important; } html[data-apk="true"] #mm-boot-splash, html[data-apk="true"] [data-route-shell-skeleton="true"] { display: none !important; animation: none !important; } img, picture, svg { -webkit-user-drag: none; } @media (max-width: 767px) { html[data-apk="true"], html[data-apk="true"] body, html[data-apk="true"] body * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; } html[data-apk="true"] input, html[data-apk="true"] textarea, html[data-apk="true"] [contenteditable="true"], html[data-apk="true"] [data-selectable="true"], html[data-apk="true"] [data-selectable="true"] * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; } }';
                         document.head.appendChild(style);
                       }
 
@@ -499,17 +499,13 @@ class LauncherActivity : Activity() {
 
     private fun resolveInitialSurfaceMode(initialUrl: String): String {
         if (isDarkSurfaceUrl(initialUrl)) return SURFACE_AUTH
-        val saved = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(PREF_SURFACE_MODE, SURFACE_AUTH)
-        return if (saved == SURFACE_APP) SURFACE_APP else SURFACE_AUTH
+        return SURFACE_APP
     }
 
     private fun isDarkSurfaceUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val path = (Uri.parse(url).path ?: "").trimEnd('/')
         return path.isEmpty() ||
-            path == "/auth" ||
-            path.startsWith("/auth/") ||
             path == "/reset-password" ||
             path.startsWith("/reset-password/")
     }

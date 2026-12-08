@@ -319,20 +319,17 @@
   box-shadow: var(--shadow-card);
 
   transition:
-    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.48s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.35s ease,
-    background-color 0.35s ease;
-  
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease;
+
   &::before {
     content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    transform: translateZ(0);
-    will-change: transform;
-    contain: layout paint;
 
     background:
       radial-gradient(
@@ -344,44 +341,41 @@
     opacity: 0.75;
   }
 
-  &::after {
-    content: "";
-    position: absolute;
-    top: -80%;
-    left: -45%;
-    width: 55%;
-    height: 220%;
-    pointer-events: none;
-    transform: translateZ(0);
-    will-change: transform;
-    contain: layout paint;
-
-    background:
-      linear-gradient(
-        90deg,
-        transparent,
-        color-mix(in oklab, white 12%, transparent),
-        transparent
-      );
-
-    transform: rotate(18deg) translateX(-120%);
-    opacity: 0;
-    transition:
-      transform 0.9s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.4s ease;
-  }
-
   @media (hover: hover) and (min-width: 768px) {
+    &::after {
+      content: "";
+      position: absolute;
+      top: -80%;
+      left: -45%;
+      width: 55%;
+      height: 220%;
+      pointer-events: none;
+
+      background:
+        linear-gradient(
+          90deg,
+          transparent,
+          color-mix(in oklab, white 12%, transparent),
+          transparent
+        );
+
+      transform: rotate(18deg) translateX(-120%);
+      opacity: 0;
+      transition:
+        transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.25s ease;
+    }
+
     &:hover {
       transform:
-        translate3d(0, -5px, 0)
-        scale(1.006);
+        translate3d(0, -3px, 0)
+        scale(1.004);
 
       box-shadow:
-        0 25px 55px -30px
-        color-mix(in oklab, var(--color-primary) 48%, transparent),
+        0 20px 44px -26px
+        color-mix(in oklab, var(--color-primary) 42%, transparent),
         0 8px 18px -12px
-        oklch(0 0 0 / 0.16);
+        oklch(0 0 0 / 0.14);
 
       border-color:
         color-mix(
@@ -879,9 +873,9 @@
 
 @utility press {
   transition:
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.2s ease,
-    background-color 0.2s ease;
+    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
 
   &:active {
     transform: scale(0.975);
@@ -890,21 +884,19 @@
 
 @utility hover-lift {
   transition:
-    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.3s ease;
-
-  will-change: transform;
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease,
+    border-color 0.18s ease;
 
   @media (hover: hover) {
     &:hover {
       transform:
-        translate3d(0, -5px, 0)
-        scale(1.008);
+        translate3d(0, -3px, 0)
+        scale(1.005);
 
       box-shadow:
-        0 25px 55px -30px
-        color-mix(in oklab, var(--color-primary) 45%, transparent);
+        0 20px 44px -26px
+        color-mix(in oklab, var(--color-primary) 40%, transparent);
     }
   }
 
@@ -1914,15 +1906,11 @@
    ========================================================= */
 
 @media (hover: hover) and (min-width: 768px) {
-  .app-page {
-    perspective: 1200px;
-  }
-
   .app-page :is(button, [role="button"]) {
     transition:
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 0.28s ease,
-      background-color 0.25s ease;
+      transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.16s ease,
+      background-color 0.15s ease;
   }
 
   .app-page :is(button, [role="button"]):hover {
@@ -1931,23 +1919,12 @@
 
   .app-page a {
     transition:
-      color 0.24s ease,
-      opacity 0.24s ease;
+      color 0.15s ease,
+      opacity 0.15s ease;
   }
 
   .app-page a:hover {
     opacity: 0.92;
-  }
-
-  .app-page svg {
-    transform-origin: center;
-    transition:
-      transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.25s ease;
-  }
-
-  .app-page button:hover svg {
-    transform: scale(1.045);
   }
 }
 
@@ -1969,78 +1946,49 @@
     min-width: 0;
   }
 
+  /* Static, zero-blur ambient tint so Android WebView never recomposites 60fps fixed blur layers */
   [data-route]::before {
     content: "";
     position: fixed;
-
-    width: 300px;
-    height: 300px;
-
-    top: 7%;
-    right: -170px;
-
+    width: 280px;
+    height: 280px;
+    top: 6%;
+    right: -150px;
     border-radius: 999px;
     pointer-events: none;
-    transform: translateZ(0);
-    will-change: transform;
-    contain: layout paint;
     z-index: -1;
-
     background:
       radial-gradient(
         circle,
         color-mix(
           in oklab,
-          var(--color-primary) 15%,
+          var(--color-primary) 11%,
           transparent
         ),
-        transparent 68%
+        transparent 70%
       );
-
-    filter: blur(20px);
-
-    animation:
-      mm-mobile-orb
-      9s
-      ease-in-out
-      infinite;
   }
 
   [data-route]::after {
     content: "";
     position: fixed;
-
-    width: 240px;
-    height: 240px;
-
-    left: -145px;
+    width: 220px;
+    height: 220px;
+    left: -135px;
     bottom: 12%;
-
     border-radius: 999px;
     pointer-events: none;
-    transform: translateZ(0);
-    will-change: transform;
-    contain: layout paint;
     z-index: -1;
-
     background:
       radial-gradient(
         circle,
         color-mix(
           in oklab,
-          var(--color-primary-glow) 11%,
+          var(--color-primary-glow) 9%,
           transparent
         ),
-        transparent 70%
+        transparent 72%
       );
-
-    filter: blur(22px);
-
-    animation:
-      mm-mobile-orb-reverse
-      11s
-      ease-in-out
-      infinite;
   }
 
   .reveal {
@@ -7492,4 +7440,104 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
 
 .mm-mitra-prose tbody tr:last-child td {
   border-bottom: 0;
+}
+
+/* =========================================================
+   /auth — PURE WHITE FROSTED GLASS & TACTILE 3D SURFACES
+   ========================================================= */
+
+.mm-auth-canvas {
+  background-color: #ffffff;
+}
+
+.mm-auth-grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.038) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.038) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse 76% 68% at 50% 42%, #000 22%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 76% 68% at 50% 42%, #000 22%, transparent 100%);
+}
+
+.mm-auth-pill {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid rgba(15, 23, 42, 0.085);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 2px 0 rgba(226, 232, 240, 0.65),
+    0 10px 24px -14px rgba(15, 23, 42, 0.13);
+}
+
+.mm-auth-glass-card {
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 3px 0 rgba(226, 232, 240, 0.85),
+    0 22px 44px -24px rgba(15, 23, 42, 0.15);
+}
+
+.mm-auth-3d-emblem {
+  transform-style: preserve-3d;
+  transform: perspective(600px) rotateX(var(--auth-rx, 0deg)) rotateY(var(--auth-ry, 0deg)) translate3d(0, 0, 0);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.04),
+    0 3px 0 rgba(203, 213, 225, 0.85),
+    0 12px 22px -10px rgba(15, 23, 42, 0.18);
+}
+
+.mm-auth-3d-emblem:active {
+  transform: perspective(600px) rotateX(0deg) rotateY(0deg) scale(0.96) translate3d(0, 1px, 0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 0 rgba(203, 213, 225, 0.9);
+}
+
+.mm-auth-3d-layer-sm {
+  transform: translate3d(0, 0, 14px);
+}
+
+.mm-auth-tactile-btn {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 0 rgba(203, 213, 225, 0.85),
+    0 6px 14px -8px rgba(15, 23, 42, 0.11);
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, border-color 140ms ease, box-shadow 120ms ease;
+}
+
+.mm-auth-tactile-btn:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0) scale(0.992);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 0 rgba(203, 213, 225, 0.85);
+}
+
+.mm-auth-primary-btn {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 2px 0 #020617,
+    0 10px 22px -10px rgba(15, 23, 42, 0.36);
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, box-shadow 120ms ease;
+}
+
+.mm-auth-primary-btn:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0) scale(0.992);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 0 #020617;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-auth-3d-emblem {
+    transform: none !important;
+    transition: none;
+  }
 }

@@ -28,7 +28,7 @@ export const getRouter = () => {
     context: { queryClient },
     scrollRestoration: true,
     defaultPendingComponent: AdaptiveRoutePending,
-    defaultPendingMs: 120,
+    defaultPendingMs: 220,
     defaultPendingMinMs: 0,
     // Prefetch route code + data immediately upon intent with zero lag.
     defaultPreload: "intent",

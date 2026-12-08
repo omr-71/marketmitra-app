@@ -64,8 +64,6 @@ export function isDarkSurfacePath(pathname: string): boolean {
   const normalized = pathname.replace(/\/+$/, "") || "/";
   return (
     normalized === "/" ||
-    normalized === "/auth" ||
-    normalized.startsWith("/auth/") ||
     normalized === "/reset-password" ||
     normalized.startsWith("/reset-password/")
   );
@@ -80,7 +78,7 @@ export function syncNativeSurface(mode: NativeSurfaceMode): void {
   }
   const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (themeColorMeta) {
-    themeColorMeta.content = mode === "auth" ? "#07130d" : "#f9fafb";
+    themeColorMeta.content = mode === "auth" ? "#0a0a0b" : "#f9fafb";
   }
   try {
     window.MarketMitraAndroidSurface?.setSurface(mode);
