@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { runNotificationIntelligence } from "@/lib/notification-intelligence.server";
-import { isAuthorizedCronRequest } from "@/lib/notification-cron-policy";
+import { verifyCronRequest } from "@/lib/notification-cron-policy";
 
 const JOB_TYPES = ["daily_summary", "market_monitor", "weather_monitor"] as const;
 type JobType = (typeof JOB_TYPES)[number];
@@ -91,11 +91,15 @@ async function executeJob(
 }
 
 async function handleCron(request: Request) {
-  const cronSecret = process.env["CRON_SECRET"];
-  const authHeader = request.headers.get("authorization");
-  if (!isAuthorizedCronRequest(authHeader, cronSecret)) {
+  const auth = verifyCronRequest({
+    authorization: request.headers.get("authorization"),
+    xCronSecret: request.headers.get("x-cron-secret"),
+    cronSecret: process.env["CRON_SECRET"],
+  });
+  if (!auth.authorized) {
+    const d = auth.diagnostics;
     console.warn(
-      `[notifications/run] unauthorized hasCronSecret=${Boolean(cronSecret)} hasAuthHeader=${Boolean(authHeader)}`,
+      `[notifications/run] unauthorized reason=${auth.reason} hasCronSecret=${d.hasCronSecret} envLen=${d.envLength} envRawLen=${d.envRawLength} envWs=${d.envHadWhitespace} envQuotes=${d.envHadQuotes} envBearer=${d.envHadBearerPrefix} hasAuthHeader=${d.hasAuthHeader} hasXCronHeader=${d.hasXCronSecretHeader} authScheme=${d.authScheme} tokenLen=${d.tokenLength} tokenRawLen=${d.tokenRawLength} tokenQuotes=${d.tokenHadQuotes}`,
     );
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -122,6 +126,9 @@ async function handleCron(request: Request) {
   const requestedJobs = jobType === "all"
     ? JOB_TYPES
     : [jobType as JobType];
+  console.info(
+    `[notifications/run] authorized mode=${auth.matchMode} job=${jobType} force=${forceWindow} test=${isControlledTest}`,
+  );
   const results = await Promise.all(requestedJobs.map((job) =>
     executeJob(job, Object.keys(jobOptions).length > 0 ? jobOptions : undefined),
   ));
