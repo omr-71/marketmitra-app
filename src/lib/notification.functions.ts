@@ -23,6 +23,14 @@ export const sendAdminFcmTest = createServerFn({ method: "POST" })
     return sendAdminFcmTestHandler(context.userId);
   });
 
+export const registerNativeFcmDevice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ fcmToken: z.string().min(20).max(4096) }))
+  .handler(async ({ data, context }) => {
+    const { registerNativeFcmDeviceHandler } = await import("./notification.server");
+    return registerNativeFcmDeviceHandler(context.userId, data.fcmToken);
+  });
+
 export const sendUserPriceAlertTest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(

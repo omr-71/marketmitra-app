@@ -19,6 +19,7 @@ import { ThemeProvider } from "../lib/theme";
 import { AuthProvider } from "../lib/auth";
 import { SettingsProvider } from "../lib/settings";
 import { isNativeAndroidApp } from "../lib/native-notifications";
+import { installApkBackHandler } from "../lib/apk-back-navigation";
 import {
   isDarkSurfacePath,
   notifyNativeReady,
@@ -573,7 +574,13 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  // Connect Android system back gestures / hardware back key to SPA overlays & router history.
+  useEffect(() => {
+    return installApkBackHandler(router);
+  }, [router]);
 
   // Keep native Android surface matched on public routes without revealing early during /_authenticated auth redirects.
   useEffect(() => {

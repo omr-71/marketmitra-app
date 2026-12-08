@@ -1387,6 +1387,9 @@ async function persist(records: PriceRecord[]) {
 const marketKey = (r: PriceRecord) =>
   `${r.market}|${r.district}|${r.variety ?? ""}`.toLowerCase().replace(/[^a-z0-9|]/g, "");
 
+const marketIdentity = (r: PriceRecord) =>
+  `${r.market}|${r.district}`.toLowerCase().replace(/[^a-z0-9|]/g, "");
+
 /**
 
  * Merges records from several sources that all report the same reporting date.
@@ -1668,15 +1671,22 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
   const yesterdayRecords = yesterdayMerged.records;
   const todayAvailable = todayRecords.length > 0;
 
-  // Determine latest actual reporting date
+  // Per market: use today's data when available; otherwise fall back strictly to yesterday's data.
+  const marketsWithToday = new Set(todayRecords.map(marketIdentity));
+  const eligibleRecords = [
+    ...todayRecords,
+    ...yesterdayRecords.filter((record) => !marketsWithToday.has(marketIdentity(record))),
+  ];
+
+  // Determine latest actual reporting date (strictly today or yesterday)
   const latestDate = todayAvailable
     ? today
     : yesterdayRecords.length > 0
       ? yesterday
-      : allDates[0]!;
+      : "";
 
-  const records = selectLatestPerMarket(mergedByDate.get(latestDate)?.records ?? []);
-  if (records.length === 0) {
+  const records = selectLatestPerMarket(eligibleRecords);
+  if (records.length === 0 || !latestDate) {
     return buildFallbackResult();
   }
 

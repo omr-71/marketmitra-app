@@ -1,9 +1,15 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Json } from "@/integrations/supabase/types";
 import { crops } from "@/lib/crops";
+import { geocodePlace } from "@/lib/geocode";
 import { aggregateMarketPrices, fetchAgmarknetHistory } from "@/lib/market-providers.server";
-import { dispatchNotificationUnchecked, type DispatchData } from "@/lib/notification.server";
 import {
+  dispatchNotificationUnchecked,
+  NotificationDiagnosticError,
+  type DispatchData,
+} from "@/lib/notification.server";
+import {
+  buildDefaultIntelligencePreference,
   collectKeysetPages,
   comparableMarketMovements,
   fetchValidatedWeatherForecast,
@@ -16,7 +22,7 @@ import {
 } from "@/lib/notification-intelligence-policy";
 
 type IntelligenceJob = "daily_summary" | "market_monitor" | "weather_monitor";
-type JobOptions = { testUserId?: string };
+type JobOptions = { testUserId?: string; forceWindow?: boolean };
 type IntelligencePreference = {
   user_id: string;
   enabled?: boolean;
@@ -50,14 +56,47 @@ type IntelligenceUser = {
 type IntelligenceJobResult = {
   generated: number;
   accepted: number;
+  eligibleUsers: number;
+  eligibleDevices: number;
+  attemptedSends: number;
+  failedDeliveries: number;
   freshness: Array<string | null>;
+  skippedOutsideWindow?: boolean;
+  istTime?: string;
   skippedQuietHours?: number;
+  skipReasons: Record<string, number>;
+  failureReasons: Record<string, number>;
   providerFailures?: Record<string, number>;
   processingFailures?: Record<string, number>;
   usersMissingProfile?: number;
 };
 
 const PREFERENCES_PAGE_SIZE = 500;
+const FALLBACK_DAILY_STAPLE_CROPS = ["onion", "tomato", "wheat"] as const;
+
+function addCount(bucket: Record<string, number>, key: string, amount = 1) {
+  if (!amount) return;
+  bucket[key] = (bucket[key] ?? 0) + amount;
+}
+
+function mergeCounts(target: Record<string, number>, source?: Record<string, number>) {
+  if (!source) return;
+  for (const [key, count] of Object.entries(source)) {
+    if (count > 0) addCount(target, key, count);
+  }
+}
+
+function classifyProcessingError(error: unknown): string {
+  if (error instanceof NotificationDiagnosticError) {
+    const stage = error.details?.stage ? `:${error.details.stage}` : "";
+    return `${error.code.toLowerCase()}${stage}`;
+  }
+  if (error instanceof Error) {
+    if (/AGMARKNET_API_KEY/i.test(error.message)) return "agmarknet_key_missing";
+    if (/intelligence event/i.test(error.message)) return "event_record_error";
+  }
+  return "user_processing_error";
+}
 
 function istDate(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
@@ -154,26 +193,74 @@ async function fetchDailyWeatherForCoords(
   return pending;
 }
 
+async function resolveCoordsForUser(
+  profile: IntelligenceProfile,
+  preference: IntelligencePreference,
+  geocodeCache: Map<string, Promise<{ latitude: number; longitude: number } | null>>,
+): Promise<{ latitude: number; longitude: number } | null> {
+  const latitude = profile.latitude ?? Number.NaN;
+  const longitude = profile.longitude ?? Number.NaN;
+  if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+    return { latitude, longitude };
+  }
+  const state = String(preference.preferred_state || profile.state || "").trim();
+  const district = String(preference.preferred_district || profile.district || "").trim();
+  if (!state && !district) return null;
+  const key = `${state.toLowerCase()}|${district.toLowerCase()}`;
+  let pending = geocodeCache.get(key);
+  if (!pending) {
+    pending = geocodePlace({
+      ...(district ? { district } : {}),
+      ...(state ? { state } : {}),
+    })
+      .then((hit) => (hit ? { latitude: hit.latitude, longitude: hit.longitude } : null))
+      .catch(() => null);
+    geocodeCache.set(key, pending);
+  }
+  return pending;
+}
+
 async function runDailySummaries(
   users: IntelligenceUser[],
   options: JobOptions = {},
 ): Promise<IntelligenceJobResult> {
   let generated = 0;
   let accepted = 0;
+  let eligibleUsers = 0;
+  let eligibleDevices = 0;
+  let attemptedSends = 0;
+  let failedDeliveries = 0;
   let skippedQuietHours = 0;
   const freshness: Array<string | null> = [];
+  const skipReasons: Record<string, number> = {};
+  const failureReasons: Record<string, number> = {};
   const providerFailures: Record<string, number> = {};
   const processingFailures: Record<string, number> = {};
-  const addFailure = (failures: Record<string, number>, reason: string) => {
-    failures[reason] = (failures[reason] ?? 0) + 1;
-  };
+  const istTime = hhmm(istMinutes());
 
-  if (!options.testUserId && !isDailySummaryWindow()) {
-    return { generated, accepted, freshness, skippedQuietHours, providerFailures, processingFailures };
+  if (!options.testUserId && !options.forceWindow && !isDailySummaryWindow()) {
+    addCount(skipReasons, "outside_daily_summary_window", users.length || 1);
+    return {
+      generated,
+      accepted,
+      eligibleUsers,
+      eligibleDevices,
+      attemptedSends,
+      failedDeliveries,
+      freshness,
+      skippedOutsideWindow: true,
+      istTime,
+      skippedQuietHours,
+      skipReasons,
+      failureReasons,
+      providerFailures,
+      processingFailures,
+    };
   }
 
   const marketCache = new Map<string, ReturnType<typeof marketCropRecord>>();
   const weatherCache = new Map<string, Promise<WeatherForecastResult>>();
+  const geocodeCache = new Map<string, Promise<{ latitude: number; longitude: number } | null>>();
 
   const getCachedMarketRecord = (
     profile: IntelligenceProfile,
@@ -187,7 +274,7 @@ async function runDailySummaries(
     let pending = marketCache.get(cacheKey);
     if (!pending) {
       pending = marketCropRecord(profile, preference, cropId).catch(() => {
-        addFailure(providerFailures, "market_fetch_error");
+        addCount(providerFailures, "market_fetch_error");
         return null;
       });
       marketCache.set(cacheKey, pending);
@@ -197,20 +284,35 @@ async function runDailySummaries(
 
   await forEachIsolatedUser(users, async (user) => {
     const preference = user.preference;
-    if (preference.enabled === false || preference.daily_summary_enabled !== true) return;
-    if (userInQuietHours(preference)) {
-      skippedQuietHours += 1;
+    if (preference.enabled === false) {
+      addCount(skipReasons, "notifications_disabled");
       return;
     }
+    if (preference.daily_summary_enabled !== true) {
+      addCount(skipReasons, "daily_summary_disabled");
+      return;
+    }
+    if (!options.testUserId && !options.forceWindow && userInQuietHours(preference)) {
+      skippedQuietHours += 1;
+      addCount(skipReasons, "quiet_hours");
+      return;
+    }
+    eligibleUsers += 1;
 
-    const cropIds = selectDailySummaryCrops(preference.selected_crops, user.profile.saved_crops, 4);
-    const latitude = user.profile.latitude ?? Number.NaN;
-    const longitude = user.profile.longitude ?? Number.NaN;
-    const hasCoords = Number.isFinite(latitude) && Number.isFinite(longitude);
+    const preferredCropIds = selectDailySummaryCrops(preference.selected_crops, user.profile.saved_crops, 4);
+    const hasLocation = Boolean(
+      String(preference.preferred_state || user.profile.state || "").trim(),
+    );
+    const cropIds = preferredCropIds.length > 0
+      ? preferredCropIds
+      : hasLocation
+        ? [...FALLBACK_DAILY_STAPLE_CROPS]
+        : [];
+    const coords = await resolveCoordsForUser(user.profile, preference, geocodeCache);
 
     const [marketResults, weatherResult] = await Promise.all([
       Promise.all(cropIds.map((cropId) => getCachedMarketRecord(user.profile, preference, cropId))),
-      hasCoords ? fetchDailyWeatherForCoords(latitude, longitude, weatherCache) : Promise.resolve(null),
+      coords ? fetchDailyWeatherForCoords(coords.latitude, coords.longitude, weatherCache) : Promise.resolve(null),
     ]);
 
     const marketParts: string[] = [];
@@ -229,12 +331,15 @@ async function runDailySummaries(
         freshness.push(weatherResult.forecast.date);
         weatherSummary = formatMorningWeatherSummary(weatherResult.forecast);
       } else {
-        addFailure(providerFailures, weatherResult.reason);
+        addCount(providerFailures, weatherResult.reason);
       }
     }
 
     const summaryParts = weatherSummary ? [...marketParts, weatherSummary] : marketParts;
-    if (!summaryParts.length) return;
+    if (!summaryParts.length) {
+      addCount(skipReasons, hasLocation || coords ? "no_verified_market_or_weather_data" : "missing_location_and_crops");
+      return;
+    }
 
     const date = istDate();
     const eventKey = date;
@@ -254,31 +359,78 @@ async function runDailySummaries(
     });
     generated += 1;
     accepted += result.accepted;
-  }, () => addFailure(processingFailures, "user_processing_error"));
+    eligibleDevices += result.eligibleDevices;
+    attemptedSends += result.attemptedSends;
+    mergeCounts(skipReasons, result.skipReasons);
+    mergeCounts(failureReasons, result.failureReasons);
+    if (result.status === "delivery_error") failedDeliveries += 1;
+  }, (error) => {
+    const code = classifyProcessingError(error);
+    addCount(processingFailures, code);
+    addCount(failureReasons, code);
+    failedDeliveries += 1;
+  });
 
-  return { generated, accepted, freshness, skippedQuietHours, providerFailures, processingFailures };
+  return {
+    generated,
+    accepted,
+    eligibleUsers,
+    eligibleDevices,
+    attemptedSends,
+    failedDeliveries,
+    freshness,
+    skippedOutsideWindow: false,
+    istTime,
+    skippedQuietHours,
+    skipReasons,
+    failureReasons,
+    providerFailures,
+    processingFailures,
+  };
 }
 
-async function runMarketAlerts(users: IntelligenceUser[]): Promise<IntelligenceJobResult> {
+async function runMarketAlerts(
+  users: IntelligenceUser[],
+  options: JobOptions = {},
+): Promise<IntelligenceJobResult> {
   let generated = 0;
   let accepted = 0;
+  let eligibleUsers = 0;
+  let eligibleDevices = 0;
+  let attemptedSends = 0;
+  let failedDeliveries = 0;
+  let skippedQuietHours = 0;
   const freshness: Array<string | null> = [];
+  const skipReasons: Record<string, number> = {};
+  const failureReasons: Record<string, number> = {};
   const processingFailures: Record<string, number> = {};
-  const addFailure = (failures: Record<string, number>, reason: string) => {
-    failures[reason] = (failures[reason] ?? 0) + 1;
-  };
 
   await forEachIsolatedUser(users, async (user) => {
     const preference = user.preference;
-    if (preference.enabled === false) return;
-    if (preference.crop_alerts_enabled !== true || preference.market_updates !== true) return;
-    if (userInQuietHours(preference)) return;
+    if (preference.enabled === false) {
+      addCount(skipReasons, "notifications_disabled");
+      return;
+    }
+    if (preference.crop_alerts_enabled !== true || preference.market_updates !== true) {
+      addCount(skipReasons, "market_alerts_disabled");
+      return;
+    }
+    if (!options.testUserId && !options.forceWindow && userInQuietHours(preference)) {
+      skippedQuietHours += 1;
+      addCount(skipReasons, "quiet_hours");
+      return;
+    }
     const cropIds = selectDailySummaryCrops(preference.selected_crops, user.profile.saved_crops, 5);
     const state = String(preference.preferred_state || user.profile.state || "").trim();
     const district = String(preference.preferred_district || user.profile.district || "").trim();
     const market = String(preference.preferred_market || "").trim();
-    if (!cropIds.length || !state || !district) return;
+    if (!cropIds.length || !state || !district) {
+      addCount(skipReasons, "missing_crops_or_district");
+      return;
+    }
+    eligibleUsers += 1;
     const threshold = Number(preference.price_threshold_percent ?? 10);
+    let userMatchedMovements = 0;
     for (const cropId of cropIds) {
       const crop = crops.find((item) => item.id === cropId);
       if (!crop) continue;
@@ -292,6 +444,7 @@ async function runMarketAlerts(users: IntelligenceUser[]): Promise<IntelligenceJ
         freshness.push(current.date);
         const change = ((current.modalPrice - previous.modalPrice) / previous.modalPrice) * 100;
         if (Math.abs(change) < threshold) continue;
+        userMatchedMovements += 1;
         const direction = change >= 0 ? "increased" : "decreased";
         const eventKey = [
           crop.commodity,
@@ -327,40 +480,81 @@ async function runMarketAlerts(users: IntelligenceUser[]): Promise<IntelligenceJ
         });
         generated += 1;
         accepted += result.accepted;
+        eligibleDevices += result.eligibleDevices;
+        attemptedSends += result.attemptedSends;
+        mergeCounts(skipReasons, result.skipReasons);
+        mergeCounts(failureReasons, result.failureReasons);
+        if (result.status === "delivery_error") failedDeliveries += 1;
       }
     }
-  }, () => addFailure(processingFailures, "user_processing_error"));
-  return { generated, accepted, freshness, processingFailures };
+    if (userMatchedMovements === 0) {
+      addCount(skipReasons, "no_threshold_price_movement");
+    }
+  }, (error) => {
+    const code = classifyProcessingError(error);
+    addCount(processingFailures, code);
+    addCount(failureReasons, code);
+    failedDeliveries += 1;
+  });
+  return {
+    generated,
+    accepted,
+    eligibleUsers,
+    eligibleDevices,
+    attemptedSends,
+    failedDeliveries,
+    freshness,
+    skippedQuietHours,
+    skipReasons,
+    failureReasons,
+    processingFailures,
+  };
 }
 
-async function runWeatherAlerts(users: IntelligenceUser[]): Promise<IntelligenceJobResult> {
+async function runWeatherAlerts(
+  users: IntelligenceUser[],
+  options: JobOptions = {},
+): Promise<IntelligenceJobResult> {
   let generated = 0;
   let accepted = 0;
+  let eligibleUsers = 0;
+  let eligibleDevices = 0;
+  let attemptedSends = 0;
+  let failedDeliveries = 0;
+  let skippedQuietHours = 0;
   const freshness: string[] = [];
+  const skipReasons: Record<string, number> = {};
+  const failureReasons: Record<string, number> = {};
   const providerFailures: Record<string, number> = {};
   const processingFailures: Record<string, number> = {};
-  const addFailure = (failures: Record<string, number>, reason: string) => {
-    failures[reason] = (failures[reason] ?? 0) + 1;
-  };
+  const weatherCache = new Map<string, Promise<WeatherForecastResult>>();
+  const geocodeCache = new Map<string, Promise<{ latitude: number; longitude: number } | null>>();
 
   await forEachIsolatedUser(users, async (user) => {
     const preference = user.preference;
-    if (preference.enabled === false) return;
-    if (preference.weather_alerts !== true || preference.weather_intelligence_enabled !== true) return;
-    if (userInQuietHours(preference)) return;
-    const latitude = user.profile.latitude ?? Number.NaN;
-    const longitude = user.profile.longitude ?? Number.NaN;
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
-    const url = new URL("https://api.open-meteo.com/v1/forecast");
-    url.searchParams.set("latitude", String(latitude));
-    url.searchParams.set("longitude", String(longitude));
-    url.searchParams.set("daily", "temperature_2m_max,precipitation_probability_max,precipitation_sum,wind_speed_10m_max");
-    url.searchParams.set("timezone", "Asia/Kolkata");
-    url.searchParams.set("forecast_days", "2");
-
-    const parsed = await fetchValidatedWeatherForecast(url);
+    if (preference.enabled === false) {
+      addCount(skipReasons, "notifications_disabled");
+      return;
+    }
+    if (preference.weather_alerts !== true || preference.weather_intelligence_enabled !== true) {
+      addCount(skipReasons, "weather_alerts_disabled");
+      return;
+    }
+    if (!options.testUserId && !options.forceWindow && userInQuietHours(preference)) {
+      skippedQuietHours += 1;
+      addCount(skipReasons, "quiet_hours");
+      return;
+    }
+    const coords = await resolveCoordsForUser(user.profile, preference, geocodeCache);
+    if (!coords) {
+      addCount(skipReasons, "missing_coordinates");
+      return;
+    }
+    eligibleUsers += 1;
+    const parsed = await fetchDailyWeatherForCoords(coords.latitude, coords.longitude, weatherCache);
     if (!parsed.ok) {
-      addFailure(providerFailures, parsed.reason);
+      addCount(providerFailures, parsed.reason);
+      addCount(skipReasons, `weather_${parsed.reason}`);
       return;
     }
     const {
@@ -390,13 +584,17 @@ async function runWeatherAlerts(users: IntelligenceUser[]): Promise<Intelligence
         message: `High temperature of ${high.toFixed(0)}°C is forecast for ${date}.`,
       });
     }
+    if (!alerts.length) {
+      addCount(skipReasons, "no_severe_weather_threshold");
+      return;
+    }
     for (const alert of alerts) {
       const eventKey = `${date}:${alert.type}`;
       await recordEvent(user.id, "weather_alert", eventKey, {
         date,
         source: "Open-Meteo",
-        latitude,
-        longitude,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
       });
       const result = await sendDataNotification(user.id, {
         category: "weather",
@@ -407,9 +605,32 @@ async function runWeatherAlerts(users: IntelligenceUser[]): Promise<Intelligence
       });
       generated += 1;
       accepted += result.accepted;
+      eligibleDevices += result.eligibleDevices;
+      attemptedSends += result.attemptedSends;
+      mergeCounts(skipReasons, result.skipReasons);
+      mergeCounts(failureReasons, result.failureReasons);
+      if (result.status === "delivery_error") failedDeliveries += 1;
     }
-  }, () => addFailure(processingFailures, "user_processing_error"));
-  return { generated, accepted, freshness, providerFailures, processingFailures };
+  }, (error) => {
+    const code = classifyProcessingError(error);
+    addCount(processingFailures, code);
+    addCount(failureReasons, code);
+    failedDeliveries += 1;
+  });
+  return {
+    generated,
+    accepted,
+    eligibleUsers,
+    eligibleDevices,
+    attemptedSends,
+    failedDeliveries,
+    freshness,
+    skippedQuietHours,
+    skipReasons,
+    failureReasons,
+    providerFailures,
+    processingFailures,
+  };
 }
 
 export async function runNotificationIntelligence(jobType: IntelligenceJob, options: JobOptions = {}) {
@@ -425,7 +646,33 @@ export async function runNotificationIntelligence(jobType: IntelligenceJob, opti
     if (error) throw new Error("Notification preferences could not be loaded.");
     return data ?? [];
   }, PREFERENCES_PAGE_SIZE);
-  const userIds = preferences.map((item) => item.user_id);
+
+  // Also include users who registered an active Android FCM device even if their
+  // notification_preferences row has not been created yet (matches dispatch default-enabled behavior).
+  const prefUserIds = new Set(preferences.map((item) => item.user_id));
+  let activeDevicesQuery = supabaseAdmin
+    .from("notification_devices")
+    .select("user_id")
+    .eq("provider", "fcm")
+    .eq("disabled", false)
+    .not("fcm_token", "is", null)
+    .not("user_id", "is", null);
+  if (options.testUserId) activeDevicesQuery = activeDevicesQuery.eq("user_id", options.testUserId);
+  const { data: activeDevices, error: activeDevicesError } = await activeDevicesQuery;
+  if (activeDevicesError) throw new Error("Active notification devices could not be loaded.");
+
+  const deviceOnlyUserIds = new Set<string>();
+  for (const row of activeDevices ?? []) {
+    if (row.user_id && !prefUserIds.has(row.user_id)) {
+      deviceOnlyUserIds.add(row.user_id);
+    }
+  }
+  const allPreferences: IntelligencePreference[] = [
+    ...preferences,
+    ...[...deviceOnlyUserIds].map((userId) => buildDefaultIntelligencePreference(userId)),
+  ];
+
+  const userIds = allPreferences.map((item) => item.user_id);
   const profileMap = new Map<string, IntelligenceProfile>();
   for (let offset = 0; offset < userIds.length; offset += 100) {
     const profileIds = userIds.slice(offset, offset + 100);
@@ -437,7 +684,7 @@ export async function runNotificationIntelligence(jobType: IntelligenceJob, opti
     for (const profile of profiles ?? []) profileMap.set(profile.id, profile);
   }
   let usersMissingProfile = 0;
-  const users = preferences.flatMap((preference) => {
+  const users = allPreferences.flatMap((preference) => {
     const profile = profileMap.get(preference.user_id);
     if (!profile) {
       usersMissingProfile += 1;
@@ -448,7 +695,15 @@ export async function runNotificationIntelligence(jobType: IntelligenceJob, opti
   const result: IntelligenceJobResult = jobType === "daily_summary"
     ? await runDailySummaries(users, options)
     : jobType === "market_monitor"
-      ? await runMarketAlerts(users)
-      : await runWeatherAlerts(users);
-  return { jobType, usersEvaluated: users.length, usersMissingProfile, ...result };
+      ? await runMarketAlerts(users, options)
+      : await runWeatherAlerts(users, options);
+  return {
+    jobType,
+    matchedUsers: allPreferences.length,
+    usersFromPreferences: preferences.length,
+    usersFromActiveDevicesWithoutPrefs: deviceOnlyUserIds.size,
+    usersEvaluated: users.length,
+    usersMissingProfile,
+    ...result,
+  };
 }

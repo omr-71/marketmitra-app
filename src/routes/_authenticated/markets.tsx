@@ -35,7 +35,6 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
-  Sparkles,
   TrendingUp,
   Truck,
   CheckCircle2,
@@ -593,56 +592,6 @@ function MarketsPage() {
             </Reveal>
           ) : (
             <>
-              {/* Highlight Hero Spotlight for Top Market */}
-              {bestPrice && (
-                <section className="relative mb-4 sm:mb-5 overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-white dark:to-card p-4 sm:p-6 shadow-sm md:shadow-xl md:to-transparent md:backdrop-blur-xl">
-                  <div className="pointer-events-none absolute -right-12 -top-12 hidden size-48 rounded-full bg-amber-500/10 blur-3xl md:block" />
-
-                  <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4">
-                    <div className="min-w-0">
-                      <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 sm:px-3 py-1 text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                        <Award className="size-3.5 text-amber-500" />
-                        {t("topRecommendedApmc")}
-                      </div>
-
-                      <h2 className="mt-2 font-display text-lg sm:text-2xl font-black text-foreground break-words">
-                        {bestPrice.record.market}
-                      </h2>
-
-                      <p className="mt-0.5 line-clamp-2 text-xs font-semibold leading-snug text-muted-foreground">
-                        {bestPrice.record.district}, {bestPrice.record.state}
-                        {bestPrice.record.variety ? ` · ${bestPrice.record.variety}` : ""}
-                        {bestPrice.record.grade ? ` · ${bestPrice.record.grade}` : ""}
-                      </p>
-
-                      {bestPractical && bestPractical.record.market !== bestPrice.record.market && (
-                        <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl bg-primary/10 border border-primary/20 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-foreground">
-                          <Sparkles className="size-3.5 text-primary shrink-0" />
-                          <span>
-                            Best practical profit: <strong>{bestPractical.record.market}</strong> yields{" "}
-                            <strong className="text-emerald-700 dark:text-emerald-300">{inr(bestPractical.net)}</strong> net after transport.
-                          </span>
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-baseline justify-between md:flex-col md:items-end md:justify-center border-t md:border-t-0 border-border/50 pt-2.5 md:pt-0 shrink-0">
-                      <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                        {t("modalMandiRate")}
-                      </span>
-                      <div className="flex items-baseline gap-1">
-                        <span className="font-display text-2xl sm:text-4xl font-black tracking-tight text-foreground tabular-nums">
-                          {inr(bestPrice.record.modalPrice)}
-                        </span>
-                        <span className="text-[10px] sm:text-[11px] font-medium text-muted-foreground">
-                          /{crop.unit}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              )}
-
               {/* Market Comparison Cards (instant opacity: 1, zero scroll-reveal delay) */}
               <div className="space-y-3 sm:space-y-3.5">
                 {sortedRows.map((row) => (
@@ -658,13 +607,6 @@ function MarketsPage() {
               </div>
             </>
           )}
-
-          {/* Legal and calculation disclosure note */}
-          <div className="mt-6 mb-8 text-center text-xs text-muted-foreground/80">
-            <p>
-              Official APMC market prices reported via Agmarknet network. Transport estimates reflect road distances and configured vehicle rates.
-            </p>
-          </div>
         </div>
       </div>
     </Screen>

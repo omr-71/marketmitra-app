@@ -12,7 +12,7 @@ import { useLocationContext } from "@/lib/location";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import { marketPricesQuery } from "@/lib/market-queries";
 import { predictPrice } from "@/lib/predict.functions";
-import { formatIstDate, formatIstDateTime, inr } from "@/lib/format";
+import { formatIstDate, inr } from "@/lib/format";
 import {
   Activity,
   ArrowRight,
@@ -269,22 +269,6 @@ function PredictPage() {
                   </strong>
                 </p>
               </div>
-
-              {/* Quick Model Info */}
-              <div className="rounded-2xl border border-border/60 bg-muted/30 dark:bg-muted/15 p-3.5 text-xs font-medium text-muted-foreground space-y-1.5 shrink-0">
-                <div className="flex items-center justify-between gap-4">
-                  <span>Horizon:</span>
-                  <strong className="text-foreground">3 Days Ahead</strong>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span>Based On:</span>
-                  <strong className="text-foreground">{prediction.basedOnDays} Recent Days</strong>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span>Last Updated:</span>
-                  <strong className="text-foreground">{formatIstDateTime(prediction.generatedAt)}</strong>
-                </div>
-              </div>
             </div>
 
             {/* 3-Day Daily Progression Grid */}
@@ -348,9 +332,6 @@ function PredictPage() {
                       <Clock className="size-3.5" /> {t("hold") || "Hold 2–3 Days Recommendation"}
                     </>
                   )}
-                </span>
-                <span className="text-xs font-semibold text-muted-foreground">
-                  Farmer Action Guidance
                 </span>
               </div>
 

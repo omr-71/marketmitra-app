@@ -178,15 +178,35 @@ export async function collectKeysetPages<T extends { user_id: string }>(
 export async function forEachIsolatedUser<T>(
   users: T[],
   processUser: (user: T) => Promise<void>,
-  onFailure: () => void,
+  onFailure: (error: unknown) => void,
 ) {
   for (const user of users) {
     try {
       await processUser(user);
-    } catch {
-      onFailure();
+    } catch (error) {
+      onFailure(error);
     }
   }
+}
+
+export function buildDefaultIntelligencePreference(userId: string) {
+  return {
+    user_id: userId,
+    enabled: true,
+    daily_summary_enabled: true,
+    crop_alerts_enabled: true,
+    weather_alerts: true,
+    weather_intelligence_enabled: true,
+    market_updates: true,
+    selected_crops: [] as string[],
+    preferred_state: null as string | null,
+    preferred_district: null as string | null,
+    preferred_market: null as string | null,
+    price_threshold_percent: 10,
+    quiet_hours_enabled: true,
+    quiet_from: "22:00",
+    quiet_to: "06:00",
+  };
 }
 
 function isIsoDate(value: unknown): value is string {

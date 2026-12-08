@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { registerNativeFcmDevice } from "@/lib/notification.functions";
 
 declare global {
   interface Window {
@@ -22,10 +23,23 @@ export function canUseApkNotifications(isAuthenticated: boolean): boolean {
   return isNativeAndroidApp() && isAuthenticated;
 }
 
-export function getNativeNotificationPermissionStatus() {
+export type NativeNotificationPermissionStatus =
+  | "granted"
+  | "default"
+  | "denied"
+  | "global-disabled";
+
+export function getNativeNotificationPermissionStatus(): NativeNotificationPermissionStatus {
   const status = window.MarketMitraAndroidNotifications?.getPermissionStatus();
-  if (status === "granted" || status === "denied" || status === "global-disabled") return status;
-  return "denied";
+  if (
+    status === "granted" ||
+    status === "default" ||
+    status === "denied" ||
+    status === "global-disabled"
+  ) {
+    return status;
+  }
+  return "default";
 }
 
 export function refreshNativeNotificationPermission() {
@@ -58,7 +72,27 @@ export async function registerNativeFcmToken(token: string) {
   const { data: deviceId, error } = await supabase.rpc("register_native_fcm_device", {
     p_fcm_token: token,
   });
+  if (!error && deviceId) {
+    return { status: "success" } as const;
+  }
+
+  // Fallback to authenticated server function so switching accounts on the same Android device
+  // cleanly re-binds the physical device's FCM token even before DB RPC migrations are applied.
+  try {
+    const serverResult = await registerNativeFcmDevice({ data: { fcmToken: token } });
+    if (serverResult.status === "success") {
+      return { status: "success" } as const;
+    }
+    console.warn("[APK FCM] server registration fallback failed:", serverResult.reason);
+  } catch (fallbackError) {
+    console.warn(
+      "[APK FCM] server registration fallback error:",
+      fallbackError instanceof Error ? fallbackError.message.slice(0, 120) : "unknown",
+    );
+  }
+
   if (error) {
+    console.warn("[APK FCM] rpc registration failed:", error.code || error.message?.slice(0, 120));
     return {
       status: "failed",
       reason: "supabase_error",
@@ -66,8 +100,7 @@ export async function registerNativeFcmToken(token: string) {
       message: error.message?.slice(0, 120) || "Device registration failed.",
     } as const;
   }
-  if (!deviceId) return { status: "failed", reason: "no_write_result", code: "no_data" } as const;
-  return { status: "success" } as const;
+  return { status: "failed", reason: "no_write_result", code: "no_data" } as const;
 }
 
 export async function syncNativeFcmToken() {
@@ -75,12 +108,19 @@ export async function syncNativeFcmToken() {
   const { data } = await supabase.auth.getSession();
   if (!data.session?.user) return false;
 
-  let token = window.MarketMitraAndroidNotifications?.getFcmToken();
-  if (!token) {
-    await new Promise((resolve) => window.setTimeout(resolve, 750));
-    token = window.MarketMitraAndroidNotifications?.getFcmToken();
+  const retryDelaysMs = [0, 600, 1500];
+  let token = "";
+  for (const delayMs of retryDelaysMs) {
+    if (delayMs > 0) {
+      await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+    }
+    token = window.MarketMitraAndroidNotifications?.getFcmToken()?.trim() ?? "";
+    if (token) break;
   }
-  if (!token) return false;
+  if (!token) {
+    console.warn("[APK FCM] native token unavailable after retries");
+    return false;
+  }
   const result = await registerNativeFcmToken(token);
   return result.status === "success";
 }

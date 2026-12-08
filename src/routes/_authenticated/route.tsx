@@ -190,12 +190,19 @@ function AuthenticatedLayout() {
       const token = (event as CustomEvent<{ token?: string }>).detail?.token;
       runSync({ token: token || undefined, force: true });
     };
+    const onPermissionChange = (event: Event) => {
+      const state = (event as CustomEvent<{ state?: string }>).detail?.state;
+      if (state === "granted") {
+        runSync({ force: true });
+      }
+    };
     const onVisible = () => {
       if (document.visibilityState === "visible") runSync();
     };
     const onFocus = () => runSync();
 
     window.addEventListener("marketmitra:fcm-token", onFcmToken);
+    window.addEventListener("marketmitra:notification-permission", onPermissionChange);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
@@ -206,6 +213,7 @@ function AuthenticatedLayout() {
 
     return () => {
       window.removeEventListener("marketmitra:fcm-token", onFcmToken);
+      window.removeEventListener("marketmitra:notification-permission", onPermissionChange);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
       authListener.subscription.unsubscribe();

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  buildDefaultIntelligencePreference,
   collectKeysetPages,
   comparableMarketMovements,
   fetchValidatedWeatherForecast,
@@ -199,11 +200,23 @@ test("weather request failures are classified without fabricating a forecast", a
 
 test("weather evaluation continues after a user's processing error", async () => {
   const processed: number[] = [];
-  let failures = 0;
+  const errors: unknown[] = [];
   await forEachIsolatedUser([1, 2, 3], async (user) => {
     if (user === 2) throw new Error("user failure");
     processed.push(user);
-  }, () => failures += 1);
+  }, (error) => errors.push(error));
   assert.deepEqual(processed, [1, 3]);
-  assert.equal(failures, 1);
+  assert.equal(errors.length, 1);
+  assert.ok(errors[0] instanceof Error);
+});
+
+test("default intelligence preferences enable morning updates and alerts for active device users", () => {
+  const pref = buildDefaultIntelligencePreference("user-123");
+  assert.equal(pref.user_id, "user-123");
+  assert.equal(pref.enabled, true);
+  assert.equal(pref.daily_summary_enabled, true);
+  assert.equal(pref.crop_alerts_enabled, true);
+  assert.equal(pref.market_updates, true);
+  assert.equal(pref.weather_alerts, true);
+  assert.equal(pref.weather_intelligence_enabled, true);
 });

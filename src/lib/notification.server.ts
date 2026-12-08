@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import type { ServiceAccount } from "firebase-admin/app";
@@ -181,6 +182,90 @@ function getFirebaseErrorCode(error: unknown) {
     : "unknown";
 }
 
+function resolveAndroidChannelId(category: DispatchData["category"], sound: string) {
+  if (sound === "silent") return "market_mitra_silent_v3";
+  const variant = sound === "soft" ? "soft" : "signature";
+  switch (category) {
+    case "market":
+      return `market_mitra_market_${variant}_v3`;
+    case "weather":
+      return `market_mitra_weather_${variant}_v3`;
+    case "scheme":
+      return `market_mitra_schemes_${variant}_v3`;
+    case "updates":
+      return `market_mitra_updates_${variant}_v3`;
+    default:
+      return `market_mitra_general_${variant}_v3`;
+  }
+}
+
+export async function registerNativeFcmDeviceHandler(userId: string, fcmToken: string) {
+  const token = fcmToken.trim();
+  if (!token || token.length < 20 || token.length > 4096) {
+    return { status: "failed" as const, reason: "invalid_fcm_token" as const };
+  }
+
+  const tokenHash = createHash("sha256").update(token).digest("hex").slice(0, 24);
+  const deviceId = `fcm:${tokenHash}`;
+  const nowIso = new Date().toISOString();
+
+  // Check if a row already exists for this exact FCM token (possibly disabled or from a prior account on the same phone).
+  const { data: existing, error: selectError } = await supabaseAdmin
+    .from("notification_devices")
+    .select("id")
+    .eq("fcm_token", token)
+    .maybeSingle();
+  if (selectError) {
+    const details = getSafeExceptionDetails(selectError);
+    console.error(`[FCM register] stage=select error=${details.errorCode}`);
+    return { status: "failed" as const, reason: "supabase_error" as const, code: details.errorCode };
+  }
+
+  if (existing?.id) {
+    const { error: updateError } = await supabaseAdmin
+      .from("notification_devices")
+      .update({
+        device_id: deviceId,
+        endpoint: `fcm:${token}`,
+        provider: "fcm",
+        user_id: userId,
+        disabled: false,
+        last_seen_at: nowIso,
+      })
+      .eq("id", existing.id);
+    if (updateError) {
+      const details = getSafeExceptionDetails(updateError);
+      console.error(`[FCM register] stage=update error=${details.errorCode}`);
+      return { status: "failed" as const, reason: "supabase_error" as const, code: details.errorCode };
+    }
+    return { status: "success" as const, deviceId: existing.id };
+  }
+
+  const { data: inserted, error: insertError } = await supabaseAdmin
+    .from("notification_devices")
+    .upsert(
+      {
+        device_id: deviceId,
+        endpoint: `fcm:${token}`,
+        fcm_token: token,
+        provider: "fcm",
+        user_id: userId,
+        lang: "en",
+        disabled: false,
+        last_seen_at: nowIso,
+      },
+      { onConflict: "device_id" },
+    )
+    .select("id")
+    .single();
+  if (insertError || !inserted) {
+    const details = getSafeExceptionDetails(insertError ?? new Error("no_write_result"));
+    console.error(`[FCM register] stage=upsert error=${details.errorCode}`);
+    return { status: "failed" as const, reason: "supabase_error" as const, code: details.errorCode };
+  }
+  return { status: "success" as const, deviceId: inserted.id };
+}
+
 export async function dispatchNotificationUnchecked(data: DispatchData) {
   configureFirebaseAdmin();
   let devicesQuery = supabaseAdmin
@@ -194,7 +279,17 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
   if (data.district) devicesQuery = devicesQuery.eq("district", data.district);
   const { data: devices, error } = await devicesQuery;
   if (error) throw databaseDiagnostic(error, "notification_devices_select");
-  if (!devices?.length) return { sent: 0, accepted: 0, status: "no_device" as const };
+  if (!devices?.length) {
+    return {
+      sent: 0,
+      accepted: 0,
+      eligibleDevices: 0,
+      attemptedSends: 0,
+      skipReasons: { no_device: 1 } as Record<string, number>,
+      failureReasons: {} as Record<string, number>,
+      status: "no_device" as const,
+    };
+  }
 
   const userIds = [...new Set(devices.map((device) => device.user_id).filter(Boolean))] as string[];
   const { data: preferences, error: preferencesError } = await supabaseAdmin
@@ -212,14 +307,30 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
   } as const;
 
   let accepted = 0;
+  let eligibleDevices = 0;
+  let attemptedSends = 0;
   let blockedByPreferences = 0;
   let deliveryErrorCode: string | undefined;
+  const skipReasons: Record<string, number> = {};
+  const failureReasons: Record<string, number> = {};
+  const addCount = (bucket: Record<string, number>, key: string) => {
+    bucket[key] = (bucket[key] ?? 0) + 1;
+  };
+
   for (const device of devices) {
-    if (!device.user_id) continue;
-    if (!device.fcm_token) continue;
+    if (!device.user_id) {
+      addCount(skipReasons, "device_missing_user");
+      continue;
+    }
+    if (!device.fcm_token) {
+      addCount(skipReasons, "device_missing_token");
+      continue;
+    }
+    eligibleDevices += 1;
     const preference = preferenceMap.get(device.user_id);
     if (preference && !preference.enabled) {
       blockedByPreferences += 1;
+      addCount(skipReasons, "preferences_disabled");
       continue;
     }
     const isDailySummary = Boolean(data.dedupeKey?.startsWith("daily-summary:"));
@@ -231,6 +342,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       !(isDailySummary && preference.daily_summary_enabled)
     ) {
       blockedByPreferences += 1;
+      addCount(skipReasons, `preferences_${preferenceColumn}_off`);
       continue;
     }
 
@@ -266,7 +378,10 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       }
       historyId = existingHistory.data?.id;
     }
-    if (!historyId) continue;
+    if (!historyId) {
+      addCount(skipReasons, "history_record_missing");
+      continue;
+    }
 
     const { data: priorAttempts, error: attemptsError } = await supabaseAdmin
       .from("notification_delivery_attempts")
@@ -280,6 +395,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
     const attempts = (priorAttempts ?? []) as DeliveryAttemptState[];
     const decision = deliveryRetryDecision(attempts, device.id);
     if (decision === "unknown_outcome") {
+      addCount(skipReasons, "unknown_outcome");
       const stalePending = attempts.find(
         (attempt) =>
           attempt.status === "pending" &&
@@ -298,7 +414,10 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       }
       continue;
     }
-    if (decision !== "send") continue;
+    if (decision !== "send") {
+      addCount(skipReasons, decision);
+      continue;
+    }
 
     const { data: claim, error: claimError } = await supabaseAdmin
       .from("notification_delivery_attempts")
@@ -310,25 +429,45 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       })
       .select("id")
       .single();
-    if (claimError?.code === "23505") continue;
+    if (claimError?.code === "23505") {
+      addCount(skipReasons, "in_progress");
+      continue;
+    }
     if (claimError || !claim) {
       throw databaseDiagnostic(claimError ?? new Error("delivery_claim_missing"), "notification_delivery_attempt_claim");
     }
 
+    const soundPreference = preference?.sound === "silent" ? "silent" : preference?.sound ?? "signature";
+    const androidChannelId = resolveAndroidChannelId(data.category, soundPreference);
+    attemptedSends += 1;
+
     let message: string;
     try {
+      // Include both notification + android.notification AND data payload so Android OS / Google Play Services
+      // delivers reliably even when the APK is backgrounded, swiped away, or in OEM Doze mode,
+      // while MarketMitraMessagingService still handles foreground display and deep-link extras.
       message = await getMessaging().send({
         token: device.fcm_token,
+        notification: {
+          title: data.title,
+          body: data.body,
+        },
         data: {
           category: data.category,
           title: data.title,
           body: data.body,
           url: data.url,
           notification_id: historyId,
-          sound: preference?.sound === "silent" ? "silent" : preference?.sound ?? "signature",
+          sound: soundPreference,
         },
         android: {
           priority: "high",
+          notification: {
+            channelId: androidChannelId,
+            icon: "ic_notification_icon",
+            color: "#0B5D3A",
+            tag: data.dedupeKey ?? historyId,
+          },
         },
         webpush: {
           notification: {
@@ -345,6 +484,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
     } catch (error) {
       const code = getFirebaseErrorCode(error);
       deliveryErrorCode = code;
+      addCount(failureReasons, code);
       const permanentFailure = isPermanentFcmFailure(code);
       const { error: attemptUpdateError } = await supabaseAdmin
         .from("notification_delivery_attempts")
@@ -380,20 +520,28 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
     }
     accepted += 1;
   }
-  if (accepted > 0) return { sent: accepted, accepted, status: "accepted" as const };
+
+  const baseCounts = {
+    sent: accepted,
+    accepted,
+    eligibleDevices,
+    attemptedSends,
+    skipReasons,
+    failureReasons,
+  };
+  if (accepted > 0) return { ...baseCounts, status: "accepted" as const };
   if (blockedByPreferences === devices.length) {
-    return { sent: 0, accepted: 0, status: "preferences_blocked" as const };
+    return { ...baseCounts, status: "preferences_blocked" as const };
   }
   if (deliveryErrorCode) {
     return {
-      sent: 0,
-      accepted: 0,
+      ...baseCounts,
       status: "delivery_error" as const,
       diagnosticCode: "FCM_SEND_FAILED" as const,
       errorCode: deliveryErrorCode,
     };
   }
-  return { sent: 0, accepted: 0, status: "not_sent" as const };
+  return { ...baseCounts, status: "not_sent" as const };
 }
 
 export async function dispatchNotification(data: DispatchData, adminUserId: string) {

@@ -42,6 +42,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -68,6 +71,7 @@ class LauncherActivity : Activity() {
         private const val APK_UA_TOKEN = "MarketMitraAPK"
         private const val PREFS_NAME = "market_mitra_native"
         private const val PREF_SURFACE_MODE = "last_surface_mode"
+        private const val PREF_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
         private const val SURFACE_AUTH = "auth"
         private const val SURFACE_APP = "app"
         private const val AUTH_SURFACE_COLOR = 0xFF07130D.toInt()
@@ -76,6 +80,7 @@ class LauncherActivity : Activity() {
         private const val REQUEST_FILE_PICKER = 1002
         private const val REQUEST_CAMERA = 1003
         private const val REQUEST_NOTIFICATION_PERMISSION = 1004
+        private const val EXIT_CONFIRM_WINDOW_MS = 2000L
     }
 
     private lateinit var rootContainer: FrameLayout
@@ -97,6 +102,9 @@ class LauncherActivity : Activity() {
     private var isAwaitingOAuthCallback: Boolean = false
     private var pendingHistoryClearAfterRecovery: Boolean = false
     private var lastOfflineRenderAtMs: Long = 0L
+    private var lastBackPressAtMs: Long = 0L
+    private var exitToast: Toast? = null
+    private var backInvokedCallback: Any? = null
 
     private val autoRetryRunnable = Runnable {
         if (isShowingOffline && isNetworkAvailable()) {
@@ -129,9 +137,11 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val launchedUri = intent?.data
+        val notificationExtraUrl = resolveNotificationTargetUrl(intent)
         val initialUrl = when {
             isAuthCallbackUri(launchedUri) -> buildWebAuthCallbackUrl(launchedUri!!)
             isMarketMitraUrl(launchedUri?.toString()) -> launchedUri.toString()
+            notificationExtraUrl != null -> notificationExtraUrl
             else -> HOME_URL
         }
         val initialSurface = resolveInitialSurfaceMode(initialUrl)
@@ -197,20 +207,15 @@ class LauncherActivity : Activity() {
 
         // Reveal safety net so WebView never remains hidden on slow networks or non-app pages.
         mainHandler.postDelayed(revealFallbackRunnable, 2200)
+        registerSystemBackHandler()
         webView.loadUrl(initialUrl)
 
         // Defer FCM token registration slightly so WebView starts fetching immediately on cold boot.
         webView.post {
-            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-                publishFcmToken(token)
-                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
-            }
-                .addOnFailureListener {
-                    webView.postDelayed({ refreshFcmToken() }, 3000)
-                }
+            refreshFcmToken()
             MarketMitraMessagingService.tokenListener = { token ->
-                publishFcmToken(token)
                 getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
+                publishFcmToken(token)
             }
         }
     }
@@ -754,6 +759,13 @@ class LauncherActivity : Activity() {
         return uri.scheme == "https" && (uri.host == "marketmitra.app" || uri.host?.endsWith(".marketmitra.app") == true)
     }
 
+    private fun resolveNotificationTargetUrl(intent: Intent?): String? {
+        val raw = intent?.getStringExtra("url")?.trim() ?: return null
+        if (raw.isEmpty()) return null
+        val candidate = if (raw.startsWith("/")) "https://www.marketmitra.app$raw" else raw
+        return candidate.takeIf { isMarketMitraUrl(it) }
+    }
+
     private fun createCameraImageUri(): Uri? {
         val directory = File(cacheDir, "camera")
         if (!directory.exists()) directory.mkdirs()
@@ -810,8 +822,13 @@ class LauncherActivity : Activity() {
             runOnUiThread {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this@LauncherActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(PREF_NOTIFICATION_PERMISSION_ASKED, true)
+                        .apply()
                     ActivityCompat.requestPermissions(this@LauncherActivity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATION_PERMISSION)
                 } else {
+                    NotificationChannels.createAll(this@LauncherActivity)
                     publishPermissionState()
                     refreshFcmToken()
                 }
@@ -819,19 +836,7 @@ class LauncherActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun getPermissionStatus(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (!NotificationManagerCompat.from(this@LauncherActivity).areNotificationsEnabled()) {
-                "global-disabled"
-            } else if (ContextCompat.checkSelfPermission(this@LauncherActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                "granted"
-            } else {
-                "denied"
-            }
-        } else if (!NotificationManagerCompat.from(this@LauncherActivity).areNotificationsEnabled()) {
-            "global-disabled"
-        } else {
-            "granted"
-        }
+        fun getPermissionStatus(): String = getNativePermissionState()
 
         @JavascriptInterface
         fun openNotificationSettings() {
@@ -848,11 +853,11 @@ class LauncherActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun getFcmToken(): String = getSharedPreferences("market_mitra_native", Context.MODE_PRIVATE).getString("fcm_token", "") ?: ""
+        fun getFcmToken(): String = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("fcm_token", "") ?: ""
 
         @JavascriptInterface
         fun setSoundPreference(sound: String) {
-            getSharedPreferences("market_mitra_native", Context.MODE_PRIVATE).edit().putString("sound", sound).apply()
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("sound", sound).apply()
             NotificationChannels.createAll(this@LauncherActivity, sound)
         }
 
@@ -867,11 +872,19 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun refreshFcmToken() {
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
-            publishFcmToken(token)
-        }
+    private fun refreshFcmToken(retryCount: Int = 0) {
+        FirebaseMessaging.getInstance().token
+            .addOnSuccessListener { token ->
+                if (token.isNullOrBlank()) return@addOnSuccessListener
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
+                publishFcmToken(token)
+            }
+            .addOnFailureListener { error ->
+                android.util.Log.w("MarketMitraFCM", "FCM token fetch failed (attempt=${retryCount + 1}): ${error.javaClass.simpleName}")
+                if (retryCount < 2) {
+                    mainHandler.postDelayed({ refreshFcmToken(retryCount + 1) }, 3000L * (retryCount + 1))
+                }
+            }
     }
 
     private fun publishFcmToken(token: String) {
@@ -894,12 +907,30 @@ class LauncherActivity : Activity() {
     }
 
     private fun getNativePermissionState(): String {
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return "global-disabled"
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            "denied"
-        } else {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                return if (NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+                    "granted"
+                } else {
+                    "global-disabled"
+                }
+            }
+            val askedBefore = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(PREF_NOTIFICATION_PERMISSION_ASKED, false)
+            val canPrompt = !askedBefore || ActivityCompat.shouldShowRequestPermissionRationale(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+            return if (canPrompt) "default" else "denied"
+        }
+        return if (NotificationManagerCompat.from(this).areNotificationsEnabled()) {
             "granted"
+        } else {
+            "global-disabled"
         }
     }
 
@@ -1204,19 +1235,20 @@ class LauncherActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val uri = intent?.data ?: return
+        val uri = intent?.data
         if (isAuthCallbackUri(uri)) {
-            deliverOAuthCallbackToWebView(uri)
+            deliverOAuthCallbackToWebView(uri!!)
             return
         }
-        uri.toString().takeIf { isMarketMitraUrl(it) }?.let { targetUrl ->
-            lastAttemptedUrl = targetUrl
-            if (isShowingOffline || targetUrl != webView.url) {
-                syncCacheMode()
-                hasMainFrameError = false
-                isRetrying = false
-                webView.loadUrl(targetUrl)
-            }
+        val targetUrl = uri?.toString()?.takeIf { isMarketMitraUrl(it) }
+            ?: resolveNotificationTargetUrl(intent)
+            ?: return
+        lastAttemptedUrl = targetUrl
+        if (isShowingOffline || targetUrl != webView.url) {
+            syncCacheMode()
+            hasMainFrameError = false
+            isRetrying = false
+            webView.loadUrl(targetUrl)
         }
     }
 
@@ -1239,6 +1271,7 @@ class LauncherActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_NOTIFICATION_PERMISSION) {
+            NotificationChannels.createAll(this)
             publishPermissionState()
             refreshFcmToken()
             return
@@ -1252,23 +1285,95 @@ class LauncherActivity : Activity() {
         pendingGeolocationCallback = null
     }
 
-    override fun onBackPressed() {
-        if (isShowingOffline) {
-            super.onBackPressed()
-            return
+    private fun registerSystemBackHandler() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback {
+                handleSystemBack()
+            }
+            backInvokedCallback = callback
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback
+            )
         }
+    }
+
+    private fun tryWebViewGoBack(): Boolean {
         val backList = webView.copyBackForwardList()
         val prevIndex = backList.currentIndex - 1
         val prevUrl = if (prevIndex >= 0) backList.getItemAtIndex(prevIndex)?.url else null
         val prevIsOffline = prevUrl == null || prevUrl == "about:blank" || isOfflineUrl(prevUrl)
         if (webView.canGoBack() && !prevIsOffline) {
             webView.goBack()
-        } else {
-            super.onBackPressed()
+            return true
+        }
+        return false
+    }
+
+    private fun handleExitAtRoot() {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressAtMs <= EXIT_CONFIRM_WINDOW_MS) {
+            exitToast?.cancel()
+            finish()
+            return
+        }
+        lastBackPressAtMs = now
+        exitToast?.cancel()
+        exitToast = Toast.makeText(this, "Press back again to exit", Toast.LENGTH_SHORT).also {
+            it.show()
         }
     }
 
+    private fun handleSystemBack() {
+        if (isShowingOffline) {
+            handleExitAtRoot()
+            return
+        }
+
+        val script = """
+            (function () {
+              try {
+                if (typeof window.__mmHandleAndroidBack === 'function') {
+                  return window.__mmHandleAndroidBack();
+                }
+              } catch (_e) {}
+              return 'unhandled';
+            })();
+        """.trimIndent()
+
+        webView.evaluateJavascript(script) { rawResult ->
+            val outcome = rawResult?.trim()?.trim('"')
+            when (outcome) {
+                "handled" -> Unit
+                "root" -> handleExitAtRoot()
+                else -> {
+                    if (!tryWebViewGoBack()) {
+                        handleExitAtRoot()
+                    }
+                }
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        handleSystemBack()
+    }
+
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            (backInvokedCallback as? OnBackInvokedCallback)?.let { callback ->
+                try {
+                    onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+                } catch (_: Exception) {
+                    // Ignore if already unregistered.
+                }
+            }
+        }
+        backInvokedCallback = null
+        exitToast?.cancel()
+        exitToast = null
         mainHandler.removeCallbacks(autoRetryRunnable)
         mainHandler.removeCallbacks(revealFallbackRunnable)
         mainHandler.removeCallbacks(postLoadRevealRunnable)

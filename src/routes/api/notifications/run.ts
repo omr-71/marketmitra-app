@@ -16,38 +16,57 @@ async function recordJobStart(jobType: JobType) {
   return { run: data };
 }
 
-async function executeJob(jobType: JobType, testUserId?: string) {
+async function executeJob(
+  jobType: JobType,
+  options?: { testUserId?: string; forceWindow?: boolean },
+) {
   let runId: string | undefined;
   try {
     const start = await recordJobStart(jobType);
     if ("error" in start) {
+      console.error(`[notifications/run] job=${jobType} stage=record_start error=${start.error}`);
       return { jobType, status: "failed", error: start.error };
     }
     runId = start.run.id;
 
-    const result = await runNotificationIntelligence(jobType, testUserId ? { testUserId } : undefined);
+    const result = await runNotificationIntelligence(jobType, options);
     const { error: finishError } = await supabaseAdmin.from("notification_intelligence_runs").update({
       completed_at: new Date().toISOString(),
       users_evaluated: result.usersEvaluated,
       alerts_generated: result.generated,
       notifications_accepted: result.accepted,
+      failed_deliveries: result.failedDeliveries,
       provider_freshness: {
         observation_dates: result.freshness.filter(Boolean),
         failures: result.providerFailures ?? {},
       },
       details: {
+        matched_users: result.matchedUsers,
+        users_from_preferences: result.usersFromPreferences,
+        users_from_active_devices_without_prefs: result.usersFromActiveDevicesWithoutPrefs,
         users_missing_profile: result.usersMissingProfile ?? 0,
+        eligible_users: result.eligibleUsers,
+        eligible_devices: result.eligibleDevices,
+        attempted_sends: result.attemptedSends,
         users_skipped_quiet_hours: result.skippedQuietHours ?? 0,
+        skipped_outside_window: result.skippedOutsideWindow ?? false,
+        ist_time: result.istTime ?? null,
+        skip_reasons: result.skipReasons,
+        failure_reasons: result.failureReasons,
         provider_failures: result.providerFailures ?? {},
         processing_failures: result.processingFailures ?? {},
       },
     }).eq("id", runId);
+    console.info(
+      `[notifications/run] job=${jobType} matched=${result.matchedUsers} evaluated=${result.usersEvaluated} eligibleUsers=${result.eligibleUsers} eligibleDevices=${result.eligibleDevices} generated=${result.generated} attempted=${result.attemptedSends} accepted=${result.accepted} failed=${result.failedDeliveries} skips=${JSON.stringify(result.skipReasons)} failures=${JSON.stringify(result.failureReasons)}`,
+    );
     if (finishError) {
       return { jobType, status: "failed", error: "Run completion could not be recorded" };
     }
     return { status: "completed", ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown job error";
+    console.error(`[notifications/run] job=${jobType} stage=execute error=${message.slice(0, 160)}`);
     let finishError = false;
     if (runId) {
       try {
@@ -73,28 +92,38 @@ async function executeJob(jobType: JobType, testUserId?: string) {
 
 async function handleCron(request: Request) {
   const cronSecret = process.env["CRON_SECRET"];
-  if (!isAuthorizedCronRequest(request.headers.get("authorization"), cronSecret)) {
+  const authHeader = request.headers.get("authorization");
+  if (!isAuthorizedCronRequest(authHeader, cronSecret)) {
+    console.warn(
+      `[notifications/run] unauthorized hasCronSecret=${Boolean(cronSecret)} hasAuthHeader=${Boolean(authHeader)}`,
+    );
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const jobType = new URL(request.url).searchParams.get("job");
+  const url = new URL(request.url);
+  const jobType = url.searchParams.get("job");
   if (jobType !== "all" && !JOB_TYPES.includes(jobType as JobType)) {
     return Response.json({ error: "Invalid job" }, { status: 400 });
   }
 
-  const url = new URL(request.url);
   const isControlledTest = url.searchParams.get("test") === "1";
+  const forceWindow = url.searchParams.get("force") === "1";
   const configuredTestUserId = process.env["NOTIFICATION_CRON_TEST_USER_ID"];
   const requestedTestUserId = url.searchParams.get("test_user_id");
   if (isControlledTest && (!configuredTestUserId || requestedTestUserId !== configuredTestUserId)) {
     return Response.json({ error: "Controlled test is not configured" }, { status: 403 });
   }
 
+  const jobOptions = {
+    ...(isControlledTest && configuredTestUserId ? { testUserId: configuredTestUserId } : {}),
+    ...(forceWindow ? { forceWindow: true } : {}),
+  };
+
   const requestedJobs = jobType === "all"
     ? JOB_TYPES
     : [jobType as JobType];
   const results = await Promise.all(requestedJobs.map((job) =>
-    executeJob(job, isControlledTest ? configuredTestUserId : undefined),
+    executeJob(job, Object.keys(jobOptions).length > 0 ? jobOptions : undefined),
   ));
   return Response.json({ status: results.every((result) => result.status === "completed") ? "completed" : "partial", jobs: results });
 }

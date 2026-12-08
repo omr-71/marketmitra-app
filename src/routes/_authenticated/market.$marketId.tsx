@@ -20,13 +20,9 @@ import {
   BarChart3,
   Building2,
   Calendar,
-  CheckCircle2,
   ChevronRight,
-  Clock,
   MapPin,
   RefreshCw,
-  Scale,
-  ShieldCheck,
   Sparkles,
   TrendingDown,
   TrendingUp,
@@ -548,77 +544,6 @@ function MarketDetailPage() {
               )}
             </div>
           </section>
-
-          {/* =====================================================
-              MARKET INTELLIGENCE TERMINAL: 2-COLUMN CARDS
-          ===================================================== */}
-          <div className="grid gap-4 sm:gap-5 md:grid-cols-2 mb-6">
-            {/* Card 1: Trading Volatility & Spread Insight */}
-            <div className="rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/75 dark:md:bg-card/75 p-4 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] md:backdrop-blur-xl">
-              <div className="flex items-center gap-2 text-primary font-bold text-sm">
-                <Scale className="size-4" />
-                <span>Quality Spread & Auction Dynamics</span>
-              </div>
-
-              <div className="mt-4 space-y-3 text-xs leading-relaxed text-muted-foreground">
-                <p>
-                  At <strong className="text-foreground">{marketId}</strong>, the difference between the minimum auction bid and the peak lot is{" "}
-                  <strong className="text-foreground">{inr(spread)}</strong> ({spreadPct}% of modal value).
-                </p>
-
-                <div className="rounded-2xl bg-muted/40 border border-border/50 p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-foreground">Auction Competition</span>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                      {spreadPct > 15 ? "High (Quality Premium)" : "Tight (Stable)"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-foreground">Recommended Sorting</span>
-                    <span className="font-bold text-foreground">Grade A / Dry Lotting</span>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-muted-foreground/90">
-                  Pre-grading and eliminating damaged or high-moisture produce allows farmers to realize closer to the maximum ceiling price ({inr(activeRecord.maxPrice)}).
-                </p>
-              </div>
-            </div>
-
-            {/* Card 2: Market Operating Schedule & Verification */}
-            <div className="rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/75 dark:md:bg-card/75 p-4 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] md:backdrop-blur-xl">
-              <div className="flex items-center gap-2 text-primary font-bold text-sm">
-                <ShieldCheck className="size-4" />
-                <span>Arrival Timing & APMC Operations</span>
-              </div>
-
-              <div className="mt-4 space-y-3 text-xs leading-relaxed text-muted-foreground">
-                <div className="flex items-start gap-2.5">
-                  <Clock className="size-4 text-primary shrink-0 mt-0.5" />
-                  <div>
-                    <strong className="text-foreground">Peak Auction Windows:</strong>
-                    <p className="mt-0.5">
-                      Open outcry and electronic bidding runs between 08:30 AM and 01:30 PM IST on working market days.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="size-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div>
-                    <strong className="text-foreground">Official Government Reporting:</strong>
-                    <p className="mt-0.5">
-                      Prices are certified by APMC market secretaries and synced directly via the Agmarknet agricultural directorate.
-                    </p>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-muted-foreground/90">
-                  Weight and moisture deduction disputes can be officially addressed with the on-site APMC market committee arbiters.
-                </p>
-              </div>
-            </div>
-          </div>
 
           {/* =====================================================
               PREMIUM PRICE PREDICTION CTA BANNER

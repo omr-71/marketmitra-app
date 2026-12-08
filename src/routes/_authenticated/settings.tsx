@@ -257,9 +257,8 @@ function SettingsPage() {
       return;
     }
 
-    const synchronizeNative = async () => {
-      const native = window.MarketMitraAndroidNotifications;
-      const token = native?.getFcmToken();
+    const synchronizeNative = async (explicitToken?: string) => {
+      const token = explicitToken?.trim() || window.MarketMitraAndroidNotifications?.getFcmToken()?.trim();
       if (!token) {
         await syncNativeFcmToken();
         return;
@@ -270,12 +269,22 @@ function SettingsPage() {
     void synchronizeNative();
     const tokenListener = (event: Event) => {
       const token = (event as CustomEvent<{ token?: string }>).detail?.token;
-      if (token) void synchronizeNative();
+      if (token) void synchronizeNative(token);
     };
     const permissionListener = (event: Event) => {
       const state = (event as CustomEvent<{ state?: string }>).detail?.state;
-      if (state === "granted" || state === "denied" || state === "global-disabled") {
+      if (
+        state === "granted" ||
+        state === "default" ||
+        state === "denied" ||
+        state === "global-disabled"
+      ) {
         setPermission(state);
+        if (state === "granted") {
+          void synchronizeNative();
+          const { saved: currentSaved, syncAlertsToBackend: syncFn } = latestSyncRef.current;
+          void syncFn(readDeviceAlertPreferences(), currentSaved);
+        }
       }
     };
     const refreshPermission = () => {
@@ -496,7 +505,7 @@ function SettingsPage() {
 
     setTestPushLoading(true);
     try {
-      await sendPriceAlert({
+      const result = await sendPriceAlert({
         data: {
           crop: "Onion",
           mandi: location?.district ? `${location.district} APMC` : "Lasalgaon APMC",
@@ -505,7 +514,18 @@ function SettingsPage() {
           previousPrice: 2140,
         },
       });
-      toast.success("Sample alert sent to your MarketMitra app.");
+      if (result.status === "accepted" && result.accepted > 0) {
+        toast.success("Sample alert sent to your MarketMitra app.");
+      } else if (result.status === "no_device") {
+        toast.error("No active Android device token registered for this account yet. Reopen the app or check network.");
+      } else if (result.status === "preferences_blocked") {
+        toast.error("Test alert was blocked by your notification preferences.");
+      } else if (result.status === "delivery_error" || result.status === "diagnostic_error") {
+        const detail = "errorCode" in result && result.errorCode ? ` (${result.errorCode})` : "";
+        toast.error(`Alert delivery failed${detail}.`);
+      } else {
+        toast.error("Alert was not dispatched. Check device registration and preferences.");
+      }
     } catch {
       toast.error("Could not dispatch sample APK alert.");
     } finally {

@@ -19,6 +19,7 @@ declare global {
     };
     __mmCompleteApkOAuth?: (payload: NativeOAuthCallbackPayload) => void;
     __mmApkOAuthReturnUrl?: string;
+    __mmHandleAndroidBack?: () => "handled" | "root" | "unhandled";
   }
 }
 

@@ -186,17 +186,20 @@ test("retries commodity aliases after mismatched responses and isolates crop and
   }
 });
 
-test("prefers today's district prices and falls back to yesterday's cached prices", async () => {
+test("uses today's data per market, falls back strictly to yesterday, and shifts to today when available", async () => {
   const today = istToday();
   const yesterdayDate = new Date(`${today}T00:00:00Z`);
   yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
   const yesterday = yesterdayDate.toISOString().slice(0, 10);
+  const twoDaysAgoDate = new Date(`${today}T00:00:00Z`);
+  twoDaysAgoDate.setUTCDate(twoDaysAgoDate.getUTCDate() - 2);
+  const twoDaysAgo = twoDaysAgoDate.toISOString().slice(0, 10);
   const fetchedAt = new Date().toISOString();
-  const record = (market: string, date: string, providerId: string) => ({
+  const record = (market: string, date: string, providerId: string, variety: string | null = null) => ({
     providerId,
     source: providerId,
     commodity: "Onion",
-    variety: null,
+    variety,
     grade: null,
     state: "Maharashtra",
     district: "Ahilyanagar",
@@ -234,7 +237,7 @@ test("prefers today's district prices and falls back to yesterday's cached price
       coverage: "test",
       archive: false,
       fetch: async () => ({
-        records: [record("APMC Sangamner", today, "live-test")],
+        records: [record("APMC Sangamner", today, "live-test", "Red")],
         sourceUpdatedAt: null,
         statusCode: 200,
       }),
@@ -247,7 +250,11 @@ test("prefers today's district prices and falls back to yesterday's cached price
       coverage: "test",
       archive: true,
       fetch: async () => ({
-        records: [record("APMC Kopargaon", yesterday, "archive-test")],
+        records: [
+          record("APMC Sangamner", yesterday, "archive-test", "Local"),
+          record("APMC Kopargaon", yesterday, "archive-test", "Red"),
+          record("APMC Rahata", twoDaysAgo, "archive-test", "Red"),
+        ],
         sourceUpdatedAt: null,
         statusCode: 200,
       }),
@@ -255,6 +262,8 @@ test("prefers today's district prices and falls back to yesterday's cached price
   );
 
   try {
+    // Market with today's data uses today only; other district market without today falls back to yesterday;
+    // records older than yesterday are never included.
     const result = await aggregateMarketPrices({
       commodity: "Onion",
       state: "Maharashtra",
@@ -263,11 +272,37 @@ test("prefers today's district prices and falls back to yesterday's cached price
 
     assert.deepEqual(
       result.records.map(({ market, date }) => ({ market, date })),
-      [{ market: "APMC Sangamner", date: today }],
+      [
+        { market: "APMC Sangamner", date: today },
+        { market: "APMC Kopargaon", date: yesterday },
+      ],
     );
     assert.ok(requests.length >= 2);
     assert.ok(requests.every((url) => url.startsWith("https://market-test.invalid/")));
 
+    // Once today's data arrives for APMC Kopargaon, it shifts automatically from yesterday to today.
+    providers[0]!.fetch = async () => ({
+      records: [
+        record("APMC Sangamner", today, "live-test", "Red"),
+        record("APMC Kopargaon", today, "live-test", "Red"),
+      ],
+      sourceUpdatedAt: null,
+      statusCode: 200,
+    });
+    const shiftedResult = await aggregateMarketPrices({
+      commodity: "Onion",
+      state: "Maharashtra",
+      district: "Ahilyanagar",
+    });
+    assert.deepEqual(
+      shiftedResult.records.map(({ market, date }) => ({ market, date })),
+      [
+        { market: "APMC Sangamner", date: today },
+        { market: "APMC Kopargaon", date: today },
+      ],
+    );
+
+    // When no market has today's data yet, all eligible markets fall back strictly to yesterday.
     providers[0]!.fetch = async () => ({
       records: [],
       sourceUpdatedAt: null,
@@ -280,7 +315,10 @@ test("prefers today's district prices and falls back to yesterday's cached price
     });
     assert.deepEqual(
       yesterdayResult.records.map(({ market, date }) => ({ market, date })),
-      [{ market: "APMC Kopargaon", date: yesterday }],
+      [
+        { market: "APMC Sangamner", date: yesterday },
+        { market: "APMC Kopargaon", date: yesterday },
+      ],
     );
   } finally {
     providers.splice(0, providers.length, ...originalProviders);

@@ -24,7 +24,8 @@ object NotificationChannels {
         val soundUri = if (sound == "silent") null else Uri.parse("android.resource://${context.packageName}/raw/${if (sound == "soft") "market_mitra_soft" else "market_mitra_signature"}")
         val ids = channelsForSound(sound)
         ids.forEach { id ->
-            val channel = NotificationChannel(id, channelName(context, id), NotificationManager.IMPORTANCE_DEFAULT)
+            val importance = if (id == SILENT) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_HIGH
+            val channel = NotificationChannel(id, channelName(context, id), importance)
             channel.description = channelDescription(context, id)
             channel.enableLights(true)
             channel.lightColor = 0xFF0B5D3A.toInt()
@@ -58,21 +59,21 @@ object NotificationChannels {
         return listOf(GENERAL, MARKET, WEATHER, SCHEMES, UPDATES).map { it.replace("signature", variant) }
     }
 
-    private fun channelName(context: Context, id: String) = when (id) {
-        MARKET -> "Market updates"
-        WEATHER -> "Weather alerts"
-        SCHEMES -> "Government schemes"
-        UPDATES -> "Market Mitra updates"
-        SILENT -> "Silent notifications"
+    private fun channelName(context: Context, id: String) = when {
+        id.contains("_market_") -> "Market updates"
+        id.contains("_weather_") -> "Weather alerts"
+        id.contains("_schemes_") -> "Government schemes"
+        id.contains("_updates_") -> "Market Mitra updates"
+        id == SILENT -> "Silent notifications"
         else -> "General notifications"
     }
 
-    private fun channelDescription(context: Context, id: String) = when (id) {
-        MARKET -> "Crop prices and verified market movement"
-        WEATHER -> "Relevant weather and severe weather alerts"
-        SCHEMES -> "Verified schemes and deadline reminders"
-        UPDATES -> "Account security and application announcements"
-        SILENT -> "Notifications without sound"
+    private fun channelDescription(context: Context, id: String) = when {
+        id.contains("_market_") -> "Crop prices and verified market movement"
+        id.contains("_weather_") -> "Relevant weather and severe weather alerts"
+        id.contains("_schemes_") -> "Verified schemes and deadline reminders"
+        id.contains("_updates_") -> "Account security and application announcements"
+        id == SILENT -> "Notifications without sound"
         else -> "Other Market Mitra notifications"
     }
 }

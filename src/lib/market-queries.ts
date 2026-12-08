@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import { getDefaultCropPrice } from "./crops";
+import { isCurrentMarketDate } from "./market-freshness";
 import { getMarketPrices, getMarketStatus } from "./market-prices.functions";
 import type {
   AggregateResult,
@@ -92,11 +93,16 @@ function marketPricesCacheKey(filters: Partial<MarketFilters>): string {
   ].join("|");
 }
 
+function hasCurrentMarketRecords(result: AggregateResult): boolean {
+  return result.records.some((record) => isCurrentMarketDate(record.date));
+}
+
 function isValidatedOfficialResult(result: AggregateResult): boolean {
   return (
     result.records.length > 0 &&
     result.providerId !== "market_fallback" &&
-    result.providerId !== "market_benchmark"
+    result.providerId !== "market_benchmark" &&
+    hasCurrentMarketRecords(result)
   );
 }
 
@@ -195,9 +201,10 @@ function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> 
 export function marketPricesQuery(filters: Partial<MarketFilters>) {
   const enabled = Boolean(filters.commodity && filters.state && filters.district);
   const cacheKey = marketPricesCacheKey(filters);
-  const cached = enabled
+  const rawCached = enabled
     ? readSwrCache<AggregateResult>(cacheKey, MARKET_PRICES_SWR_TTL_MS)
     : null;
+  const cached = rawCached && hasCurrentMarketRecords(rawCached.data) ? rawCached : null;
 
   return queryOptions({
     queryKey: [
@@ -252,7 +259,7 @@ export function marketPricesQuery(filters: Partial<MarketFilters>) {
               cacheKey,
               MARKET_PRICES_STALE_FALLBACK_TTL_MS,
             );
-            if (staleCached) {
+            if (staleCached && hasCurrentMarketRecords(staleCached.data)) {
               return staleCached.data;
             }
             return buildFallbackAggregateResult(filters);
@@ -357,10 +364,11 @@ export const marketStatusQuery = queryOptions({
     ),
 });
 
-/** Latest official record per mandi, newest reporting date first. */
+/** Latest official record per mandi (strictly today if available, else yesterday), newest date first. */
 export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
   const byMarket = new Map<string, PriceRecord>();
   for (const record of records) {
+    if (!isCurrentMarketDate(record.date)) continue;
     const existing = byMarket.get(record.market);
     if (!existing || existing.date < record.date) byMarket.set(record.market, record);
   }

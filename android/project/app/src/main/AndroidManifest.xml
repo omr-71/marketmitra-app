@@ -17,6 +17,7 @@
     <application
         android:name=".Application"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/appName"
@@ -48,6 +49,13 @@
                 <data android:scheme="marketmitra" android:host="auth-callback"/>
             </intent-filter>
         </activity>
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="market_mitra_general_signature_v3"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification_icon"/>
 
         <service
             android:name=".MarketMitraMessagingService"
