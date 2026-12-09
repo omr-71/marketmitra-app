@@ -7,6 +7,8 @@ const VERIFIED_MARKET_PROVIDER = "agmarknet_variety";
 const VERIFIED_MARKET_SOURCE = "AGMARKNET · Government of India";
 const FALLBACK_MARKET_PROVIDER = "market_fallback";
 
+export type NotificationLang = "en" | "mr" | "hi";
+
 export type WeatherForecastDay = {
   date: string;
   temperatureMax: number;
@@ -14,6 +16,19 @@ export type WeatherForecastDay = {
   precipitationSum: number;
   windSpeedMax: number;
 };
+
+export type MorningMarketSummaryItem = {
+  cropName: string;
+  modalPrice: number;
+  market: string;
+  date: string;
+  changePercent?: number | null;
+};
+
+export function normalizeNotificationLang(value: string | null | undefined): NotificationLang {
+  if (value === "mr" || value === "hi") return value;
+  return "en";
+}
 
 export type WeatherForecastResult =
   | { ok: true; forecast: WeatherForecastDay }
@@ -136,14 +151,149 @@ export function isValidRealMarketRecord(record: PriceRecord | null | undefined):
   );
 }
 
-export function formatMorningWeatherSummary(forecast: WeatherForecastDay): string {
+function formatRelativeOrShortDate(
+  isoDate: string,
+  today: string,
+  lang: NotificationLang,
+): string | null {
+  if (!isIsoDate(isoDate)) return null;
+  if (isoDate === today) return null;
+  if (isoDate === addIsoDays(today, -1)) {
+    return lang === "mr" ? "काल" : lang === "hi" ? "कल" : "Yesterday";
+  }
+  if (isoDate === addIsoDays(today, 1)) {
+    return lang === "mr" ? "उद्या" : lang === "hi" ? "कल" : "Tomorrow";
+  }
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const utcDate = new Date(Date.UTC(year!, month! - 1, day!));
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(utcDate);
+}
+
+export function formatMorningMarketLine(
+  item: MorningMarketSummaryItem,
+  lang: NotificationLang = "en",
+  today = istToday(),
+): string {
+  const priceText = `₹${Math.round(item.modalPrice).toLocaleString("en-IN")}/qtl`;
+  const hasRealChange =
+    typeof item.changePercent === "number" &&
+    Number.isFinite(item.changePercent) &&
+    Math.abs(item.changePercent) >= 0.5;
+  const roundedChange = hasRealChange ? Number(item.changePercent!.toFixed(1)) : null;
+  const changeText =
+    roundedChange !== null
+      ? ` (${roundedChange > 0 ? "+" : ""}${roundedChange}%)`
+      : "";
+  const dateTag = formatRelativeOrShortDate(item.date, today, lang);
+  const dateSuffix = dateTag ? ` (${dateTag})` : "";
+  return `${item.cropName} ${priceText}${changeText} · ${item.market}${dateSuffix}`;
+}
+
+export function formatMorningWeatherSummary(
+  forecast: WeatherForecastDay,
+  lang: NotificationLang = "en",
+  today = istToday(),
+): string {
   const maxTemp = Math.round(forecast.temperatureMax);
   const rainChance = Math.round(forecast.precipitationProbabilityMax);
+  const rainMm = Number(forecast.precipitationSum.toFixed(1));
   const wind = Math.round(forecast.windSpeedMax);
-  if (rainChance >= 50) {
-    return `Weather (${forecast.date}): High ${maxTemp}°C, ${rainChance}% rain chance (${forecast.precipitationSum.toFixed(1)} mm)`;
+
+  let condition: string;
+  if (rainChance >= 35 || rainMm >= 2) {
+    const mmPart = rainMm >= 1 ? ` (${rainMm} mm)` : "";
+    condition =
+      lang === "mr"
+        ? `${rainChance}% पाऊस${mmPart}`
+        : lang === "hi"
+          ? `${rainChance}% बारिश${mmPart}`
+          : `${rainChance}% rain${mmPart}`;
+  } else if (wind >= 25) {
+    condition =
+      lang === "mr"
+        ? `वारा ${wind} km/h`
+        : lang === "hi"
+          ? `हवा ${wind} km/h`
+          : `Wind ${wind} km/h`;
+  } else if (maxTemp >= 40) {
+    condition = lang === "mr" ? "कडक ऊन" : lang === "hi" ? "तेज़ गर्मी" : "Hot day";
+  } else if (rainChance >= 20) {
+    condition = lang === "mr" ? "हलके ढग" : lang === "hi" ? "हल्के बादल" : "Light clouds";
+  } else {
+    condition = lang === "mr" ? "स्वच्छ हवामान" : lang === "hi" ? "साफ़ मौसम" : "Clear sky";
   }
-  return `Weather (${forecast.date}): High ${maxTemp}°C, ${rainChance}% rain chance, wind up to ${wind} km/h`;
+
+  const isTomorrow = isIsoDate(forecast.date) && forecast.date === addIsoDays(today, 1);
+  if (lang === "mr") {
+    return `${isTomorrow ? "उद्या" : "आज"} ${maxTemp}°C · ${condition}`;
+  }
+  if (lang === "hi") {
+    return `${isTomorrow ? "कल" : "आज"} ${maxTemp}°C · ${condition}`;
+  }
+  return isTomorrow
+    ? `Tomorrow · Max ${maxTemp}°C · ${condition}`
+    : `Max ${maxTemp}°C · ${condition}`;
+}
+
+export function formatMorningSummaryNotification(input: {
+  lang?: NotificationLang;
+  fullName?: string | null | undefined;
+  marketItems: MorningMarketSummaryItem[];
+  weather: WeatherForecastDay | null;
+  today?: string;
+}): { title: string; body: string; marketLines: string[]; weatherLine: string | null } {
+  const lang = input.lang ?? "en";
+  const today = input.today ?? istToday();
+  const marketLines = input.marketItems.map((item) => formatMorningMarketLine(item, lang, today));
+  const weatherLine = input.weather ? formatMorningWeatherSummary(input.weather, lang, today) : null;
+  const lines = weatherLine ? [...marketLines, weatherLine] : marketLines;
+
+  const rawFirst = (input.fullName ?? "").trim().split(/\s+/)[0] ?? "";
+  const firstName = rawFirst.length >= 2 && rawFirst.length <= 24 ? rawFirst : "";
+  const hasMarket = marketLines.length > 0;
+  const hasWeather = Boolean(weatherLine);
+
+  let title: string;
+  if (firstName) {
+    title =
+      lang === "mr"
+        ? `सुप्रभात, ${firstName}`
+        : lang === "hi"
+          ? `सुप्रभात, ${firstName}`
+          : `Good morning, ${firstName}`;
+  } else if (hasMarket && hasWeather) {
+    title =
+      lang === "mr"
+        ? "सकाळचे बाजारभाव व हवामान"
+        : lang === "hi"
+          ? "सुबह के मंडी भाव व मौसम"
+          : "Morning Mandi & Weather";
+  } else if (hasMarket) {
+    title =
+      lang === "mr"
+        ? "सकाळचे बाजारभाव"
+        : lang === "hi"
+          ? "सुबह के मंडी भाव"
+          : "Morning Mandi Rates";
+  } else {
+    title =
+      lang === "mr"
+        ? "सकाळचे हवामान"
+        : lang === "hi"
+          ? "सुबह का मौसम"
+          : "Morning Weather";
+  }
+
+  return {
+    title,
+    body: lines.join("\n"),
+    marketLines,
+    weatherLine,
+  };
 }
 
 export async function collectKeysetPages<T extends { user_id: string }>(

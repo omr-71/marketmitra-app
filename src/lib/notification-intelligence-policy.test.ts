@@ -7,9 +7,12 @@ import {
   comparableMarketMovements,
   fetchValidatedWeatherForecast,
   forEachIsolatedUser,
+  formatMorningMarketLine,
+  formatMorningSummaryNotification,
   formatMorningWeatherSummary,
   isDailySummaryWindow,
   isValidRealMarketRecord,
+  normalizeNotificationLang,
   parseWeatherForecast,
   selectDailySummaryCrops,
 } from "./notification-intelligence-policy.ts";
@@ -113,14 +116,193 @@ test("daily summary rejects market_fallback records and formats validated mornin
     false,
   );
   assert.equal(
-    formatMorningWeatherSummary({
-      date: "2026-11-01",
-      temperatureMax: 33.4,
-      precipitationProbabilityMax: 65,
-      precipitationSum: 12.4,
-      windSpeedMax: 18,
-    }),
-    "Weather (2026-11-01): High 33°C, 65% rain chance (12.4 mm)",
+    formatMorningWeatherSummary(
+      {
+        date: "2026-11-01",
+        temperatureMax: 33.4,
+        precipitationProbabilityMax: 65,
+        precipitationSum: 12.4,
+        windSpeedMax: 18,
+      },
+      "en",
+      "2026-11-01",
+    ),
+    "Max 33°C · 65% rain (12.4 mm)",
+  );
+  assert.equal(
+    formatMorningWeatherSummary(
+      {
+        date: "2026-12-09",
+        temperatureMax: 32.1,
+        precipitationProbabilityMax: 0,
+        precipitationSum: 0,
+        windSpeedMax: 11,
+      },
+      "en",
+      "2026-12-09",
+    ),
+    "Max 32°C · Clear sky",
+  );
+});
+
+test("morning summary notification formats clean, localized lockscreen copy without raw ISO dates", () => {
+  assert.equal(normalizeNotificationLang("mr"), "mr");
+  assert.equal(normalizeNotificationLang("hi"), "hi");
+  assert.equal(normalizeNotificationLang("en"), "en");
+  assert.equal(normalizeNotificationLang("fr"), "en");
+  assert.equal(normalizeNotificationLang(null), "en");
+
+  const today = "2026-12-09";
+  const clearWeather = {
+    date: "2026-12-09",
+    temperatureMax: 32,
+    precipitationProbabilityMax: 0,
+    precipitationSum: 0,
+    windSpeedMax: 11,
+  };
+  const rainyWeather = {
+    date: "2026-12-09",
+    temperatureMax: 33.4,
+    precipitationProbabilityMax: 65,
+    precipitationSum: 12.4,
+    windSpeedMax: 18,
+  };
+  const windyWeather = {
+    date: "2026-12-09",
+    temperatureMax: 31,
+    precipitationProbabilityMax: 5,
+    precipitationSum: 0,
+    windSpeedMax: 30,
+  };
+
+  assert.equal(
+    formatMorningMarketLine(
+      {
+        cropName: "Onion",
+        modalPrice: 3760,
+        market: "APMC Pimpalgaon Baswant",
+        date: "2026-12-09",
+      },
+      "en",
+      today,
+    ),
+    "Onion ₹3,760/qtl · APMC Pimpalgaon Baswant",
+  );
+  assert.equal(
+    formatMorningMarketLine(
+      {
+        cropName: "Onion",
+        modalPrice: 3760,
+        market: "APMC Pimpalgaon Baswant",
+        date: "2026-12-08",
+        changePercent: 4.5,
+      },
+      "en",
+      today,
+    ),
+    "Onion ₹3,760/qtl (+4.5%) · APMC Pimpalgaon Baswant (Yesterday)",
+  );
+  assert.equal(
+    formatMorningMarketLine(
+      {
+        cropName: "Onion",
+        modalPrice: 3760,
+        market: "APMC Pimpalgaon Baswant",
+        date: "2026-12-06",
+      },
+      "en",
+      today,
+    ),
+    "Onion ₹3,760/qtl · APMC Pimpalgaon Baswant (6 Dec)",
+  );
+
+  // English personalized morning notification
+  const enNotif = formatMorningSummaryNotification({
+    lang: "en",
+    fullName: "Om Labhade",
+    marketItems: [
+      {
+        cropName: "Onion",
+        modalPrice: 3760,
+        market: "APMC Pimpalgaon Baswant",
+        date: "2026-12-08",
+      },
+    ],
+    weather: clearWeather,
+    today,
+  });
+  assert.equal(enNotif.title, "Good morning, Om");
+  assert.equal(
+    enNotif.body,
+    "Onion ₹3,760/qtl · APMC Pimpalgaon Baswant (Yesterday)\nMax 32°C · Clear sky",
+  );
+  assert.doesNotMatch(enNotif.body, /\d{4}-\d{2}-\d{2}/);
+  assert.doesNotMatch(enNotif.body, /0% rain|11 km\/h/i);
+
+  // Marathi localized morning notification
+  const mrNotif = formatMorningSummaryNotification({
+    lang: "mr",
+    fullName: "Om Labhade",
+    marketItems: [
+      {
+        cropName: "कांदा",
+        modalPrice: 3760,
+        market: "APMC Pimpalgaon Baswant",
+        date: "2026-12-08",
+      },
+    ],
+    weather: rainyWeather,
+    today,
+  });
+  assert.equal(mrNotif.title, "सुप्रभात, Om");
+  assert.equal(
+    mrNotif.body,
+    "कांदा ₹3,760/qtl · APMC Pimpalgaon Baswant (काल)\nआज 33°C · 65% पाऊस (12.4 mm)",
+  );
+  assert.doesNotMatch(mrNotif.body, /\d{4}-\d{2}-\d{2}/);
+
+  // Hindi localized morning notification without user name
+  const hiNotif = formatMorningSummaryNotification({
+    lang: "hi",
+    fullName: "",
+    marketItems: [
+      {
+        cropName: "प्याज",
+        modalPrice: 3760,
+        market: "APMC Pimpalgaon Baswant",
+        date: "2026-12-08",
+      },
+    ],
+    weather: windyWeather,
+    today,
+  });
+  assert.equal(hiNotif.title, "सुबह के मंडी भाव व मौसम");
+  assert.equal(
+    hiNotif.body,
+    "प्याज ₹3,760/qtl · APMC Pimpalgaon Baswant (कल)\nआज 31°C · हवा 30 km/h",
+  );
+  assert.doesNotMatch(hiNotif.body, /\d{4}-\d{2}-\d{2}/);
+
+  // Fallback titles without name
+  assert.equal(
+    formatMorningSummaryNotification({
+      lang: "en",
+      marketItems: [],
+      weather: clearWeather,
+      today,
+    }).title,
+    "Morning Weather",
+  );
+  assert.equal(
+    formatMorningSummaryNotification({
+      lang: "en",
+      marketItems: [
+        { cropName: "Onion", modalPrice: 3760, market: "APMC Lasalgaon", date: today },
+      ],
+      weather: clearWeather,
+      today,
+    }).title,
+    "Morning Mandi & Weather",
   );
 });
 

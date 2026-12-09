@@ -14,10 +14,13 @@ import {
   comparableMarketMovements,
   fetchValidatedWeatherForecast,
   forEachIsolatedUser,
-  formatMorningWeatherSummary,
+  formatMorningSummaryNotification,
   isDailySummaryWindow,
   isValidRealMarketRecord,
+  normalizeNotificationLang,
   selectDailySummaryCrops,
+  type MorningMarketSummaryItem,
+  type WeatherForecastDay,
   type WeatherForecastResult,
 } from "@/lib/notification-intelligence-policy";
 
@@ -47,6 +50,8 @@ type IntelligenceProfile = {
   saved_crops: string[] | null;
   latitude: number | null;
   longitude: number | null;
+  language?: string | null;
+  full_name?: string | null;
 };
 type IntelligenceUser = {
   id: string;
@@ -315,46 +320,70 @@ async function runDailySummaries(
       coords ? fetchDailyWeatherForCoords(coords.latitude, coords.longitude, weatherCache) : Promise.resolve(null),
     ]);
 
-    const marketParts: string[] = [];
+    const lang = normalizeNotificationLang(user.profile.language);
+    const today = istDate();
+    const marketItems: MorningMarketSummaryItem[] = [];
     for (const data of marketResults) {
       if (!data?.records.length) continue;
       const validRecords = data.records.filter(isValidRealMarketRecord);
-      const record = [...validRecords].sort((a, b) => b.date.localeCompare(a.date))[0];
+      const sorted = [...validRecords].sort((a, b) => b.date.localeCompare(a.date));
+      const record = sorted[0];
       if (!record) continue;
       freshness.push(record.date);
-      marketParts.push(`${data.crop.commodity}: ₹${record.modalPrice}/quintal at ${record.market} (${record.date})`);
+      const previous = sorted.find(
+        (candidate) =>
+          candidate.date < record.date &&
+          candidate.market.trim().toLowerCase() === record.market.trim().toLowerCase() &&
+          candidate.modalPrice > 0,
+      );
+      const changePercent = previous
+        ? ((record.modalPrice - previous.modalPrice) / previous.modalPrice) * 100
+        : null;
+      marketItems.push({
+        cropName: data.crop.name[lang] || data.crop.commodity,
+        modalPrice: record.modalPrice,
+        market: record.market,
+        date: record.date,
+        changePercent,
+      });
     }
 
-    let weatherSummary: string | null = null;
+    let weatherForecast: WeatherForecastDay | null = null;
     if (weatherResult) {
       if (weatherResult.ok) {
         freshness.push(weatherResult.forecast.date);
-        weatherSummary = formatMorningWeatherSummary(weatherResult.forecast);
+        weatherForecast = weatherResult.forecast;
       } else {
         addCount(providerFailures, weatherResult.reason);
       }
     }
 
-    const summaryParts = weatherSummary ? [...marketParts, weatherSummary] : marketParts;
-    if (!summaryParts.length) {
+    if (!marketItems.length && !weatherForecast) {
       addCount(skipReasons, hasLocation || coords ? "no_verified_market_or_weather_data" : "missing_location_and_crops");
       return;
     }
 
-    const date = istDate();
-    const eventKey = date;
-    await recordEvent(user.id, "daily_summary", eventKey, {
-      crops: marketParts,
-      weather: weatherSummary,
+    const formatted = formatMorningSummaryNotification({
+      lang,
+      fullName: user.profile.full_name ?? null,
+      marketItems,
+      weather: weatherForecast,
+      today,
     });
 
-    const hasMarket = marketParts.length > 0;
+    const eventKey = today;
+    await recordEvent(user.id, "daily_summary", eventKey, {
+      crops: formatted.marketLines,
+      weather: formatted.weatherLine,
+    });
+
+    const hasMarket = marketItems.length > 0;
     const result = await sendDataNotification(user.id, {
       category: hasMarket ? "market" : preference.weather_alerts ? "weather" : "general",
-      title: hasMarket ? "Good morning market update" : "Good morning farm update",
-      body: summaryParts.join(" · "),
+      title: formatted.title,
+      body: formatted.body,
       url: hasMarket ? "/markets" : "/weather",
-      dedupeKey: `daily-summary:${date}`,
+      dedupeKey: `daily-summary:${today}`,
       userId: user.id,
     });
     generated += 1;
@@ -678,7 +707,7 @@ export async function runNotificationIntelligence(jobType: IntelligenceJob, opti
     const profileIds = userIds.slice(offset, offset + 100);
     const { data: profiles, error: profilesError } = await supabaseAdmin
       .from("profiles")
-      .select("id,state,district,saved_crops,latitude,longitude")
+      .select("id,state,district,saved_crops,latitude,longitude,language,full_name")
       .in("id", profileIds);
     if (profilesError) throw new Error("Notification profiles could not be loaded.");
     for (const profile of profiles ?? []) profileMap.set(profile.id, profile);
