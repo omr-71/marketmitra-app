@@ -39,9 +39,9 @@ const ORB_SIZE_MOBILE = 48;
 type Position = { x: number; y: number };
 
 const openLabel = {
-  en: "Open Mitra",
-  mr: "मित्र उघडा",
-  hi: "मित्र खोलें",
+  en: "Open Mitra AI",
+  mr: "Mitra AI उघडा",
+  hi: "Mitra AI खोलें",
 } as const;
 
 function clampOrbPosition(position: Position, hasBottomNav = true): Position {

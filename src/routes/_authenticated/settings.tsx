@@ -59,9 +59,9 @@ import {
 import { sendUserPriceAlertTest } from "@/lib/notification.functions";
 
 const previewLine: Record<Lang, string> = {
-  en: "Namaste, I am Mitra. I can read your answers aloud like this.",
-  mr: "नमस्ते, मी मित्र. मी तुमची उत्तरे अशी वाचून दाखवू शकतो.",
-  hi: "नमस्ते, मैं मित्र हूँ। मैं आपके उत्तर इस तरह पढ़कर सुना सकता हूँ।",
+  en: "Namaste, I am Mitra AI. I can read your answers aloud like this.",
+  mr: "नमस्कार, मी Mitra AI बोलतोय. मी तुमची उत्तरे अशी बोलून दाखवू शकतो.",
+  hi: "नमस्ते, मैं Mitra AI बोल रहा हूँ। मैं आपके जवाब ऐसे ही बोलकर सुना सकता हूँ।",
 };
 
 const previewCopy = {
@@ -72,13 +72,13 @@ const previewCopy = {
   },
   loading: {
     en: "Preparing…",
-    mr: "तयार करत आहे…",
+    mr: "तयार होत आहे…",
     hi: "तैयार हो रहा है…",
   },
   playing: {
     en: "Speaking…",
     mr: "बोलत आहे…",
-    hi: "बोल रहा है…",
+    hi: "बोल रहा हूँ…",
   },
 } as const;
 

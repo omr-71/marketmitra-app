@@ -222,6 +222,8 @@ export function approxDistance(km: number | null) {
   return `~ ${km.toFixed(km < 10 ? 1 : 0)} km`;
 }
 
+import type { Lang } from "./crops";
+
 /** Human labels for the V1 vocabulary — no invented catalogue entries. */
 export const TYPE_LABELS: Record<string, string> = {
   tractor: "Tractor",
@@ -243,6 +245,26 @@ export const TYPE_LABELS: Record<string, string> = {
   other_resource: "Other resource",
 };
 
+const TYPE_LABELS_I18N: Record<string, Record<Lang, string>> = {
+  tractor: { en: "Tractor", mr: "ट्रॅक्टर", hi: "ट्रैक्टर" },
+  harvester: { en: "Harvester", mr: "हार्वेस्टर", hi: "हार्वेस्टर" },
+  rotavator: { en: "Rotavator", mr: "रोटाव्हेटर", hi: "रोटावेटर" },
+  sprayer: { en: "Sprayer (water only)", mr: "फवारणी पंप (फक्त पाणी)", hi: "स्प्रे पंप (सिर्फ़ पानी)" },
+  seed_drill: { en: "Seed drill", mr: "पेरणी यंत्र", hi: "बीज ड्रिल" },
+  thresher: { en: "Thresher", mr: "मळणी यंत्र", hi: "थ्रेशर" },
+  plough: { en: "Plough", mr: "नांगर", hi: "हल" },
+  water_pump: { en: "Water pump", mr: "पाण्याचा पंप", hi: "पानी का पंप" },
+  other_machine: { en: "Other machine", mr: "इतर यंत्र", hi: "अन्य मशीन" },
+  crates: { en: "Crates", mr: "क्रेट्स", hi: "क्रेट्स" },
+  tarpaulin: { en: "Tarpaulin", mr: "ताडपत्री", hi: "तिरपाल" },
+  hand_tools: { en: "Hand tools", mr: "हाताची अवजारे", hi: "खेती के औज़ार" },
+  implements: { en: "Implements", mr: "शेतीची साधने", hi: "कृषि उपकरण" },
+  weighing_equipment: { en: "Weighing equipment", mr: "वजन काटा", hi: "तौल काँटा" },
+  irrigation_pipes: { en: "Irrigation pipes", mr: "सिंचन पाईप", hi: "सिंचाई पाइप" },
+  storage_bags: { en: "Storage bags", mr: "पोती / पिशव्या", hi: "बोरियाँ / बैग" },
+  other_resource: { en: "Other resource", mr: "इतर साहित्य", hi: "अन्य सामान" },
+};
+
 export const PRICING_LABELS: Record<PricingModel, string> = {
   free: "Free",
   per_hour: "Per hour",
@@ -253,8 +275,24 @@ export const PRICING_LABELS: Record<PricingModel, string> = {
   negotiable: "Negotiable",
 };
 
-export function typeLabel(type: string) {
+const PRICING_LABELS_I18N: Record<PricingModel, Record<Lang, string>> = {
+  free: { en: "Free", mr: "मोफत", hi: "मुफ़्त" },
+  per_hour: { en: "Per hour", mr: "प्रति तास", hi: "प्रति घंटा" },
+  per_day: { en: "Per day", mr: "प्रति दिवस", hi: "प्रति दिन" },
+  per_acre: { en: "Per acre", mr: "प्रति एकर", hi: "प्रति एकड़" },
+  per_unit: { en: "Per unit", mr: "प्रति नग", hi: "प्रति पीस" },
+  fixed: { en: "Fixed total", mr: "एकूण ठरलेला दर", hi: "कुल तय भाड़ा" },
+  negotiable: { en: "Negotiable", mr: "बोलणी करून", hi: "बातचीत से" },
+};
+
+export function typeLabel(type: string, lang: Lang = "en") {
+  const entry = TYPE_LABELS_I18N[type];
+  if (entry) return entry[lang];
   return TYPE_LABELS[type] ?? type.replace(/_/g, " ");
+}
+
+export function pricingLabel(model: PricingModel, lang: Lang = "en") {
+  return PRICING_LABELS_I18N[model]?.[lang] ?? PRICING_LABELS[model];
 }
 
 /** Transparent equal split of a provider-stated price among cluster members. */

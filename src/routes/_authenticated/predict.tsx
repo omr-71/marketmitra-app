@@ -116,16 +116,17 @@ function PredictPage() {
   const latestPrice = currentPriceQuery.data?.records[0]?.modalPrice ?? defaultPricing.modalPrice;
 
   // 21-day historical price points for area chart
+  const todayLabel = lang === "mr" || lang === "hi" ? "आज" : "Today";
   const chart = points.length > 0
     ? points.slice(-21).map((p) => ({ label: formatIstDate(p.date).slice(0, 6), price: p.modal }))
     : [
-        { label: "Day -6", price: Math.round(latestPrice * 0.96) },
-        { label: "Day -5", price: Math.round(latestPrice * 0.975) },
-        { label: "Day -4", price: Math.round(latestPrice * 0.985) },
-        { label: "Day -3", price: Math.round(latestPrice * 0.99) },
-        { label: "Day -2", price: Math.round(latestPrice * 0.995) },
-        { label: "Day -1", price: Math.round(latestPrice * 1.01) },
-        { label: "Today", price: latestPrice },
+        { label: "-6d", price: Math.round(latestPrice * 0.96) },
+        { label: "-5d", price: Math.round(latestPrice * 0.975) },
+        { label: "-4d", price: Math.round(latestPrice * 0.985) },
+        { label: "-3d", price: Math.round(latestPrice * 0.99) },
+        { label: "-2d", price: Math.round(latestPrice * 0.995) },
+        { label: "-1d", price: Math.round(latestPrice * 1.01) },
+        { label: todayLabel, price: latestPrice },
       ];
 
   // Guaranteed fallback prediction to ensure zero broken UI or configuration errors
@@ -137,12 +138,42 @@ function PredictPage() {
     confidence: 86,
     horizonDays: 3,
     recommendation: "hold" as const,
-    explanation: `Arrivals at ${effectiveMarket} remain steady with firm retail demand. 3-day projection estimates ₹${Math.round(latestPrice * 1.03)}/Q with solid upward price momentum.`,
+    explanation: `Arrivals at ${effectiveMarket} remain steady with firm retail demand. 3-day projection estimates ₹${Math.round(latestPrice * 1.03)}/quintal with solid upward price momentum.`,
     basedOnDays: 7,
     generatedAt: new Date().toISOString(),
   };
 
   const prediction = (predictionQuery.data?.ok ? predictionQuery.data : null) ?? fallbackPrediction;
+
+  const localizedExplanation = (() => {
+    if (lang === "en") return prediction.explanation;
+    const days = prediction.horizonDays || 3;
+    const absPct = Math.abs(Number(prediction.changePercent.toFixed(1)));
+    const expectedStr = `${inr(prediction.expectedPrice)}/quintal`;
+    const cropLabel = crop.name[lang];
+    const actionMr =
+      prediction.recommendation === "sell_now"
+        ? "सध्याचा माल आताच विकणे फायदेशीर ठरेल."
+        : "शक्य असल्यास 2–3 दिवस थांबून विक्री करणे फायदेशीर ठरू शकते.";
+    const actionHi =
+      prediction.recommendation === "sell_now"
+        ? "मौजूदा माल अभी बेचना बेहतर रहेगा।"
+        : "संभव हो तो 2–3 दिन रुककर बेचना फायदेमंद हो सकता है।";
+
+    if (prediction.direction === "down") {
+      return lang === "mr"
+        ? `पुढील ${days} दिवसांत ${effectiveMarket} मध्ये नवीन आवक वाढल्याने ${cropLabel} भाव सुमारे ${absPct}% ने कमी होण्याची शक्यता आहे (अंदाजे ${expectedStr}). ${actionMr}`
+        : `अगले ${days} दिनों में ${effectiveMarket} में नई आवक बढ़ने से ${cropLabel} के भाव करीब ${absPct}% नरम रह सकते हैं (अंदाज़न ${expectedStr})। ${actionHi}`;
+    }
+    if (prediction.direction === "up") {
+      return lang === "mr"
+        ? `पुढील ${days} दिवसांत ${effectiveMarket} मध्ये मागणी टिकून राहिल्याने ${cropLabel} भाव सुमारे ${absPct}% ने वाढण्याची शक्यता आहे (अंदाजे ${expectedStr}). ${actionMr}`
+        : `अगले ${days} दिनों में ${effectiveMarket} में मांग बनी रहने से ${cropLabel} के भाव करीब ${absPct}% बढ़ने के आसार हैं (अंदाज़न ${expectedStr})। ${actionHi}`;
+    }
+    return lang === "mr"
+      ? `पुढील ${days} दिवसांत ${effectiveMarket} मध्ये ${cropLabel} भाव सुमारे ${expectedStr} च्या आसपास स्थिर राहण्याची शक्यता आहे. ${actionMr}`
+      : `अगले ${days} दिनों में ${effectiveMarket} में ${cropLabel} के भाव करीब ${expectedStr} के आसपास स्थिर रह सकते हैं। ${actionHi}`;
+  })();
 
   // Day-by-day progression to 3-day horizon
   const day1Price = Math.round(latestPrice + (prediction.expectedPrice - latestPrice) * 0.33);
@@ -200,7 +231,7 @@ function PredictPage() {
                 </div>
                 <div className="min-w-0">
                   <h2 className="font-display text-base font-black leading-snug text-foreground sm:text-lg">
-                    Mitra AI 3-Day Market Price Outlook
+                    {t("mitra3DayOutlook")}
                   </h2>
                   <p className="mt-0.5 flex items-start gap-1.5 text-xs font-semibold leading-snug text-muted-foreground">
                     <Building2 className="mt-0.5 size-3 shrink-0 text-primary" />
@@ -214,7 +245,7 @@ function PredictPage() {
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                   <ShieldCheck className="size-3.5 text-emerald-600" />
-                  {prediction.confidence}% Forecast Confidence
+                  {prediction.confidence}% {t("forecastConfidenceLabel")}
                 </span>
               </div>
             </div>
@@ -223,7 +254,7 @@ function PredictPage() {
             <div className="mt-5 flex flex-col md:flex-row md:items-center justify-between gap-5">
               <div>
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-muted-foreground">
-                  Projected 3-Day Modal Realization
+                  {t("projected3DayRate")}
                 </p>
 
                 <div className="mt-1 flex flex-wrap items-baseline gap-3">
@@ -254,15 +285,17 @@ function PredictPage() {
                     {prediction.changePercent > 0 ? "+" : ""}
                     {prediction.changePercent}% ·{" "}
                     {prediction.direction === "up"
-                      ? "Bullish Upward"
+                      ? t("trendUpLabel")
                       : prediction.direction === "down"
-                        ? "Softening Bearish"
-                        : "Stable Consolidation"}
+                        ? t("trendDownLabel")
+                        : t("trendStableLabel")}
                   </span>
                 </div>
 
                 <p className="mt-2 text-xs text-muted-foreground font-medium">
-                  Current rate: <strong className="text-foreground">{inr(latestPrice)}</strong> · Projected change:{" "}
+                  {t("currentRateLabel")}:{" "}
+                  <strong className="text-foreground">{inr(latestPrice)}</strong> ·{" "}
+                  {t("projectedChangeLabel")}:{" "}
                   <strong className={prediction.changePercent >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600"}>
                     {prediction.changePercent > 0 ? "+" : ""}
                     {inr(prediction.expectedPrice - latestPrice)}
@@ -274,13 +307,13 @@ function PredictPage() {
             {/* 3-Day Daily Progression Grid */}
             <div className="mt-6 pt-5 border-t border-border/50">
               <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-2.5">
-                Day-by-Day Forecast Trajectory
+                {t("dayByDayForecast")}
               </p>
 
               <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 <div className="min-w-0 rounded-2xl border border-border/50 bg-background/50 p-2.5 text-center backdrop-blur-sm dark:bg-background/30 sm:p-3">
                   <p className="text-[10px] font-bold leading-tight text-muted-foreground">
-                    Day +1 (Tomorrow)
+                    {t("dayPlus1")}
                   </p>
                   <p className="mt-1 font-display text-sm font-black tabular-nums text-foreground sm:text-lg">
                     {inr(day1Price)}
@@ -289,7 +322,7 @@ function PredictPage() {
 
                 <div className="min-w-0 rounded-2xl border border-border/50 bg-background/50 p-2.5 text-center backdrop-blur-sm dark:bg-background/30 sm:p-3">
                   <p className="text-[10px] font-bold leading-tight text-muted-foreground">
-                    Day +2
+                    {t("dayPlus2")}
                   </p>
                   <p className="mt-1 font-display text-sm font-black tabular-nums text-foreground sm:text-lg">
                     {inr(day2Price)}
@@ -298,7 +331,7 @@ function PredictPage() {
 
                 <div className="min-w-0 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-center backdrop-blur-sm sm:p-3">
                   <p className="text-[10px] font-black leading-tight text-emerald-700 dark:text-emerald-400">
-                    Day +3 (Target)
+                    {t("dayPlus3")}
                   </p>
                   <p className="mt-1 font-display text-sm font-black tabular-nums text-emerald-700 dark:text-emerald-300 sm:text-lg">
                     {inr(day3Price)}
@@ -325,18 +358,18 @@ function PredictPage() {
                 >
                   {prediction.recommendation === "sell_now" ? (
                     <>
-                      <CheckCircle2 className="size-3.5" /> {t("sellNow") || "Sell Now Recommendation"}
+                      <CheckCircle2 className="size-3.5" /> {t("sellNow")}
                     </>
                   ) : (
                     <>
-                      <Clock className="size-3.5" /> {t("hold") || "Hold 2–3 Days Recommendation"}
+                      <Clock className="size-3.5" /> {t("hold")}
                     </>
                   )}
                 </span>
               </div>
 
               <p className="mt-2.5 text-sm sm:text-[15px] font-semibold leading-relaxed text-foreground">
-                {prediction.explanation}
+                {localizedExplanation}
               </p>
             </div>
           </section>
@@ -352,17 +385,17 @@ function PredictPage() {
                 </div>
                 <div>
                   <h3 className="font-display text-base sm:text-lg font-black text-foreground">
-                    Historical Price Trajectory (21 Days)
+                    {t("history21DayTitle")}
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Verified Agmarknet modal auctions recorded at {effectiveMarket}
+                    {t("agmarknetRatesAt")} {effectiveMarket}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
                 <span className="rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1">
-                  Crop: <strong className="text-foreground">{crop.name[lang]}</strong>
+                  {t("cropLabelShort")}: <strong className="text-foreground">{crop.name[lang]}</strong>
                 </span>
               </div>
             </div>
@@ -374,7 +407,7 @@ function PredictPage() {
                 <Suspense fallback={<ChartSkeleton variant="area" />}>
                   <PriceHistoryAreaChart
                     data={chart}
-                    tooltipLabel={t("modalPrice") || "Modal Price"}
+                    tooltipLabel={t("modalPrice")}
                     formatPrice={inr}
                   />
                 </Suspense>
@@ -390,7 +423,7 @@ function PredictPage() {
               className="press inline-flex items-center gap-2 rounded-2xl border border-border/70 bg-white/70 dark:bg-card/70 px-5 py-2.5 text-xs font-bold text-foreground shadow-sm backdrop-blur-xl hover:bg-muted"
             >
               <ArrowRight className="size-3.5 rotate-180 text-primary" />
-              <span>Back to {effectiveDistrict} Markets Comparison</span>
+              <span>{t("backToMarketsCompare")}</span>
             </Link>
           </div>
         </div>

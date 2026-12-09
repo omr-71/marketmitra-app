@@ -42,9 +42,9 @@ function WhatsAppIcon({ className = "size-4" }: { className?: string }) {
 }
 
 const whatsappButtonLabels: Record<Lang, string> = {
-  en: "Share via WhatsApp",
-  mr: "व्हॉट्सॲपवर शेअर करा",
-  hi: "व्हाट्सएप पर शेयर करें",
+  en: "Share on WhatsApp",
+  mr: "WhatsApp वर शेअर करा",
+  hi: "WhatsApp पर शेयर करें",
 };
 
 const MarketHistoryBarChart = lazy(
@@ -193,101 +193,102 @@ function MarketDetailPage() {
         ? window.location.href
         : `${SITE_URL}/market/${encodeURIComponent(marketId)}?crop=${encodeURIComponent(crop.id)}`;
 
-    let trendDescription = "Stable / संतुलित";
+    let trendDescription =
+      lang === "mr" ? "स्थिर" : lang === "hi" ? "स्थिर" : "Stable";
     if (trend.direction === "up") {
-      trendDescription = `+₹${trend.diff} (+${trend.pct}%) ↗ ${lang === "mr" ? "वाढीव कल" : lang === "hi" ? "बढ़त रुझान" : "Upward Momentum"}`;
+      trendDescription = `+₹${trend.diff} (+${trend.pct}%) ↗ ${lang === "mr" ? "भाव वाढला" : lang === "hi" ? "भाव बढ़ा" : "Up"}`;
     } else if (trend.direction === "down") {
-      trendDescription = `${inr(trend.diff)} (${trend.pct}%) ↘ ${lang === "mr" ? "घसरण कल" : lang === "hi" ? "गिरावट रुझान" : "Downward Momentum"}`;
+      trendDescription = `${inr(trend.diff)} (${trend.pct}%) ↘ ${lang === "mr" ? "भाव घसरला" : lang === "hi" ? "भाव गिरा" : "Down"}`;
     }
 
     let message = "";
 
     if (lang === "mr") {
       message = [
-        `📊 *मार्केटमित्र - कृषी उत्पन्न बाजार समिती (APMC) भाव अहवाल*`,
+        `📊 *MarketMitra - APMC बाजारभाव रिपोर्ट*`,
         `──────────────────────`,
-        `📍 *बाजार समिती:* ${marketId} APMC (${effectiveDistrict}, ${effectiveState})`,
-        `🌾 *शेतमाल:* ${cropDisplay}`,
-        `🏷️ *वाण/प्रकार:* ${varietyDisplay}`,
+        `📍 *बाजार:* ${marketId} APMC (${effectiveDistrict}, ${effectiveState})`,
+        `🌾 *पीक:* ${cropDisplay}`,
+        `🏷️ *वाण:* ${varietyDisplay}`,
         `📅 *दिनांक:* ${formattedDate}`,
         ``,
-        `💰 *आजचे चालू लिलाव भाव (प्रति क्विंटल):*`,
-        `• *सर्वसाधारण (Modal) भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
-        `• *किमान (Min) भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
-        `• *कमाल (Max) भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
-        `• *प्रतवारी फरक (Spread):* ₹${spread.toLocaleString("en-IN")} (${spreadPct}%)`,
+        `💰 *आजचे लिलाव भाव (₹/quintal):*`,
+        `• *सरासरी (Modal) भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
+        `• *कमी (Min) भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
+        `• *जास्त (Max) भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
+        `• *भावातील फरक:* ₹${spread.toLocaleString("en-IN")} (${spreadPct}%)`,
         ``,
-        `📈 *बाजार मोमेंटम व कल:*`,
-        `• २४ तास कल: ${trendDescription}`,
-        `• १४ दिवसांची सरासरी: ₹${avgHistoryModal.toLocaleString("en-IN")} / क्विंटल`,
-        `• १४ दिवसांतील उच्चांक: ₹${maxHistoryModal.toLocaleString("en-IN")} / क्विंटल`,
-        `• बाजार समिती पडताळणी: ॲगमार्कनेट (Agmarknet) अधिकृत`,
+        `📈 *भावाचा कल:*`,
+        `• 24 तासांचा बदल: ${trendDescription}`,
+        `• 14 दिवसांची सरासरी: ₹${avgHistoryModal.toLocaleString("en-IN")}/quintal`,
+        `• 14 दिवसांतील उच्चांक: ₹${maxHistoryModal.toLocaleString("en-IN")}/quintal`,
+        `• स्रोत: AGMARKNET अधिकृत`,
         ``,
-        `🔗 *थेट बाजारभाव आणि अंदाज येथे पहा:*`,
+        `🔗 *ताजे बाजारभाव आणि अंदाज पहा:*`,
         `${shareUrl}`,
         `──────────────────────`,
-        `_शेतकऱ्यांच्या हक्काचा डिजिटल बाजारमित्र - MarketMitra_`,
+        `_MarketMitra — शेतकऱ्यांसाठी ताजे APMC बाजारभाव_`,
       ].join("\n");
     } else if (lang === "hi") {
       message = [
-        `📊 *मार्केटमित्र - कृषि उपज मंडी (APMC) भाव रिपोर्ट*`,
+        `📊 *MarketMitra - APMC मंडी भाव रिपोर्ट*`,
         `──────────────────────`,
         `📍 *मंडी:* ${marketId} APMC (${effectiveDistrict}, ${effectiveState})`,
         `🌾 *फसल:* ${cropDisplay}`,
-        `🏷️ *किस्म/क्वालिटी:* ${varietyDisplay}`,
-        `📅 *दिनांक:* ${formattedDate}`,
+        `🏷️ *किस्म:* ${varietyDisplay}`,
+        `📅 *तारीख:* ${formattedDate}`,
         ``,
-        `💰 *आज के नीलामी भाव (प्रति क्विंटल):*`,
-        `• *मॉडल (Modal) भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
-        `• *न्यूनतम (Min) भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
-        `• *अधिकतम (Max) भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
-        `• *भाव अंतर (Spread):* ₹${spread.toLocaleString("en-IN")} (${spreadPct}%)`,
+        `💰 *आज के नीलामी भाव (₹/quintal):*`,
+        `• *मॉडल भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
+        `• *कम भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
+        `• *ज़्यादा भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
+        `• *भाव अंतर:* ₹${spread.toLocaleString("en-IN")} (${spreadPct}%)`,
         ``,
-        `📈 *मंडी मोमेंटम व रुझान:*`,
-        `• 24 घंटे का रुझान: ${trendDescription}`,
-        `• 14 दिन का औसत: ₹${avgHistoryModal.toLocaleString("en-IN")} / क्विंटल`,
-        `• 14 दिन का उच्चतम: ₹${maxHistoryModal.toLocaleString("en-IN")} / क्विंटल`,
-        `• मंडी सत्यापन: एगमार्कनेट (Agmarknet) आधिकारिक`,
+        `📈 *भाव का रुझान:*`,
+        `• 24 घंटे का बदलाव: ${trendDescription}`,
+        `• 14 दिन का औसत: ₹${avgHistoryModal.toLocaleString("en-IN")}/quintal`,
+        `• 14 दिन का सबसे ऊँचा भाव: ₹${maxHistoryModal.toLocaleString("en-IN")}/quintal`,
+        `• स्रोत: AGMARKNET सरकारी डेटा`,
         ``,
-        `🔗 *लाइव मंडी भाव व AI पूर्वानुमान देखें:*`,
+        `🔗 *ताज़ा मंडी भाव और अनुमान देखें:*`,
         `${shareUrl}`,
         `──────────────────────`,
-        `_किसानों के लिए पारदर्शी डिजिटल मंडी - MarketMitra_`,
+        `_MarketMitra — किसानों के लिए ताज़ा APMC मंडी भाव_`,
       ].join("\n");
     } else {
       message = [
-        `📊 *MarketMitra APMC Market Intelligence Report*`,
+        `📊 *MarketMitra APMC Market Rate Report*`,
         `──────────────────────`,
         `📍 *Market:* ${marketId} APMC (${effectiveDistrict}, ${effectiveState})`,
         `🌾 *Crop:* ${cropDisplay}`,
         `🏷️ *Variety:* ${varietyDisplay}`,
-        `📅 *Reporting Date:* ${formattedDate}`,
+        `📅 *Date:* ${formattedDate}`,
         ``,
-        `💰 *Live Auction Rates (per Quintal):*`,
+        `💰 *Auction Rates (₹/quintal):*`,
         `• *Modal Price:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
-        `• *Min (Floor) Rate:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
-        `• *Max (Ceiling) Rate:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
-        `• *Trading Spread:* ₹${spread.toLocaleString("en-IN")} (${spreadPct}% quality spread)`,
+        `• *Min Rate:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
+        `• *Max Rate:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
+        `• *Spread:* ₹${spread.toLocaleString("en-IN")} (${spreadPct}%)`,
         ``,
-        `📈 *Market Momentum & Trends:*`,
-        `• 24h Price Action: ${trendDescription}`,
-        `• 14-Day Average: ₹${avgHistoryModal.toLocaleString("en-IN")} / Quintal`,
-        `• 14-Day Peak: ₹${maxHistoryModal.toLocaleString("en-IN")} / Quintal`,
-        `• Verification: Agmarknet Certified APMC Source`,
+        `📈 *Price Trend:*`,
+        `• 24h Change: ${trendDescription}`,
+        `• 14-Day Avg: ₹${avgHistoryModal.toLocaleString("en-IN")}/quintal`,
+        `• 14-Day Peak: ₹${maxHistoryModal.toLocaleString("en-IN")}/quintal`,
+        `• Source: Official AGMARKNET APMC`,
         ``,
-        `🔗 *View Live Market Analysis on MarketMitra:*`,
+        `🔗 *View live rates on MarketMitra:*`,
         `${shareUrl}`,
         `──────────────────────`,
-        `_Empowering farmers with transparent APMC intelligence_`,
+        `_MarketMitra — Transparent APMC market rates_`,
       ].join("\n");
     }
 
     toast.success(
       lang === "mr"
-        ? "व्हॉट्सॲपवर बाजार अहवाल उघडत आहे..."
+        ? "WhatsApp वर बाजारभाव रिपोर्ट उघडत आहे..."
         : lang === "hi"
-          ? "व्हाट्सएप पर मंडी रिपोर्ट खुल रही है..."
-          : "Opening WhatsApp with APMC market intelligence report...",
+          ? "WhatsApp पर मंडी रिपोर्ट खुल रही है..."
+          : "Opening WhatsApp with APMC market report...",
     );
 
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`, "_blank");
@@ -352,12 +353,12 @@ function MarketDetailPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-primary border border-primary/20">
                     <Building2 className="size-3.5" />
-                    Verified APMC Market Hub
+                    {t("verifiedApmcHub")}
                   </span>
 
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                     <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    Agmarknet Active
+                    {t("agmarknetActive")}
                   </span>
                 </div>
 
@@ -377,7 +378,10 @@ function MarketDetailPage() {
                     <strong className="text-foreground">{crop.name[lang]}</strong> ({crop.commodity})
                   </span>
                   <span>·</span>
-                  <span>Variety: <strong className="text-foreground">{activeRecord.variety ?? "FAQ"}</strong></span>
+                  <span>
+                    {t("varietyLabel")}:{" "}
+                    <strong className="text-foreground">{activeRecord.variety ?? "FAQ"}</strong>
+                  </span>
                   <span>·</span>
                   <span className="flex items-center gap-1 text-muted-foreground/80">
                     <Calendar className="size-3 text-muted-foreground" />
@@ -396,7 +400,9 @@ function MarketDetailPage() {
                       <WhatsAppIcon className="size-3 fill-current" />
                     </span>
                     <span>{whatsappButtonLabels[lang]}</span>
-                    <span className="hidden sm:inline text-[10px] font-semibold opacity-75">· Market Price Report</span>
+                    <span className="hidden sm:inline text-[10px] font-semibold opacity-75">
+                      · {t("marketReportSuffix")}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -404,7 +410,7 @@ function MarketDetailPage() {
               {/* Right Column: Hero Modal Price & 24h Trend Readout */}
               <div className="flex flex-col sm:items-end justify-center rounded-2xl border border-border/60 bg-muted/30 dark:bg-muted/15 p-3.5 sm:p-5 backdrop-blur-md shrink-0">
                 <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-primary">
-                  {t("modalPrice") || "Current Modal Rate"}
+                  {t("modalPrice")}
                 </span>
 
                 <div className="mt-1 flex items-baseline gap-1.5">
@@ -428,7 +434,7 @@ function MarketDetailPage() {
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
-                      <Activity className="size-3.5 text-primary" /> Market Benchmark Stable
+                      <Activity className="size-3.5 text-primary" /> {t("benchmarkStable")}
                     </span>
                   )}
                 </div>
@@ -439,49 +445,49 @@ function MarketDetailPage() {
             <div className="mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-border/50 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
               <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 sm:p-3.5 backdrop-blur-sm min-w-0">
                 <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
-                  {t("modalPrice") || "Modal Price"}
+                  {t("modalPrice")}
                 </p>
                 <p className="mt-1 font-display text-base sm:text-xl font-black text-primary tabular-nums">
                   {inr(activeRecord.modalPrice)}
                 </p>
                 <p className="mt-0.5 line-clamp-2 text-[10px] font-medium leading-snug text-muted-foreground/80">
-                  Most frequent auction rate
+                  {t("modalPriceHint")}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 sm:p-3.5 backdrop-blur-sm min-w-0">
                 <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
-                  {t("minPrice") || "Min Price (Floor)"}
+                  {t("minPrice")}
                 </p>
                 <p className="mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums">
                   {inr(activeRecord.minPrice)}
                 </p>
                 <p className="mt-0.5 line-clamp-2 text-[10px] font-medium leading-snug text-muted-foreground/80">
-                  Base lot bidding realization
+                  {t("minPriceHint")}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 sm:p-3.5 backdrop-blur-sm min-w-0">
                 <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
-                  {t("maxPrice") || "Max Price (Peak)"}
+                  {t("maxPrice")}
                 </p>
                 <p className="mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums">
                   {inr(activeRecord.maxPrice)}
                 </p>
                 <p className="mt-0.5 line-clamp-2 text-[10px] font-medium leading-snug text-muted-foreground/80">
-                  Top grade premium quality
+                  {t("maxPriceHint")}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-border/50 bg-background/50 dark:bg-background/30 p-3 sm:p-3.5 backdrop-blur-sm min-w-0">
                 <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
-                  Trading Spread
+                  {t("tradingSpread")}
                 </p>
                 <p className="mt-1 font-display text-base sm:text-xl font-black text-foreground tabular-nums">
                   {inr(spread)}
                 </p>
                 <p className="mt-0.5 line-clamp-2 text-[10px] font-semibold leading-snug text-emerald-600 dark:text-emerald-400">
-                  {spreadPct}% spread range
+                  {spreadPct}% {t("spreadRangeSuffix")}
                 </p>
               </div>
             </div>
@@ -498,10 +504,10 @@ function MarketDetailPage() {
                 </div>
                 <div>
                   <h3 className="font-display text-base sm:text-lg font-black text-foreground">
-                    14-Day Price Momentum & Daily Reports
+                    {t("history14DayTitle")}
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Day-by-day modal price trajectory recorded at {marketId}
+                    {t("historyRecordedAt")} {marketId}
                   </p>
                 </div>
               </div>
@@ -509,10 +515,10 @@ function MarketDetailPage() {
               {/* Historical Quick Summary Badges */}
               <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                 <span className="whitespace-nowrap rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1 text-muted-foreground">
-                  14d Avg: <strong className="text-foreground">{inr(avgHistoryModal)}</strong>
+                  {t("avg14dLabel")}: <strong className="text-foreground">{inr(avgHistoryModal)}</strong>
                 </span>
                 <span className="whitespace-nowrap rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1 text-muted-foreground">
-                  14d Peak: <strong className="text-emerald-700 dark:text-emerald-300">{inr(maxHistoryModal)}</strong>
+                  {t("peak14dLabel")}: <strong className="text-emerald-700 dark:text-emerald-300">{inr(maxHistoryModal)}</strong>
                 </span>
               </div>
             </div>
@@ -524,11 +530,15 @@ function MarketDetailPage() {
               ) : chartData.length < 2 ? (
                 <div className="rounded-2xl border border-dashed border-border/80 p-8 text-center text-xs text-muted-foreground">
                   <BarChart3 className="mx-auto size-8 text-muted-foreground/60 mb-2" />
-                  <p className="font-semibold text-foreground">Establishing Trading Track Record</p>
+                  <p className="font-semibold text-foreground">{t("historyBuildingTitle")}</p>
                   <p className="mt-1">
                     {points.length === 0
                       ? noRecentMarketPricesMessage(effectiveDistrict)
-                      : `History is accumulating as ${marketId} reports daily auctions. ${points.length} day recorded so far.`}
+                      : lang === "mr"
+                        ? `${marketId} चे रोजचे भाव जमा होत आहेत. आत्तापर्यंत ${points.length} दिवसाची नोंद आहे.`
+                        : lang === "hi"
+                          ? `${marketId} के रोज़ाना भाव जुड़ रहे हैं। अभी तक ${points.length} दिन का रिकॉर्ड है।`
+                          : `History is accumulating as ${marketId} reports daily auctions. ${points.length} day recorded so far.`}
                   </p>
                 </div>
               ) : (
@@ -536,7 +546,7 @@ function MarketDetailPage() {
                   <div className="relative">
                     <MarketHistoryBarChart
                       data={chartData}
-                      tooltipLabel={t("modalPrice") || "Modal Price"}
+                      tooltipLabel={t("modalPrice")}
                       formatPrice={inr}
                     />
                   </div>
@@ -564,22 +574,22 @@ function MarketDetailPage() {
 
                 <div>
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
-                    Mitra AI Price Forecast
+                    {t("mitraForecastBadge")}
                   </div>
 
                   <h3 className="mt-1 font-display text-xl sm:text-2xl font-black text-white">
-                    Predict Next 7-Day Prices for {marketId}
+                    {t("predictNext7DaysFor")} {marketId}
                   </h3>
 
                   <p className="mt-1 text-xs sm:text-sm text-white/80 max-w-xl font-medium">
-                    Analyze seasonal demand curves, upcoming arrivals, and district weather impacts to pinpoint the best harvest sell day.
+                    {t("predictBannerDesc")}
                   </p>
                 </div>
               </div>
 
               <div className="shrink-0 flex items-center justify-center">
                 <span className="inline-flex items-center gap-2 rounded-2xl bg-white text-primary font-black text-sm px-5 py-3 shadow-lg group-hover:bg-white/95 group-hover:gap-3 transition-all">
-                  <span>{t("pricePrediction") || "Launch AI Forecast"}</span>
+                  <span>{t("pricePrediction")}</span>
                   <ArrowRight className="size-4 text-primary" />
                 </span>
               </div>

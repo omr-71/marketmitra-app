@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, User as UserIcon } from
 import { LogoMark, Wordmark } from "@/components/brand";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { useLang } from "@/lib/i18n";
 import { getOAuthCallbackUrl, getPostAuthRedirect } from "@/lib/auth-redirect";
 import {
   hasLocalSupabaseSession,
@@ -52,6 +53,7 @@ function AuthPage() {
   const router = useRouter();
   const { loading: authLoading, user } = useAuth();
   const { redirect } = Route.useSearch();
+  const { t } = useLang();
   const hasRedirected = useRef(false);
   const postAuthTarget = getPostAuthRedirect(
     redirect ?? (typeof window === "undefined" ? undefined : readPendingAuthRedirect()),
@@ -288,16 +290,14 @@ function AuthPage() {
             <LogoMark priority className="mm-auth-3d-layer-sm size-7" />
           </div>
           <h1 className="mt-5 font-['Plus_Jakarta_Sans',system-ui,sans-serif] text-[22px] font-extrabold tracking-[-0.03em] text-[#0F172A]">
-            Returning to MarketMitra
+            {t("authReturningTitle")}
           </h1>
-          <p className="mt-2 text-sm leading-6 text-[#64748B]">
-            Your Google sign-in is complete. Tap below if the app doesn&apos;t open automatically.
-          </p>
+          <p className="mt-2 text-sm leading-6 text-[#64748B]">{t("authReturningBody")}</p>
           <a
             href={apkReturnUrl}
             className="mm-auth-primary-btn mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-4 font-['Plus_Jakarta_Sans',system-ui,sans-serif] text-[14.5px] font-semibold text-white hover:bg-[#1E293B]"
           >
-            Open MarketMitra App
+            {t("authOpenAppCta")}
             <ArrowRight className="h-4 w-4" />
           </a>
         </div>
@@ -318,7 +318,7 @@ function AuthPage() {
             className="mm-auth-tactile-btn inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200/90 bg-white px-3 text-[13px] font-medium text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back</span>
+            <span>{t("backAction")}</span>
           </Link>
 
           <Link
@@ -349,11 +349,9 @@ function AuthPage() {
             </div>
 
             <h1 className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] text-[24px] font-extrabold leading-[1.15] tracking-[-0.03em] text-[#0F172A] sm:text-[26px]">
-              {isSignin ? "Welcome back" : "Create account"}
+              {isSignin ? t("welcome") : t("authCreateAccountHeading")}
             </h1>
-            <p className="mt-1 text-[13.5px] leading-5 text-[#64748B]">
-              Enter your details to continue
-            </p>
+            <p className="mt-1 text-[13.5px] leading-5 text-[#64748B]">{t("authSubtitle")}</p>
           </div>
 
           {/* TACTILE GOOGLE SIGN-IN BUTTON */}
@@ -381,13 +379,15 @@ function AuthPage() {
                 d="M12 6.35c1.43 0 2.71.49 3.72 1.45l2.79-2.79C16.84 3.45 14.63 2.5 12 2.5a9.75 9.75 0 0 0-8.72 5.38l3.25 2.5 3.25 2.5C7.3 8.07 9.46 6.35 12 6.35Z"
               />
             </svg>
-            <span>{busy === "google" ? "Connecting…" : "Continue with Google"}</span>
+            <span>{busy === "google" ? t("authConnecting") : t("authContinueGoogle")}</span>
           </button>
 
           {/* CRISP "OR" DIVIDER */}
           <div className="my-4 flex items-center gap-3.5 sm:my-5">
             <div className="h-px flex-1 bg-slate-200/80" />
-            <span className="text-[11.5px] font-medium tracking-wide text-[#94A3B8]">or</span>
+            <span className="text-[11.5px] font-medium tracking-wide text-[#94A3B8]">
+              {t("authOrDivider")}
+            </span>
             <div className="h-px flex-1 bg-slate-200/80" />
           </div>
 
@@ -399,7 +399,7 @@ function AuthPage() {
                   htmlFor="auth-full-name"
                   className="mb-1.5 block text-[12.5px] font-semibold text-[#334155]"
                 >
-                  Full name
+                  {t("fullName")}
                 </label>
                 <div className="relative">
                   <UserIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
@@ -408,7 +408,7 @@ function AuthPage() {
                     autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Enter your full name"
+                    placeholder={t("authFullNamePlaceholder")}
                     className="h-11 w-full rounded-xl border border-slate-200/95 bg-white/95 pl-10 pr-3.5 text-[14px] text-[#0F172A] shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] outline-none transition-colors duration-150 placeholder:text-[#94A3B8] hover:border-slate-300 focus:border-[#14532D] focus:bg-white focus:ring-[3px] focus:ring-[#15803D]/12 sm:h-12"
                   />
                 </div>
@@ -420,7 +420,7 @@ function AuthPage() {
                 htmlFor="auth-email"
                 className="mb-1.5 block text-[12.5px] font-semibold text-[#334155]"
               >
-                Email address
+                {t("email")}
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
@@ -442,7 +442,7 @@ function AuthPage() {
                 htmlFor="auth-password"
                 className="mb-1.5 block text-[12.5px] font-semibold text-[#334155]"
               >
-                Password
+                {t("authPasswordLabel")}
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
@@ -452,14 +452,14 @@ function AuthPage() {
                   autoComplete={isSignin ? "current-password" : "new-password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
+                  placeholder={t("authPasswordPlaceholder")}
                   className="h-11 w-full rounded-xl border border-slate-200/95 bg-white/95 pl-10 pr-11 text-[14px] text-[#0F172A] shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] outline-none transition-colors duration-150 placeholder:text-[#94A3B8] hover:border-slate-300 focus:border-[#14532D] focus:bg-white focus:ring-[3px] focus:ring-[#15803D]/12 sm:h-12"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((value) => !value)}
                   className="absolute right-1.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-[#94A3B8] transition-colors hover:bg-slate-100 hover:text-[#334155]"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-label={showPassword ? t("authHidePassword") : t("authShowPassword")}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -486,11 +486,11 @@ function AuthPage() {
               <span>
                 {busy === "email"
                   ? isSignin
-                    ? "Signing in…"
-                    : "Creating account…"
+                    ? t("authSigningIn")
+                    : t("authCreatingAccount")
                   : isSignin
-                    ? "Sign in"
-                    : "Create account"}
+                    ? t("authSignInCta")
+                    : t("authCreateAccountHeading")}
               </span>
               <ArrowRight className="h-4 w-4" />
             </button>
@@ -498,7 +498,7 @@ function AuthPage() {
 
           {/* MODE TOGGLE */}
           <p className="mt-4 text-center text-[13px] text-[#64748B] sm:mt-5 sm:text-[13.5px]">
-            {isSignin ? "New to MarketMitra?" : "Already have an account?"}{" "}
+            {isSignin ? t("authNewToMarketMitra") : t("authAlreadyHaveAccount")}{" "}
             <button
               type="button"
               onClick={() => {
@@ -508,7 +508,7 @@ function AuthPage() {
               }}
               className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] font-semibold text-[#15803D] underline decoration-[#15803D]/35 underline-offset-4 transition-colors hover:text-[#14532D] hover:decoration-[#14532D]"
             >
-              {isSignin ? "Create an account" : "Sign in"}
+              {isSignin ? t("authCreateOneCta") : t("authSignInCta")}
             </button>
           </p>
         </section>
@@ -516,13 +516,13 @@ function AuthPage() {
         {/* MINIMAL FOOTER */}
         <footer className="mt-4 flex items-center justify-center gap-3 pb-[max(0.5rem,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] text-[12px] font-medium text-[#64748B]">
           <Link to="/terms" className="transition-colors hover:text-[#0F172A]">
-            Terms
+            {t("authTermsShort")}
           </Link>
           <span aria-hidden="true" className="text-[#CBD5E1]">
             ·
           </span>
           <Link to="/about" className="transition-colors hover:text-[#0F172A]">
-            About
+            {t("aboutSection")}
           </Link>
         </footer>
       </main>

@@ -30,6 +30,7 @@ import { LinkNetworkSkeleton, MatchCandidatesSkeleton } from "@/components/skele
 import { buildPageHead } from "@/lib/seo";
 import { Reveal } from "@/components/reveal";
 import { useAuth } from "@/lib/auth";
+import { useLang, type Lang } from "@/lib/i18n";
 import { useLocationContext } from "@/lib/location";
 import { supabase } from "@/integrations/supabase/client";
 import { inr } from "@/lib/format";
@@ -37,8 +38,8 @@ import { dedupedFetch, readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import {
   approxDistance,
   MACHINE_TYPES,
-  PRICING_LABELS,
   PRICING_MODELS,
+  pricingLabel,
   RESOURCE_TYPES,
   shareCost,
   typeLabel,
@@ -70,6 +71,267 @@ export const Route = createFileRoute("/_authenticated/link")({
     }),
   component: LinkPage,
 });
+
+/* ------------------------------- link copy -------------------------------- */
+
+const LINK_COPY = {
+  subtitle: {
+    en: "Your local farm resource network",
+    mr: "जवळच्या शेतकऱ्यांशी यंत्रे व साधने शेअर करा",
+    hi: "पास के किसानों से मशीनें और संसाधन साझा करें",
+  },
+  heroTitle: {
+    en: "Share machines and farm resources with verified neighbours",
+    mr: "जवळच्या शेतकऱ्यांसोबत यंत्रे आणि शेती साधने शेअर करा",
+    hi: "पास के किसानों के साथ मशीनें और खेती के साधन साझा करें",
+  },
+  heroBody: {
+    en: "Every listing, price and availability window here is entered by a real farmer. Nothing is estimated on your behalf.",
+    mr: "येथील प्रत्येक साधनाची माहिती, भाडे आणि वेळ प्रत्यक्ष शेतकऱ्याने टाकली आहे. कोणताही अंदाज स्वतःहून लावलेला नाही.",
+    hi: "यहाँ हर मशीन की जानकारी, भाड़ा और समय असली किसान ने खुद भरा है। कोई अंदाज़ा अपने आप नहीं जोड़ा गया।",
+  },
+  networkPulse: { en: "Network pulse", mr: "नेटवर्क स्थिती", hi: "नेटवर्क स्थिति" },
+  yourActivity: { en: "Your Mitra Link activity", mr: "तुमचे Mitra Link अपडेट्स", hi: "आपकी Mitra Link गतिविधि" },
+  liveBadge: { en: "Live", mr: "सुरू", hi: "चालू" },
+  activeResources: { en: "Active resources", mr: "उपलब्ध साधने", hi: "उपलब्ध संसाधन" },
+  opportunities: { en: "Opportunities", mr: "एकत्रित संधी", hi: "अवसर" },
+  myRequests: { en: "My requests", mr: "माझ्या विनंत्या", hi: "मेरे अनुरोध" },
+  myMatches: { en: "My matches", mr: "जुळलेले व्यवहार", hi: "मेरी मैचिंग" },
+  providerMatches: { en: "Provider matches", mr: "मालक जुळणी", hi: "मालिक मिलान" },
+  pausedResources: { en: "Paused resources", mr: "थांबवलेली साधने", hi: "रुके संसाधन" },
+  iNeed: { en: "I NEED", mr: "मला हवे आहे", hi: "मुझे चाहिए" },
+  iNeedSub: { en: "Find what you need nearby", mr: "जवळ यंत्र किंवा साहित्य शोधा", hi: "पास में मशीन या सामान खोजें" },
+  iHave: { en: "I HAVE", mr: "माझ्याकडे आहे", hi: "मेरे पास है" },
+  iHaveSub: { en: "Share a resource", mr: "तुमचे यंत्र किंवा साहित्य शेअर करा", hi: "अपनी मशीन या सामान साझा करें" },
+  loadErrorTitle: {
+    en: "Mitra Link could not load right now.",
+    mr: "Mitra Link आत्ता उघडू शकले नाही.",
+    hi: "Mitra Link अभी लोड नहीं हो सका।",
+  },
+  loadErrorBody: {
+    en: "Please check your connection and try again.",
+    mr: "कृपया इंटरनेट तपासून पुन्हा प्रयत्न करा.",
+    hi: "कृपया इंटरनेट जाँचकर फिर कोशिश करें।",
+  },
+  tryAgain: { en: "Try again", mr: "पुन्हा प्रयत्न करा", hi: "फिर कोशिश करें" },
+  liveOpportunities: { en: "Live opportunities", mr: "जवळच्या एकत्रित संधी", hi: "पास के साझा अवसर" },
+  noOpportunities: {
+    en: "No verified opportunities nearby right now.",
+    mr: "सध्या जवळ कोणतीही एकत्रित संधी उपलब्ध नाही.",
+    hi: "अभी आसपास कोई साझा अवसर नहीं है।",
+  },
+  resourcesNearby: { en: "Resources shared nearby", mr: "जवळ उपलब्ध साधने", hi: "पास में उपलब्ध संसाधन" },
+  noResourcesNearby: {
+    en: "No resources shared nearby yet.",
+    mr: "अजून जवळ कोणीही साधन शेअर केलेले नाही.",
+    hi: "अभी आसपास किसी ने संसाधन साझा नहीं किया है।",
+  },
+  locationNotSet: { en: "Location not set", mr: "ठिकाण निवडलेले नाही", hi: "लोकेशन नहीं चुनी है" },
+  noRequestsYet: {
+    en: "You have not created a request yet.",
+    mr: "तुम्ही अजून कोणतीही विनंती केलेली नाही.",
+    hi: "आपने अभी तक कोई अनुरोध नहीं किया है।",
+  },
+  myResources: { en: "My resources", mr: "माझी साधने", hi: "मेरे संसाधन" },
+  noResourcesYet: {
+    en: "You have not shared a machine or resource yet.",
+    mr: "तुम्ही अजून कोणतेही यंत्र किंवा साहित्य शेअर केलेले नाही.",
+    hi: "आपने अभी तक कोई मशीन या सामान साझा नहीं किया है।",
+  },
+  noMatchesYet: {
+    en: "No matches yet. Create a request to start.",
+    mr: "अजून कोणतीही जुळणी झालेली नाही. सुरू करण्यासाठी विनंती करा.",
+    hi: "अभी कोई मिलान नहीं हुआ है। शुरू करने के लिए अनुरोध करें।",
+  },
+  photoMissing: { en: "No photo", mr: "फोटो नाही", hi: "फ़ोटो नहीं" },
+  free: { en: "Free", mr: "मोफत", hi: "मुफ़्त" },
+  negotiable: { en: "Negotiable", mr: "बोलणी करून", hi: "बातचीत से" },
+  priceNotStated: { en: "Price not set", mr: "दर दिलेला नाही", hi: "भाड़ा नहीं दिया" },
+  manage: { en: "Manage", mr: "व्यवस्थापन", hi: "मैनेज करें" },
+  machine: { en: "Machine", mr: "यंत्र", hi: "मशीन" },
+  farmResource: { en: "Farm resource", mr: "शेती साहित्य", hi: "खेती सामान" },
+  verified: { en: "Verified", mr: "पडताळलेले", hi: "वेरिफाइड" },
+  verifiedFarmer: { en: "Verified farmer", mr: "पडताळलेले शेतकरी", hi: "वेरिफाइड किसान" },
+  verifiedProvider: { en: "Verified provider", mr: "पडताळलेले मालक", hi: "वेरिफाइड मालिक" },
+  conditionLabel: { en: "Condition", mr: "स्थिती", hi: "हालत" },
+  resourceManagement: { en: "Resource management", mr: "साधन व्यवस्थापन", hi: "संसाधन प्रबंधन" },
+  availability: { en: "Availability", mr: "उपलब्धता", hi: "उपलब्धता" },
+  description: { en: "Description", mr: "माहिती", hi: "विवरण" },
+  serviceArea: { en: "Service area", mr: "सेवा भाग", hi: "सेवा क्षेत्र" },
+  quickActions: { en: "Quick actions", mr: "झटपट पर्याय", hi: "झटपट विकल्प" },
+  pauseListing: { en: "Pause listing", mr: "साधन थांबवा", hi: "लिस्टिंग रोकें" },
+  pauseHint: {
+    en: "Temporarily stop new matches without deleting your resource",
+    mr: "साधन न काढता तात्पुरत्या नवीन विनंत्या थांबवा",
+    hi: "संसाधन हटाए बिना नए अनुरोध कुछ समय के लिए रोकें",
+  },
+  resumeListing: { en: "Resume listing", mr: "पुन्हा सुरू करा", hi: "फिर से चालू करें" },
+  resumeHint: {
+    en: "Make this resource available for matching again",
+    mr: "हे साधन पुन्हा शेतकऱ्यांना उपलब्ध करा",
+    hi: "यह संसाधन फिर से किसानों के लिए उपलब्ध करें",
+  },
+  extendAvailability: { en: "Extend availability", mr: "तारीख वाढवा", hi: "तारीख बढ़ाएँ" },
+  extendHint: { en: "Choose a new end date", mr: "नवीन शेवटची तारीख निवडा", hi: "नई आखिरी तारीख चुनें" },
+  extendCta: { en: "Extend", mr: "वाढवा", hi: "बढ़ाएँ" },
+  removeListing: { en: "Remove listing", mr: "साधन काढा", hi: "लिस्टिंग हटाएँ" },
+  removeHint: {
+    en: "Hide this resource from Mitra Link permanently",
+    mr: "हे साधन Mitra Link वरून कायमचे काढून टाका",
+    hi: "यह संसाधन Mitra Link से हमेशा के लिए हटाएँ",
+  },
+  removeConfirmTitle: { en: "Remove this resource?", mr: "हे साधन काढायचे का?", hi: "यह संसाधन हटाएँ?" },
+  removeConfirmBody: {
+    en: "The listing will no longer appear as available. Past match history stays saved.",
+    mr: "हे साधन पुढे उपलब्ध दिसणार नाही. जुन्या व्यवहारांची नोंद सुरक्षित राहील.",
+    hi: "यह आगे उपलब्ध नहीं दिखेगा। पुराने रिकॉर्ड सुरक्षित रहेंगे।",
+  },
+  keepListing: { en: "Keep listing", mr: "राहू द्या", hi: "रहने दें" },
+  removeCta: { en: "Remove", mr: "काढा", hi: "हटाएँ" },
+  updatingResource: { en: "Updating…", mr: "अपडेट होत आहे…", hi: "अपडेट हो रहा है…" },
+  toastPaused: {
+    en: "Listing paused.",
+    mr: "साधन तात्पुरते थांबवले आहे.",
+    hi: "लिस्टिंग रोक दी गई है।",
+  },
+  toastResumed: {
+    en: "Listing is live again.",
+    mr: "साधन पुन्हा सुरू झाले आहे.",
+    hi: "लिस्टिंग फिर से चालू हो गई है।",
+  },
+  toastExtended: {
+    en: "Availability extended.",
+    mr: "उपलब्धतेची तारीख वाढवली आहे.",
+    hi: "उपलब्धता की तारीख बढ़ा दी गई है।",
+  },
+  toastRemoved: {
+    en: "Resource removed from Mitra Link.",
+    mr: "साधन Mitra Link वरून काढले.",
+    hi: "संसाधन Mitra Link से हटा दिया गया।",
+  },
+  clusterFound: { en: "Shared opportunity", mr: "एकत्रित संधी", hi: "साझा अवसर" },
+  clusterNote: {
+    en: "If a provider states a price, the cost can be split equally between farmers who confirm.",
+    mr: "मालकाने दर सांगितल्यास, एकत्र येणाऱ्या शेतकऱ्यांमध्ये खर्च समसमान वाटता येतो.",
+    hi: "मालिक द्वारा बताए गए भाड़े को साथ आने वाले किसान आपस में बराबर बाँट सकते हैं।",
+  },
+  needSubtitle: { en: "Tell us what you need and when.", mr: "काय आणि कधी हवे ते सांगा.", hi: "बताएँ क्या और कब चाहिए।" },
+  haveSubtitle: { en: "You decide the price and availability.", mr: "भाडे आणि तारीख तुम्हीच ठरवा.", hi: "भाड़ा और तारीख आप खुद तय करें।" },
+  category: { en: "Category", mr: "प्रकार", hi: "श्रेणी" },
+  type: { en: "Type", mr: "साधन निवडा", hi: "क्या चाहिए / है" },
+  requiredDate: { en: "Required date", mr: "कधी हवे (तारीख)", hi: "कब चाहिए (तारीख)" },
+  fromOpt: { en: "From (optional)", mr: "पासून (ऐच्छिक)", hi: "से (वैकल्पिक)" },
+  toOpt: { en: "To (optional)", mr: "पर्यंत (ऐच्छिक)", hi: "तक (वैकल्पिक)" },
+  qtyOpt: { en: "Quantity (optional)", mr: "संख्या (ऐच्छिक)", hi: "मात्रा (वैकल्पिक)" },
+  approxLocation: { en: "Approximate location", mr: "तुमचा भाग", hi: "आपका इलाका" },
+  setLocationFirst: { en: "Set your location first", mr: "आधी तुमचे ठिकाण निवडा", hi: "पहले लोकेशन चुनें" },
+  budget: { en: "Budget", mr: "बजेट", hi: "बजट" },
+  noBudget: { en: "No fixed budget", mr: "ठरलेले बजेट नाही", hi: "कोई तय बजट नहीं" },
+  maxBudget: { en: "Max budget", mr: "कमाल बजेट", hi: "ज़्यादा से ज़्यादा" },
+  budgetRange: { en: "Budget range", mr: "अंदाजे रेंज", hi: "बजट रेंज" },
+  minRs: { en: "Minimum ₹", mr: "किमान ₹", hi: "कम से कम ₹" },
+  maxRs: { en: "Maximum ₹", mr: "कमाल ₹", hi: "ज़्यादा से ज़्यादा ₹" },
+  noteOpt: { en: "Note (optional)", mr: "टीप (ऐच्छिक)", hi: "नोट (वैकल्पिक)" },
+  createRequest: { en: "Create request", mr: "विनंती पाठवा", hi: "अनुरोध भेजें" },
+  toastRequestCreated: {
+    en: "Request created — looking for nearby matches.",
+    mr: "विनंती तयार झाली — जवळचे पर्याय शोधत आहोत.",
+    hi: "अनुरोध बन गया — आसपास के विकल्प खोज रहे हैं।",
+  },
+  verifyPhoneWarn: {
+    en: "Verify your mobile number in Settings before sharing a machine or resource.",
+    mr: "साधन शेअर करण्याआधी सेटिंग्जमध्ये मोबाइल नंबर पडताळून घ्या.",
+    hi: "साधन साझा करने से पहले सेटिंग्स में मोबाइल नंबर वेरिफाई करें।",
+  },
+  nameLabel: { en: "Name", mr: "नाव", hi: "नाम" },
+  conditionOpt: { en: "Condition (optional)", mr: "स्थिती (ऐच्छिक)", hi: "हालत (वैकल्पिक)" },
+  descriptionOpt: { en: "Description (optional)", mr: "अधिक माहिती (ऐच्छिक)", hi: "विवरण (वैकल्पिक)" },
+  availableFrom: { en: "Available from", mr: "कधीपासून उपलब्ध", hi: "कब से उपलब्ध" },
+  availableTo: { en: "Available to", mr: "कधीपर्यंत उपलब्ध", hi: "कब तक उपलब्ध" },
+  serviceAreaOpt: { en: "Service area (optional)", mr: "कोणत्या भागात उपलब्ध (ऐच्छिक)", hi: "सेवा क्षेत्र (वैकल्पिक)" },
+  serviceAreaPlaceholder: {
+    en: "Villages or talukas you can reach",
+    mr: "कोणत्या गावात किंवा तालुक्यात येऊ शकता",
+    hi: "किन गाँव या तालुका तक जा सकते हैं",
+  },
+  pricingModel: { en: "Pricing model", mr: "भाड्याचा प्रकार", hi: "भाड़े का तरीका" },
+  priceRs: { en: "Price ₹", mr: "दर ₹", hi: "भाड़ा ₹" },
+  openToNegotiation: { en: "Open to negotiation", mr: "भाडे बोलणी करून ठरवता येईल", hi: "भाड़े में बातचीत हो सकती है" },
+  fixedAsStated: { en: "Fixed as stated", mr: "ठरलेला दर", hi: "तय भाड़ा" },
+  unitOpt: { en: "Unit (optional)", mr: "एकक (ऐच्छिक)", hi: "इकाई (वैकल्पिक)" },
+  unitPlaceholder: { en: "crates, pipes…", mr: "क्रेट्स, पाईप…", hi: "क्रेट्स, पाइप…" },
+  photosLabel: { en: "Photos (up to 5)", mr: "फोटो (जास्तीत जास्त 5)", hi: "फ़ोटो (अधिकतम 5)" },
+  uploading: { en: "Uploading", mr: "अपलोड होत आहे", hi: "अपलोड हो रहा है" },
+  addPhoto: { en: "Add photo", mr: "फोटो जोडा", hi: "फ़ोटो जोड़ें" },
+  termsOpt: { en: "Terms (optional)", mr: "अटी (ऐच्छिक)", hi: "शर्तें (वैकल्पिक)" },
+  shareResourceCta: { en: "Share this resource", mr: "साधन शेअर करा", hi: "संसाधन साझा करें" },
+  toastResourceLive: {
+    en: "Your resource is live for nearby farmers.",
+    mr: "तुमचे साधन जवळच्या शेतकऱ्यांना दिसू लागले आहे.",
+    hi: "आपका संसाधन आसपास के किसानों के लिए लाइव हो गया है।",
+  },
+  matchSuggestions: { en: "Match suggestions", mr: "जुळणारे पर्याय", hi: "मिलते-जुलते विकल्प" },
+  yourBudget: { en: "Budget", mr: "बजेट", hi: "बजट" },
+  matchFound: { en: "Match found", mr: "योग्य पर्याय सापडला", hi: "विकल्प मिल गया" },
+  distanceUnknown: { en: "Distance unknown", mr: "अंतर माहिती नाही", hi: "दूरी उपलब्ध नहीं" },
+  availableForDate: { en: "Available for your date", mr: "तुमच्या तारखेला उपलब्ध", hi: "आपकी तारीख पर उपलब्ध" },
+  needsConfirmation: { en: "Needs owner confirmation", mr: "मालकाची होकार गरजेचा", hi: "मालिक की पुष्टि ज़रूरी" },
+  priceMatch: { en: "Price details", mr: "भाड्याची माहिती", hi: "भाड़े की जानकारी" },
+  withinBudget: { en: "Within your budget", mr: "तुमच्या बजेटमध्ये आहे", hi: "आपके बजट में है" },
+  aboveBudget: { en: "Above your budget", mr: "बजेटपेक्षा जास्त आहे", hi: "बजट से ज़्यादा है" },
+  unpriced: { en: "Price not stated", mr: "मालकाने दर दिलेला नाही", hi: "मालिक ने भाड़ा नहीं बताया" },
+  noBudgetSet: { en: "No budget set", mr: "बजेट ठरवलेले नाही", hi: "बजट नहीं डाला है" },
+  whyThisMatch: { en: "Why this fits", mr: "हा पर्याय का जुळतो", hi: "यह क्यों सही है" },
+  requestMatch: { en: "Request match", mr: "विनंती पाठवा", hi: "अनुरोध भेजें" },
+  toastMatchSent: { en: "Match request sent.", mr: "मालकाला विनंती पाठवली.", hi: "मालिक को अनुरोध भेज दिया।" },
+  youAreProvider: { en: "You are sharing this", mr: "तुम्ही हे साधन देत आहात", hi: "आप यह साझा कर रहे हैं" },
+  youRequestedThis: { en: "You requested this", mr: "तुम्ही ही विनंती केली आहे", hi: "आपने यह माँगा है" },
+  accept: { en: "Accept", mr: "मान्य करा", hi: "मंज़ूर करें" },
+  decline: { en: "Decline", mr: "नकार द्या", hi: "मना करें" },
+  contactProvider: { en: "Contact provider", mr: "मालकाशी संपर्क करा", hi: "मालिक से संपर्क करें" },
+  markCompleted: { en: "Mark completed", mr: "काम पूर्ण झाले", hi: "काम पूरा हुआ" },
+  toastMatchUpdated: { en: "Match updated", mr: "स्थिती अपडेट झाली", hi: "स्थिति अपडेट हो गई" },
+  noPhoneYet: {
+    en: "The provider's verified number is not available yet.",
+    mr: "मालकाचा पडताळलेला नंबर अजून उपलब्ध नाही.",
+    hi: "मालिक का वेरिफाइड नंबर अभी उपलब्ध नहीं है।",
+  },
+} as const;
+
+function lk<K extends keyof typeof LINK_COPY>(key: K, lang: Lang) {
+  return LINK_COPY[key][lang];
+}
+
+const STATUS_LABELS = {
+  searching: { en: "Searching", mr: "शोधत आहे", hi: "खोज रहे हैं" },
+  match_found: { en: "Match found", mr: "पर्याय सापडला", hi: "विकल्प मिला" },
+  provider_contacted: { en: "Contacted", mr: "संपर्क केला", hi: "संपर्क किया" },
+  confirmed: { en: "Confirmed", mr: "पक्के झाले", hi: "पक्का हुआ" },
+  in_progress: { en: "In progress", mr: "सुरू आहे", hi: "चल रहा है" },
+  completed: { en: "Completed", mr: "पूर्ण झाले", hi: "पूरा हुआ" },
+  cancelled: { en: "Cancelled", mr: "रद्द", hi: "रद्द" },
+  expired: { en: "Expired", mr: "मुदत संपली", hi: "समय खत्म" },
+  available: { en: "Available", mr: "उपलब्ध", hi: "उपलब्ध" },
+  active: { en: "Active", mr: "सुरू", hi: "सक्रिय" },
+  reserved: { en: "Reserved", mr: "बुक झालेले", hi: "बुक किया हुआ" },
+  unavailable: { en: "Paused", mr: "थांबवलेले", hi: "रुका हुआ" },
+  paused: { en: "Paused", mr: "थांबवलेले", hi: "रुका हुआ" },
+  needs_confirmation: { en: "Confirm needed", mr: "होकार बाकी", hi: "पुष्टि बाकी" },
+  under_review: { en: "In review", mr: "तपासणीत", hi: "जाँच में" },
+  removed: { en: "Removed", mr: "काढलेले", hi: "हटाया गया" },
+  requested: { en: "Requested", mr: "विनंती केली", hi: "अनुरोध किया" },
+  accepted: { en: "Accepted", mr: "मान्य", hi: "मंज़ूर" },
+  rejected: { en: "Declined", mr: "नाकारले", hi: "अस्वीकृत" },
+  scheduled: { en: "Scheduled", mr: "ठरलेले", hi: "तय हुआ" },
+} as const satisfies Record<string, Record<Lang, string>>;
+
+function statusLabel(status: string, lang: Lang) {
+  const key = status.toLowerCase();
+  if (key in STATUS_LABELS) {
+    return STATUS_LABELS[key as keyof typeof STATUS_LABELS][lang];
+  }
+  return status.replace(/_/g, " ");
+}
 
 /* ------------------------------- small parts ------------------------------ */
 
@@ -104,6 +366,7 @@ function Chips<T extends string>({
   onChange: (next: T) => void;
   labelFor?: (v: T) => string;
 }) {
+  const { lang } = useLang();
   return (
     <div className="flex flex-wrap gap-2">
       {options.map((option) => (
@@ -117,7 +380,7 @@ function Chips<T extends string>({
               : "border-border bg-card"
           }`}
         >
-          {labelFor ? labelFor(option) : typeLabel(option)}
+          {labelFor ? labelFor(option) : typeLabel(option, lang)}
         </button>
       ))}
     </div>
@@ -139,13 +402,14 @@ function Photo({
   url?: string | undefined;
   className?: string;
 }) {
+  const { lang } = useLang();
   if (!url) {
     return (
       <div
         className={`grid place-items-center rounded-2xl bg-muted text-[10px] font-bold text-muted-foreground ${className}`}
       >
         <ImageOff className="size-4" />
-        Photo not provided
+        {lk("photoMissing", lang)}
       </div>
     );
   }
@@ -160,22 +424,38 @@ function Photo({
   );
 }
 
-function priceLine(pricing: PricingModel, price: number | null) {
-  if (pricing === "free") return "Free";
+function priceLine(pricing: PricingModel, price: number | null, lang: Lang = "en") {
+  if (pricing === "free") return lk("free", lang);
 
   if (price == null) {
-    return pricing === "negotiable" ? "Negotiable" : "Price not stated";
+    return pricing === "negotiable" ? lk("negotiable", lang) : lk("priceNotStated", lang);
   }
 
   const suffix =
     pricing === "per_hour"
-      ? "/hour"
+      ? lang === "mr"
+        ? "/तास"
+        : lang === "hi"
+          ? "/घंटा"
+          : "/hour"
       : pricing === "per_day"
-        ? "/day"
+        ? lang === "mr"
+          ? "/दिवस"
+          : lang === "hi"
+            ? "/दिन"
+            : "/day"
         : pricing === "per_acre"
-          ? "/acre"
+          ? lang === "mr"
+            ? "/एकर"
+            : lang === "hi"
+              ? "/एकड़"
+              : "/acre"
           : pricing === "per_unit"
-            ? "/unit"
+            ? lang === "mr"
+              ? "/नग"
+              : lang === "hi"
+                ? "/पीस"
+                : "/unit"
             : "";
 
   return `${inr(price)}${suffix}`;
@@ -184,6 +464,7 @@ function priceLine(pricing: PricingModel, price: number | null) {
 /* --------------------------------- page ---------------------------------- */
 
 function LinkPage() {
+  const { lang } = useLang();
   const queryClient = useQueryClient();
   const { user } = useAuth();
 
@@ -251,7 +532,7 @@ function LinkPage() {
     <Screen>
       <TopBar
         title="Mitra Link"
-        subtitle="Your local farm resource network"
+        subtitle={lk("subtitle", lang)}
         back="/home"
       />
 
@@ -269,7 +550,7 @@ function LinkPage() {
                   </p>
 
                   <h2 className="mt-1 font-display text-lg font-extrabold leading-tight md:text-xl lg:text-2xl">
-                    Share machines and farm resources with verified neighbours
+                    {lk("heroTitle", lang)}
                   </h2>
                 </div>
 
@@ -279,8 +560,7 @@ function LinkPage() {
               </div>
 
               <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground md:mt-2">
-                Every listing, price and availability window here is entered by
-                a real farmer. Nothing is estimated on your behalf.
+                {lk("heroBody", lang)}
               </p>
             </div>
           </div>
@@ -315,9 +595,9 @@ function LinkPage() {
             </span>
 
             <span className="min-w-0">
-              <span className="block text-sm font-extrabold">I NEED</span>
+              <span className="block text-sm font-extrabold">{lk("iNeed", lang)}</span>
               <span className="block text-[11px] text-muted-foreground">
-                Find what you need nearby
+                {lk("iNeedSub", lang)}
               </span>
             </span>
           </button>
@@ -331,9 +611,9 @@ function LinkPage() {
             </span>
 
             <span className="min-w-0">
-              <span className="block text-sm font-extrabold">I HAVE</span>
+              <span className="block text-sm font-extrabold">{lk("iHave", lang)}</span>
               <span className="block text-[11px] text-muted-foreground">
-                Share a resource
+                {lk("iHaveSub", lang)}
               </span>
             </span>
           </button>
@@ -392,25 +672,25 @@ function LinkPage() {
             className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4"
           >
             <p className="text-sm font-bold text-destructive">
-              Mitra Link could not load right now.
+              {lk("loadErrorTitle", lang)}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               {overview.error instanceof Error
                 ? overview.error.message
-                : "Please check your connection and try again."}
+                : lk("loadErrorBody", lang)}
             </p>
             <button
               type="button"
               onClick={() => void overview.refetch()}
               className="press mt-3 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold"
             >
-              Try again
+              {lk("tryAgain", lang)}
             </button>
           </div>
         ) : (
           <>
             {/* LIVE OPPORTUNITIES */}
-            <Section title="Live opportunities" icon={Users}>
+            <Section title={lk("liveOpportunities", lang)} icon={Users}>
               {data?.clusters?.length ? (
                 <div className="space-y-3">
                   {data.clusters.map((cluster) => (
@@ -421,11 +701,11 @@ function LinkPage() {
                   ))}
                 </div>
               ) : (
-                <Empty text="No verified opportunities nearby right now." />
+                <Empty text={lk("noOpportunities", lang)} />
               )}
             </Section>
 
-            <Section title="Resources shared nearby" icon={Handshake}>
+            <Section title={lk("resourcesNearby", lang)} icon={Handshake}>
               {data?.discoverListings.length ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {data.discoverListings.map((listing) => (
@@ -433,12 +713,12 @@ function LinkPage() {
                   ))}
                 </div>
               ) : (
-                <Empty text="No resources shared nearby yet." />
+                <Empty text={lk("noResourcesNearby", lang)} />
               )}
             </Section>
 
             {/* MY REQUESTS */}
-            <Section title="My requests" icon={Search}>
+            <Section title={lk("myRequests", lang)} icon={Search}>
               {data?.requests.length ? (
                 <div className="space-y-2.5">
                   {data.requests.map((request) => (
@@ -457,12 +737,12 @@ function LinkPage() {
 
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-bold">
-                          {typeLabel(request.resource_type)}
+                          {typeLabel(request.resource_type, lang)}
                         </span>
 
                         <span className="block truncate text-[11px] text-muted-foreground">
                           {request.needed_date} ·{" "}
-                          {request.district ?? "Location not set"}
+                          {request.district ?? lk("locationNotSet", lang)}
                         </span>
                       </span>
 
@@ -471,12 +751,12 @@ function LinkPage() {
                   ))}
                 </div>
               ) : (
-                <Empty text="You have not created a request yet." />
+                <Empty text={lk("noRequestsYet", lang)} />
               )}
             </Section>
 
             {/* MY RESOURCES */}
-            <Section title="My resources" icon={Handshake}>
+            <Section title={lk("myResources", lang)} icon={Handshake}>
               {data?.listings.length ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {data.listings.map((listing) => (
@@ -488,12 +768,12 @@ function LinkPage() {
                   ))}
                 </div>
               ) : (
-                <Empty text="You have not shared a machine or resource yet." />
+                <Empty text={lk("noResourcesYet", lang)} />
               )}
             </Section>
 
             {/* MY MATCHES */}
-            <Section title="My matches" icon={Sparkles}>
+            <Section title={lk("myMatches", lang)} icon={Sparkles}>
               {data?.matches.length ? (
                 <div className="space-y-2.5">
                   {data.matches.map((match) => (
@@ -505,7 +785,7 @@ function LinkPage() {
                   ))}
                 </div>
               ) : (
-                <Empty text="No matches yet. Create a request to start." />
+                <Empty text={lk("noMatchesYet", lang)} />
               )}
             </Section>
           </>
@@ -534,6 +814,7 @@ function LiveNetwork({
   providerMatches: number;
   farmerCount: number;
 }) {
+  const { lang } = useLang();
   return (
     <div className="card-surface relative overflow-hidden p-3.5 md:p-5">
       <div className="absolute -right-12 -top-12 size-40 rounded-full bg-primary/10 blur-3xl" />
@@ -542,17 +823,17 @@ function LiveNetwork({
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">
-              Network pulse
+              {lk("networkPulse", lang)}
             </p>
 
             <h3 className="mt-0.5 text-sm font-extrabold md:mt-1">
-              Your Mitra Link activity
+              {lk("yourActivity", lang)}
             </h3>
           </div>
 
           <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary">
             <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-            LIVE
+            {lk("liveBadge", lang)}
           </span>
         </div>
 
@@ -568,35 +849,17 @@ function LiveNetwork({
           </div>
 
           <div className="grid grid-cols-2 gap-2 md:gap-2.5">
-            <NetworkStat
-              label="Active resources"
-              value={activeListings}
-            />
+            <NetworkStat label={lk("activeResources", lang)} value={activeListings} />
 
-            <NetworkStat
-              label="Opportunities"
-              value={activeClusters}
-            />
+            <NetworkStat label={lk("opportunities", lang)} value={activeClusters} />
 
-            <NetworkStat
-              label="My requests"
-              value={myRequests}
-            />
+            <NetworkStat label={lk("myRequests", lang)} value={myRequests} />
 
-            <NetworkStat
-              label="My matches"
-              value={myMatches}
-            />
+            <NetworkStat label={lk("myMatches", lang)} value={myMatches} />
 
-            <NetworkStat
-              label="Provider matches"
-              value={providerMatches}
-            />
+            <NetworkStat label={lk("providerMatches", lang)} value={providerMatches} />
 
-            <NetworkStat
-              label="Paused resources"
-              value={pausedListings}
-            />
+            <NetworkStat label={lk("pausedResources", lang)} value={pausedListings} />
           </div>
         </div>
 
@@ -605,11 +868,25 @@ function LiveNetwork({
             <Users className="size-4 shrink-0 text-primary" />
 
             <p className="text-[11px] font-semibold text-muted-foreground">
-              Current opportunity clusters represent{" "}
-              <span className="font-extrabold text-foreground">
-                {farmerCount}
-              </span>{" "}
-              farmer requests.
+              {lang === "mr" ? (
+                <>
+                  सध्याच्या संधींमध्ये{" "}
+                  <span className="font-extrabold text-foreground">{farmerCount}</span> शेतकऱ्यांच्या
+                  विनंत्या आहेत.
+                </>
+              ) : lang === "hi" ? (
+                <>
+                  मौजूदा अवसरों में{" "}
+                  <span className="font-extrabold text-foreground">{farmerCount}</span> किसानों के
+                  अनुरोध शामिल हैं।
+                </>
+              ) : (
+                <>
+                  Current opportunity clusters represent{" "}
+                  <span className="font-extrabold text-foreground">{farmerCount}</span> farmer
+                  requests.
+                </>
+              )}
             </p>
           </div>
         )}
@@ -654,10 +931,12 @@ function ResourceCard({
   };
   onManage: () => void;
 }) {
+  const { lang } = useLang();
   const availability = getAvailabilityState(
     listing.available_from,
     listing.available_to,
     listing.status,
+    lang,
   );
 
   return (
@@ -681,7 +960,7 @@ function ResourceCard({
             </p>
 
             <p className="text-[11px] text-muted-foreground">
-              {typeLabel(listing.resource_type)}
+              {typeLabel(listing.resource_type, lang)}
             </p>
           </div>
 
@@ -689,7 +968,7 @@ function ResourceCard({
             type="button"
             onClick={onManage}
             className="press grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-primary"
-            aria-label={`Manage ${listing.name}`}
+            aria-label={`${lk("manage", lang)} ${listing.name}`}
           >
             <Activity className="size-4" />
           </button>
@@ -697,7 +976,7 @@ function ResourceCard({
 
         <div className="mt-3 flex items-center justify-between gap-2">
           <p className="text-sm font-extrabold text-primary">
-            {priceLine(listing.pricing_model, listing.price)}
+            {priceLine(listing.pricing_model, listing.price, lang)}
           </p>
 
           <span className="text-[10px] font-bold text-muted-foreground">
@@ -727,7 +1006,7 @@ function ResourceCard({
             onClick={onManage}
             className="press text-[10px] font-extrabold text-primary"
           >
-            Manage
+            {lk("manage", lang)}
           </button>
         </div>
       </div>
@@ -758,6 +1037,7 @@ function SharedResourceCard({
     photoUrls: string[];
   };
 }) {
+  const { lang } = useLang();
   return (
     <article className="card-surface hover-lift overflow-hidden p-4">
       <Photo url={listing.photoUrls[0]} className="h-36 w-full" />
@@ -768,23 +1048,23 @@ function SharedResourceCard({
               {listing.name}
             </h4>
             <p className="text-[11px] text-muted-foreground">
-              {listing.category === "machine" ? "Machine" : "Farm resource"} ·{" "}
-              {typeLabel(listing.resource_type)}
+              {listing.category === "machine" ? lk("machine", lang) : lk("farmResource", lang)} ·{" "}
+              {typeLabel(listing.resource_type, lang)}
             </p>
           </div>
           {listing.providerVerified && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">
               <BadgeCheck className="size-3" />
-              Verified
+              {lk("verified", lang)}
             </span>
           )}
         </div>
         <p className="text-xs font-semibold">
-          {listing.providerName || "Verified farmer"}
+          {listing.providerName || lk("verifiedFarmer", lang)}
         </p>
         {listing.condition && (
           <p className="text-[11px] text-muted-foreground">
-            Condition: {listing.condition}
+            {lk("conditionLabel", lang)}: {listing.condition}
           </p>
         )}
         {(listing.service_area || listing.district) && (
@@ -794,8 +1074,8 @@ function SharedResourceCard({
           </p>
         )}
         <p className="text-sm font-extrabold text-primary">
-          {priceLine(listing.pricing_model, listing.price)}
-          {listing.negotiable ? " · Negotiable" : ""}
+          {priceLine(listing.pricing_model, listing.price, lang)}
+          {listing.negotiable ? ` · ${lk("negotiable", lang)}` : ""}
         </p>
         <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
           <CalendarDays className="size-3.5" />
@@ -816,6 +1096,7 @@ function getAvailabilityState(
   from: string,
   to: string,
   status: string,
+  lang: Lang = "en",
 ) {
   const now = Date.now();
   const start = new Date(from).getTime();
@@ -823,21 +1104,21 @@ function getAvailabilityState(
 
   if (status === "removed") {
     return {
-      label: "Removed",
+      label: STATUS_LABELS.removed[lang],
       progress: 100,
     };
   }
 
   if (status === "unavailable" || status === "paused") {
     return {
-      label: "Paused",
+      label: STATUS_LABELS.paused[lang],
       progress: 50,
     };
   }
 
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     return {
-      label: "Availability set",
+      label: lang === "mr" ? "तारीख ठरलेली" : lang === "hi" ? "तारीख तय" : "Availability set",
       progress: 0,
     };
   }
@@ -848,14 +1129,25 @@ function getAvailabilityState(
     );
 
     return {
-      label: days <= 1 ? "Starts tomorrow" : `Starts in ${days}d`,
+      label:
+        days <= 1
+          ? lang === "mr"
+            ? "उद्यापासून सुरू"
+            : lang === "hi"
+              ? "कल से शुरू"
+              : "Starts tomorrow"
+          : lang === "mr"
+            ? `${days} दिवसांनी सुरू`
+            : lang === "hi"
+              ? `${days} दिन में शुरू`
+              : `Starts in ${days}d`,
       progress: 0,
     };
   }
 
   if (now >= end) {
     return {
-      label: "Expired",
+      label: STATUS_LABELS.expired[lang],
       progress: 100,
     };
   }
@@ -874,7 +1166,12 @@ function getAvailabilityState(
   );
 
   return {
-    label: `${daysLeft}d remaining`,
+    label:
+      lang === "mr"
+        ? `${daysLeft} दिवस बाकी`
+        : lang === "hi"
+          ? `${daysLeft} दिन बाकी`
+          : `${daysLeft}d remaining`,
     progress,
   };
 }
@@ -903,6 +1200,7 @@ function ListingManager({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const { lang } = useLang();
   const [newDate, setNewDate] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
 
@@ -914,7 +1212,7 @@ function ListingManager({
         },
       }),
     onSuccess: () => {
-      toast.success("Listing paused. It is no longer available for matching.");
+      toast.success(lk("toastPaused", lang));
       onChanged();
       onClose();
     },
@@ -929,7 +1227,7 @@ function ListingManager({
         },
       }),
     onSuccess: () => {
-      toast.success("Listing is live again.");
+      toast.success(lk("toastResumed", lang));
       onChanged();
       onClose();
     },
@@ -945,7 +1243,7 @@ function ListingManager({
         },
       }),
     onSuccess: () => {
-      toast.success("Availability extended and listing is live.");
+      toast.success(lk("toastExtended", lang));
       onChanged();
       onClose();
     },
@@ -960,7 +1258,7 @@ function ListingManager({
         },
       }),
     onSuccess: () => {
-      toast.success("Resource removed from Mitra Link.");
+      toast.success(lk("toastRemoved", lang));
       onChanged();
       onClose();
     },
@@ -975,6 +1273,7 @@ function ListingManager({
     listing.available_from,
     listing.available_to,
     listing.status,
+    lang,
   );
 
   const isBusy =
@@ -988,7 +1287,7 @@ function ListingManager({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-widest text-primary">
-            Resource management
+            {lk("resourceManagement", lang)}
           </p>
 
           <h3 className="mt-1 truncate text-lg font-extrabold">
@@ -996,7 +1295,7 @@ function ListingManager({
           </h3>
 
           <p className="text-[11px] text-muted-foreground">
-            {typeLabel(listing.resource_type)}
+            {typeLabel(listing.resource_type, lang)}
           </p>
         </div>
 
@@ -1018,7 +1317,7 @@ function ListingManager({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold">
-              {priceLine(listing.pricing_model, listing.price)}
+              {priceLine(listing.pricing_model, listing.price, lang)}
             </span>
 
             <StatusPill status={listing.status} />
@@ -1028,7 +1327,7 @@ function ListingManager({
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
                 <CalendarDays className="size-3.5 text-primary" />
-                Availability
+                {lk("availability", lang)}
               </span>
 
               <span className="text-[10px] font-extrabold text-primary">
@@ -1057,7 +1356,7 @@ function ListingManager({
       {listing.description && (
         <div className="rounded-2xl border border-border bg-card p-3">
           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-            Description
+            {lk("description", lang)}
           </p>
 
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -1072,7 +1371,7 @@ function ListingManager({
 
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-              Service area
+              {lk("serviceArea", lang)}
             </p>
 
             <p className="text-xs font-semibold">
@@ -1084,7 +1383,7 @@ function ListingManager({
 
       <div className="space-y-2">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-          Quick actions
+          {lk("quickActions", lang)}
         </p>
 
         {listing.status === "available" && (
@@ -1100,11 +1399,11 @@ function ListingManager({
 
             <span>
               <span className="block text-xs font-extrabold">
-                Pause listing
+                {lk("pauseListing", lang)}
               </span>
 
               <span className="block text-[10px] text-muted-foreground">
-                Temporarily stop new matches without deleting your resource
+                {lk("pauseHint", lang)}
               </span>
             </span>
           </button>
@@ -1123,11 +1422,11 @@ function ListingManager({
 
             <span>
               <span className="block text-xs font-extrabold">
-                Resume listing
+                {lk("resumeListing", lang)}
               </span>
 
               <span className="block text-[10px] text-muted-foreground">
-                Make this resource available for matching again
+                {lk("resumeHint", lang)}
               </span>
             </span>
           </button>
@@ -1141,11 +1440,11 @@ function ListingManager({
 
             <div className="min-w-0 flex-1">
               <p className="text-xs font-extrabold">
-                Extend availability
+                {lk("extendAvailability", lang)}
               </p>
 
               <p className="text-[10px] text-muted-foreground">
-                Choose a new availability end date
+                {lk("extendHint", lang)}
               </p>
             </div>
           </div>
@@ -1165,7 +1464,7 @@ function ListingManager({
               onClick={() => extend.mutate()}
               className="press rounded-2xl bg-primary px-4 text-xs font-bold text-primary-foreground disabled:opacity-50"
             >
-              Extend
+              {lk("extendCta", lang)}
             </button>
           </div>
         </div>
@@ -1183,11 +1482,11 @@ function ListingManager({
 
             <span>
               <span className="block text-xs font-extrabold text-destructive">
-                Remove from listing
+                {lk("removeListing", lang)}
               </span>
 
               <span className="block text-[10px] text-muted-foreground">
-                Hide this resource from Mitra Link permanently
+                {lk("removeHint", lang)}
               </span>
             </span>
           </button>
@@ -1200,12 +1499,11 @@ function ListingManager({
 
               <div className="min-w-0">
                 <p className="text-xs font-extrabold text-destructive">
-                  Remove this resource?
+                  {lk("removeConfirmTitle", lang)}
                 </p>
 
                 <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-                  The listing will no longer appear as an available resource.
-                  Your existing match history remains protected.
+                  {lk("removeConfirmBody", lang)}
                 </p>
               </div>
             </div>
@@ -1216,7 +1514,7 @@ function ListingManager({
                 onClick={() => setConfirmRemove(false)}
                 className="press flex-1 rounded-2xl border border-border py-2.5 text-xs font-bold"
               >
-                Keep listing
+                {lk("keepListing", lang)}
               </button>
 
               <button
@@ -1228,7 +1526,7 @@ function ListingManager({
                 {remove.isPending ? (
                   <Loader2 className="mx-auto size-4 animate-spin" />
                 ) : (
-                  "Remove"
+                  lk("removeCta", lang)
                 )}
               </button>
             </div>
@@ -1239,7 +1537,7 @@ function ListingManager({
       {isBusy && (
         <p className="flex items-center justify-center gap-2 text-[10px] font-semibold text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
-          Updating your resource…
+          {lk("updatingResource", lang)}
         </p>
       )}
     </div>
@@ -1270,6 +1568,7 @@ function Section({
 }
 
 function StatusPill({ status }: { status: string }) {
+  const { lang } = useLang();
   const normalized = status.toLowerCase();
 
   const tone =
@@ -1283,11 +1582,13 @@ function StatusPill({ status }: { status: string }) {
           ? "bg-destructive/10 text-destructive"
           : "bg-muted text-muted-foreground";
 
+  const label = statusLabel(normalized, lang);
+
   return (
     <span
       className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${tone}`}
     >
-      {normalized === "unavailable" ? "Paused" : status.replace(/_/g, " ")}
+      {label}
     </span>
   );
 }
@@ -1304,6 +1605,7 @@ function ClusterCard({
     farmer_count: number;
   };
 }) {
+  const { lang } = useLang();
   return (
     <div className="card-surface hover-lift relative overflow-hidden p-4">
       <span className="absolute -right-6 -top-6 size-20 rounded-full bg-primary/5 blur-xl" />
@@ -1312,11 +1614,11 @@ function ClusterCard({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-widest text-primary">
-              Cluster opportunity found
+              {lk("clusterFound", lang)}
             </p>
 
             <p className="mt-1 text-sm font-extrabold">
-              {typeLabel(cluster.resource_type)}
+              {typeLabel(cluster.resource_type, lang)}
             </p>
           </div>
 
@@ -1326,14 +1628,15 @@ function ClusterCard({
         </div>
 
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {cluster.farmer_count} farmers need this on{" "}
-          {cluster.window_date}
-          {cluster.district ? ` · ${cluster.district}` : ""}
+          {lang === "mr"
+            ? `${cluster.window_date} रोजी ${cluster.farmer_count} शेतकऱ्यांना हे हवे आहे${cluster.district ? ` · ${cluster.district}` : ""}`
+            : lang === "hi"
+              ? `${cluster.window_date} को ${cluster.farmer_count} किसानों को यह चाहिए${cluster.district ? ` · ${cluster.district}` : ""}`
+              : `${cluster.farmer_count} farmers need this on ${cluster.window_date}${cluster.district ? ` · ${cluster.district}` : ""}`}
         </p>
 
         <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-          If a provider states a price, the cost can be split equally between
-          the farmers who confirm. MarketMitra does not promise a discount.
+          {lk("clusterNote", lang)}
         </p>
       </div>
     </div>
@@ -1349,6 +1652,7 @@ function NeedForm({
   onDone: (requestId: string) => void;
   onClose: () => void;
 }) {
+  const { lang } = useLang();
   const { location } = useLocationContext();
 
   const [category, setCategory] =
@@ -1406,9 +1710,7 @@ function NeedForm({
       }),
 
     onSuccess: (result) => {
-      toast.success(
-        "Request created — MarketMitra is looking for compatible matches.",
-      );
+      toast.success(lk("toastRequestCreated", lang));
 
       onDone(result.id);
     },
@@ -1421,10 +1723,10 @@ function NeedForm({
     <div className="card-surface animate-page space-y-3 border-t-4 border-t-earthy p-3.5 md:space-y-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-extrabold">I NEED</p>
+          <p className="text-sm font-extrabold">{lk("iNeed", lang)}</p>
 
           <p className="text-[11px] text-muted-foreground">
-            Tell us what you need and when.
+            {lk("needSubtitle", lang)}
           </p>
         </div>
 
@@ -1437,7 +1739,7 @@ function NeedForm({
         </button>
       </div>
 
-      <Field label="Category">
+      <Field label={lk("category", lang)}>
         <Chips
           options={["machine", "resource"] as const}
           value={category}
@@ -1449,15 +1751,11 @@ function NeedForm({
                 : RESOURCE_TYPES[0],
             );
           }}
-          labelFor={(v) =>
-            v === "machine"
-              ? "Machine"
-              : "Resource"
-          }
+          labelFor={(v) => (v === "machine" ? lk("machine", lang) : lk("farmResource", lang))}
         />
       </Field>
 
-      <Field label="Type">
+      <Field label={lk("type", lang)}>
         <Chips
           options={types}
           value={resourceType as never}
@@ -1468,7 +1766,7 @@ function NeedForm({
       </Field>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Required date">
+        <Field label={lk("requiredDate", lang)}>
           <input
             type="date"
             value={neededDate}
@@ -1479,7 +1777,7 @@ function NeedForm({
           />
         </Field>
 
-        <Field label="From (optional)">
+        <Field label={lk("fromOpt", lang)}>
           <input
             type="time"
             value={timeFrom}
@@ -1490,7 +1788,7 @@ function NeedForm({
           />
         </Field>
 
-        <Field label="To (optional)">
+        <Field label={lk("toOpt", lang)}>
           <input
             type="time"
             value={timeTo}
@@ -1503,7 +1801,7 @@ function NeedForm({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Quantity (optional)">
+        <Field label={lk("qtyOpt", lang)}>
           <input
             inputMode="numeric"
             value={quantity}
@@ -1516,18 +1814,18 @@ function NeedForm({
           />
         </Field>
 
-        <Field label="Approximate location">
+        <Field label={lk("approxLocation", lang)}>
           <p className="flex h-12 items-center gap-2 rounded-2xl border border-border bg-card px-3 text-xs font-semibold">
             <MapPin className="size-4 text-primary" />
 
             {location
               ? `${location.district || location.city}, ${location.state}`
-              : "Set your location first"}
+              : lk("setLocationFirst", lang)}
           </p>
         </Field>
       </div>
 
-      <Field label="Budget">
+      <Field label={lk("budget", lang)}>
         <Chips
           options={
             [
@@ -1541,12 +1839,12 @@ function NeedForm({
           onChange={setBudgetMode}
           labelFor={(v) =>
             v === "none"
-              ? "No fixed budget"
+              ? lk("noBudget", lang)
               : v === "max"
-                ? "Maximum budget"
+                ? lk("maxBudget", lang)
                 : v === "range"
-                  ? "Budget range"
-                  : "Negotiable"
+                  ? lk("budgetRange", lang)
+                  : lk("negotiable", lang)
           }
         />
       </Field>
@@ -1555,7 +1853,7 @@ function NeedForm({
         budgetMode === "range") && (
         <div className="grid gap-3 sm:grid-cols-2">
           {budgetMode === "range" && (
-            <Field label="Minimum ₹">
+            <Field label={lk("minRs", lang)}>
               <input
                 inputMode="numeric"
                 value={budgetMin}
@@ -1572,7 +1870,7 @@ function NeedForm({
             </Field>
           )}
 
-          <Field label="Maximum ₹">
+          <Field label={lk("maxRs", lang)}>
             <input
               inputMode="numeric"
               value={budgetMax}
@@ -1590,7 +1888,7 @@ function NeedForm({
         </div>
       )}
 
-      <Field label="Note (optional)">
+      <Field label={lk("noteOpt", lang)}>
         <textarea
           value={note}
           maxLength={400}
@@ -1615,7 +1913,7 @@ function NeedForm({
           <Plus className="size-4" />
         )}
 
-        Create request
+        {lk("createRequest", lang)}
       </button>
     </div>
   );
@@ -1632,6 +1930,7 @@ function HaveForm({
   onDone: () => void;
   onClose: () => void;
 }) {
+  const { lang } = useLang();
   const { user } = useAuth();
   const { location } = useLocationContext();
 
@@ -1808,9 +2107,7 @@ function HaveForm({
       }),
 
     onSuccess: () => {
-      toast.success(
-        "Your resource is live for nearby farmers.",
-      );
+      toast.success(lk("toastResourceLive", lang));
 
       onDone();
     },
@@ -1824,11 +2121,11 @@ function HaveForm({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-extrabold">
-            I HAVE
+            {lk("iHave", lang)}
           </p>
 
           <p className="text-[11px] text-muted-foreground">
-            You decide the price and availability.
+            {lk("haveSubtitle", lang)}
           </p>
         </div>
 
@@ -1843,13 +2140,11 @@ function HaveForm({
 
       {!verified && (
         <p className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-[11px] font-semibold text-destructive">
-          Verify your mobile number in Settings
-          before sharing a machine or resource.
-          Farmers only see verified providers.
+          {lk("verifyPhoneWarn", lang)}
         </p>
       )}
 
-      <Field label="Category">
+      <Field label={lk("category", lang)}>
         <Chips
           options={
             ["machine", "resource"] as const
@@ -1864,15 +2159,11 @@ function HaveForm({
                 : RESOURCE_TYPES[0],
             );
           }}
-          labelFor={(v) =>
-            v === "machine"
-              ? "Machine"
-              : "Resource"
-          }
+          labelFor={(v) => (v === "machine" ? lk("machine", lang) : lk("farmResource", lang))}
         />
       </Field>
 
-      <Field label="Type">
+      <Field label={lk("type", lang)}>
         <Chips
           options={types}
           value={resourceType as never}
@@ -1883,7 +2174,7 @@ function HaveForm({
       </Field>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Name">
+        <Field label={lk("nameLabel", lang)}>
           <input
             value={name}
             onChange={(e) =>
@@ -1893,7 +2184,7 @@ function HaveForm({
           />
         </Field>
 
-        <Field label="Condition (optional)">
+        <Field label={lk("conditionOpt", lang)}>
           <input
             value={condition}
             onChange={(e) =>
@@ -1904,7 +2195,7 @@ function HaveForm({
         </Field>
       </div>
 
-      <Field label="Description (optional)">
+      <Field label={lk("descriptionOpt", lang)}>
         <textarea
           value={description}
           maxLength={600}
@@ -1918,7 +2209,7 @@ function HaveForm({
       </Field>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Available from">
+        <Field label={lk("availableFrom", lang)}>
           <input
             type="date"
             value={availableFrom}
@@ -1931,7 +2222,7 @@ function HaveForm({
           />
         </Field>
 
-        <Field label="Available to">
+        <Field label={lk("availableTo", lang)}>
           <input
             type="date"
             value={availableTo}
@@ -1946,7 +2237,7 @@ function HaveForm({
         </Field>
       </div>
 
-      <Field label="Service area (optional)">
+      <Field label={lk("serviceAreaOpt", lang)}>
         <input
           value={serviceArea}
           onChange={(e) =>
@@ -1954,25 +2245,23 @@ function HaveForm({
               e.target.value,
             )
           }
-          placeholder="Villages or talukas you can reach"
+          placeholder={lk("serviceAreaPlaceholder", lang)}
           className={inputClass}
         />
       </Field>
 
-      <Field label="Pricing model">
+      <Field label={lk("pricingModel", lang)}>
         <Chips
           options={PRICING_MODELS}
           value={pricingModel}
           onChange={setPricingModel}
-          labelFor={(v) =>
-            PRICING_LABELS[v]
-          }
+          labelFor={(v) => pricingLabel(v, lang)}
         />
       </Field>
 
       {pricingModel !== "free" && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Price ₹">
+          <Field label={lk("priceRs", lang)}>
             <input
               inputMode="numeric"
               value={price}
@@ -1988,7 +2277,7 @@ function HaveForm({
             />
           </Field>
 
-          <Field label="Negotiable">
+          <Field label={lk("negotiable", lang)}>
             <button
               type="button"
               onClick={() =>
@@ -2003,8 +2292,8 @@ function HaveForm({
               }`}
             >
               {negotiable
-                ? "Open to negotiation"
-                : "Fixed as stated"}
+                ? lk("openToNegotiation", lang)
+                : lk("fixedAsStated", lang)}
             </button>
           </Field>
         </div>
@@ -2012,7 +2301,7 @@ function HaveForm({
 
       {category === "resource" && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Quantity (optional)">
+          <Field label={lk("qtyOpt", lang)}>
             <input
               inputMode="numeric"
               value={quantity}
@@ -2028,7 +2317,7 @@ function HaveForm({
             />
           </Field>
 
-          <Field label="Unit (optional)">
+          <Field label={lk("unitOpt", lang)}>
             <input
               value={unit}
               onChange={(e) =>
@@ -2036,14 +2325,14 @@ function HaveForm({
                   e.target.value,
                 )
               }
-              placeholder="crates, pipes…"
+              placeholder={lk("unitPlaceholder", lang)}
               className={inputClass}
             />
           </Field>
         </div>
       )}
 
-      <Field label="Photos (your own photos only, up to 5)">
+      <Field label={lk("photosLabel", lang)}>
         <div className="flex flex-wrap items-center gap-3">
           {photos.map((photo) => (
             <div
@@ -2080,8 +2369,8 @@ function HaveForm({
               )}
 
               {uploading
-                ? "Uploading"
-                : "Add photo"}
+                ? lk("uploading", lang)
+                : lk("addPhoto", lang)}
 
               <input
                 type="file"
@@ -2099,7 +2388,7 @@ function HaveForm({
         </div>
       </Field>
 
-      <Field label="Terms (optional)">
+      <Field label={lk("termsOpt", lang)}>
         <textarea
           value={terms}
           maxLength={400}
@@ -2133,7 +2422,7 @@ function HaveForm({
           <Plus className="size-4" />
         )}
 
-        Share this resource
+        {lk("shareResourceCta", lang)}
       </button>
     </div>
   );
@@ -2150,6 +2439,7 @@ function MatchPanel({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const { lang } = useLang();
   const { user } = useAuth();
   const matches = useQuery({
     queryKey: ["link-matches", requestId, user?.id],
@@ -2169,9 +2459,7 @@ function MatchPanel({
       }),
 
     onSuccess: () => {
-      toast.success(
-        "Match request sent to the provider.",
-      );
+      toast.success(lk("toastMatchSent", lang));
 
       void matches.refetch();
       onChanged();
@@ -2190,9 +2478,11 @@ function MatchPanel({
       request.budget_mode === "max" &&
       request.budget_max != null
     ) {
-      return `Up to ${inr(
-        request.budget_max,
-      )}`;
+      return lang === "mr"
+        ? `${inr(request.budget_max)} पर्यंत`
+        : lang === "hi"
+          ? `${inr(request.budget_max)} तक`
+          : `Up to ${inr(request.budget_max)}`;
     }
 
     if (
@@ -2211,27 +2501,24 @@ function MatchPanel({
       request.budget_mode ===
       "negotiable"
     ) {
-      return "Negotiable";
+      return lk("negotiable", lang);
     }
 
-    return "No fixed budget";
-  }, [request]);
+    return lk("noBudget", lang);
+  }, [request, lang]);
 
   return (
     <div className="card-surface animate-page space-y-3 p-3.5 md:space-y-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-extrabold">
-            Match suggestions
+            {lk("matchSuggestions", lang)}
           </p>
 
           {request && (
             <p className="text-[11px] text-muted-foreground">
-              {typeLabel(
-                request.resource_type,
-              )}{" "}
-              · {request.needed_date} · Your
-              budget: {budgetLine}
+              {typeLabel(request.resource_type, lang)} · {request.needed_date} ·{" "}
+              {lk("yourBudget", lang)}: {budgetLine}
             </p>
           )}
         </div>
@@ -2250,20 +2537,20 @@ function MatchPanel({
           <p className="text-xs font-semibold text-destructive">
             {matches.error instanceof Error
               ? matches.error.message
-              : "Could not load matching resources."}
+              : lk("loadErrorTitle", lang)}
           </p>
           <button
             type="button"
             onClick={() => void matches.refetch()}
             className="press mt-3 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold"
           >
-            Try again
+            {lk("tryAgain", lang)}
           </button>
         </div>
       ) : matches.isPending ? (
         <MatchCandidatesSkeleton count={2} />
       ) : !matches.data?.candidates.length ? (
-        <Empty text="No verified opportunities nearby right now." />
+        <Empty text={lk("noOpportunities", lang)} />
       ) : (
         <div className="space-y-3">
           {matches.data.candidates.map(
@@ -2283,7 +2570,7 @@ function MatchPanel({
                   className="rounded-xl border border-border bg-muted/20 p-4"
                 >
                   <p className="text-[11px] font-bold uppercase tracking-widest text-primary">
-                    Mitra match found
+                    {lk("matchFound", lang)}
                   </p>
 
                   <div className="mt-3 flex gap-3">
@@ -2301,19 +2588,17 @@ function MatchPanel({
                       </p>
 
                       <p className="text-[11px] text-muted-foreground">
-                        {typeLabel(
-                          listing.resource_type,
-                        )}
+                        {typeLabel(listing.resource_type, lang)}
                       </p>
 
                       <p className="mt-1 text-[11px] font-semibold">
-                        {candidate.providerName || "Verified farmer"}
+                        {candidate.providerName || lk("verifiedFarmer", lang)}
                       </p>
 
                       {candidate.providerVerified && (
                         <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-primary">
                           <BadgeCheck className="size-3.5" />
-                          Verified provider
+                          {lk("verifiedProvider", lang)}
                         </p>
                       )}
 
@@ -2323,70 +2608,60 @@ function MatchPanel({
                         {listing.service_area ??
                           approxDistance(candidate.distanceKm) ??
                           listing.district ??
-                          "Distance unknown"}
+                          lk("distanceUnknown", lang)}
                       </p>
 
                       {listing.condition && (
                         <p className="text-[11px] text-muted-foreground">
-                          Condition: {listing.condition}
+                          {lk("conditionLabel", lang)}: {listing.condition}
                         </p>
                       )}
 
                       <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
                         <CalendarDays className="size-3.5" />
 
-                        {candidate.availability ===
-                        "available"
-                          ? "Available for your date"
-                          : "Needs owner confirmation"}
+                        {candidate.availability === "available"
+                          ? lk("availableForDate", lang)
+                          : lk("needsConfirmation", lang)}
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-3 rounded-2xl bg-muted/60 p-3">
                     <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                      Price match
+                      {lk("priceMatch", lang)}
                     </p>
 
                     <p className="text-sm font-extrabold">
-                      {priceLine(
-                        listing.pricing_model,
-                        listing.price,
-                      )}
+                      {priceLine(listing.pricing_model, listing.price, lang)}
                     </p>
 
                     <p className="text-[11px] text-muted-foreground">
-                      {candidate.priceFit ===
-                      "within_budget"
-                        ? "Within your budget"
-                        : candidate.priceFit ===
-                            "above_budget"
-                          ? "Above your stated budget"
-                          : candidate.priceFit ===
-                              "unpriced"
-                            ? "Provider has not stated a price"
-                            : "You did not set a budget"}
+                      {candidate.priceFit === "within_budget"
+                        ? lk("withinBudget", lang)
+                        : candidate.priceFit === "above_budget"
+                          ? lk("aboveBudget", lang)
+                          : candidate.priceFit === "unpriced"
+                            ? lk("unpriced", lang)
+                            : lk("noBudgetSet", lang)}
 
-                      {listing.negotiable
-                        ? " · Provider is open to negotiation"
-                        : ""}
+                      {listing.negotiable ? ` · ${lk("openToNegotiation", lang)}` : ""}
                     </p>
 
                     {clusterShare != null && (
                       <p className="mt-1 text-[11px] text-muted-foreground">
-                        Split with one more farmer:{" "}
-                        {inr(
-                          clusterShare,
-                        )}{" "}
-                        each at the provider's
-                        stated price.
+                        {lang === "mr"
+                          ? `आणखी एका शेतकऱ्यासोबत वाटून घेतल्यास प्रत्येकी ${inr(clusterShare)}.`
+                          : lang === "hi"
+                            ? `एक और किसान के साथ बाँटने पर हर किसान को ${inr(clusterShare)} पड़ेगा।`
+                            : `Split with one more farmer: ${inr(clusterShare)} each at the provider's stated price.`}
                       </p>
                     )}
                   </div>
 
                   <div className="mt-3">
                     <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                      Why this match?
+                      {lk("whyThisMatch", lang)}
                     </p>
 
                     <ul className="mt-1 space-y-1">
@@ -2412,8 +2687,7 @@ function MatchPanel({
                   <div className="mt-3 flex gap-2">
                     {candidate.existingMatch ? (
                       <span className="flex-1 rounded-2xl border border-border py-3 text-center text-xs font-bold text-muted-foreground">
-                        Match{" "}
-                        {candidate.existingMatch.status.replace(/_/g, " ")}
+                        {statusLabel(candidate.existingMatch.status, lang)}
                       </span>
                     ) : (
                       <button
@@ -2430,7 +2704,7 @@ function MatchPanel({
                         {send.isPending ? (
                           <Loader2 className="mx-auto size-4 animate-spin" />
                         ) : (
-                          "Request match"
+                          lk("requestMatch", lang)
                         )}
                       </button>
                     )}
@@ -2461,6 +2735,7 @@ function MatchRow({
   };
   onChanged: () => void;
 }) {
+  const { lang } = useLang();
   const [contact, setContact] =
     useState<{
       full_name: string | null;
@@ -2482,7 +2757,7 @@ function MatchRow({
       }),
 
     onSuccess: () => {
-      toast.success("Match updated");
+      toast.success(lk("toastMatchUpdated", lang));
       onChanged();
     },
 
@@ -2500,9 +2775,7 @@ function MatchRow({
 
     onSuccess: (result) => {
       if (!result?.phone) {
-        toast.info(
-          "The provider's verified number is not available for this match yet.",
-        );
+        toast.info(lk("noPhoneYet", lang));
         return;
       }
 
@@ -2523,16 +2796,13 @@ function MatchRow({
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-bold">
-            {match.listing_name ??
-              typeLabel(
-                match.resource_type,
-              )}
+            {match.listing_name ?? typeLabel(match.resource_type, lang)}
           </span>
 
           <span className="block text-[11px] text-muted-foreground">
             {match.role === "provider"
-              ? "You are the provider"
-              : "You requested this"}
+              ? lk("youAreProvider", lang)
+              : lk("youRequestedThis", lang)}
 
             {match.needed_date
               ? ` · ${match.needed_date}`
@@ -2562,7 +2832,7 @@ function MatchRow({
               >
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="size-3.5" />
-                  Accept
+                  {lk("accept", lang)}
                 </span>
               </button>
 
@@ -2577,7 +2847,7 @@ function MatchRow({
                 }
                 className="press rounded-2xl border border-border px-4 py-2.5 text-xs font-bold disabled:opacity-60"
               >
-                Decline
+                {lk("decline", lang)}
               </button>
             </>
           )}
@@ -2599,7 +2869,7 @@ function MatchRow({
                 <Phone className="size-3.5 text-primary" />
               )}
 
-              Contact provider
+              {lk("contactProvider", lang)}
             </button>
           )}
 
@@ -2615,16 +2885,14 @@ function MatchRow({
             }
             className="press rounded-2xl border border-border px-4 py-2.5 text-xs font-bold disabled:opacity-60"
           >
-            Mark completed
+            {lk("markCompleted", lang)}
           </button>
         )}
       </div>
 
       {contact?.phone && (
         <p className="mt-3 rounded-2xl bg-primary/10 p-3 text-xs font-bold text-primary">
-          {contact.full_name ??
-            "Verified provider"}{" "}
-          ·{" "}
+          {contact.full_name ?? lk("verifiedProvider", lang)} ·{" "}
           <a
             href={`tel:${contact.phone}`}
             className="underline"

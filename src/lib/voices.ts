@@ -20,9 +20,9 @@ export const MITRA_VOICES: MitraVoice[] = [
     name: "Aarohi",
     gender: "female",
     style: {
-      en: "Warm and conversational",
-      mr: "उबदार आणि सहज संवादी",
-      hi: "गर्मजोशी भरी और सहज",
+      en: "Warm and natural",
+      mr: "आपुलकीचा आणि सहज",
+      hi: "अपनापन भरा और सहज",
     },
   },
   {
@@ -31,9 +31,9 @@ export const MITRA_VOICES: MitraVoice[] = [
     name: "Meera",
     gender: "female",
     style: {
-      en: "Clear and precise",
-      mr: "स्पष्ट आणि नेमकी",
-      hi: "स्पष्ट और सटीक",
+      en: "Clear and crisp",
+      mr: "स्पष्ट आणि सुटसुटीत",
+      hi: "साफ़ और सीधा",
     },
   },
   {
@@ -42,9 +42,9 @@ export const MITRA_VOICES: MitraVoice[] = [
     name: "Kavita",
     gender: "female",
     style: {
-      en: "Gentle and patient",
-      mr: "सौम्य आणि संयमी",
-      hi: "कोमल और धैर्यवान",
+      en: "Soft and calm",
+      mr: "शांत आणि नम्र",
+      hi: "सौम्य और शांत",
     },
   },
   {
@@ -54,8 +54,8 @@ export const MITRA_VOICES: MitraVoice[] = [
     gender: "male",
     style: {
       en: "Calm and steady",
-      mr: "शांत आणि स्थिर",
-      hi: "शांत और स्थिर",
+      mr: "शांत आणि संथ",
+      hi: "शांत और सधा हुआ",
     },
   },
   {
@@ -64,9 +64,9 @@ export const MITRA_VOICES: MitraVoice[] = [
     name: "Rohan",
     gender: "male",
     style: {
-      en: "Bright and energetic",
-      mr: "उत्साही आणि ताजा",
-      hi: "उत्साही और ऊर्जावान",
+      en: "Bright and lively",
+      mr: "उत्साही आणि स्पष्ट",
+      hi: "जोशीला और साफ़",
     },
   },
   {
@@ -75,8 +75,8 @@ export const MITRA_VOICES: MitraVoice[] = [
     name: "Vikram",
     gender: "male",
     style: {
-      en: "Deep and assured",
-      mr: "खर्जातला आणि विश्वासदायी",
+      en: "Deep and steady",
+      mr: "गंभीर आणि विश्वासार्ह",
       hi: "गहरा और भरोसेमंद",
     },
   },

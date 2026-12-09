@@ -530,14 +530,14 @@ function MarketsPage() {
                     />
 
                     <p className="mt-1.5 text-[11px] font-medium text-muted-foreground">
-                      Estimated round-trip freight per kilometer for your vehicle hire.
+                      {t("transportRateHint")}
                     </p>
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between text-xs font-bold">
                       <span className="flex items-center gap-1.5 text-foreground">
-                        <Filter className="size-3.5 text-primary" /> {t("commissionRate") || "APMC Commission (%)"}
+                        <Filter className="size-3.5 text-primary" /> {t("commissionRate")}
                       </span>
                       <span className="rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary">
                         {commission}%
@@ -556,7 +556,7 @@ function MarketsPage() {
                     />
 
                     <p className="mt-1.5 text-[11px] font-medium text-muted-foreground">
-                      Market commission and handling charges deducted from gross proceeds.
+                      {t("commissionRateHint")}
                     </p>
                   </div>
                 </div>

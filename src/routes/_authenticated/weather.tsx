@@ -7,7 +7,7 @@ import { LocationCard } from "@/components/location-card";
 import { CardSkeleton, StatSkeleton } from "@/components/skeletons";
 import { AnimatedNumber } from "@/components/motion/animated-number";
 import { StaggerContainer, StaggerItem } from "@/components/motion/stagger";
-import { useLang } from "@/lib/i18n";
+import { useLang, type Lang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { useLocationContext } from "@/lib/location";
 import type { WeatherDay, WeatherResult, HourlyForecast } from "@/lib/weather.functions";
@@ -113,7 +113,7 @@ type WeatherAlert = {
   icon: React.ReactNode;
 };
 
-function generateAlerts(data: OkWeather): WeatherAlert[] {
+function generateAlerts(data: OkWeather, lang: Lang): WeatherAlert[] {
   const alerts: WeatherAlert[] = [];
   const today = data.days[0];
   if (!today) return alerts;
@@ -122,15 +122,35 @@ function generateAlerts(data: OkWeather): WeatherAlert[] {
   if (today.rainMm !== null && today.rainMm >= 30) {
     alerts.push({
       severity: "high",
-      title: "Heavy rainfall expected",
-      description: `Up to ${today.rainMm} mm rain forecast today with ${today.rainChance}% probability. Protect harvested stock and avoid open-field operations.`,
+      title:
+        lang === "mr"
+          ? "जोरदार पावसाची शक्यता"
+          : lang === "hi"
+            ? "तेज़ बारिश के आसार"
+            : "Heavy rainfall expected",
+      description:
+        lang === "mr"
+          ? `आज सुमारे ${today.rainMm} mm पाऊस (${today.rainChance}% शक्यता). कापलेला माल झाकून ठेवा आणि शेतातील काम टाळा.`
+          : lang === "hi"
+            ? `आज करीब ${today.rainMm} mm बारिश (${today.rainChance}% आसार)। कटी फसल ढककर रखें और खेत का काम टालें।`
+            : `Up to ${today.rainMm} mm rain forecast today with ${today.rainChance}% probability. Protect harvested stock and avoid open-field operations.`,
       icon: <CloudRain className="size-5" />,
     });
   } else if (today.rainMm !== null && today.rainMm >= 10) {
     alerts.push({
       severity: "moderate",
-      title: "Moderate rainfall expected",
-      description: `About ${today.rainMm} mm rain forecast today (${today.rainChance}% probability). Plan field activities accordingly.`,
+      title:
+        lang === "mr"
+          ? "मध्यम पावसाची शक्यता"
+          : lang === "hi"
+            ? "मध्यम बारिश के आसार"
+            : "Moderate rainfall expected",
+      description:
+        lang === "mr"
+          ? `आज सुमारे ${today.rainMm} mm पाऊस (${today.rainChance}% शक्यता). शेतातील कामांचे नियोजन त्याप्रमाणे करा.`
+          : lang === "hi"
+            ? `आज करीब ${today.rainMm} mm बारिश (${today.rainChance}% आसार)। खेत के काम उसी हिसाब से तय करें।`
+            : `About ${today.rainMm} mm rain forecast today (${today.rainChance}% probability). Plan field activities accordingly.`,
       icon: <CloudRain className="size-5" />,
     });
   }
@@ -142,8 +162,13 @@ function generateAlerts(data: OkWeather): WeatherAlert[] {
   ) {
     alerts.push({
       severity: "high",
-      title: "Strong winds",
-      description: `Wind gusts up to ${data.current.windGust} km/h. Secure loose materials and avoid spraying operations.`,
+      title: lang === "mr" ? "जोराचा वारा" : lang === "hi" ? "तेज़ हवा" : "Strong winds",
+      description:
+        lang === "mr"
+          ? `वाऱ्याचे झोत ${data.current.windGust} km/h पर्यंत आहेत. फवारणी टाळा आणि शेतातील साहित्य नीट बांधून ठेवा.`
+          : lang === "hi"
+            ? `हवा के झोंके ${data.current.windGust} km/h तक हैं। छिड़काव न करें और खुला सामान सुरक्षित रखें।`
+            : `Wind gusts up to ${data.current.windGust} km/h. Secure loose materials and avoid spraying operations.`,
       icon: <Wind className="size-5" />,
     });
   } else if (
@@ -152,8 +177,13 @@ function generateAlerts(data: OkWeather): WeatherAlert[] {
   ) {
     alerts.push({
       severity: "moderate",
-      title: "Windy conditions",
-      description: `Wind speeds around ${data.current.wind} km/h with gusts up to ${data.current.windGust} km/h. Spraying not recommended.`,
+      title: lang === "mr" ? "वाऱ्याचे हवामान" : lang === "hi" ? "तेज़ हवा चल रही है" : "Windy conditions",
+      description:
+        lang === "mr"
+          ? `वारा ${data.current.wind} km/h (झोत ${data.current.windGust} km/h पर्यंत). आत्ता फवारणी करू नका.`
+          : lang === "hi"
+            ? `हवा ${data.current.wind} km/h (झोंके ${data.current.windGust} km/h तक)। अभी छिड़काव न करें।`
+            : `Wind speeds around ${data.current.wind} km/h with gusts up to ${data.current.windGust} km/h. Spraying not recommended.`,
       icon: <Wind className="size-5" />,
     });
   }
@@ -162,15 +192,25 @@ function generateAlerts(data: OkWeather): WeatherAlert[] {
   if (today.max !== null && today.max >= 42) {
     alerts.push({
       severity: "high",
-      title: "Extreme heat",
-      description: `Temperature peaking at ${today.max}°C. Avoid prolonged outdoor work between 11am–4pm. Ensure adequate irrigation.`,
+      title: lang === "mr" ? "अति कडक ऊन" : lang === "hi" ? "भीषण गर्मी" : "Extreme heat",
+      description:
+        lang === "mr"
+          ? `तापमान ${today.max}°C पर्यंत जाईल. सकाळी 11 ते दुपारी 4 उन्हात काम टाळा आणि पिकांना पुरेसे पाणी द्या.`
+          : lang === "hi"
+            ? `तापमान ${today.max}°C तक जाएगा। सुबह 11 से शाम 4 बजे तक धूप में काम न करें और सिंचाई का ध्यान रखें।`
+            : `Temperature peaking at ${today.max}°C. Avoid prolonged outdoor work between 11am–4pm. Ensure adequate irrigation.`,
       icon: <ThermometerSun className="size-5" />,
     });
   } else if (today.max !== null && today.max >= 38) {
     alerts.push({
       severity: "moderate",
-      title: "Heat advisory",
-      description: `Temperature expected to reach ${today.max}°C. Schedule field work for early morning or late afternoon.`,
+      title: lang === "mr" ? "उन्हाचा इशारा" : lang === "hi" ? "तेज़ गर्मी की चेतावनी" : "Heat advisory",
+      description:
+        lang === "mr"
+          ? `तापमान ${today.max}°C पर्यंत जाण्याची शक्यता आहे. शेतातील कामे सकाळी लवकर किंवा संध्याकाळी करा.`
+          : lang === "hi"
+            ? `तापमान ${today.max}°C तक जा सकता है। खेत के काम सुबह जल्दी या शाम को करें।`
+            : `Temperature expected to reach ${today.max}°C. Schedule field work for early morning or late afternoon.`,
       icon: <ThermometerSun className="size-5" />,
     });
   }
@@ -179,9 +219,13 @@ function generateAlerts(data: OkWeather): WeatherAlert[] {
   if (data.current.code !== null && data.current.code >= 95) {
     alerts.push({
       severity: "high",
-      title: "Thunderstorm",
+      title: lang === "mr" ? "वादळी पाऊस" : lang === "hi" ? "आँधी-तूफ़ान" : "Thunderstorm",
       description:
-        "Active thunderstorm conditions. Stay indoors and avoid open fields and tall trees.",
+        lang === "mr"
+          ? "वादळ व विजांची शक्यता आहे. सुरक्षित ठिकाणी राहा आणि उंच झाडाखाली उभे राहू नका."
+          : lang === "hi"
+            ? "आँधी और बिजली गिरने का खतरा है। घर या सुरक्षित जगह पर रहें और बड़े पेड़ों के नीचे न खड़े हों।"
+            : "Active thunderstorm conditions. Stay indoors and avoid open fields and tall trees.",
       icon: <CloudLightning className="size-5" />,
     });
   }
@@ -190,8 +234,13 @@ function generateAlerts(data: OkWeather): WeatherAlert[] {
   if (data.current.uvIndex !== null && data.current.uvIndex >= 11) {
     alerts.push({
       severity: "high",
-      title: "Extreme UV radiation",
-      description: `UV index ${data.current.uvIndex}. Avoid outdoor work during peak hours 10am–3pm.`,
+      title: lang === "mr" ? "तीव्र UV किरणे" : lang === "hi" ? "बेहद तेज़ UV किरणें" : "Extreme UV radiation",
+      description:
+        lang === "mr"
+          ? `UV निर्देशांक ${data.current.uvIndex}. सकाळी 10 ते दुपारी 3 उन्हातील काम टाळा.`
+          : lang === "hi"
+            ? `UV इंडेक्स ${data.current.uvIndex} है। सुबह 10 से दोपहर 3 बजे तक धूप में काम न करें।`
+            : `UV index ${data.current.uvIndex}. Avoid outdoor work during peak hours 10am–3pm.`,
       icon: <Sun className="size-5" />,
     });
   }
@@ -243,9 +292,7 @@ function WeatherPage() {
           <WeatherSkeleton />
         ) : !data ? (
           <ErrorState
-            message={
-              query.data && !query.data.ok ? query.data.error : "Weather could not be loaded."
-            }
+            message={query.data && !query.data.ok ? query.data.error : t("weatherLoadError")}
             onRetry={() => void query.refetch()}
             retryLabel={t("retry")}
           />
@@ -260,14 +307,14 @@ function WeatherPage() {
 /* ─── No Location State ─── */
 
 function NoLocationState() {
+  const { t } = useLang();
+
   return (
     <div className="card-surface hover-lift flex flex-col items-center gap-3 p-8 text-center">
       <span className="grid size-14 place-items-center rounded-3xl bg-primary/10">
         <MapPin className="size-6 text-primary" />
       </span>
-      <p className="max-w-md text-sm text-muted-foreground">
-        Allow location access to get automatic live weather for your current location.
-      </p>
+      <p className="max-w-md text-sm text-muted-foreground">{t("allowLocationBody")}</p>
       <button
         onClick={() => {
           if (!navigator.geolocation) return;
@@ -288,11 +335,9 @@ function NoLocationState() {
         }}
         className="press rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground"
       >
-        Allow Location
+        {t("allowLocationBtn")}
       </button>
-      <p className="text-[11px] text-muted-foreground">
-        Your browser will ask for location permission.
-      </p>
+      <p className="text-[11px] text-muted-foreground">{t("allowLocationNote")}</p>
     </div>
   );
 }
@@ -369,8 +414,8 @@ function WeatherContent({
   data: OkWeather;
   location: { place?: string; district?: string; state?: string } | null;
 }) {
-  const { t } = useLang();
-  const alerts = useMemo(() => generateAlerts(data), [data]);
+  const { lang } = useLang();
+  const alerts = useMemo(() => generateAlerts(data, lang), [data, lang]);
   const atmosphere = weatherAtmosphere(data.current.code, data.current.isDay);
 
   return (
@@ -428,6 +473,7 @@ function WeatherContent({
 /* ─── Weather Hero ─── */
 
 function WeatherHero({ data, atmosphere }: { data: OkWeather; atmosphere: string }) {
+  const { t, lang } = useLang();
   const today = data.days[0];
 
   return (
@@ -446,13 +492,15 @@ function WeatherHero({ data, atmosphere }: { data: OkWeather; atmosphere: string
 
             {/* Condition label */}
             <p className="mt-2 text-base font-bold tracking-tight sm:text-lg">
-              {conditionLabel(data.current.code)}
+              {conditionLabel(data.current.code, lang)}
             </p>
 
             {/* Feels like + High/Low */}
             <div className="mt-1.5 flex items-center gap-3 text-sm text-muted-foreground">
               {data.current.apparent !== null && (
-                <span className="font-medium">Feels like {data.current.apparent}°</span>
+                <span className="font-medium">
+                  {t("feelsLike")} {data.current.apparent}°C
+                </span>
               )}
               {today?.max !== null && today?.max !== undefined && today.min !== null && (
                 <span className="font-semibold">
@@ -476,17 +524,17 @@ function WeatherHero({ data, atmosphere }: { data: OkWeather; atmosphere: string
         <div className="mt-6 grid grid-cols-3 gap-2 rounded-xl bg-background/40 p-3 backdrop-blur-sm">
           <QuickStat
             icon={<Droplets className="size-3.5 text-sky-500" />}
-            label="Humidity"
+            label={t("humidity")}
             value={data.current.humidity === null ? "—" : `${data.current.humidity}%`}
           />
           <QuickStat
             icon={<Wind className="size-3.5 text-teal-500" />}
-            label="Wind"
+            label={t("wind")}
             value={data.current.wind === null ? "—" : `${data.current.wind} km/h`}
           />
           <QuickStat
             icon={<CloudRain className="size-3.5 text-blue-500" />}
-            label="Rain"
+            label={t("rainShort")}
             value={data.current.rainChance === null ? "—" : `${data.current.rainChance}%`}
           />
         </div>
@@ -516,6 +564,7 @@ function QuickStat({
 /* ─── Hourly Forecast ─── */
 
 function HourlyForecastSection({ hourly }: { hourly: HourlyForecast[] }) {
+  const { t } = useLang();
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Find current hour index
@@ -529,7 +578,7 @@ function HourlyForecastSection({ hourly }: { hourly: HourlyForecast[] }) {
     <section className="overflow-hidden rounded-2xl border border-border/60 bg-card">
       <div className="px-5 pt-4 pb-2">
         <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-          Hourly Forecast
+          {t("hourlyForecast")}
         </p>
       </div>
 
@@ -538,7 +587,7 @@ function HourlyForecastSection({ hourly }: { hourly: HourlyForecast[] }) {
           const hourTime = istDate(h.time);
           const isNow = i === currentIdx || (currentIdx === -1 && i === 0);
           const timeLabel = isNow
-            ? "Now"
+            ? t("nowLabel")
             : new Intl.DateTimeFormat("en-IN", {
                 timeZone: "Asia/Kolkata",
                 hour: "numeric",
@@ -578,13 +627,14 @@ function HourlyForecastSection({ hourly }: { hourly: HourlyForecast[] }) {
 /* ─── Weather Insight ─── */
 
 function WeatherInsight({ data }: { data: OkWeather }) {
-  const insight = todayInsight(data);
+  const { t, lang } = useLang();
+  const insight = todayInsight(data, lang);
 
   return (
     <section className="weather-float-2 overflow-hidden rounded-2xl border border-border/60 bg-card p-5">
       <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky">
         <Lightbulb className="size-3.5" />
-        Today's Insight
+        {t("todaysInsight")}
       </div>
       <p className="mt-3 text-[15px] font-semibold leading-relaxed">{insight}</p>
     </section>
@@ -594,109 +644,191 @@ function WeatherInsight({ data }: { data: OkWeather }) {
 /* ─── Weather Metrics ─── */
 
 function WeatherMetrics({ data }: { data: OkWeather }) {
+  const { t, lang } = useLang();
+  const unavail = t("unavailableShort");
   const metrics = [
     {
       icon: <Droplets className="size-4 text-sky-500" />,
-      label: "Humidity",
+      label: t("humidity"),
       value: data.current.humidity === null ? "—" : `${data.current.humidity}`,
       unit: "%",
       description:
         data.current.humidity === null
-          ? "Unavailable"
+          ? unavail
           : data.current.humidity >= 80
-            ? "High — slows drying"
+            ? lang === "mr"
+              ? "जास्त — सुकायला वेळ लागेल"
+              : lang === "hi"
+                ? "ज़्यादा — सूखने में समय लगेगा"
+                : "High — slows drying"
             : data.current.humidity >= 60
-              ? "Moderate"
-              : "Low — good for drying",
+              ? lang === "mr"
+                ? "मध्यम"
+                : lang === "hi"
+                  ? "मध्यम"
+                  : "Moderate"
+              : lang === "mr"
+                ? "कमी — वाळवण्यासाठी चांगले"
+                : lang === "hi"
+                  ? "कम — सुखाने के लिए सही"
+                  : "Low — good for drying",
     },
     {
       icon: <Wind className="size-4 text-teal-500" />,
-      label: "Wind",
+      label: t("wind"),
       value: data.current.wind === null ? "—" : `${data.current.wind}`,
       unit: "km/h",
       description:
         data.current.wind === null
-          ? "Unavailable"
+          ? unavail
           : data.current.wind >= 25
-            ? "Strong — avoid spraying"
+            ? lang === "mr"
+              ? "जोराचा — फवारणी टाळा"
+              : lang === "hi"
+                ? "तेज़ — छिड़काव न करें"
+                : "Strong — avoid spraying"
             : data.current.wind >= 15
-              ? "Moderate breeze"
-              : "Light breeze",
+              ? lang === "mr"
+                ? "मध्यम वारा"
+                : lang === "hi"
+                  ? "मध्यम हवा"
+                  : "Moderate breeze"
+              : lang === "mr"
+                ? "मंद वारा"
+                : lang === "hi"
+                  ? "हल्की हवा"
+                  : "Light breeze",
     },
     {
       icon: <Wind className="size-4 text-teal-600" />,
-      label: "Gusts",
+      label: t("gustsLabel"),
       value: data.current.windGust === null ? "—" : `${data.current.windGust}`,
       unit: "km/h",
       description:
         data.current.windGust === null
-          ? "Unavailable"
+          ? unavail
           : data.current.windGust >= 40
-            ? "Strong gusts"
+            ? lang === "mr"
+              ? "जोराचे झोत"
+              : lang === "hi"
+                ? "तेज़ झोंके"
+                : "Strong gusts"
             : data.current.windGust >= 20
-              ? "Moderate gusts"
-              : "Calm",
+              ? lang === "mr"
+                ? "मध्यम झोत"
+                : lang === "hi"
+                  ? "मध्यम झोंके"
+                  : "Moderate gusts"
+              : lang === "mr"
+                ? "शांत"
+                : lang === "hi"
+                  ? "शांत"
+                  : "Calm",
     },
     {
       icon: <CloudRain className="size-4 text-blue-500" />,
-      label: "Rain Probability",
+      label: t("rainChance"),
       value: data.current.rainChance === null ? "—" : `${data.current.rainChance}`,
       unit: "%",
       description:
         data.current.rainChance === null
-          ? "Unavailable"
+          ? unavail
           : data.current.rainChance >= 60
-            ? "Rain likely today"
+            ? lang === "mr"
+              ? "आज पावसाची शक्यता"
+              : lang === "hi"
+                ? "आज बारिश के आसार"
+                : "Rain likely today"
             : data.current.rainChance >= 30
-              ? "Some chance"
-              : "Dry conditions",
+              ? lang === "mr"
+                ? "थोडी शक्यता"
+                : lang === "hi"
+                  ? "हल्के आसार"
+                  : "Some chance"
+              : lang === "mr"
+                ? "कोरडे हवामान"
+                : lang === "hi"
+                  ? "सूखा मौसम"
+                  : "Dry conditions",
     },
     {
       icon: <Droplets className="size-4 text-blue-400" />,
-      label: "Precipitation",
+      label: t("precipitationLabel"),
       value: data.current.precipitation === null ? "—" : `${data.current.precipitation}`,
       unit: "mm",
       description:
         data.current.precipitation === null
-          ? "Unavailable"
+          ? unavail
           : data.current.precipitation > 0
-            ? "Active rain"
-            : "No rain currently",
+            ? lang === "mr"
+              ? "पाऊस सुरू आहे"
+              : lang === "hi"
+                ? "बारिश हो रही है"
+                : "Active rain"
+            : lang === "mr"
+              ? "सध्या पाऊस नाही"
+              : lang === "hi"
+                ? "अभी बारिश नहीं"
+                : "No rain currently",
     },
     {
       icon: <Sun className="size-4 text-amber-500" />,
-      label: "UV Index",
+      label: t("uvIndex"),
       value: data.current.uvIndex === null ? "—" : `${data.current.uvIndex}`,
       unit: "",
-      description: uvLabel(data.current.uvIndex),
+      description: uvLabel(data.current.uvIndex, lang),
     },
     {
       icon: <Gauge className="size-4 text-violet-500" />,
-      label: "Pressure",
+      label: t("pressureLabel"),
       value: data.current.pressure === null ? "—" : `${data.current.pressure}`,
       unit: "hPa",
       description:
         data.current.pressure === null
-          ? "Unavailable"
+          ? unavail
           : data.current.pressure < 1000
-            ? "Low — unsettled weather"
+            ? lang === "mr"
+              ? "कमी — हवामान बदलू शकते"
+              : lang === "hi"
+                ? "कम — मौसम बदल सकता है"
+                : "Low — unsettled weather"
             : data.current.pressure > 1020
-              ? "High — stable weather"
-              : "Normal",
+              ? lang === "mr"
+                ? "जास्त — स्थिर हवामान"
+                : lang === "hi"
+                  ? "ज़्यादा — स्थिर मौसम"
+                  : "High — stable weather"
+              : lang === "mr"
+                ? "सामान्य"
+                : lang === "hi"
+                  ? "सामान्य"
+                  : "Normal",
     },
     ...(data.current.visibility != null
       ? [
           {
             icon: <Eye className="size-4 text-slate-500" />,
-            label: "Visibility",
+            label: t("visibilityLabel"),
             value: `${data.current.visibility}`,
             unit: "km",
             description:
               data.current.visibility >= 10
-                ? "Excellent"
+                ? lang === "mr"
+                  ? "स्वच्छ"
+                  : lang === "hi"
+                    ? "बिल्कुल साफ़"
+                    : "Excellent"
                 : data.current.visibility >= 5
-                  ? "Good"
-                  : "Poor",
+                  ? lang === "mr"
+                    ? "चांगली"
+                    : lang === "hi"
+                      ? "ठीक"
+                      : "Good"
+                  : lang === "mr"
+                    ? "कमी"
+                    : lang === "hi"
+                      ? "कम"
+                      : "Poor",
           },
         ]
       : []),
@@ -705,7 +837,7 @@ function WeatherMetrics({ data }: { data: OkWeather }) {
   return (
     <section className="overflow-hidden rounded-2xl border border-border/60 bg-card p-5">
       <p className="mb-4 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-        Weather Details
+        {t("weatherDetails")}
       </p>
 
       <div className="weather-metrics-grid">
@@ -750,6 +882,7 @@ function MetricCard({
 /* ─── Sunrise/Sunset ─── */
 
 function SunriseSunset({ sunrise, sunset }: { sunrise: string; sunset: string }) {
+  const { t } = useLang();
   const sunriseTime = istDate(sunrise);
   const sunsetTime = istDate(sunset);
   const now = new Date();
@@ -765,7 +898,7 @@ function SunriseSunset({ sunrise, sunset }: { sunrise: string; sunset: string })
   return (
     <section className="weather-float-3 overflow-hidden rounded-2xl border border-border/60 bg-card p-5">
       <p className="mb-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-        Daylight
+        {t("daylightLabel")}
       </p>
 
       {/* Sun arc */}
@@ -809,13 +942,13 @@ function SunriseSunset({ sunrise, sunset }: { sunrise: string; sunset: string })
           <Sunrise className="size-4 text-amber-500" />
           <div>
             <p className="text-xs font-extrabold">{formatIstTime(sunrise)}</p>
-            <p className="text-[9px] text-muted-foreground">Sunrise</p>
+            <p className="text-[9px] text-muted-foreground">{t("sunrise")}</p>
           </div>
         </div>
         <div className="flex items-center gap-1.5">
           <div className="text-right">
             <p className="text-xs font-extrabold">{formatIstTime(sunset)}</p>
-            <p className="text-[9px] text-muted-foreground">Sunset</p>
+            <p className="text-[9px] text-muted-foreground">{t("sunset")}</p>
           </div>
           <Sunset className="size-4 text-orange-500" />
         </div>
@@ -827,14 +960,15 @@ function SunriseSunset({ sunrise, sunset }: { sunrise: string; sunset: string })
 /* ─── Farming Window Card ─── */
 
 function FarmingWindowCard({ data }: { data: OkWeather }) {
-  const window = bestFarmingWindow(data);
+  const { t, lang } = useLang();
+  const window = bestFarmingWindow(data, lang);
   if (!window) return null;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-gold/30 bg-gold/5 p-5">
       <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gold-foreground">
         <Tractor className="size-3.5" />
-        Best Farming Window
+        {t("bestFarmingWindowTitle")}
       </div>
 
       <p className="mt-3 font-display text-lg font-extrabold leading-tight">{window.window}</p>
@@ -900,10 +1034,14 @@ function WeatherAlerts({ alerts }: { alerts: WeatherAlert[] }) {
 /* ─── Rain Alert Banner ─── */
 
 function RainAlertBanner({ days }: { days: WeatherDay[] }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const wetDays = days.filter((d) => d.rainChance !== null && d.rainChance >= 60);
 
   if (wetDays.length === 0) return null;
+
+  const dayList = wetDays.map((d) => formatIstWeekday(d.date)).join(", ");
+  const hasMm = wetDays.some((day) => day.rainMm !== null);
+  const maxMm = Math.max(...wetDays.map((day) => day.rainMm ?? 0));
 
   return (
     <section className="rounded-2xl border border-warning/25 bg-warning/6 p-4 sm:p-5">
@@ -912,10 +1050,11 @@ function RainAlertBanner({ days }: { days: WeatherDay[] }) {
         <div>
           <p className="text-sm font-bold text-warning-foreground">{t("rainAlert")}</p>
           <p className="mt-1.5 text-[13px] font-semibold leading-relaxed">
-            Rain is likely on {wetDays.map((d) => formatIstWeekday(d.date)).join(", ")} — up to{" "}
-            {wetDays.some((day) => day.rainMm !== null) &&
-              `up to ${Math.max(...wetDays.map((day) => day.rainMm ?? 0))} mm. `}
-            Cover harvested stock and plan market trips around these days.
+            {lang === "mr"
+              ? `${dayList} रोजी पावसाची शक्यता आहे${hasMm ? ` (सुमारे ${maxMm} mm)` : ""}. कापलेला माल झाकून ठेवा आणि बाजार नियोजन त्यानुसार करा.`
+              : lang === "hi"
+                ? `${dayList} को बारिश के आसार हैं${hasMm ? ` (करीब ${maxMm} mm)` : ""}। कटी फसल ढककर रखें और मंडी का काम उसी हिसाब से तय करें।`
+                : `Rain is likely on ${dayList}${hasMm ? ` — up to ${maxMm} mm` : ""}. Cover harvested stock and plan market trips around these days.`}
           </p>
         </div>
       </div>
@@ -926,7 +1065,7 @@ function RainAlertBanner({ days }: { days: WeatherDay[] }) {
 /* ─── 7-Day Forecast ─── */
 
 function SevenDayForecast({ days }: { days: WeatherDay[] }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [expandedDay, setExpandedDay] = useState<string | null>(null);
 
   // Calculate temp range for the bar visualization
@@ -1005,21 +1144,21 @@ function SevenDayForecast({ days }: { days: WeatherDay[] }) {
               {/* Expanded details */}
               {isExpanded && (
                 <div className="grid grid-cols-2 gap-2 pb-3 pl-2 sm:grid-cols-4 sm:pl-10">
-                  <MiniStat label="Condition" value={conditionLabel(day.code)} />
+                  <MiniStat label={t("conditionLabelShort")} value={conditionLabel(day.code, lang)} />
                   <MiniStat
-                    label="Rainfall"
-                    value={day.rainMm === null ? "Unavailable" : `${day.rainMm} mm`}
+                    label={t("precipitationLabel")}
+                    value={day.rainMm === null ? t("unavailableShort") : `${day.rainMm} mm`}
                   />
                   <MiniStat
-                    label="Max wind"
-                    value={day.windMax === null ? "Unavailable" : `${day.windMax} km/h`}
+                    label={t("maxWindLabel")}
+                    value={day.windMax === null ? t("unavailableShort") : `${day.windMax} km/h`}
                   />
                   <MiniStat
-                    label="UV Index"
+                    label={t("uvIndex")}
                     value={
                       day.uvIndex === null
-                        ? "Unavailable"
-                        : `${day.uvIndex} — ${uvLabel(day.uvIndex)}`
+                        ? t("unavailableShort")
+                        : `${day.uvIndex} — ${uvLabel(day.uvIndex, lang)}`
                     }
                   />
                 </div>
@@ -1044,8 +1183,8 @@ function MiniStat({ label, value }: { label: string; value: string }) {
 /* ─── Harvest Advice ─── */
 
 function HarvestAdviceCard({ days }: { days: WeatherDay[] }) {
-  const { t } = useLang();
-  const advice = harvestAdvice(days);
+  const { t, lang } = useLang();
+  const advice = harvestAdvice(days, lang);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border/60 bg-card p-5">
@@ -1062,9 +1201,7 @@ function HarvestAdviceCard({ days }: { days: WeatherDay[] }) {
           </li>
         ))}
         {advice.length === 0 && (
-          <li className="text-[13px] font-medium text-muted-foreground">
-            This forecast does not include enough daily detail for harvest guidance.
-          </li>
+          <li className="text-[13px] font-medium text-muted-foreground">{t("noHarvestDetail")}</li>
         )}
       </ul>
     </section>
@@ -1074,13 +1211,14 @@ function HarvestAdviceCard({ days }: { days: WeatherDay[] }) {
 /* ─── Farming Tips ─── */
 
 function FarmingTipsCard({ data }: { data: OkWeather }) {
-  const tips = farmingTips(data);
+  const { t, lang } = useLang();
+  const tips = farmingTips(data, lang);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border/60 bg-card p-5">
       <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gold-foreground">
         <Lightbulb className="size-3.5" />
-        Farming Tips
+        {t("farmingTipsTitle")}
       </div>
 
       <ul className="mt-4 space-y-2.5">
@@ -1092,9 +1230,7 @@ function FarmingTipsCard({ data }: { data: OkWeather }) {
         ))}
       </ul>
       {tips.length === 0 && (
-        <p className="mt-4 text-[13px] font-medium text-muted-foreground">
-          This forecast does not include enough detail for field guidance.
-        </p>
+        <p className="mt-4 text-[13px] font-medium text-muted-foreground">{t("noFieldTipsDetail")}</p>
       )}
     </section>
   );

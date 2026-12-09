@@ -127,8 +127,14 @@ function HomePage() {
     return { marketCount: count, avgModal: avg, spread: priceSpread };
   }, [records]);
 
-  const farmingWindow = useMemo(() => (weather ? bestFarmingWindow(weather) : null), [weather]);
-  const weatherInsight = useMemo(() => (weather ? todayInsight(weather) : null), [weather]);
+  const farmingWindow = useMemo(
+    () => (weather ? bestFarmingWindow(weather, lang) : null),
+    [weather, lang],
+  );
+  const weatherInsight = useMemo(
+    () => (weather ? todayInsight(weather, lang) : null),
+    [weather, lang],
+  );
 
   const refetchWeather = weatherQuery.refetch;
   const onRetryWeather = useCallback(() => {
@@ -338,7 +344,7 @@ function HomePage() {
           {/* 6. FIELD SIGNAL */}
           {weather ? (
             <Reveal delay={140}>
-              <FieldSignal weather={weather} t={t} />
+              <FieldSignal weather={weather} lang={lang} t={t} />
             </Reveal>
           ) : null}
         </div>
@@ -363,6 +369,7 @@ function HomePage() {
                   locationLabel={locationLabel}
                   hasLocation={Boolean(location?.latitude != null && location?.longitude != null)}
                   onRetry={onRetryWeather}
+                  lang={lang}
                   t={t}
                 />
               </Reveal>
@@ -415,7 +422,7 @@ function HomePage() {
             <div className="lg:col-span-5 xl:col-span-4">
               {weather ? (
                 <Reveal delay={200}>
-                  <FieldSignal weather={weather} t={t} />
+                  <FieldSignal weather={weather} lang={lang} t={t} />
                 </Reveal>
               ) : weatherQuery.isPending && location?.latitude != null && location?.longitude != null ? (
                 <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-3" role="status" aria-busy="true">
@@ -494,6 +501,7 @@ const WeatherSummaryCard = memo(function WeatherSummaryCard({
   locationLabel,
   hasLocation,
   onRetry,
+  lang,
   t,
 }: {
   weather: ActiveWeather | null;
@@ -505,6 +513,7 @@ const WeatherSummaryCard = memo(function WeatherSummaryCard({
   locationLabel: string;
   hasLocation: boolean;
   onRetry: () => void;
+  lang: Lang;
   t: (key: DictKey) => string;
 }) {
   if (weatherPending) {
@@ -620,7 +629,7 @@ const WeatherSummaryCard = memo(function WeatherSummaryCard({
             </div>
             <div>
               <p className="text-xs font-extrabold sm:text-sm">
-                {conditionLabel(weather.current.code)}
+                {conditionLabel(weather.current.code, lang)}
               </p>
               {weather.current.apparent !== null && (
                 <p className="text-[10px] font-semibold text-emerald-200/75">
@@ -1105,9 +1114,11 @@ const MarketPulse = memo(function MarketPulse({
 
 const FieldSignal = memo(function FieldSignal({
   weather,
+  lang,
   t,
 }: {
   weather: ActiveWeather;
+  lang: Lang;
   t: (key: DictKey) => string;
 }) {
   return (
@@ -1129,7 +1140,7 @@ const FieldSignal = memo(function FieldSignal({
           </div>
 
           <p className="mt-1 text-xs font-bold text-foreground sm:text-sm">
-            {todayInsight(weather)}
+            {todayInsight(weather, lang)}
           </p>
 
           <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold text-muted-foreground">
@@ -1459,12 +1470,8 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
             </div>
           ) : records.length === 1 ? (
             <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3 text-xs text-muted-foreground">
-              <p className="font-bold text-foreground">Single APMC market report available</p>
-              <p className="mt-1 leading-relaxed">
-                Only 1 market has currently filed prices for {primary.name[lang]} in {district}{" "}
-                today. Tap &ldquo;Compare all markets&rdquo; to view rates across neighboring
-                districts.
-              </p>
+              <p className="font-bold text-foreground">{t("singleMarketReportTitle")}</p>
+              <p className="mt-1 leading-relaxed">{t("singleMarketReportBody")}</p>
             </div>
           ) : null}
 

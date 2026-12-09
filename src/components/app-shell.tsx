@@ -125,7 +125,7 @@ export const SideNav = memo(function SideNav() {
       </Link>
 
       <p className="mt-3 px-3 text-[11px] leading-relaxed text-muted-foreground">
-        Official APMC market prices · Verified weather data
+        {t("sidebarFooterTagline")}
         <br />
         English · मराठी · हिंदी
       </p>

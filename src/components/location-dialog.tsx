@@ -18,6 +18,7 @@ import {
   type StateGeoData,
 } from "@/lib/geo-hierarchy";
 import { Check, ChevronDown, Loader2, MapPin, Search, X, AlertCircle, Info } from "lucide-react";
+import { useLang } from "@/lib/i18n";
 
 interface LocationDialogProps {
   open: boolean;
@@ -42,6 +43,7 @@ export function LocationDialog({
   currentLocation,
   onSave,
 }: LocationDialogProps) {
+  const { t } = useLang();
   // Selection states
   const [selectedState, setSelectedState] = useState<string>("");
   const [selectedDistrict, setSelectedDistrict] = useState<string>("");
@@ -174,12 +176,11 @@ export function LocationDialog({
               <MapPin className="size-4" />
             </span>
             <DialogTitle className="text-base font-extrabold sm:text-lg">
-              Select Farm Location
+              {t("selectFarmLocation")}
             </DialogTitle>
           </div>
           <DialogDescription className="text-xs text-muted-foreground">
-            Choose your administrative location in sequence: State &rarr; District &rarr; City /
-            Taluka &rarr; Village.
+            {t("locationDialogDesc")}
           </DialogDescription>
         </DialogHeader>
 
@@ -190,7 +191,7 @@ export function LocationDialog({
               selectedState ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
             }`}
           >
-            <span>1. State</span>
+            <span>{t("stepState")}</span>
             {selectedState && <Check className="size-3 shrink-0" />}
           </div>
           <div
@@ -202,7 +203,7 @@ export function LocationDialog({
                   : "bg-muted/40 text-muted-foreground/60"
             }`}
           >
-            <span>2. District</span>
+            <span>{t("stepDistrict")}</span>
             {selectedDistrict && <Check className="size-3 shrink-0" />}
           </div>
           <div
@@ -214,7 +215,7 @@ export function LocationDialog({
                   : "bg-muted/40 text-muted-foreground/60"
             }`}
           >
-            <span>3. Taluka</span>
+            <span>{t("stepTaluka")}</span>
             {selectedTaluka && <Check className="size-3 shrink-0" />}
           </div>
           <div
@@ -226,7 +227,7 @@ export function LocationDialog({
                   : "bg-muted/40 text-muted-foreground/60"
             }`}
           >
-            <span>4. Village</span>
+            <span>{t("stepVillage")}</span>
             {selectedVillage && <Check className="size-3 shrink-0" />}
           </div>
         </div>
@@ -236,7 +237,7 @@ export function LocationDialog({
           <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
             <AlertCircle className="size-4 shrink-0 mt-0.5" />
             <div className="flex-1">
-              <p className="font-bold">Unable to load locations</p>
+              <p className="font-bold">{t("unableLoadLocations")}</p>
               <p className="mt-0.5 text-[11px] text-destructive/90">{loadError}</p>
             </div>
             <Button
@@ -260,7 +261,7 @@ export function LocationDialog({
                 }
               }}
             >
-              Retry
+              {t("retry")}
             </Button>
           </div>
         )}
@@ -269,8 +270,10 @@ export function LocationDialog({
         <div className="space-y-4 pt-1">
           {/* 1. STATE */}
           <SearchableSelect
-            label="1. State / Union Territory"
-            placeholder="Search & select state..."
+            label={t("stateLabelFull")}
+            placeholder={t("searchStatePlaceholder")}
+            searchPlaceholder={t("typeToSearch")}
+            optionalLabel={t("optionalTag")}
             value={selectedState}
             options={INDIAN_STATES_HIERARCHY as unknown as string[]}
             onChange={handleStateChange}
@@ -279,71 +282,64 @@ export function LocationDialog({
 
           {/* 2. DISTRICT */}
           <SearchableSelect
-            label="2. District"
+            label={t("stepDistrict")}
             placeholder={
               !selectedState
-                ? "Select a state first"
+                ? t("selectStateFirst")
                 : loadingStateData
-                  ? "Loading districts..."
-                  : "Search & select district..."
+                  ? t("loadingDistricts")
+                  : t("searchDistrictPlaceholder")
             }
+            searchPlaceholder={t("typeToSearch")}
+            optionalLabel={t("optionalTag")}
             value={selectedDistrict}
             options={availableDistricts}
             onChange={handleDistrictChange}
             disabled={!selectedState || loadingStateData || saving}
             loading={loadingStateData}
-            emptyMessage={
-              !selectedState ? "Please choose a state first" : "No matching districts found"
-            }
+            emptyMessage={!selectedState ? t("selectStateFirst") : t("noMatchingDistricts")}
           />
 
           {/* 3. CITY / TALUKA */}
           <SearchableSelect
-            label="3. City / Taluka"
-            placeholder={
-              !selectedDistrict ? "Select a district first" : "Search & select city / taluka..."
-            }
+            label={t("talukaLabelFull")}
+            placeholder={!selectedDistrict ? t("selectDistrictFirst") : t("searchTalukaPlaceholder")}
+            searchPlaceholder={t("typeToSearch")}
+            optionalLabel={t("optionalTag")}
             value={selectedTaluka}
             options={availableTalukas}
             onChange={handleTalukaChange}
             disabled={!selectedDistrict || saving}
-            emptyMessage={
-              !selectedDistrict
-                ? "Please choose a district first"
-                : "No sub-districts or talukas recorded for this district"
-            }
+            emptyMessage={!selectedDistrict ? t("selectDistrictFirst") : t("noTalukasFound")}
           />
 
           {/* 4. VILLAGE */}
           <div>
             <SearchableSelect
-              label="4. Village (Optional)"
+              label={t("villageLabelOptional")}
               placeholder={
                 !selectedTaluka
-                  ? "Select city/taluka first"
+                  ? t("selectTalukaFirst")
                   : availableVillages.length === 0
-                    ? "Village records not available"
-                    : "Search village (or save at taluka level)..."
+                    ? t("villageUnavailable")
+                    : t("searchVillagePlaceholder")
               }
+              searchPlaceholder={t("typeToSearch")}
+              optionalLabel={t("optionalTag")}
               value={selectedVillage}
               options={availableVillages}
               onChange={handleVillageChange}
               disabled={!selectedTaluka || availableVillages.length === 0 || saving}
               optional
               emptyMessage={
-                availableVillages.length === 0
-                  ? "No village-level records for this taluka"
-                  : "No matching villages found"
+                availableVillages.length === 0 ? t("villageUnavailable") : t("noMatchingVillages")
               }
             />
 
             {selectedTaluka && availableVillages.length === 0 && (
               <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-muted/50 p-2 text-[11px] text-muted-foreground">
                 <Info className="size-3.5 shrink-0 mt-0.5 text-primary" />
-                <p>
-                  Village-level directory is not published for {selectedTaluka}. Your location will
-                  be saved at the City/Taluka level with full district market data.
-                </p>
+                <p>{t("villageFallbackNote")}</p>
               </div>
             )}
           </div>
@@ -353,7 +349,7 @@ export function LocationDialog({
         {selectedState && (
           <div className="rounded-xl border border-border/80 bg-muted/20 p-3 text-xs">
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Selected Hierarchy
+              {t("selectedLocationLabel")}
             </p>
             <p className="mt-1 font-bold text-foreground">
               {[selectedVillage, selectedTaluka, selectedDistrict, selectedState]
@@ -372,7 +368,7 @@ export function LocationDialog({
             disabled={saving}
             className="h-9 px-4 text-xs font-bold"
           >
-            Cancel
+            {t("cancel")}
           </Button>
           <Button
             type="button"
@@ -384,12 +380,12 @@ export function LocationDialog({
             {saving ? (
               <>
                 <Loader2 className="size-3.5 animate-spin" />
-                Saving...
+                {t("savingShort")}
               </>
             ) : (
               <>
                 <Check className="size-3.5" />
-                Save Location
+                {t("saveLocationCta")}
               </>
             )}
           </Button>
@@ -406,6 +402,8 @@ export function LocationDialog({
 function SearchableSelect({
   label,
   placeholder,
+  searchPlaceholder = "Type to search...",
+  optionalLabel = "(optional)",
   value,
   options,
   onChange,
@@ -416,6 +414,8 @@ function SearchableSelect({
 }: {
   label: string;
   placeholder: string;
+  searchPlaceholder?: string;
+  optionalLabel?: string;
   value: string;
   options: string[];
   onChange: (val: string) => void;
@@ -460,7 +460,7 @@ function SearchableSelect({
       <div className="flex items-center justify-between mb-1">
         <label className="text-[11px] font-bold text-foreground">{label}</label>
         {optional && (
-          <span className="text-[10px] text-muted-foreground font-medium">(optional)</span>
+          <span className="text-[10px] text-muted-foreground font-medium">{optionalLabel}</span>
         )}
       </div>
 
@@ -513,7 +513,7 @@ function SearchableSelect({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Type to search..."
+              placeholder={searchPlaceholder}
               className="h-7 w-full bg-transparent text-xs text-popover-foreground placeholder:text-muted-foreground focus:outline-none"
             />
             {search && (

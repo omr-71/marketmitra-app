@@ -4,6 +4,7 @@ import { Bell, CheckCheck, ChevronRight, Settings, Trash2 } from "lucide-react";
 import { Screen, TopBar } from "@/components/app-shell";
 import { NotificationListSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
+import { useLang, type DictKey } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -28,15 +29,16 @@ export const Route = createFileRoute("/_authenticated/notifications")({
   component: NotificationsPage,
 });
 
-const categoryLabels: Record<NotificationItem["category"], string> = {
-  market: "Market",
-  weather: "Weather",
-  scheme: "Schemes",
-  updates: "Updates",
-  general: "General",
+const categoryKeys: Record<NotificationItem["category"], DictKey> = {
+  market: "categoryMarket",
+  weather: "weather",
+  scheme: "schemes",
+  updates: "categoryUpdates",
+  general: "categoryGeneral",
 };
 
 function NotificationsPage() {
+  const { t } = useLang();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [category, setCategory] = useState("all");
@@ -55,7 +57,7 @@ function NotificationsPage() {
       .from("notification_history")
       .select("id,category,title,body,url,is_read,created_at")
       .order("created_at", { ascending: false });
-    if (error) toast.error("Could not load notifications.");
+    if (error) toast.error(t("loadNotifsError"));
     else setItems((data ?? []) as NotificationItem[]);
     setLoading(false);
   }
@@ -80,32 +82,32 @@ function NotificationsPage() {
   async function markAllRead() {
     await supabase.from("notification_history").update({ is_read: true }).eq("is_read", false);
     setItems((current) => current.map((item) => ({ ...item, is_read: true })));
-    toast.success("All notifications marked as read.");
+    toast.success(t("markedAllRead"));
   }
 
   async function clearAll() {
-    if (!window.confirm("Clear all notification history?")) return;
+    if (!window.confirm(t("clearAllConfirm"))) return;
     await supabase.from("notification_history").delete().neq("id", "00000000-0000-0000-0000-000000000000");
     setItems([]);
-    toast.success("Notification history cleared.");
+    toast.success(t("clearedAllNotifs"));
   }
 
   return (
     <Screen>
-      <TopBar title="Notifications" back="/home" />
+      <TopBar title={t("notificationsTitle")} back="/home" />
       <main className="mx-auto w-full max-w-2xl space-y-3.5 px-0 pb-6 pt-2.5 md:space-y-4 md:px-4 md:pb-12 md:pt-4">
         <div className="card-surface flex items-center justify-between gap-3 p-3.5 md:p-4">
           <div className="min-w-0">
-            <p className="text-base font-extrabold md:text-lg">Your updates</p>
+            <p className="text-base font-extrabold md:text-lg">{t("yourUpdates")}</p>
             <p className="text-xs text-muted-foreground">
-              {items.filter((item) => !item.is_read).length} unread
+              {items.filter((item) => !item.is_read).length} {t("unreadSuffix")}
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
             <Link
               to="/settings"
               className="press grid size-9 place-items-center rounded-xl border border-border bg-card text-foreground"
-              aria-label="Notification settings"
+              aria-label={t("manageAlertSettings")}
             >
               <Settings className="size-4" />
             </Link>
@@ -115,7 +117,7 @@ function NotificationsPage() {
                   type="button"
                   onClick={() => void markAllRead()}
                   className="press grid size-9 place-items-center rounded-xl border border-border bg-card"
-                  aria-label="Mark all as read"
+                  aria-label={t("markedAllRead")}
                 >
                   <CheckCheck className="size-4" />
                 </button>
@@ -123,7 +125,7 @@ function NotificationsPage() {
                   type="button"
                   onClick={() => void clearAll()}
                   className="press grid size-9 place-items-center rounded-xl border border-border bg-card text-destructive"
-                  aria-label="Clear all"
+                  aria-label={t("clearAllConfirm")}
                 >
                   <Trash2 className="size-4" />
                 </button>
@@ -142,7 +144,7 @@ function NotificationsPage() {
                 filter === value ? "bg-primary text-primary-foreground" : "border bg-card"
               }`}
             >
-              {value === "all" ? "All" : "Unread"}
+              {value === "all" ? t("filterAll") : t("filterUnread")}
             </button>
           ))}
           {(["market", "weather"] as const).map((value) => (
@@ -154,7 +156,7 @@ function NotificationsPage() {
                 category === value ? "bg-primary text-primary-foreground" : "border bg-card"
               }`}
             >
-              {categoryLabels[value]}
+              {t(categoryKeys[value])}
             </button>
           ))}
         </div>
@@ -164,23 +166,23 @@ function NotificationsPage() {
         ) : visible.length === 0 ? (
           <div className="card-surface px-4 py-12 text-center md:py-16">
             <Bell className="mx-auto mb-3 size-8 text-muted-foreground" />
-            <p className="font-bold">No alerts yet</p>
+            <p className="font-bold">{t("noAlertsYet")}</p>
             <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
-              Morning updates, sudden crop rate changes, and important weather alerts will appear here.
+              {t("noAlertsHint")}
             </p>
             <Link
               to="/settings"
               className="press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground"
             >
               <Settings className="size-3.5" />
-              Manage Alert Settings
+              {t("manageAlertSettings")}
             </Link>
           </div>
         ) : visible.map((item) => (
           <article key={item.id} className={`card-surface flex items-start gap-3 p-3.5 md:p-4 ${item.is_read ? "" : "border-primary/30 bg-primary/[0.025]"}`}>
             <div className="min-w-0 flex-1" onClick={() => void markRead(item.id)}>
               <div className="flex items-center gap-2">
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">{categoryLabels[item.category]}</span>
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">{t(categoryKeys[item.category])}</span>
                 {!item.is_read && <span className="size-2 rounded-full bg-primary" />}
               </div>
               <p className="mt-1.5 text-sm font-bold md:text-base">{item.title}</p>

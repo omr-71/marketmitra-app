@@ -6,6 +6,7 @@ import { Screen, TopBar } from "@/components/app-shell";
 import { DiagnosisHistorySkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { useLang } from "@/lib/i18n";
+import { localizeDiagnosisList, localizeDiagnosisText } from "@/lib/diagnose-display-i18n";
 import { track } from "@/lib/analytics";
 import { crops } from "@/lib/crops";
 import { toCompactCropImageDataUrl } from "@/lib/crop-image";
@@ -48,60 +49,60 @@ export const Route = createFileRoute("/_authenticated/diagnose")({
 });
 
 const L = {
-  title: { en: "Crop disease identifier", mr: "पीक रोग ओळख", hi: "फ़सल रोग पहचान" },
+  title: { en: "Crop disease check", mr: "पीक रोग तपासणी", hi: "फसल रोग जाँच" },
   subtitle: {
-    en: "AI reading of a real leaf photo",
-    mr: "प्रत्यक्ष पानाच्या फोटोवरून AI विश्लेषण",
-    hi: "असली पत्ते की फ़ोटो से AI विश्लेषण",
+    en: "Check leaf photo with AI",
+    mr: "पानाच्या फोटोवरून पीक तपासणी",
+    hi: "पत्ते की फ़ोटो से फसल जाँच",
   },
   deskSubtitle: {
-    en: "AI-assisted identification from a real photo of your crop",
-    mr: "तुमच्या पिकाच्या खऱ्या फोटोवरून AI-सहाय्यित ओळख",
-    hi: "आपकी फ़सल की असली फ़ोटो से AI-सहायित पहचान",
+    en: "Identify crop issues from a clear leaf photo",
+    mr: "पानाच्या स्पष्ट फोटोवरून पीक रोग ओळखा",
+    hi: "पत्ते की साफ़ फ़ोटो से फसल की समस्या पहचानें",
   },
   intro: {
     en: "Take a close-up of the affected leaf, fruit, or stem in daylight.",
-    mr: "प्रभावित पान, फळ किंवा खोडाचा दिवसाच्या उजेडात जवळून फोटो घ्या.",
-    hi: "प्रभावित पत्ता, फल या तने की दिन के उजाले में नज़दीक से फ़ोटो लें।",
+    mr: "खराब झालेल्या पानाचा, फळाचा किंवा खोडाचा उजेडात जवळून फोटो घ्या.",
+    hi: "खराब पत्ते, फल या तने की दिन के उजाले में पास से फ़ोटो लें।",
   },
   camera: { en: "Take photo", mr: "फोटो घ्या", hi: "फ़ोटो लें" },
-  gallery: { en: "Upload from gallery", mr: "गॅलरीतून अपलोड", hi: "गैलरी से अपलोड" },
-  cropHint: { en: "Crop (optional)", mr: "पीक (ऐच्छिक)", hi: "फ़सल (वैकल्पिक)" },
-  notSure: { en: "Not sure", mr: "माहीत नाही", hi: "पता नहीं" },
-  analyse: { en: "Analyze crop", mr: "पीक तपासा", hi: "फ़सल जाँचें" },
-  analysing: { en: "Analysing the photo…", mr: "फोटो तपासत आहे…", hi: "फ़ोटो जाँच रहे हैं…" },
+  gallery: { en: "Upload from gallery", mr: "गॅलरीतून निवडा", hi: "गैलरी से चुनें" },
+  cropHint: { en: "Crop (optional)", mr: "पीक (ऐच्छिक)", hi: "फसल (वैकल्पिक)" },
+  notSure: { en: "Not sure", mr: "माहिती नाही", hi: "पता नहीं" },
+  analyse: { en: "Analyze crop", mr: "पीक तपासा", hi: "फसल जाँचें" },
+  analysing: { en: "Checking photo…", mr: "फोटो तपासत आहे…", hi: "फ़ोटो जाँच रहे हैं…" },
   remove: { en: "Remove photo", mr: "फोटो काढा", hi: "फ़ोटो हटाएँ" },
   change: { en: "Change photo", mr: "फोटो बदला", hi: "फ़ोटो बदलें" },
-  again: { en: "New diagnosis", mr: "नवीन तपासणी", hi: "नई जाँच" },
-  retry: { en: "Try again", mr: "पुन्हा प्रयत्न", hi: "फिर कोशिश करें" },
-  aiAnalysis: { en: "AI Analysis", mr: "AI विश्लेषण", hi: "AI विश्लेषण" },
-  confidence: { en: "AI confidence", mr: "AI विश्वास", hi: "AI विश्वास" },
+  again: { en: "New check", mr: "नवीन तपासणी", hi: "नई जाँच" },
+  retry: { en: "Try again", mr: "पुन्हा प्रयत्न करा", hi: "फिर कोशिश करें" },
+  aiAnalysis: { en: "AI Analysis", mr: "AI तपासणी", hi: "AI जाँच" },
+  confidence: { en: "AI confidence", mr: "AI खात्री", hi: "AI भरोसा" },
   confidenceNote: {
-    en: "AI confidence — not scientific certainty",
-    mr: "AI विश्वास — शास्त्रीय खात्री नाही",
-    hi: "AI विश्वास — वैज्ञानिक निश्चितता नहीं",
+    en: "AI estimate — confirm with a local expert",
+    mr: "AI अंदाज — तज्ज्ञांची खात्री करून घ्या",
+    hi: "AI अनुमान — विशेषज्ञ से पुष्टि ज़रूर करें",
   },
-  cropDetected: { en: "Crop detected", mr: "ओळखलेले पीक", hi: "पहचानी गई फ़सल" },
+  cropDetected: { en: "Crop", mr: "पीक", hi: "फसल" },
   condition: {
-    en: "Likely condition",
-    mr: "संभाव्य स्थिती",
-    hi: "संभावित स्थिति",
+    en: "Likely issue",
+    mr: "संभाव्य रोग",
+    hi: "संभावित समस्या",
   },
   likely: { en: "Likely", mr: "संभाव्य", hi: "संभावित" },
   severity: { en: "Severity", mr: "तीव्रता", hi: "गंभीरता" },
-  symptoms: { en: "Symptoms", mr: "लक्षणे", hi: "लक्षण" },
-  causes: { en: "Causes", mr: "कारणे", hi: "कारण" },
-  observed: { en: "What we observed", mr: "दिसलेली लक्षणे", hi: "क्या दिखाई दिया" },
-  evidence: { en: "Why this may fit", mr: "हे का जुळू शकते", hi: "यह क्यों मेल खा सकता है" },
+  symptoms: { en: "Symptoms", mr: "दिसणारी लक्षणे", hi: "दिखने वाले लक्षण" },
+  causes: { en: "Causes", mr: "कारणे", hi: "वजह" },
+  observed: { en: "What we observed", mr: "फोटोत काय दिसले", hi: "फ़ोटो में क्या दिखा" },
+  evidence: { en: "Why this may fit", mr: "हा रोग का असू शकतो", hi: "यह समस्या क्यों हो सकती है" },
   otherPossibilities: {
     en: "Other possible causes",
-    mr: "इतर संभाव्य कारणे",
+    mr: "इतर शक्यता",
     hi: "अन्य संभावित कारण",
   },
   nextSteps: {
     en: "What should I do now?",
-    mr: "आता काय करावे?",
-    hi: "अब मुझे क्या करना चाहिए?",
+    mr: "आत्ता काय करावे?",
+    hi: "अभी क्या करें?",
   },
   imageTooLarge: {
     en: "This photo is too large to process safely. Choose a smaller photo or take a new picture.",
@@ -167,8 +168,8 @@ const L = {
   },
   disclaimer: {
     en: "AI guidance only — never 100% accurate. Confirm with your local KVK or agriculture officer before spending on inputs. Use only products registered for this crop and disease, and follow the product label for dose and interval.",
-    mr: "हे केवळ AI मार्गदर्शन आहे — १००% अचूक नाही. खर्च करण्यापूर्वी स्थानिक KVK किंवा कृषी अधिकाऱ्याकडून खात्री करा. या पिकासाठी नोंदणीकृत उत्पादनेच वापरा आणि मात्रा व अंतर लेबलप्रमाणे पाळा.",
-    hi: "यह केवल AI मार्गदर्शन है — 100% सटीक नहीं. खर्च करने से पहले स्थानीय KVK या कृषि अधिकारी से पुष्टि करें. इस फ़सल के लिए पंजीकृत उत्पाद ही उपयोग करें और मात्रा व अंतराल लेबल के अनुसार रखें.",
+    mr: "हे केवळ AI मार्गदर्शन आहे — 100% अचूक नाही. खर्च करण्याआधी स्थानिक KVK किंवा कृषी अधिकाऱ्याकडून खात्री करा. या पिकासाठी नोंदणीकृत औषधेच वापरा आणि लेबलवरील मात्रा पाळा.",
+    hi: "यह केवल AI मार्गदर्शन है — 100% सटीक नहीं। खर्च करने से पहले स्थानीय KVK या कृषि अधिकारी से पक्का कर लें। इस फसल के लिए मंजूर दवा ही लें और लेबल के हिसाब से मात्रा रखें।",
   },
   pickFirst: {
     en: "Add a photo to start",
@@ -1339,6 +1340,13 @@ function DiagnosePage() {
     );
 
   const tabContent = (d: DiagnosisOk) => {
+    const localizedSymptoms = localizeDiagnosisList(d.symptoms, lang);
+    const localizedCauses = localizeDiagnosisList(d.causes, lang);
+    const localizedEvidence = localizeDiagnosisText(d.whyItHappens || d.whatItIs || "", lang);
+    const localizedNextSteps = localizeDiagnosisList(d.whatToDoNow, lang);
+    const localizedPrevention = localizeDiagnosisList(d.prevention, lang);
+    const localizedMonitoring = localizeDiagnosisList(d.monitoring, lang);
+
     switch (tab) {
       case "overview":
         return (
@@ -1347,31 +1355,31 @@ function DiagnosePage() {
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{s("symptoms")}</p>
                 <div className="mt-2">
-                  <Bullets items={d.symptoms} empty={s("noInfo")} />
+                  <Bullets items={localizedSymptoms} empty={s("noInfo")} />
                 </div>
               </div>
-              {d.causes.length > 0 && (
+              {localizedCauses.length > 0 && (
                 <details className="mt-3.5 rounded-xl border border-border/80 bg-muted/20 p-3 shadow-xs">
                   <summary className="cursor-pointer text-xs sm:text-sm font-semibold">
                     {s("otherPossibilities")}
                   </summary>
                   <div className="mt-2.5">
-                    <Bullets items={d.causes} empty={s("noInfo")} />
+                    <Bullets items={localizedCauses} empty={s("noInfo")} />
                   </div>
                 </details>
               )}
             </Block>
             <Block title={s("evidence")}>
               <p className="text-sm leading-relaxed text-foreground/85">
-                {d.whyItHappens || d.whatItIs || s("noInfo")}
+                {localizedEvidence || s("noInfo")}
               </p>
             </Block>
             <Block title={s("nextSteps")}>
-              {d.whatToDoNow.length === 0 ? (
+              {localizedNextSteps.length === 0 ? (
                 <p className="text-sm leading-relaxed text-muted-foreground">{s("noInfo")}</p>
               ) : (
                 <ol className="space-y-3">
-                  {d.whatToDoNow.map((step, index) => (
+                  {localizedNextSteps.map((step, index) => (
                     <li
                       key={`${index}-${step}`}
                       className="flex items-start gap-3 text-sm leading-relaxed"
@@ -1570,11 +1578,17 @@ function DiagnosePage() {
             </div>
             <Block title={s("nonChemicalSteps")} className="diagnose-care">
               {treatmentGuidance.data?.non_chemical_steps && treatmentGuidance.data.non_chemical_steps.length > 0 ? (
-                <Bullets items={treatmentGuidance.data.non_chemical_steps} empty={s("noInfo")} />
+                <Bullets
+                  items={localizeDiagnosisList(treatmentGuidance.data.non_chemical_steps, lang)}
+                  empty={s("noInfo")}
+                />
               ) : treatmentGuidance.data?.generalCare && treatmentGuidance.data.generalCare.length > 0 ? (
-                <Bullets items={treatmentGuidance.data.generalCare} empty={s("noInfo")} />
+                <Bullets
+                  items={localizeDiagnosisList(treatmentGuidance.data.generalCare, lang)}
+                  empty={s("noInfo")}
+                />
               ) : !treatmentGuidance.isLoading && treatmentGuidance.isError ? (
-                <Bullets items={diagnosisManagementFallback} empty={s("noInfo")} />
+                <Bullets items={localizeDiagnosisList(diagnosisManagementFallback, lang)} empty={s("noInfo")} />
               ) : (
                 <Bullets items={[]} empty={s("noInfo")} />
               )}
@@ -1585,10 +1599,10 @@ function DiagnosePage() {
         return (
           <div className="space-y-3">
             <Block title={s("prevention")} className="diagnose-care">
-              <Bullets items={d.prevention} empty={s("noInfo")} />
+              <Bullets items={localizedPrevention} empty={s("noInfo")} />
             </Block>
             <Block title={s("monitoring")} className="diagnose-care">
-              <Bullets items={d.monitoring} empty={s("noInfo")} />
+              <Bullets items={localizedMonitoring} empty={s("noInfo")} />
             </Block>
           </div>
         );
