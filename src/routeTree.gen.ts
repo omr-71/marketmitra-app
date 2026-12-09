@@ -29,6 +29,7 @@ import { Route as AuthenticatedSchemesRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedWeatherRouteImport } from './routes/_authenticated/weather'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiTtsRouteImport } from './routes/api/tts'
 import { Route as AuthenticatedMarketMarketIdRouteImport } from './routes/_authenticated/market.$marketId'
 import { Route as AuthenticatedSchemesIndexRouteImport } from './routes/_authenticated/schemes.index'
 import { Route as AuthenticatedSchemesSchemeIdRouteImport } from './routes/_authenticated/schemes.$schemeId'
@@ -137,6 +138,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTtsRoute = ApiTtsRouteImport.update({
+  id: '/api/tts',
+  path: '/api/tts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedMarketMarketIdRoute =
   AuthenticatedMarketMarketIdRouteImport.update({
     id: '/market/$marketId',
@@ -192,6 +198,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthenticatedSettingsRoute
   '/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/tts': typeof ApiTtsRoute
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
@@ -218,6 +225,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsRoute
   '/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/tts': typeof ApiTtsRoute
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
@@ -247,6 +255,7 @@ export interface FileRoutesById {
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/tts': typeof ApiTtsRoute
   '/_authenticated/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/_authenticated/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
@@ -276,6 +285,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/weather'
     | '/api/chat'
+    | '/api/tts'
     | '/market/$marketId'
     | '/schemes/$schemeId'
     | '/api/notifications/run'
@@ -302,6 +312,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/weather'
     | '/api/chat'
+    | '/api/tts'
     | '/market/$marketId'
     | '/schemes/$schemeId'
     | '/api/notifications/run'
@@ -330,6 +341,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings'
     | '/_authenticated/weather'
     | '/api/chat'
+    | '/api/tts'
     | '/_authenticated/market/$marketId'
     | '/_authenticated/schemes/$schemeId'
     | '/api/notifications/run'
@@ -348,6 +360,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiTtsRoute: typeof ApiTtsRoute
   ApiNotificationsRunRoute: typeof ApiNotificationsRunRoute
   ApiVionlyKnowledgeSyncRoute: typeof ApiVionlyKnowledgeSyncRoute
   LovableEmailTransactionalPreviewRoute: typeof LovableEmailTransactionalPreviewRoute
@@ -495,6 +508,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/tts': {
+      id: '/api/tts'
+      path: '/api/tts'
+      fullPath: '/api/tts'
+      preLoaderRoute: typeof ApiTtsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/market/$marketId': {
       id: '/_authenticated/market/$marketId'
       path: '/market/$marketId'
@@ -596,6 +616,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiTtsRoute: ApiTtsRoute,
   ApiNotificationsRunRoute: ApiNotificationsRunRoute,
   ApiVionlyKnowledgeSyncRoute: ApiVionlyKnowledgeSyncRoute,
   LovableEmailTransactionalPreviewRoute: LovableEmailTransactionalPreviewRoute,

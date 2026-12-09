@@ -1,24 +1,30 @@
 import type { Lang } from "./crops";
+import { DEFAULT_EDGE_VOICES, MALE_EDGE_VOICES } from "./tts-speech-text";
 
 /** Emotional colour Mitra can speak with. Kept subtle — never theatrical. */
 export type VoiceMood = "friendly" | "informative" | "concerned" | "reassuring" | "happy";
 
 export type MitraVoice = {
   id: string;
-  /** ElevenLabs voice id (licensed catalogue voices only — no cloning). */
-  providerId: string;
   name: string;
   style: Record<Lang, string>;
   gender: "female" | "male";
+  /** Microsoft Edge Indian neural voice per language. */
+  edgeVoice: Record<Lang, string>;
+  /** Gentle persona cadence offsets around the warm conversational baseline (-4%, +2Hz). */
+  rateOffset: number;
+  pitchOffsetHz: number;
 };
 
-/** Licensed ElevenLabs catalogue voices, presented as Mitra voice identities. */
+/** Mitra voice identities backed by Microsoft Edge Indian neural voices. */
 export const MITRA_VOICES: MitraVoice[] = [
   {
     id: "aarohi",
-    providerId: "EXAVITQu4vr4xnSDxMaL",
     name: "Aarohi",
     gender: "female",
+    edgeVoice: { ...DEFAULT_EDGE_VOICES },
+    rateOffset: 0,
+    pitchOffsetHz: 0,
     style: {
       en: "Warm and natural",
       mr: "आपुलकीचा आणि सहज",
@@ -27,9 +33,11 @@ export const MITRA_VOICES: MitraVoice[] = [
   },
   {
     id: "meera",
-    providerId: "Xb7hH8MSUJpSbSDYk0k2",
     name: "Meera",
     gender: "female",
+    edgeVoice: { ...DEFAULT_EDGE_VOICES },
+    rateOffset: 2,
+    pitchOffsetHz: 1,
     style: {
       en: "Clear and crisp",
       mr: "स्पष्ट आणि सुटसुटीत",
@@ -38,9 +46,11 @@ export const MITRA_VOICES: MitraVoice[] = [
   },
   {
     id: "kavita",
-    providerId: "XrExE9yKIg1WjnnlVkGX",
     name: "Kavita",
     gender: "female",
+    edgeVoice: { ...DEFAULT_EDGE_VOICES },
+    rateOffset: -3,
+    pitchOffsetHz: -1,
     style: {
       en: "Soft and calm",
       mr: "शांत आणि नम्र",
@@ -49,9 +59,11 @@ export const MITRA_VOICES: MitraVoice[] = [
   },
   {
     id: "arjun",
-    providerId: "JBFqnCBsd6RMkjVDRZzb",
     name: "Arjun",
     gender: "male",
+    edgeVoice: { ...MALE_EDGE_VOICES },
+    rateOffset: 0,
+    pitchOffsetHz: 0,
     style: {
       en: "Calm and steady",
       mr: "शांत आणि संथ",
@@ -60,9 +72,11 @@ export const MITRA_VOICES: MitraVoice[] = [
   },
   {
     id: "rohan",
-    providerId: "TX3LPaxmHKxFdv7VOQHJ",
     name: "Rohan",
     gender: "male",
+    edgeVoice: { ...MALE_EDGE_VOICES },
+    rateOffset: 3,
+    pitchOffsetHz: 1,
     style: {
       en: "Bright and lively",
       mr: "उत्साही आणि स्पष्ट",
@@ -71,9 +85,11 @@ export const MITRA_VOICES: MitraVoice[] = [
   },
   {
     id: "vikram",
-    providerId: "nPczCjzI2devNBz1zQrb",
     name: "Vikram",
     gender: "male",
+    edgeVoice: { ...MALE_EDGE_VOICES },
+    rateOffset: -3,
+    pitchOffsetHz: -2,
     style: {
       en: "Deep and steady",
       mr: "गंभीर आणि विश्वासार्ह",
@@ -82,24 +98,15 @@ export const MITRA_VOICES: MitraVoice[] = [
   },
 ];
 
-export function findVoice(id: string): MitraVoice {
+export function findVoice(id?: string): MitraVoice {
+  if (!id) return MITRA_VOICES[0]!;
   return MITRA_VOICES.find((v) => v.id === id) ?? MITRA_VOICES[0]!;
 }
 
-/**
- * Subtle delivery changes per mood. Stability high = even keel, lower =
- * more natural variation. Style stays low so nothing sounds acted out.
- */
-export const MOOD_SETTINGS: Record<
-  VoiceMood,
-  { stability: number; similarity_boost: number; style: number; speed: number }
-> = {
-  friendly: { stability: 0.45, similarity_boost: 0.8, style: 0.25, speed: 1 },
-  informative: { stability: 0.62, similarity_boost: 0.8, style: 0.1, speed: 1 },
-  concerned: { stability: 0.7, similarity_boost: 0.82, style: 0.15, speed: 0.94 },
-  reassuring: { stability: 0.6, similarity_boost: 0.85, style: 0.2, speed: 0.93 },
-  happy: { stability: 0.4, similarity_boost: 0.78, style: 0.35, speed: 1.04 },
-};
+export function resolveEdgeVoice(lang: Lang, voiceId?: string): string {
+  const voice = findVoice(voiceId);
+  return voice.edgeVoice[lang] ?? DEFAULT_EDGE_VOICES[lang];
+}
 
 const CONCERN_WORDS = [
   "warning",
