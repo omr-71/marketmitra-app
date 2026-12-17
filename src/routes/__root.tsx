@@ -23,6 +23,7 @@ import { LocationProvider } from "../lib/location";
 import { ThemeProvider } from "../lib/theme";
 import { AuthProvider } from "../lib/auth";
 import { SettingsProvider } from "../lib/settings";
+import { GlobalMaintenanceGate } from "../lib/features";
 import { isNativeAndroidApp } from "../lib/native-notifications";
 import { installApkBackHandler } from "../lib/apk-back-navigation";
 import {
@@ -754,11 +755,13 @@ function RootComponent() {
         <LocationProvider>
         <LangProvider>
         <SettingsProvider>
-          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          <Outlet />
-          <Suspense fallback={null}>
-            <LazySystemNotices />
-          </Suspense>
+          <GlobalMaintenanceGate>
+            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+            <Outlet />
+            <Suspense fallback={null}>
+              <LazySystemNotices />
+            </Suspense>
+          </GlobalMaintenanceGate>
           <Toaster position="top-center" richColors />
 
         </SettingsProvider>

@@ -1379,8 +1379,16 @@ export const getAdminFeatureFlags = createServerFn({ method: "GET" })
     return data ?? [];
   });
 
+export type FeatureFlagPushResult = {
+  attempted: boolean;
+  status: "skipped" | "sent" | "no_device" | "error";
+  accepted: number;
+  eligibleDevices: number;
+  detail?: string;
+};
+
 /**
- * Enable / disable a feature.
+ * Enable / disable a feature (including the global "app_global" master maintenance switch).
  */
 export const setFeatureFlag = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1391,30 +1399,128 @@ export const setFeatureFlag = createServerFn({ method: "POST" })
         enabled: z.boolean(),
         message: z.string().max(1200).nullable().optional(),
         reason: z.string().max(160).nullable().optional(),
+        sendPush: z.boolean().optional(),
+        pushTitle: z.string().trim().max(120).optional(),
+        pushBody: z.string().trim().max(400).optional(),
       })
       .parse(input),
   )
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }): Promise<{ ok: true; push: FeatureFlagPushResult }> => {
     await assertAdmin(context.supabase as never, context.userId);
 
-    const { data: updatedFlag, error } = await context.supabase
-      .from("feature_flags")
-      .update({
-        enabled: data.enabled,
-        status: data.enabled ? "operational" : "maintenance",
-        reason: data.enabled ? null : (data.reason ?? null),
-        maintenance_message: data.enabled ? null : (data.message ?? null),
-        updated_by: context.userId,
-      })
-      .eq("key", data.key)
-      .select("key")
-      .maybeSingle();
+    const isGlobal = data.key === "app_global";
+    const statusValue = data.enabled ? "operational" : "maintenance";
+    const reasonValue = data.enabled ? null : (data.reason ?? null);
+    const messageValue = data.enabled ? null : (data.message ?? null);
 
-    if (error) {
-      throw new Error(`Could not update the feature switch: ${error.message}`);
+    if (isGlobal) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { error: upsertError } = await supabaseAdmin.from("feature_flags").upsert(
+        {
+          key: "app_global",
+          label: "Whole MarketMitra",
+          enabled: data.enabled,
+          status: statusValue,
+          reason: reasonValue,
+          maintenance_message: messageValue,
+          updated_by: context.userId,
+        },
+        { onConflict: "key" },
+      );
+
+      if (upsertError) {
+        throw new Error(`Could not update global maintenance switch: ${upsertError.message}`);
+      }
+    } else {
+      const { data: updatedFlag, error } = await context.supabase
+        .from("feature_flags")
+        .update({
+          enabled: data.enabled,
+          status: statusValue,
+          reason: reasonValue,
+          maintenance_message: messageValue,
+          updated_by: context.userId,
+        })
+        .eq("key", data.key)
+        .select("key")
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(`Could not update the feature switch: ${error.message}`);
+      }
+      if (!updatedFlag) {
+        throw new Error("The requested feature switch does not exist.");
+      }
     }
-    if (!updatedFlag) {
-      throw new Error("The requested feature switch does not exist.");
+
+    let pushResult: FeatureFlagPushResult = {
+      attempted: false,
+      status: "skipped",
+      accepted: 0,
+      eligibleDevices: 0,
+    };
+
+    if (data.sendPush) {
+      pushResult.attempted = true;
+      const pushTitle = data.enabled
+        ? data.pushTitle || "MarketMitra is Back Online"
+        : data.pushTitle || "MarketMitra Maintenance Notice";
+      const pushBody = data.enabled
+        ? data.pushBody ||
+          "Maintenance is complete. All MarketMitra features are ready to use."
+        : data.pushBody ||
+          "MarketMitra is temporarily paused for maintenance. Please check back shortly.";
+
+      try {
+        const { dispatchNotificationUnchecked } = await import("@/lib/notification.server");
+        const dispatch = await dispatchNotificationUnchecked({
+          category: "updates",
+          title: pushTitle.slice(0, 120),
+          body: pushBody.slice(0, 400),
+          url: "/home",
+          dedupeKey: `global-maintenance:${data.key}:${data.enabled ? "online" : "paused"}:${Date.now()}`,
+        });
+
+        if (dispatch.status === "no_device" || dispatch.eligibleDevices === 0) {
+          pushResult = {
+            attempted: true,
+            status: "no_device",
+            accepted: 0,
+            eligibleDevices: 0,
+            detail: "No active push devices registered",
+          };
+        } else if (dispatch.accepted > 0) {
+          pushResult = {
+            attempted: true,
+            status: "sent",
+            accepted: dispatch.accepted,
+            eligibleDevices: dispatch.eligibleDevices,
+          };
+        } else {
+          pushResult = {
+            attempted: true,
+            status: "error",
+            accepted: 0,
+            eligibleDevices: dispatch.eligibleDevices,
+            detail:
+              "diagnosticCode" in dispatch && dispatch.diagnosticCode
+                ? String(dispatch.diagnosticCode)
+                : dispatch.status,
+          };
+        }
+      } catch (error) {
+        const errMsg = error instanceof Error ? error.message : String(error);
+        console.warn(`[setFeatureFlag] Instant push skipped: ${errMsg}`);
+        pushResult = {
+          attempted: true,
+          status: "error",
+          accepted: 0,
+          eligibleDevices: 0,
+          detail: errMsg.includes("FIREBASE_CONFIG_MISSING")
+            ? "Firebase push credentials not configured"
+            : errMsg.slice(0, 120),
+        };
+      }
     }
 
     if (process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
@@ -1422,11 +1528,19 @@ export const setFeatureFlag = createServerFn({ method: "POST" })
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         await supabaseAdmin.from("admin_audit_log").insert({
           admin_id: context.userId,
-          action: data.enabled ? "feature_enabled" : "feature_disabled",
+          action: isGlobal
+            ? data.enabled
+              ? "global_maintenance_disabled"
+              : "global_maintenance_enabled"
+            : data.enabled
+              ? "feature_enabled"
+              : "feature_disabled",
           detail: {
             key: data.key,
             reason: data.reason ?? null,
             message: data.message ?? null,
+            push_status: pushResult.status,
+            push_accepted: pushResult.accepted,
             result: "success",
           } as never,
         });
@@ -1437,6 +1551,7 @@ export const setFeatureFlag = createServerFn({ method: "POST" })
 
     return {
       ok: true,
+      push: pushResult,
     };
   });
 
@@ -1450,9 +1565,11 @@ export type GeneratedMaintenanceCopy = {
 function formatDeterministicMaintenanceCopy(
   featureLabel: string,
   rawNote: string,
+  isGlobal = false,
 ): GeneratedMaintenanceCopy {
-  const cleanNote = rawNote.replace(/\s+/g, " ").trim();
+  const cleanNote = fixCommonNoticeTypos(rawNote);
   const lower = cleanNote.toLowerCase();
+  const subjectLabel = isGlobal ? "MarketMitra" : featureLabel;
 
   let subheading = "Temporarily Paused";
   if (/schedul|planned|upgrade|update|maint/i.test(lower)) {
@@ -1488,19 +1605,23 @@ function formatDeterministicMaintenanceCopy(
 
   const title =
     subheading === "Scheduled Maintenance"
-      ? `${featureLabel} is being updated`
-      : `${featureLabel} is temporarily paused`;
+      ? `${subjectLabel} is being updated`
+      : `${subjectLabel} is temporarily paused`;
 
   const hasNonLatin = /[\u0900-\u097F]/.test(cleanNote);
   let reason: string;
   if (hasNonLatin) {
     const polished = /[.।!?]$/.test(cleanNote) ? cleanNote : `${cleanNote}.`;
-    reason = `${polished} Other MarketMitra features remain available.`;
+    reason = isGlobal
+      ? `${polished} कृपया थोड्या वेळाने पुन्हा तपासा.`
+      : `${polished} Other MarketMitra features remain available.`;
   } else if (strippedEta.length >= 4) {
     const topic = strippedEta.charAt(0).toLowerCase() + strippedEta.slice(1);
-    reason = `We are resolving an update related to ${topic} so you see reliable information.${etaPhrase}`;
+    reason = `We are completing an update related to ${topic} so you see reliable information.${etaPhrase}`;
   } else {
-    reason = `We are making quick updates to ${featureLabel.toLowerCase()} to keep information accurate.${etaPhrase}`;
+    reason = isGlobal
+      ? `We are making quick updates to MarketMitra to keep everything fast and accurate.${etaPhrase}`
+      : `We are making quick updates to ${featureLabel.toLowerCase()} to keep information accurate.${etaPhrase}`;
   }
 
   return {
@@ -1529,6 +1650,7 @@ export const generateMaintenanceMessage = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<GeneratedMaintenanceCopy> => {
     await assertAdmin(context.supabase as never, context.userId);
+    const isGlobal = data.featureKey === "app_global";
 
     const groqResult = await callAdminGroqJson({
       logTag: "generateMaintenanceMessage",
@@ -1537,16 +1659,19 @@ export const generateMaintenanceMessage = createServerFn({ method: "POST" })
       systemPrompt:
         "You write concise, calm, farmer-friendly status notices for MarketMitra (an Indian agricultural app). " +
         "Read the admin's rough note (which may be in English, Hinglish, or Marathi, with typos or shorthand) and fix all spelling and grammar. " +
+        (isGlobal
+          ? "Note: This notice is for WHOLE-APP maintenance (all user features are temporarily paused; do NOT claim other features remain available). "
+          : "") +
         "Return ONLY valid JSON with three keys: " +
         '"title" (short human-friendly heading, 3-6 words, no emojis), ' +
         '"subheading" (2-4 word status badge like "Scheduled Maintenance", "Data Sync Update", or "Temporarily Paused"), ' +
         '"reason" (1-2 short natural sentences explaining what is being updated and any expected timeframe mentioned in the note). ' +
         "Keep the tone honest, clear, and warm. Never invent timeframes not in the note, never use robotic jargon or buzzwords.",
-      userPrompt: `Feature: ${data.featureLabel} (${data.featureKey})\nAdmin note: ${data.rawNote}`,
+      userPrompt: `Scope: ${isGlobal ? "Whole MarketMitra App (All Features)" : `${data.featureLabel} (${data.featureKey})`}\nAdmin note: ${data.rawNote}`,
     });
 
     if (!groqResult.ok) {
-      return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
+      return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote, isGlobal);
     }
 
     const title =
@@ -1563,7 +1688,7 @@ export const generateMaintenanceMessage = createServerFn({ method: "POST" })
         : "";
 
     if (!title || !subheading || !reason) {
-      return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
+      return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote, isGlobal);
     }
 
     return {
