@@ -27,7 +27,22 @@ import {
   normalizeMarketCommodity,
 } from "./market-commodity";
 import { getDefaultCropPrice } from "./crops";
-import { marketDistrictMatches, marketDistrictVariants } from "./market-district";
+import { clearEnamCache, ENAM_PROVIDER_ID, fetchEnamPrices } from "./market-adapters/enam.server";
+import {
+  clearMsambCache,
+  fetchMsambPrices,
+  MSAMB_PROVIDER_ID,
+} from "./market-adapters/msamb.server";
+import {
+  canonicalDistrictToken,
+  dedupeMergedRecords,
+  districtsMatch,
+  expandDistrictVariants,
+  normalizeCommodityName,
+  normalizeMarketName,
+  normalizeToken,
+  normalizeVarietyName,
+} from "./market-adapters/normalize.server";
 
 export type PriceRecord = {
   providerId: string;
@@ -120,11 +135,17 @@ type Provider = {
 
   archive: boolean;
 
+  /** Optional per-provider timeout override in milliseconds. */
+  timeoutMs?: number;
+
   fetch: (filters: MarketFilters, deadlineAtMs?: number) => Promise<ProviderResult>;
 };
 
-const DATA_GOV_REQUEST_BUDGET_MS = 2_500;
-const EXTERNAL_PROVIDER_TIMEOUT_MS = 2_500;
+const DATA_GOV_REQUEST_BUDGET_MS = 4_500;
+const EXTERNAL_PROVIDER_TIMEOUT_MS = 3_500;
+const ENAM_PROVIDER_TIMEOUT_MS = 2_500;
+const MERGED_CACHE_TTL_MS = 2 * 60_000;
+const MERGED_CACHE_MAX_ENTRIES = 200;
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -316,7 +337,7 @@ function titleCase(value: string) {
 const looseEq = (a: string, b: string) => normalizedName(a) === normalizedName(b);
 
 function districtEq(a: string, b: string) {
-  return marketDistrictMatches(a, b);
+  return districtsMatch(a, b);
 }
 
 /** Rejects malformed / impossible rows so bad upstream data can never render. */
@@ -342,7 +363,9 @@ export function matchesMarketFilters(record: PriceRecord, filters: MarketFilters
     marketCommodityMatches(record.commodity, filters.commodity) &&
     looseEq(record.state, filters.state) &&
     (!filters.district || districtEq(record.district, filters.district)) &&
-    (!filters.market || looseEq(record.market, filters.market))
+    (!filters.market ||
+      looseEq(record.market, filters.market) ||
+      normalizeMarketName(record.market) === normalizeMarketName(filters.market))
   );
 }
 
@@ -373,26 +396,11 @@ export function sortRecords(records: PriceRecord[]) {
   );
 }
 
-/** Drops exact duplicates reported by the same source for the same day. */
+/** Drops duplicates for the same market + commodity + variety + arrival date, keeping the richest entry. */
 
 function dedupe(records: PriceRecord[]) {
-  const seen = new Set<string>();
-
-  const out: PriceRecord[] = [];
-
-  for (const r of records) {
-    const key = [r.providerId, r.market, r.district, r.variety, r.grade, r.date, r.modalPrice].join(
-      "|",
-    );
-
-    if (seen.has(key)) continue;
-
-    seen.add(key);
-
-    out.push(r);
-  }
-
-  return out;
+  if (records.length <= 1) return records;
+  return dedupeMergedRecords(records.map((record) => ({ record, priority: 0 }))).records;
 }
 
 export function normalizeRows(
@@ -607,9 +615,18 @@ const AGMARKNET_VARIETY = "35985678-0d79-46b4-9ed6-6f13308a1d24";
 const AGMARKNET_DAILY = "9ef84268-d588-465a-a308-a864a43d0070";
 const AGMARKNET_KEY_ENV = "AGMARKNET_API_KEY";
 const AGMARKNET_PAGE_SIZE = 1000;
-const AGMARKNET_MAX_RECORDS = 5000;
+const AGMARKNET_MAX_RECORDS = 10_000;
 
 const dataGovCache = new Map<string, { payload: unknown; statusCode: number; expiresAt: number }>();
+
+const AGMARKNET_STATE_VARIANTS: Record<string, string[]> = {
+  chattisgarh: ["Chattisgarh", "Chhattisgarh"],
+  chhattisgarh: ["Chhattisgarh", "Chattisgarh"],
+  uttrakhand: ["Uttrakhand", "Uttarakhand"],
+  uttarakhand: ["Uttarakhand", "Uttrakhand"],
+  pondicherry: ["Pondicherry", "Puducherry"],
+  puducherry: ["Puducherry", "Pondicherry"],
+};
 
 function getAgmarknetApiKey() {
   return process.env[AGMARKNET_KEY_ENV]?.trim() || null;
@@ -641,6 +658,10 @@ function buildAgmarknetUrl(
     if (filters.district) url.searchParams.set("filters[District]", titleCase(filters.district));
     if (filters.market) url.searchParams.set("filters[Market]", titleCase(filters.market));
     if (arrivalDate) url.searchParams.set("filters[Arrival_Date]", arrivalDate);
+  } else if (resourceId === AGMARKNET_DAILY) {
+    // Filter server-side by state so daily snapshot pagination covers every market in the
+    // requested state without truncating early, while crop/district aliases match in memory.
+    if (filters.state) url.searchParams.set("filters[state]", titleCase(filters.state));
   }
   return url;
 }
@@ -652,6 +673,7 @@ async function fetchAgmarknetRows(
   maxRecords: number,
   arrivalDate?: string,
   deadlineAtMs?: number,
+  options?: { stopBeforeIsoDate?: string },
 ) {
   const rows: Record<string, unknown>[] = [];
   let payload: unknown = null;
@@ -660,10 +682,24 @@ async function fetchAgmarknetRows(
   const requestDeadlineAtMs = deadlineAtMs ?? Date.now() + DATA_GOV_REQUEST_BUDGET_MS;
 
   for (let offset = 0; offset < maxRecords; offset += limit) {
-    const response = await getJson(
-      buildAgmarknetUrl(resourceId, apiKey, filters, limit, offset, arrivalDate),
-      requestDeadlineAtMs,
-    );
+    if (offset > 0 && requestDeadlineAtMs - Date.now() < 250) {
+      break;
+    }
+
+    let response: { payload: unknown; statusCode: number };
+    try {
+      response = await getJson(
+        buildAgmarknetUrl(resourceId, apiKey, filters, limit, offset, arrivalDate),
+        requestDeadlineAtMs,
+      );
+    } catch (error) {
+      // Preserve pages already collected when a subsequent page hits budget/timeout.
+      if (offset > 0 && rows.length > 0) {
+        break;
+      }
+      throw error;
+    }
+
     payload = response.payload;
     statusCode = response.statusCode;
     const pageRows = payloadRows(payload);
@@ -673,6 +709,22 @@ async function fetchAgmarknetRows(
       payload && typeof payload === "object" && !Array.isArray(payload)
         ? numericValue((payload as Record<string, unknown>)["total"])
         : null;
+
+    // For date-sorted variety queries, stop paginating only once every dated row on the
+    // page is strictly older than the freshness window so multi-district pages never cut off early.
+    if (resourceId === AGMARKNET_VARIETY && options?.stopBeforeIsoDate && pageRows.length > 0) {
+      let newestPageDate = "";
+      for (const row of pageRows) {
+        const rowDate = toIsoDate(pick(row, "arrival_date", "arrivaldate", "date"));
+        if (rowDate && rowDate > newestPageDate) {
+          newestPageDate = rowDate;
+        }
+      }
+      if (newestPageDate && newestPageDate < options.stopBeforeIsoDate) {
+        break;
+      }
+    }
+
     if (
       pageRows.length < limit ||
       rows.length >= maxRecords ||
@@ -770,36 +822,62 @@ const agmarknetVariety: Provider = {
 
   archive: false,
 
+  timeoutMs: DATA_GOV_REQUEST_BUDGET_MS,
+
   async fetch(filters, deadlineAtMs) {
     const apiKey = getAgmarknetApiKey();
 
     if (!apiKey) throw new Error("missing_api_key");
 
     const fetchedAt = new Date().toISOString();
+    const today = istToday();
+    const yesterdayDate = new Date(`${today}T00:00:00Z`);
+    yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
+    const stopBeforeIsoDate = yesterdayDate.toISOString().slice(0, 10);
 
     const request = (f: MarketFilters, arrivalDate?: string, limit = AGMARKNET_MAX_RECORDS) =>
-      fetchAgmarknetRows(AGMARKNET_VARIETY, apiKey, f, limit, arrivalDate, deadlineAtMs);
+      fetchAgmarknetRows(AGMARKNET_VARIETY, apiKey, f, limit, arrivalDate, deadlineAtMs, {
+        stopBeforeIsoDate,
+      });
 
     const commodityAttempts = marketCommodityVariants(filters.commodity);
     const districtAttempts = filters.district
-      ? marketDistrictVariants(filters.district)
+      ? expandDistrictVariants(filters.district)
       : [undefined];
 
     let payload: unknown = null;
 
     let statusCode: number | null = null;
 
-    let records: PriceRecord[] = [];
+    const collectedRecords: PriceRecord[] = [];
     let sawRows = false;
     let sawNormalizedRecords = false;
 
     for (const commodity of commodityAttempts) {
+      let matchedThisCommodity = false;
+
+      // Query every district spelling alias (e.g. Nashik + Nasik, Ahilyanagar + Ahmednagar)
+      // while budget remains so markets reported under alternate spellings are all merged.
       for (const district of districtAttempts) {
-        const response = await request({
-          ...filters,
-          commodity,
-          ...(district ? { district } : {}),
-        });
+        if (collectedRecords.length > 0 && deadlineAtMs && deadlineAtMs - Date.now() < 350) {
+          break;
+        }
+
+        let response: {
+          rows: Record<string, unknown>[];
+          payload: unknown;
+          statusCode: number | null;
+        };
+        try {
+          response = await request({
+            ...filters,
+            commodity,
+            ...(district ? { district } : {}),
+          });
+        } catch (error) {
+          if (collectedRecords.length > 0) break;
+          throw error;
+        }
 
         payload = response.payload;
 
@@ -813,12 +891,17 @@ const agmarknetVariety: Provider = {
           fetchedAt,
         });
         sawNormalizedRecords ||= normalizedRecords.length > 0;
-        records = currentMarketRecords(normalizedRecords, filters);
-
-        if (records.length > 0) break;
+        const current = currentMarketRecords(normalizedRecords, filters);
+        if (current.length > 0) {
+          collectedRecords.push(...current);
+          matchedThisCommodity = true;
+        }
       }
-      if (records.length > 0) break;
+
+      if (matchedThisCommodity) break;
     }
+
+    const records = currentMarketRecords(collectedRecords, filters);
 
     const sourceUpdatedAt = datasetUpdatedAt((payload ?? {}) as { updated_date?: string });
     if (sawRows && !sawNormalizedRecords) {
@@ -848,9 +931,11 @@ const agmarknetDaily: Provider = {
 
   envKey: AGMARKNET_KEY_ENV,
 
-  coverage: "Today's published snapshot · matched in memory",
+  coverage: "Today's published snapshot · paginated per state",
 
   archive: false,
+
+  timeoutMs: DATA_GOV_REQUEST_BUDGET_MS,
 
   async fetch(filters, deadlineAtMs) {
     const apiKey = getAgmarknetApiKey();
@@ -859,23 +944,59 @@ const agmarknetDaily: Provider = {
 
     const fetchedAt = new Date().toISOString();
 
-    // This resource ignores server-side filters, so we strictly match all
+    const stateAttempts = AGMARKNET_STATE_VARIANTS[normalizedName(filters.state)] ?? [
+      filters.state,
+    ];
+    let fetched = await fetchAgmarknetRows(
+      AGMARKNET_DAILY,
+      apiKey,
+      { ...filters, state: stateAttempts[0]! },
+      AGMARKNET_MAX_RECORDS,
+      undefined,
+      deadlineAtMs,
+    );
 
-    // requested location and crop fields ourselves.
+    if (fetched.rows.length === 0 && stateAttempts.length > 1) {
+      for (const altState of stateAttempts.slice(1)) {
+        if (deadlineAtMs && deadlineAtMs - Date.now() < 350) break;
+        fetched = await fetchAgmarknetRows(
+          AGMARKNET_DAILY,
+          apiKey,
+          { ...filters, state: altState },
+          AGMARKNET_MAX_RECORDS,
+          undefined,
+          deadlineAtMs,
+        );
+        if (fetched.rows.length > 0) break;
+      }
+    }
 
-    const url = buildAgmarknetUrl(AGMARKNET_DAILY, apiKey, filters, AGMARKNET_MAX_RECORDS, 0);
+    // If upstream ignored/rejected the state query filter, fall back to unfiltered snapshot
+    // pagination and match state/district/commodity strictly in memory.
+    if (fetched.rows.length === 0 && (!deadlineAtMs || deadlineAtMs - Date.now() >= 350)) {
+      fetched = await fetchAgmarknetRows(
+        AGMARKNET_DAILY,
+        apiKey,
+        { ...filters, state: "" },
+        AGMARKNET_MAX_RECORDS,
+        undefined,
+        deadlineAtMs,
+      );
+    }
 
-    const { payload, statusCode } = await getJson(url, deadlineAtMs);
+    const { payload, statusCode } = fetched;
 
-    const rows = ((payload as { records?: Record<string, unknown>[] }).records ?? []).filter(
+    const rows = fetched.rows.filter(
       (row) =>
         marketCommodityMatches(pick(row, "commodity"), filters.commodity) &&
         looseEq(pick(row, "state"), filters.state) &&
         (!filters.district || districtEq(pick(row, "district"), filters.district)) &&
-        (!filters.market || looseEq(pick(row, "market"), filters.market)),
+        (!filters.market ||
+          looseEq(pick(row, "market"), filters.market) ||
+          normalizeMarketName(pick(row, "market")) === normalizeMarketName(filters.market)),
     );
 
-    const sourceUpdatedAt = datasetUpdatedAt(payload as { updated_date?: string });
+    const sourceUpdatedAt = datasetUpdatedAt((payload ?? {}) as { updated_date?: string });
     const records = normalizeRows(rows, {
       providerId: this.id,
 
@@ -964,9 +1085,9 @@ const storedArchive: Provider = {
 
       .order("arrival_date", { ascending: false })
 
-      .limit(250);
+      .limit(filters.district ? 500 : 1500);
 
-    if (filters.district) query = query.in("district", marketDistrictVariants(filters.district));
+    if (filters.district) query = query.in("district", expandDistrictVariants(filters.district));
 
     if (filters.market) query = query.eq("market", filters.market);
 
@@ -1107,9 +1228,37 @@ const cedaAgmarknet: Provider = {
   },
 };
 
+const msambApmc: Provider = {
+  id: MSAMB_PROVIDER_ID,
+  name: "MSAMB · Maharashtra APMC daily arrivals & prices",
+  priority: 4,
+  envKey: null,
+  coverage: "Maharashtra APMCs · live daily wholesale prices (MSAMB)",
+  archive: false,
+  timeoutMs: DATA_GOV_REQUEST_BUDGET_MS,
+  async fetch(filters, deadlineAtMs) {
+    return fetchMsambPrices(filters, deadlineAtMs);
+  },
+};
+
+const enamTrade: Provider = {
+  id: ENAM_PROVIDER_ID,
+  name: "e-NAM · National Agriculture Market live trade data",
+  priority: 5,
+  envKey: null,
+  coverage: "All states · e-NAM electronic APMC trade prices",
+  archive: false,
+  timeoutMs: ENAM_PROVIDER_TIMEOUT_MS,
+  async fetch(filters, deadlineAtMs) {
+    return fetchEnamPrices(filters, deadlineAtMs);
+  },
+};
+
 export const providers: Provider[] = [
   agmarknetVariety,
   agmarknetDaily,
+  msambApmc,
+  enamTrade,
   cedaAgmarknet,
   storedArchive,
 ].sort((a, b) => a.priority - b.priority);
@@ -1385,56 +1534,82 @@ async function persist(records: PriceRecord[]) {
 }
 
 const marketKey = (r: PriceRecord) =>
-  `${r.market}|${r.district}|${r.variety ?? ""}`.toLowerCase().replace(/[^a-z0-9|]/g, "");
+  `${normalizeMarketName(r.market)}|${normalizeCommodityName(r.commodity)}|${normalizeVarietyName(r.variety)}`;
 
 const marketIdentity = (r: PriceRecord) =>
-  `${r.market}|${r.district}`.toLowerCase().replace(/[^a-z0-9|]/g, "");
+  `${normalizeMarketName(r.market)}|${canonicalDistrictToken(r.district)}`;
 
-/**
+const providerFnIds = new WeakMap<Provider["fetch"], number>();
+let nextProviderFnId = 1;
 
- * Merges records from several sources that all report the same reporting date.
-
- * Same mandi + variety reported twice: keep the record from the higher-priority
-
- * source, and flag a conflict when the two modal prices differ materially
-
- * (>12%) instead of averaging unrelated numbers.
-
- */
-
-function mergeSameDate(groups: { priority: number; records: PriceRecord[] }[]) {
-  const chosen = new Map<string, PriceRecord>();
-
-  let conflict = false;
-
-  for (const group of [...groups].sort((a, b) => a.priority - b.priority)) {
-    for (const record of group.records) {
-      const key = marketKey(record);
-
-      const existing = chosen.get(key);
-
-      if (!existing) {
-        chosen.set(key, record);
-
-        continue;
+function providerSignature(): string {
+  return providers
+    .map((p) => {
+      let fnId = providerFnIds.get(p.fetch);
+      if (fnId === undefined) {
+        fnId = nextProviderFnId++;
+        providerFnIds.set(p.fetch, fnId);
       }
-
-      const spread =
-        Math.abs(existing.modalPrice - record.modalPrice) /
-        Math.max(existing.modalPrice, record.modalPrice);
-
-      if (spread > 0.12) conflict = true;
-    }
-  }
-
-  return { records: sortRecords([...chosen.values()]), conflict };
+      const configured = p.envKey ? (process.env[p.envKey] ? "1" : "0") : "1";
+      return `${p.id}:${p.priority}:${p.archive ? "a" : "l"}:${configured}:${fnId}`;
+    })
+    .join(",");
 }
 
-/** Keeps the newest eligible source record independently for each mandi. */
+type MergedCacheEntry = {
+  expiresAt: number;
+  result: AggregateResult;
+};
+
+const mergedResultCache = new Map<string, MergedCacheEntry>();
+const inFlightAggregations = new Map<string, Promise<AggregateResult>>();
+
+/** Clears in-memory merged and upstream market data caches (useful in tests). */
+export function clearMarketCaches() {
+  mergedResultCache.clear();
+  inFlightAggregations.clear();
+  dataGovCache.clear();
+  clearMsambCache();
+  clearEnamCache();
+}
+
+function mergedCacheKey(filters: MarketFilters): string {
+  return [
+    istToday(),
+    normalizeCommodityName(filters.commodity),
+    normalizeToken(filters.state),
+    filters.district ? canonicalDistrictToken(filters.district) : "",
+    filters.market ? normalizeMarketName(filters.market) : "",
+    providerSignature(),
+  ].join("|");
+}
+
+/**
+ * Merges records from several sources that all report the same reporting date.
+ * Deduplicates by `normalizedMarketName + normalizedCommodity + normalizedVariety + arrivalDate`,
+ * preferring the most recent and complete entry, and flags a conflict when modal prices
+ * differ materially (>12%) instead of averaging unrelated numbers.
+ */
+function mergeSameDate(groups: { priority: number; archive?: boolean; records: PriceRecord[] }[]) {
+  return dedupeMergedRecords(
+    groups.flatMap((group) =>
+      group.records.map((record) => ({
+        record,
+        priority: group.priority,
+        archive: Boolean(group.archive),
+      })),
+    ),
+  );
+}
+
+/** Keeps the newest eligible source record independently for each mandi + commodity + variety. */
 export function selectLatestPerMarket(records: PriceRecord[]) {
+  const dedupedSameDate = dedupeMergedRecords(
+    records.map((record) => ({ record, priority: 0 })),
+  ).records;
   const latest = new Map<string, PriceRecord>();
 
-  for (const record of sortRecords(records)) {
+  for (const record of sortRecords(dedupedSameDate)) {
     const key = marketKey(record);
     if (!latest.has(key)) latest.set(key, record);
   }
@@ -1443,17 +1618,51 @@ export function selectLatestPerMarket(records: PriceRecord[]) {
 }
 
 /**
-
- * Queries every configured provider in PARALLEL and retains the newest eligible
- * record independently for each market — not whichever API answered first.
-
- * Records are normalized, validated, deduped across sources and cross-checked
-
- * by the source. Nothing is ever fabricated, averaged locally, or synthesized.
-
+ * Queries every configured provider in PARALLEL via `Promise.allSettled` with short
+ * per-source timeouts and retains the newest, most complete eligible record independently
+ * for each market. Results are normalized to ₹/quintal, validated, deduplicated across
+ * sources, and briefly cached to stay fast on mobile APK and desktop.
  */
-
 export async function aggregateMarketPrices(filters: MarketFilters): Promise<AggregateResult> {
+  const cacheKey = mergedCacheKey(filters);
+  const cached = mergedResultCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.result;
+  }
+  if (cached) mergedResultCache.delete(cacheKey);
+
+  const inFlight = inFlightAggregations.get(cacheKey);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const run = runAggregateMarketPrices(filters)
+    .then((result) => {
+      if (
+        result.providerId &&
+        result.providerId !== "market_fallback" &&
+        result.records.length > 0
+      ) {
+        if (mergedResultCache.size >= MERGED_CACHE_MAX_ENTRIES) {
+          const oldestKey = mergedResultCache.keys().next().value;
+          if (oldestKey) mergedResultCache.delete(oldestKey);
+        }
+        mergedResultCache.set(cacheKey, {
+          result,
+          expiresAt: Date.now() + MERGED_CACHE_TTL_MS,
+        });
+      }
+      return result;
+    })
+    .finally(() => {
+      inFlightAggregations.delete(cacheKey);
+    });
+
+  inFlightAggregations.set(cacheKey, run);
+  return run;
+}
+
+async function runAggregateMarketPrices(filters: MarketFilters): Promise<AggregateResult> {
   const attempts: ProviderAttempt[] = [];
 
   const successes: { provider: Provider; result: ProviderResult }[] = [];
@@ -1485,7 +1694,7 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
     }
   }
 
-  const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> => {
+  const withTimeout = <T>(promise: Promise<T>, ms: number, label: string): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     return Promise.race([
       promise.finally(() => {
@@ -1500,14 +1709,22 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
     ]);
   };
 
-  await Promise.all(
-    runnable.map(async (provider) => {
+  type SettledProviderOutcome = {
+    provider: Provider;
+    attempt: ProviderAttempt;
+    result?: ProviderResult;
+  };
+
+  const settled = await Promise.allSettled(
+    runnable.map(async (provider): Promise<SettledProviderOutcome> => {
       const started = Date.now();
+      const timeoutMs = provider.timeoutMs ?? EXTERNAL_PROVIDER_TIMEOUT_MS;
+      const singleDeadline = Math.min(providerDeadlineAtMs, started + timeoutMs);
 
       try {
         const rawResult = await withTimeout(
-          provider.fetch(filters, providerDeadlineAtMs),
-          EXTERNAL_PROVIDER_TIMEOUT_MS,
+          provider.fetch(filters, singleDeadline),
+          timeoutMs,
           provider.id,
         );
 
@@ -1517,7 +1734,7 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
           records: currentMarketRecords(rawResult.records, filters),
         };
 
-        attempts.push({
+        const attempt: ProviderAttempt = {
           providerId: provider.id,
 
           provider: provider.name,
@@ -1535,7 +1752,7 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
           durationMs: Date.now() - started,
 
           error: result.records.length === 0 ? "No current records returned" : null,
-        });
+        };
 
         if (result.records.length === 0) {
           console.warn("[market] provider returned no matching records", {
@@ -1545,7 +1762,7 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
           });
         }
 
-        if (result.records.length > 0) successes.push({ provider, result });
+        return result.records.length > 0 ? { provider, attempt, result } : { provider, attempt };
       } catch (error) {
         const dataGovError = error instanceof DataGovRequestError ? error : null;
         const statusCode =
@@ -1559,28 +1776,59 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
           statusCode: Number.isFinite(statusCode) ? statusCode : null,
         });
 
-        attempts.push({
-          providerId: provider.id,
+        return {
+          provider,
+          attempt: {
+            providerId: provider.id,
 
-          provider: provider.name,
+            provider: provider.name,
 
-          ok: false,
+            ok: false,
 
-          statusCode: Number.isFinite(statusCode) ? statusCode : null,
+            statusCode: Number.isFinite(statusCode) ? statusCode : null,
 
-          recordCount: 0,
+            recordCount: 0,
 
-          latestDataDate: null,
+            latestDataDate: null,
 
-          sourceUpdatedAt: null,
+            sourceUpdatedAt: null,
 
-          durationMs: Date.now() - started,
+            durationMs: Date.now() - started,
 
-          error: dataGovError?.message ?? "Provider request failed",
-        });
+            error:
+              dataGovError?.message ??
+              (error instanceof Error && error.message ? error.message : "Provider request failed"),
+          },
+        };
       }
     }),
   );
+
+  for (let i = 0; i < settled.length; i += 1) {
+    const outcome = settled[i]!;
+    if (outcome.status === "fulfilled") {
+      attempts.push(outcome.value.attempt);
+      if (outcome.value.result) {
+        successes.push({ provider: outcome.value.provider, result: outcome.value.result });
+      }
+    } else {
+      const provider = runnable[i]!;
+      attempts.push({
+        providerId: provider.id,
+        provider: provider.name,
+        ok: false,
+        statusCode: null,
+        recordCount: 0,
+        latestDataDate: null,
+        sourceUpdatedAt: null,
+        durationMs: 0,
+        error:
+          outcome.reason instanceof Error && outcome.reason.message
+            ? outcome.reason.message
+            : "Provider request failed",
+      });
+    }
+  }
 
   // Don't let slow diagnostic DB logging stall the user's mandi response.
   await Promise.race([
@@ -1589,7 +1837,7 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
   ]);
 
   // Combine live and stored official rows; the per-market selection below
-  // prefers the newest eligible date and higher-priority source.
+  // prefers the newest eligible date and most complete, highest-priority source.
   const pool = successes;
 
   const buildFallbackResult = (): AggregateResult => {
@@ -1659,6 +1907,7 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
       pool
         .map((s) => ({
           priority: s.provider.priority,
+          archive: s.provider.archive,
           records: s.result.records.filter((record) => record.date === date),
         }))
         .filter((group) => group.records.length > 0),
@@ -1679,11 +1928,7 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
   ];
 
   // Determine latest actual reporting date (strictly today or yesterday)
-  const latestDate = todayAvailable
-    ? today
-    : yesterdayRecords.length > 0
-      ? yesterday
-      : "";
+  const latestDate = todayAvailable ? today : yesterdayRecords.length > 0 ? yesterday : "";
 
   const records = selectLatestPerMarket(eligibleRecords);
   if (records.length === 0 || !latestDate) {
@@ -1698,10 +1943,7 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
     [...onLatest].sort((a, b) => a.provider.priority - b.provider.priority)[0] ?? pool[0]!;
 
   // Persist in background with a brief grace window so responses stay instant.
-  await Promise.race([
-    persist(records),
-    new Promise<void>((resolve) => setTimeout(resolve, 250)),
-  ]);
+  await Promise.race([persist(records), new Promise<void>((resolve) => setTimeout(resolve, 250))]);
 
   const corroboratedBy = onLatest
 

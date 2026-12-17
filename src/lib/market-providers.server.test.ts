@@ -3,11 +3,29 @@ import test from "node:test";
 
 import {
   aggregateMarketPrices,
+  clearMarketCaches,
   currentMarketRecords,
   normalizeRows,
   providers,
 } from "./market-providers.server";
 import { istToday } from "./market-freshness";
+import {
+  canonicalizeMaharashtraDistrict,
+  dedupeMergedRecords,
+  districtsMatch,
+  expandDistrictVariants,
+  normalizeMarketName,
+  normalizePriceToQuintal,
+  recordDedupeKey,
+  resolveMaharashtraDistrict,
+} from "./market-adapters/normalize.server";
+import {
+  clearMsambCache,
+  fetchMsambPrices,
+  parseMsambGridHtml,
+  resolveMsambCommodityCodes,
+} from "./market-adapters/msamb.server";
+import { clearEnamCache, fetchEnamPrices, normalizeEnamRows } from "./market-adapters/enam.server";
 
 test("normalizes AGMARKNET source fields without changing crop, district, date, or prices", () => {
   const records = normalizeRows(
@@ -195,7 +213,12 @@ test("uses today's data per market, falls back strictly to yesterday, and shifts
   twoDaysAgoDate.setUTCDate(twoDaysAgoDate.getUTCDate() - 2);
   const twoDaysAgo = twoDaysAgoDate.toISOString().slice(0, 10);
   const fetchedAt = new Date().toISOString();
-  const record = (market: string, date: string, providerId: string, variety: string | null = null) => ({
+  const record = (
+    market: string,
+    date: string,
+    providerId: string,
+    variety: string | null = null,
+  ) => ({
     providerId,
     source: providerId,
     commodity: "Onion",
@@ -328,4 +351,831 @@ test("uses today's data per market, falls back strictly to yesterday, and shifts
     if (originalServiceKey === undefined) delete process.env["SUPABASE_SERVICE_ROLE_KEY"];
     else process.env["SUPABASE_SERVICE_ROLE_KEY"] = originalServiceKey;
   }
+});
+
+test("normalizes market names, units to ₹/quintal, and deduplicates by market+commodity+variety+date preferring richest and newest entry", () => {
+  assert.equal(normalizeMarketName("APMC Lasalgaon"), "lasalgaon");
+  assert.equal(normalizeMarketName("Lasalgaon APMC"), "lasalgaon");
+  assert.equal(normalizeMarketName("LASALGAON"), "lasalgaon");
+  assert.equal(normalizeMarketName("Lasalgaon-Vinchur"), "lasalgaonvinchur");
+
+  assert.deepEqual(normalizePriceToQuintal(1800, 2600, 2200, "QUINTAL"), {
+    minPrice: 1800,
+    maxPrice: 2600,
+    modalPrice: 2200,
+  });
+  assert.deepEqual(normalizePriceToQuintal(18, 26, 22, "KG"), {
+    minPrice: 1800,
+    maxPrice: 2600,
+    modalPrice: 2200,
+  });
+  assert.deepEqual(normalizePriceToQuintal(18000, 26000, 22000, "TONNE"), {
+    minPrice: 1800,
+    maxPrice: 2600,
+    modalPrice: 2200,
+  });
+  assert.equal(normalizePriceToQuintal(50, 90, 70, "NAG"), null);
+  assert.equal(normalizePriceToQuintal(50, 90, 70, "DOZEN"), null);
+
+  const today = istToday();
+  const base = {
+    commodity: "Onion",
+    variety: "Red",
+    grade: null,
+    state: "Maharashtra",
+    district: "Nashik",
+    date: today,
+    minPrice: 1500,
+    maxPrice: 2700,
+    modalPrice: 2200,
+    currency: "INR" as const,
+  };
+
+  const sparseAgmarknet = {
+    ...base,
+    providerId: "agmarknet_variety",
+    source: "AGMARKNET · Government of India",
+    market: "APMC Lasalgaon",
+    arrival: null,
+    fetchedAt: "2026-12-17T06:00:00.000Z",
+    sourceUpdatedAt: null,
+  };
+  const richMsamb = {
+    ...base,
+    providerId: "msamb_apmc",
+    source: "MSAMB · Maharashtra APMC",
+    market: "Lasalgaon",
+    arrival: 4250,
+    fetchedAt: "2026-12-17T07:00:00.000Z",
+    sourceUpdatedAt: "2026-12-17T06:55:00.000Z",
+  };
+
+  assert.equal(recordDedupeKey(sparseAgmarknet), recordDedupeKey(richMsamb));
+
+  const merged = dedupeMergedRecords([
+    { record: sparseAgmarknet, priority: 2 },
+    { record: richMsamb, priority: 4 },
+  ]);
+  assert.equal(merged.records.length, 1);
+  assert.equal(merged.records[0]!.providerId, "msamb_apmc");
+  assert.equal(merged.records[0]!.arrival, 4250);
+  assert.equal(merged.conflict, false);
+});
+
+test("MSAMB adapter parses HTML price grids, converts units, resolves Maharashtra districts, and skips non-Maharashtra states", async () => {
+  const now = new Date("2026-12-17T12:00:00+05:30");
+  const html = `
+    <tr><td colspan="7">17/12/2026</td></tr>
+    <tr>
+      <td>LASALGAON-VINCHUR</td>
+      <td>UNHALI</td>
+      <td>QUINTAL</td>
+      <td>5120</td>
+      <td>1200</td>
+      <td>2800</td>
+      <td>2350</td>
+    </tr>
+    <tr>
+      <td>PIMPALGAON (B)-SAYKHEDA</td>
+      <td>----</td>
+      <td>KG</td>
+      <td>400</td>
+      <td>15</td>
+      <td>25</td>
+      <td>21</td>
+    </tr>
+    <tr>
+      <td>SINNAR</td>
+      <td>LAL</td>
+      <td>NAG</td>
+      <td>100</td>
+      <td>10</td>
+      <td>20</td>
+      <td>15</td>
+    </tr>
+    <tr><td colspan="7">10/12/2026</td></tr>
+    <tr>
+      <td>YEOLA</td>
+      <td>LAL</td>
+      <td>QUINTAL</td>
+      <td>1000</td>
+      <td>1100</td>
+      <td>2400</td>
+      <td>1900</td>
+    </tr>
+  `;
+
+  const parsed = parseMsambGridHtml(html, {
+    commodity: "Onion",
+    fetchedAt: "2026-12-17T07:00:00.000Z",
+    now,
+  });
+
+  // Old 10/12/2026 row and non-weight NAG row are excluded; KG row converts to ₹/quintal.
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0]!.market, "Lasalgaon-Vinchur");
+  assert.equal(parsed[0]!.district, "Nashik");
+  assert.equal(parsed[0]!.variety, "Unhali");
+  assert.equal(parsed[0]!.arrival, 5120);
+  assert.equal(parsed[0]!.modalPrice, 2350);
+  assert.equal(parsed[0]!.date, "2026-12-17");
+
+  assert.equal(parsed[1]!.market, "Pimpalgaon (B)-Saykheda");
+  assert.equal(parsed[1]!.district, "Nashik");
+  assert.equal(parsed[1]!.variety, null);
+  assert.equal(parsed[1]!.modalPrice, 2100);
+
+  // Exact commodity match does not collide with Cherry Tomato or Sweet Potato.
+  const catalog = [
+    { code: "18011", name: "CHERRY TOMATO" },
+    { code: "08071", name: "TOMATO" },
+    { code: "08063", name: "SWEET POTATO" },
+    { code: "08007", name: "POTATO" },
+  ];
+  assert.deepEqual(resolveMsambCommodityCodes("Tomato", catalog), [
+    { code: "08071", name: "TOMATO" },
+  ]);
+  assert.deepEqual(resolveMsambCommodityCodes("Potato", catalog), [
+    { code: "08007", name: "POTATO" },
+  ]);
+  assert.equal(resolveMaharashtraDistrict("SINNAR-DODI BUDRUK"), "Nashik");
+
+  // Non-Maharashtra query exits immediately without making network calls.
+  const originalFetch = globalThis.fetch;
+  let fetchCalled = false;
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    throw new Error("should not call fetch for non-Maharashtra state");
+  };
+  try {
+    clearMsambCache();
+    const gujarat = await fetchMsambPrices({ commodity: "Onion", state: "Gujarat" });
+    assert.deepEqual(gujarat.records, []);
+    assert.equal(fetchCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("e-NAM adapter normalizes JSON trade rows and fails cleanly on HTTP 500", async () => {
+  const now = new Date("2026-12-17T12:00:00+05:30");
+  const rows = [
+    {
+      state: "MAHARASHTRA",
+      apmc: "LASALGAON",
+      commodity: "ONION",
+      min_price: "1600",
+      max_price: "2900",
+      modal_price: "2400",
+      commodity_arrivals: "3200",
+      Commodity_Uom: "Qui",
+      created_at: "2026-12-17",
+    },
+    {
+      state: "MAHARASHTRA",
+      apmc: "PUNE",
+      commodity: "ONION",
+      min_price: "1500",
+      max_price: "2600",
+      modal_price: "2100",
+      Commodity_Uom: "Qui",
+      created_at: "2026-12-17",
+    },
+    {
+      state: "MAHARASHTRA",
+      apmc: "YEOLA",
+      commodity: "ONION",
+      min_price: "10",
+      max_price: "20",
+      modal_price: "15",
+      Commodity_Uom: "Nag",
+      created_at: "2026-12-17",
+    },
+  ];
+
+  const normalized = normalizeEnamRows(rows, {
+    filters: { commodity: "Onion", state: "Maharashtra", district: "Nashik" },
+    fetchedAt: "2026-12-17T07:00:00.000Z",
+    now,
+  });
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0]!.market, "Lasalgaon");
+  assert.equal(normalized[0]!.district, "Nashik");
+  assert.equal(normalized[0]!.modalPrice, 2400);
+  assert.equal(normalized[0]!.arrival, 3200);
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("", { status: 500 });
+  try {
+    clearEnamCache();
+    await assert.rejects(
+      () => fetchEnamPrices({ commodity: "Onion", state: "Maharashtra", district: "Nashik" }),
+      /HTTP 500/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Agmarknet paginates cleanly across pages and merges district spelling aliases", async () => {
+  clearMarketCaches();
+  const today = istToday();
+  const apiDate = today.split("-").reverse().join("/");
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env["AGMARKNET_API_KEY"];
+  process.env["AGMARKNET_API_KEY"] = "pagination-test-key";
+
+  const seenUrls: URL[] = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    seenUrls.push(url);
+    const offset = Number(url.searchParams.get("offset") ?? "0");
+    const district = url.searchParams.get("filters[District]") ?? "";
+
+    // Simulate 2 pages for "Nashik" (page 0 full 1000 rows, page 1 with 1 extra market)
+    // and 1 additional market under alias spelling "Nasik".
+    if (district === "Nashik" && offset === 0) {
+      const filler = Array.from({ length: 1000 }, (_, idx) => ({
+        Arrival_Date: apiDate,
+        Commodity: "Onion",
+        District: "Nashik",
+        Market: idx === 0 ? "Lasalgaon APMC" : "Lasalgaon APMC",
+        Variety: "Red",
+        Min_Price: 1200,
+        Max_Price: 2800,
+        Modal_Price: 2200,
+        State: "Maharashtra",
+      }));
+      return new Response(JSON.stringify({ records: filler, total: 1001 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (district === "Nashik" && offset === 1000) {
+      return new Response(
+        JSON.stringify({
+          records: [
+            {
+              Arrival_Date: apiDate,
+              Commodity: "Onion",
+              District: "Nashik",
+              Market: "Pimpalgaon APMC",
+              Variety: "Red",
+              Min_Price: 1300,
+              Max_Price: 2900,
+              Modal_Price: 2350,
+              State: "Maharashtra",
+            },
+          ],
+          total: 1001,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (district === "Nasik") {
+      return new Response(
+        JSON.stringify({
+          records: [
+            {
+              Arrival_Date: apiDate,
+              Commodity: "Onion",
+              District: "Nasik",
+              Market: "Yeola APMC",
+              Variety: "Red",
+              Min_Price: 1100,
+              Max_Price: 2600,
+              Modal_Price: 2100,
+              State: "Maharashtra",
+            },
+          ],
+          total: 1,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ records: [], total: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    const provider = providers.find(({ id }) => id === "agmarknet_variety");
+    assert.ok(provider);
+    const result = await provider.fetch({
+      commodity: "Onion",
+      state: "Maharashtra",
+      district: "Nashik",
+    });
+    const markets = result.records.map((r) => r.market).sort();
+    assert.deepEqual(markets, ["Lasalgaon APMC", "Pimpalgaon APMC", "Yeola APMC"]);
+    assert.ok(seenUrls.some((u) => u.searchParams.get("offset") === "1000"));
+    assert.ok(seenUrls.some((u) => u.searchParams.get("filters[District]") === "Nasik"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env["AGMARKNET_API_KEY"];
+    else process.env["AGMARKNET_API_KEY"] = originalApiKey;
+    clearMarketCaches();
+  }
+});
+
+test("Promise.allSettled isolates failing/slow sources, merges distinct markets across sources, and caches merged results briefly", async () => {
+  clearMarketCaches();
+  const today = istToday();
+  const fetchedAt = new Date().toISOString();
+  const originalProviders = providers.splice(0);
+  const originalFetch = globalThis.fetch;
+  const originalSupabaseUrl = process.env["SUPABASE_URL"];
+  const originalServiceKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+
+  process.env["SUPABASE_URL"] = "https://market-cache-test.invalid";
+  process.env["SUPABASE_SERVICE_ROLE_KEY"] = "market-test-key";
+  globalThis.fetch = async () =>
+    new Response("[]", { status: 201, headers: { "content-type": "application/json" } });
+
+  let agmarknetCalls = 0;
+  let msambCalls = 0;
+
+  providers.push(
+    {
+      id: "agmarknet_variety",
+      name: "AGMARKNET",
+      priority: 2,
+      envKey: null,
+      coverage: "test",
+      archive: false,
+      fetch: async () => {
+        agmarknetCalls += 1;
+        return {
+          records: [
+            {
+              providerId: "agmarknet_variety",
+              source: "AGMARKNET · Government of India",
+              commodity: "Onion",
+              variety: "Red",
+              grade: null,
+              state: "Maharashtra",
+              district: "Nashik",
+              market: "APMC Lasalgaon",
+              date: today,
+              arrival: null,
+              minPrice: 1400,
+              maxPrice: 2600,
+              modalPrice: 2150,
+              currency: "INR",
+              fetchedAt,
+              sourceUpdatedAt: null,
+            },
+          ],
+          sourceUpdatedAt: null,
+          statusCode: 200,
+        };
+      },
+    },
+    {
+      id: "msamb_apmc",
+      name: "MSAMB",
+      priority: 4,
+      envKey: null,
+      coverage: "test",
+      archive: false,
+      fetch: async () => {
+        msambCalls += 1;
+        return {
+          records: [
+            {
+              providerId: "msamb_apmc",
+              source: "MSAMB · Maharashtra APMC",
+              commodity: "Onion",
+              variety: "Red",
+              grade: null,
+              state: "Maharashtra",
+              district: "Nashik",
+              market: "Lasalgaon",
+              date: today,
+              arrival: 4800,
+              minPrice: 1450,
+              maxPrice: 2650,
+              modalPrice: 2200,
+              currency: "INR",
+              fetchedAt,
+              sourceUpdatedAt: null,
+            },
+            {
+              providerId: "msamb_apmc",
+              source: "MSAMB · Maharashtra APMC",
+              commodity: "Onion",
+              variety: "Unhali",
+              grade: null,
+              state: "Maharashtra",
+              district: "Nashik",
+              market: "Yeola",
+              date: today,
+              arrival: 1900,
+              minPrice: 1300,
+              maxPrice: 2500,
+              modalPrice: 2050,
+              currency: "INR",
+              fetchedAt,
+              sourceUpdatedAt: null,
+            },
+          ],
+          sourceUpdatedAt: null,
+          statusCode: 200,
+        };
+      },
+    },
+    {
+      id: "enam_trade",
+      name: "e-NAM",
+      priority: 5,
+      envKey: null,
+      coverage: "test",
+      archive: false,
+      timeoutMs: 100,
+      fetch: async () => {
+        throw Object.assign(new Error("e-NAM responded with HTTP 500"), { statusCode: 500 });
+      },
+    },
+  );
+
+  try {
+    const filters = { commodity: "Onion", state: "Maharashtra", district: "Nashik" };
+    // Concurrent requests coalesce onto a single upstream fan-out.
+    const [first, second] = await Promise.all([
+      aggregateMarketPrices(filters),
+      aggregateMarketPrices(filters),
+    ]);
+    assert.equal(agmarknetCalls, 1);
+    assert.equal(msambCalls, 1);
+
+    // Lasalgaon deduplicates across AGMARKNET + MSAMB (retaining richer MSAMB entry with arrival),
+    // Yeola from MSAMB is preserved, and e-NAM 500 failure is isolated cleanly in attempts.
+    assert.equal(first.records.length, 2);
+    const lasalgaon = first.records.find((r) => normalizeMarketName(r.market) === "lasalgaon");
+    const yeola = first.records.find((r) => normalizeMarketName(r.market) === "yeola");
+    assert.ok(lasalgaon);
+    assert.ok(yeola);
+    assert.equal(lasalgaon.arrival, 4800);
+    assert.equal(second.records.length, 2);
+
+    const enamAttempt = first.attempts.find((a) => a.providerId === "enam_trade");
+    assert.ok(enamAttempt);
+    assert.equal(enamAttempt.ok, false);
+    assert.equal(enamAttempt.statusCode, 500);
+
+    // Subsequent request within cache TTL hits in-memory merged cache without calling providers again.
+    const third = await aggregateMarketPrices(filters);
+    assert.equal(agmarknetCalls, 1);
+    assert.equal(msambCalls, 1);
+    assert.equal(third.records.length, 2);
+  } finally {
+    providers.splice(0, providers.length, ...originalProviders);
+    globalThis.fetch = originalFetch;
+    if (originalSupabaseUrl === undefined) delete process.env["SUPABASE_URL"];
+    else process.env["SUPABASE_URL"] = originalSupabaseUrl;
+    if (originalServiceKey === undefined) delete process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    else process.env["SUPABASE_SERVICE_ROLE_KEY"] = originalServiceKey;
+    clearMarketCaches();
+  }
+});
+
+test("resolves all non-Nashik Maharashtra districts, disambiguates shared taluka names, and keeps distinct talukas separate", () => {
+  // Disambiguate talukas that exist in multiple districts
+  assert.equal(resolveMaharashtraDistrict("KARJAT (Raigad)"), "Raigad");
+  assert.equal(resolveMaharashtraDistrict("KARJAT (A- Nagar)"), "Ahilyanagar");
+  assert.equal(resolveMaharashtraDistrict("KARJAT-MIRAJGAON"), "Ahilyanagar");
+  assert.equal(resolveMaharashtraDistrict("MALEGAON (Washim)"), "Washim");
+  assert.equal(resolveMaharashtraDistrict("MALEGAON-MUNGSE"), "Nashik");
+  assert.equal(resolveMaharashtraDistrict("ASHTI (Wardha)"), "Wardha");
+  assert.equal(resolveMaharashtraDistrict("ASHTI-KARANJA"), "Wardha");
+  assert.equal(resolveMaharashtraDistrict("KALAMB (Dharashiv)"), "Dharashiv");
+  assert.equal(resolveMaharashtraDistrict("LATUR-MURUD"), "Latur");
+  assert.equal(resolveMaharashtraDistrict("VARORA-SHEGAON"), "Chandrapur");
+  assert.equal(resolveMaharashtraDistrict("VARUD-RAJURA BAZAR"), "Amravati");
+  assert.equal(resolveMaharashtraDistrict("SINDI (SELU)"), "Wardha");
+  assert.equal(resolveMaharashtraDistrict("JALGAON JAMOD-AASALGAON"), "Buldhana");
+
+  // Non-Nashik districts & MSAMB spelling quirks
+  assert.equal(resolveMaharashtraDistrict("DOUND-KEDGAON"), "Pune");
+  assert.equal(resolveMaharashtraDistrict("JUNNAR (ALEPHATA)"), "Pune");
+  assert.equal(resolveMaharashtraDistrict("PUNE-MOSHI"), "Pune");
+  assert.equal(resolveMaharashtraDistrict("NEWASA-GHODEGAON"), "Ahilyanagar");
+  assert.equal(resolveMaharashtraDistrict("RAHURI-VAMBORI"), "Ahilyanagar");
+  assert.equal(resolveMaharashtraDistrict("KURDWADI-MODNIMB"), "Solapur");
+  assert.equal(resolveMaharashtraDistrict("BARSHI-VAIRAG"), "Solapur");
+  assert.equal(resolveMaharashtraDistrict("CHALISGAON-NAGADROAD"), "Jalgaon");
+  assert.equal(resolveMaharashtraDistrict("SILLOD-BHARADI"), "Chhatrapati Sambhajinagar");
+  assert.equal(resolveMaharashtraDistrict("PARLI-VAIJNATH"), "Beed");
+  assert.equal(resolveMaharashtraDistrict("HADGAON-TAMSA"), "Nanded");
+  assert.equal(resolveMaharashtraDistrict("CHANDUR RLY."), "Amravati");
+  assert.equal(resolveMaharashtraDistrict("DHAMANGAON-RLY"), "Amravati");
+  assert.equal(resolveMaharashtraDistrict("UMARED"), "Nagpur");
+  assert.equal(resolveMaharashtraDistrict("ZARIJAMINI"), "Yavatmal");
+  assert.equal(resolveMaharashtraDistrict("PALGHAR(BEVUR)"), "Palghar");
+  assert.equal(resolveMaharashtraDistrict("RATANAGARI"), "Ratnagiri");
+  assert.equal(resolveMaharashtraDistrict("SANGALI"), "Sangli");
+  assert.equal(resolveMaharashtraDistrict("KOLHAPUR-LAXMIPURI"), "Kolhapur");
+  assert.equal(resolveMaharashtraDistrict("DONDAICHA"), "Dhule");
+  assert.equal(resolveMaharashtraDistrict("SHAHADA"), "Nandurbar");
+  assert.equal(resolveMaharashtraDistrict("PHALTAN"), "Satara");
+  assert.equal(resolveMaharashtraDistrict("GANGAKHED"), "Parbhani");
+  assert.equal(resolveMaharashtraDistrict("BHOKARDAN-PIMPALGAON RENU"), "Jalna");
+  assert.equal(resolveMaharashtraDistrict("AKOLA (Borgaon Manju)"), "Akola");
+  assert.equal(resolveMaharashtraDistrict("ARMORI-DESAIGANJ"), "Gadchiroli");
+
+  // Canonicalization & alias matching across upstream spellings
+  assert.equal(canonicalizeMaharashtraDistrict("Paghar"), "Palghar");
+  assert.equal(canonicalizeMaharashtraDistrict("Yewatmal"), "Yavatmal");
+  assert.equal(canonicalizeMaharashtraDistrict("Gondiya"), "Gondia");
+  assert.equal(districtsMatch("Bid", "Beed"), true);
+  assert.equal(districtsMatch("Buldana", "Buldhana"), true);
+  assert.equal(districtsMatch("Gondiya", "Gondia"), true);
+  assert.equal(districtsMatch("Raigarh", "Raigad"), true);
+  assert.equal(districtsMatch("Sholapur", "Solapur"), true);
+  assert.equal(districtsMatch("Yewatmal", "Yavatmal"), true);
+  assert.equal(districtsMatch("Paghar", "Palghar"), true);
+  assert.equal(districtsMatch("Baroda", "Vadodara"), true);
+  assert.equal(districtsMatch("Belgaum", "Belagavi"), true);
+  assert.ok(expandDistrictVariants("Beed").includes("Bid"));
+  assert.ok(expandDistrictVariants("Buldhana").includes("Buldana"));
+
+  // Multi-taluka Pune HTML grid keeps every taluka/sub-yard separate and state-wide returns all districts
+  const now = new Date("2026-12-17T12:00:00+05:30");
+  const multiDistrictHtml = `
+    <tr><td colspan="7">17/12/2026</td></tr>
+    <tr><td>PUNE-MOSHI</td><td>LOCAL</td><td>QUINTAL</td><td>840</td><td>1400</td><td>2600</td><td>2100</td></tr>
+    <tr><td>PUNE-MANJRI</td><td>LOCAL</td><td>QUINTAL</td><td>310</td><td>1500</td><td>2500</td><td>2050</td></tr>
+    <tr><td>JUNNAR (ALEPHATA)</td><td>LOCAL</td><td>QUINTAL</td><td>950</td><td>1300</td><td>2700</td><td>2200</td></tr>
+    <tr><td>DOUND-KEDGAON</td><td>LOCAL</td><td>QUINTAL</td><td>420</td><td>1350</td><td>2550</td><td>2000</td></tr>
+    <tr><td>BARAMATI-JALOCHI</td><td>LOCAL</td><td>QUINTAL</td><td>280</td><td>1450</td><td>2650</td><td>2150</td></tr>
+    <tr><td>SANGAMNER</td><td>LAL</td><td>QUINTAL</td><td>1200</td><td>1200</td><td>2900</td><td>2300</td></tr>
+    <tr><td>NEWASA-GHODEGAON</td><td>LAL</td><td>QUINTAL</td><td>1500</td><td>1250</td><td>2850</td><td>2250</td></tr>
+    <tr><td>BARSHI-VAIRAG</td><td>LAL</td><td>QUINTAL</td><td>610</td><td>1100</td><td>2400</td><td>1900</td></tr>
+    <tr><td>KOLHAPUR-LAXMIPURI</td><td>----</td><td>QUINTAL</td><td>2400</td><td>1000</td><td>2800</td><td>2200</td></tr>
+    <tr><td>CHALISGAON-NAGADROAD</td><td>LAL</td><td>QUINTAL</td><td>530</td><td>1150</td><td>2500</td><td>1950</td></tr>
+    <tr><td>SILLOD-BHARADI</td><td>LAL</td><td>QUINTAL</td><td>490</td><td>1100</td><td>2350</td><td>1850</td></tr>
+    <tr><td>AMRAVATI-FRUIT AND VEGETABLES</td><td>LOCAL</td><td>QUINTAL</td><td>770</td><td>1200</td><td>2600</td><td>2000</td></tr>
+    <tr><td>NAGPUR</td><td>LOCAL</td><td>QUINTAL</td><td>1650</td><td>1300</td><td>2700</td><td>2100</td></tr>
+  `;
+
+  const allRecords = parseMsambGridHtml(multiDistrictHtml, {
+    commodity: "Onion",
+    fetchedAt: "2026-12-17T07:00:00.000Z",
+    now,
+  });
+  assert.equal(allRecords.length, 13);
+
+  const distinctDistricts = new Set(allRecords.map((r) => r.district));
+  assert.deepEqual([...distinctDistricts].sort(), [
+    "Ahilyanagar",
+    "Amravati",
+    "Chhatrapati Sambhajinagar",
+    "Jalgaon",
+    "Kolhapur",
+    "Nagpur",
+    "Pune",
+    "Solapur",
+  ]);
+
+  // Deduplication keeps all 5 distinct Pune talukas/sub-yards intact without overwriting each other
+  const puneRecords = currentMarketRecords(
+    allRecords,
+    { commodity: "Onion", state: "Maharashtra", district: "Pune" },
+    now,
+  );
+  assert.deepEqual(puneRecords.map((r) => r.market).sort(), [
+    "Baramati-Jalochi",
+    "Dound-Kedgaon",
+    "Junnar (Alephata)",
+    "Pune-Manjri",
+    "Pune-Moshi",
+  ]);
+
+  const ahilyanagarRecords = currentMarketRecords(
+    allRecords,
+    { commodity: "Onion", state: "Maharashtra", district: "Ahmednagar" },
+    now,
+  );
+  assert.deepEqual(ahilyanagarRecords.map((r) => r.market).sort(), [
+    "Newasa-Ghodegaon",
+    "Sangamner",
+  ]);
+});
+
+test("Agmarknet state-wide pagination covers all districts evenly and queries non-Nashik district spelling aliases", async () => {
+  clearMarketCaches();
+  const today = istToday();
+  const apiDate = today.split("-").reverse().join("/");
+  const oldDate = "01/01/2025";
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env["AGMARKNET_API_KEY"];
+  process.env["AGMARKNET_API_KEY"] = "multi-district-test-key";
+
+  const seenDistrictParams: string[] = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    const offset = Number(url.searchParams.get("offset") ?? "0");
+    const district = url.searchParams.get("filters[District]") ?? "";
+    if (district) seenDistrictParams.push(district);
+
+    // 1) District query for Beed -> upstream stores records under spelling "Bid"
+    if (district === "Beed") {
+      return new Response(JSON.stringify({ records: [], total: 0 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (district === "Bid") {
+      return new Response(
+        JSON.stringify({
+          records: [
+            {
+              Arrival_Date: apiDate,
+              Commodity: "Soyabean",
+              District: "Bid",
+              Market: "Majalgaon",
+              Variety: "Yellow",
+              Min_Price: 4400,
+              Max_Price: 4900,
+              Modal_Price: 4700,
+              State: "Maharashtra",
+            },
+            {
+              Arrival_Date: apiDate,
+              Commodity: "Soyabean",
+              District: "Bid",
+              Market: "Parli Vaijnath",
+              Variety: "Yellow",
+              Min_Price: 4350,
+              Max_Price: 4850,
+              Modal_Price: 4650,
+              State: "Maharashtra",
+            },
+          ],
+          total: 2,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    // 2) State-wide query (no district filter): page 0 has mixed dates (last row old, first rows current)
+    //    and page 1 has additional non-Nashik districts — pagination must NOT cut off early on page 0!
+    if (!district && offset === 0) {
+      const page0 = [
+        {
+          Arrival_Date: apiDate,
+          Commodity: "Soyabean",
+          District: "Latur",
+          Market: "Latur APMC",
+          Variety: "Yellow",
+          Min_Price: 4500,
+          Max_Price: 5000,
+          Modal_Price: 4800,
+          State: "Maharashtra",
+        },
+        ...Array.from({ length: 999 }, () => ({
+          Arrival_Date: oldDate,
+          Commodity: "Soyabean",
+          District: "Latur",
+          Market: "Latur APMC",
+          Variety: "Yellow",
+          Min_Price: 4100,
+          Max_Price: 4400,
+          Modal_Price: 4250,
+          State: "Maharashtra",
+        })),
+      ];
+      return new Response(JSON.stringify({ records: page0, total: 1002 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (!district && offset === 1000) {
+      return new Response(
+        JSON.stringify({
+          records: [
+            {
+              Arrival_Date: apiDate,
+              Commodity: "Soyabean",
+              District: "Akola",
+              Market: "Akot APMC",
+              Variety: "Yellow",
+              Min_Price: 4450,
+              Max_Price: 4950,
+              Modal_Price: 4720,
+              State: "Maharashtra",
+            },
+            {
+              Arrival_Date: apiDate,
+              Commodity: "Soyabean",
+              District: "Amravati",
+              Market: "Achalpur APMC",
+              Variety: "Yellow",
+              Min_Price: 4400,
+              Max_Price: 4920,
+              Modal_Price: 4680,
+              State: "Maharashtra",
+            },
+          ],
+          total: 1002,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    return new Response(JSON.stringify({ records: [], total: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    const provider = providers.find(({ id }) => id === "agmarknet_variety");
+    assert.ok(provider);
+
+    const beedResult = await provider.fetch({
+      commodity: "Soyabean",
+      state: "Maharashtra",
+      district: "Beed",
+    });
+    assert.ok(seenDistrictParams.includes("Beed"));
+    assert.ok(seenDistrictParams.includes("Bid"));
+    assert.deepEqual(beedResult.records.map((r) => r.market).sort(), [
+      "Majalgaon",
+      "Parli Vaijnath",
+    ]);
+
+    const stateWide = await provider.fetch({
+      commodity: "Soyabean",
+      state: "Maharashtra",
+    });
+    assert.deepEqual(stateWide.records.map((r) => `${r.district}:${r.market}`).sort(), [
+      "Akola:Akot APMC",
+      "Amravati:Achalpur APMC",
+      "Latur:Latur APMC",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env["AGMARKNET_API_KEY"];
+    else process.env["AGMARKNET_API_KEY"] = originalApiKey;
+    clearMarketCaches();
+  }
+});
+
+test("e-NAM adapter supports non-Nashik Maharashtra districts and other Indian states", () => {
+  const now = new Date("2026-12-17T12:00:00+05:30");
+  const rows = [
+    {
+      state: "MAHARASHTRA",
+      apmc: "SANGAMNER",
+      commodity: "ONION",
+      min_price: "1300",
+      max_price: "2700",
+      modal_price: "2200",
+      Commodity_Uom: "Qui",
+      created_at: "2026-12-17",
+    },
+    {
+      state: "MAHARASHTRA",
+      apmc: "BARAMATI",
+      commodity: "ONION",
+      min_price: "1400",
+      max_price: "2600",
+      modal_price: "2150",
+      Commodity_Uom: "Qui",
+      created_at: "2026-12-17",
+    },
+    {
+      state: "KARNATAKA",
+      apmc: "BELGAUM",
+      commodity: "ONION",
+      min_price: "1500",
+      max_price: "2800",
+      modal_price: "2300",
+      Commodity_Uom: "Qui",
+      created_at: "2026-12-17",
+    },
+  ];
+
+  const ahilyanagar = normalizeEnamRows(rows, {
+    filters: { commodity: "Onion", state: "Maharashtra", district: "Ahilyanagar" },
+    fetchedAt: "2026-12-17T07:00:00.000Z",
+    now,
+  });
+  assert.equal(ahilyanagar.length, 1);
+  assert.equal(ahilyanagar[0]!.district, "Ahilyanagar");
+  assert.equal(ahilyanagar[0]!.market, "Sangamner");
+
+  const belagavi = normalizeEnamRows(rows, {
+    filters: { commodity: "Onion", state: "Karnataka", district: "Belagavi" },
+    fetchedAt: "2026-12-17T07:00:00.000Z",
+    now,
+  });
+  assert.equal(belagavi.length, 1);
+  assert.equal(belagavi[0]!.market, "Belgaum");
 });
