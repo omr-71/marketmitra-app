@@ -1,0 +1,279 @@
+/* ============================================================================
+   MarketMitra Admin Console — Apple / visionOS-inspired Glassmorphism
+   Scoped strictly to .mm-admin so public/farmer routes remain untouched.
+   Full Light & Dark theme support via data-admin-theme="light" | "dark".
+   ============================================================================ */
+
+.mm-admin {
+  --adm-font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --adm-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  font-family: var(--adm-font-sans);
+  min-height: 100dvh;
+  background-color: var(--adm-bg);
+  color: var(--adm-text);
+  transition: background-color 220ms ease, color 220ms ease;
+  position: relative;
+  isolation: isolate;
+}
+
+/* ------------------------------------------------------------------ LIGHT */
+.mm-admin[data-admin-theme="light"] {
+  color-scheme: light;
+  --adm-bg: #f3f5f8;
+  --adm-bg-mesh:
+    radial-gradient(900px 520px at 12% -8%, rgba(16, 185, 129, 0.08), transparent 62%),
+    radial-gradient(760px 460px at 92% 4%, rgba(14, 165, 233, 0.06), transparent 58%),
+    linear-gradient(180deg, #f6f8fb 0%, #eef2f6 100%);
+  --adm-rail: rgba(255, 255, 255, 0.78);
+  --adm-header: rgba(246, 248, 251, 0.78);
+  --adm-surface: rgba(255, 255, 255, 0.78);
+  --adm-surface-strong: rgba(255, 255, 255, 0.94);
+  --adm-surface-subtle: rgba(15, 23, 42, 0.032);
+  --adm-surface-hover: rgba(15, 23, 42, 0.055);
+  --adm-input-bg: rgba(255, 255, 255, 0.88);
+  --adm-sheet-bg: rgba(252, 253, 255, 0.94);
+  --adm-overlay: rgba(15, 23, 42, 0.36);
+
+  --adm-border: rgba(15, 23, 42, 0.085);
+  --adm-border-strong: rgba(15, 23, 42, 0.14);
+  --adm-specular: rgba(255, 255, 255, 0.92);
+
+  --adm-text: #0f172a;
+  --adm-text-secondary: #334155;
+  --adm-text-muted: #64748b;
+
+  --adm-accent: #059669;
+  --adm-accent-hover: #047857;
+  --adm-accent-soft: rgba(5, 150, 105, 0.11);
+  --adm-accent-border: rgba(5, 150, 105, 0.24);
+  --adm-accent-fg: #ffffff;
+
+  --adm-info: #0284c7;
+  --adm-info-soft: rgba(2, 132, 199, 0.1);
+  --adm-info-border: rgba(2, 132, 199, 0.22);
+
+  --adm-warn: #b45309;
+  --adm-warn-soft: rgba(217, 119, 6, 0.11);
+  --adm-warn-border: rgba(217, 119, 6, 0.24);
+
+  --adm-danger: #dc2626;
+  --adm-danger-soft: rgba(220, 38, 38, 0.1);
+  --adm-danger-border: rgba(220, 38, 38, 0.24);
+
+  --adm-shadow-sm:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  --adm-shadow-glass:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 12px 32px -12px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --adm-shadow-float:
+    0 16px 42px -12px rgba(15, 23, 42, 0.18),
+    0 4px 12px -2px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+/* ------------------------------------------------------------------- DARK */
+.mm-admin[data-admin-theme="dark"] {
+  color-scheme: dark;
+  --adm-bg: #0a0d10;
+  --adm-bg-mesh:
+    radial-gradient(900px 520px at 14% -8%, rgba(16, 185, 129, 0.09), transparent 60%),
+    radial-gradient(760px 460px at 90% 2%, rgba(56, 189, 248, 0.055), transparent 58%),
+    linear-gradient(180deg, #0b0f13 0%, #090c0f 100%);
+  --adm-rail: rgba(15, 19, 24, 0.8);
+  --adm-header: rgba(12, 16, 20, 0.78);
+  --adm-surface: rgba(22, 27, 34, 0.68);
+  --adm-surface-strong: rgba(26, 32, 40, 0.92);
+  --adm-surface-subtle: rgba(255, 255, 255, 0.038);
+  --adm-surface-hover: rgba(255, 255, 255, 0.07);
+  --adm-input-bg: rgba(12, 16, 20, 0.72);
+  --adm-sheet-bg: rgba(18, 23, 29, 0.95);
+  --adm-overlay: rgba(0, 0, 0, 0.66);
+
+  --adm-border: rgba(255, 255, 255, 0.085);
+  --adm-border-strong: rgba(255, 255, 255, 0.15);
+  --adm-specular: rgba(255, 255, 255, 0.11);
+
+  --adm-text: #f8fafc;
+  --adm-text-secondary: #cbd5e1;
+  --adm-text-muted: #8b98a9;
+
+  --adm-accent: #34d399;
+  --adm-accent-hover: #10b981;
+  --adm-accent-soft: rgba(52, 211, 153, 0.13);
+  --adm-accent-border: rgba(52, 211, 153, 0.28);
+  --adm-accent-fg: #06281c;
+
+  --adm-info: #38bdf8;
+  --adm-info-soft: rgba(56, 189, 248, 0.13);
+  --adm-info-border: rgba(56, 189, 248, 0.28);
+
+  --adm-warn: #fbbf24;
+  --adm-warn-soft: rgba(251, 191, 36, 0.13);
+  --adm-warn-border: rgba(251, 191, 36, 0.28);
+
+  --adm-danger: #f87171;
+  --adm-danger-soft: rgba(248, 113, 113, 0.13);
+  --adm-danger-border: rgba(248, 113, 113, 0.28);
+
+  --adm-shadow-sm:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 6px 16px -6px rgba(0, 0, 0, 0.45);
+  --adm-shadow-glass:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 16px 38px -16px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --adm-shadow-float:
+    0 20px 50px -12px rgba(0, 0, 0, 0.78),
+    0 4px 14px -2px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* ---------------------------------------------------------- CANVAS & GLASS */
+.mm-admin-canvas {
+  background-image: var(--adm-bg-mesh);
+  background-attachment: fixed;
+}
+
+.adm-glass {
+  background: var(--adm-surface);
+  border: 1px solid var(--adm-border);
+  box-shadow: var(--adm-shadow-glass);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+}
+
+.adm-glass-strong {
+  background: var(--adm-surface-strong);
+  border: 1px solid var(--adm-border);
+  box-shadow: var(--adm-shadow-float);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+}
+
+.adm-rail {
+  background: var(--adm-rail);
+  border-right: 1px solid var(--adm-border);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+}
+
+.adm-topbar {
+  background: var(--adm-header);
+  border-bottom: 1px solid var(--adm-border);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+}
+
+.adm-input {
+  background: var(--adm-input-bg);
+  border: 1px solid var(--adm-border);
+  color: var(--adm-text);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.adm-input::placeholder {
+  color: var(--adm-text-muted);
+}
+
+.adm-input:focus {
+  outline: none;
+  border-color: var(--adm-accent);
+  box-shadow: 0 0 0 3px var(--adm-accent-soft);
+}
+
+.adm-btn {
+  background: var(--adm-surface-subtle);
+  border: 1px solid var(--adm-border);
+  color: var(--adm-text);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.adm-btn:hover:not(:disabled) {
+  background: var(--adm-surface-hover);
+  border-color: var(--adm-border-strong);
+}
+
+.adm-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.adm-btn-primary {
+  background: var(--adm-accent);
+  color: var(--adm-accent-fg);
+  border: 1px solid transparent;
+  transition: background-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+
+.adm-btn-primary:hover:not(:disabled) {
+  background: var(--adm-accent-hover);
+}
+
+.adm-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.adm-btn-danger {
+  background: var(--adm-danger-soft);
+  color: var(--adm-danger);
+  border: 1px solid var(--adm-danger-border);
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+.adm-btn-danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+/* Mobile bottom dock */
+.adm-mobile-dock {
+  background: var(--adm-sheet-bg);
+  border: 1px solid var(--adm-border-strong);
+  box-shadow: var(--adm-shadow-float);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+}
+
+/* Native select option readability in both Light and Dark */
+.mm-admin[data-admin-theme="dark"] select option {
+  background-color: #131920;
+  color: #f8fafc;
+}
+
+.mm-admin[data-admin-theme="light"] select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+/* Hide horizontal scrollbar on compact pill bars */
+.adm-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.adm-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Smooth view entry */
+@keyframes admFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.adm-view-enter {
+  animation: admFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm-view-enter {
+    animation: none;
+  }
+}
