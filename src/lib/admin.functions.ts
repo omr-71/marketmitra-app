@@ -966,8 +966,8 @@ export const setFeatureFlag = createServerFn({ method: "POST" })
       .object({
         key: z.string().min(1).max(64),
         enabled: z.boolean(),
-        message: z.string().max(400).nullable().optional(),
-        reason: z.string().max(120).nullable().optional(),
+        message: z.string().max(1200).nullable().optional(),
+        reason: z.string().max(160).nullable().optional(),
       })
       .parse(input),
   )
@@ -994,26 +994,201 @@ export const setFeatureFlag = createServerFn({ method: "POST" })
       throw new Error("The requested feature switch does not exist.");
     }
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-
-    const { error: auditError } = await supabaseAdmin.from("admin_audit_log").insert({
-      admin_id: context.userId,
-      action: data.enabled ? "feature_enabled" : "feature_disabled",
-      detail: {
-        key: data.key,
-        reason: data.reason ?? null,
-        message: data.message ?? null,
-        result: "success",
-      } as never,
-    });
-
-    if (auditError) {
-      throw new Error(`Feature switch updated, but audit logging failed: ${auditError.message}`);
+    if (process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        await supabaseAdmin.from("admin_audit_log").insert({
+          admin_id: context.userId,
+          action: data.enabled ? "feature_enabled" : "feature_disabled",
+          detail: {
+            key: data.key,
+            reason: data.reason ?? null,
+            message: data.message ?? null,
+            result: "success",
+          } as never,
+        });
+      } catch {
+        // Feature flag update already persisted; do not fail on auxiliary audit log issues.
+      }
     }
 
     return {
       ok: true,
     };
+  });
+
+export type GeneratedMaintenanceCopy = {
+  title: string;
+  subheading: string;
+  reason: string;
+  source: "groq" | "formatter";
+};
+
+function formatDeterministicMaintenanceCopy(
+  featureLabel: string,
+  rawNote: string,
+): GeneratedMaintenanceCopy {
+  const cleanNote = rawNote.replace(/\s+/g, " ").trim();
+  const lower = cleanNote.toLowerCase();
+
+  let subheading = "Temporarily Paused";
+  if (/schedul|planned|upgrade|update|maint/i.test(lower)) {
+    subheading = "Scheduled Maintenance";
+  } else if (/sync|feed|api|source|server|down|issue|problem|error|fix|bug/i.test(lower)) {
+    subheading = "Data Sync Update";
+  } else if (/verif|accura|check|audit/i.test(lower)) {
+    subheading = "Accuracy Check";
+  }
+
+  let etaPhrase = "";
+  const etaMatch =
+    /\b(till|until|by)\s+(tonight|today(?:\s+evening)?|tomorrow(?:\s+morning)?|evening|morning|afternoon|\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i.exec(
+      cleanNote,
+    );
+  if (etaMatch) {
+    etaPhrase = ` We expect this to be back ${etaMatch[0].toLowerCase().replace(/^till\b/, "by")}.`;
+  } else if (/रात्री|संध्याकाळ|उद्या|आज|रात|शाम|कल/.test(cleanNote)) {
+    etaPhrase = " Please check back a little later.";
+  } else {
+    etaPhrase = " Please check back shortly.";
+  }
+
+  // Extract a clean subject if the admin mentioned a specific topic (e.g. onion rates, mandi sync, weather)
+  const strippedEta = cleanNote
+    .replace(
+      /\b(fixing|fix|solving|working on|till|until|by)\s+(tonight|today(?:\s+evening)?|tomorrow(?:\s+morning)?|evening|morning|afternoon|\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/gi,
+      "",
+    )
+    .replace(/\b(fixing|problem|issue|bug)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const title =
+    subheading === "Scheduled Maintenance"
+      ? `${featureLabel} is being updated`
+      : `${featureLabel} is temporarily paused`;
+
+  const hasNonLatin = /[\u0900-\u097F]/.test(cleanNote);
+  let reason: string;
+  if (hasNonLatin) {
+    const polished = /[.।!?]$/.test(cleanNote) ? cleanNote : `${cleanNote}.`;
+    reason = `${polished} Other MarketMitra features remain available.`;
+  } else if (strippedEta.length >= 4) {
+    const topic = strippedEta.charAt(0).toLowerCase() + strippedEta.slice(1);
+    reason = `We are resolving an update related to ${topic} so you see reliable information.${etaPhrase}`;
+  } else {
+    reason = `We are making quick updates to ${featureLabel.toLowerCase()} to keep information accurate.${etaPhrase}`;
+  }
+
+  return {
+    title: title.slice(0, 80),
+    subheading: subheading.slice(0, 48),
+    reason: reason.slice(0, 320),
+    source: "formatter",
+  };
+}
+
+/**
+ * Turn an admin's raw maintenance note (English, Hinglish, or Marathi) into
+ * clean, farmer-friendly Title, Subheading, and Reason fields.
+ * Uses Groq when GROQ_API_KEY is configured, with a deterministic formatter fallback.
+ */
+export const generateMaintenanceMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        featureKey: z.string().trim().min(1).max(64),
+        featureLabel: z.string().trim().min(1).max(80),
+        rawNote: z.string().trim().min(2).max(400),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }): Promise<GeneratedMaintenanceCopy> => {
+    await assertAdmin(context.supabase as never, context.userId);
+
+    const groqApiKey = readServerGroqKey();
+    if (!groqApiKey) {
+      console.warn(
+        "[generateMaintenanceMessage] GROQ_API_KEY is missing from server process.env; using local formatter fallback.",
+      );
+      return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
+    }
+
+    try {
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${groqApiKey}`,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(12_000),
+        body: JSON.stringify({
+          model: "llama-3.3-70b-versatile",
+          temperature: 0.25,
+          max_tokens: 300,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "system",
+              content:
+                "You write concise, calm, farmer-friendly status notices for MarketMitra (an Indian agricultural app). " +
+                "Read the admin's rough note (which may be in English, Hinglish, or Marathi, with typos or shorthand) and fix all spelling and grammar. " +
+                "Return ONLY valid JSON with three keys: " +
+                '"title" (short human-friendly heading, 3-6 words, no emojis), ' +
+                '"subheading" (2-4 word status badge like "Scheduled Maintenance", "Data Sync Update", or "Temporarily Paused"), ' +
+                '"reason" (1-2 short natural sentences explaining what is being updated and any expected timeframe mentioned in the note). ' +
+                "Keep the tone honest, clear, and warm. Never invent timeframes not in the note, never use robotic jargon or buzzwords.",
+            },
+            {
+              role: "user",
+              content: `Feature: ${data.featureLabel} (${data.featureKey})\nAdmin note: ${data.rawNote}`,
+            },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => "");
+        console.warn(
+          `[generateMaintenanceMessage] Groq API returned HTTP ${response.status}: ${errBody.slice(0, 200)}`,
+        );
+        return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const text = payload.choices?.[0]?.message?.content?.trim() ?? "";
+      const jsonMatch = /\{[\s\S]*\}/.exec(text);
+      if (!jsonMatch) {
+        return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
+      }
+      const parsed = JSON.parse(jsonMatch[0]) as {
+        title?: unknown;
+        subheading?: unknown;
+        reason?: unknown;
+      };
+
+      const title = typeof parsed.title === "string" ? parsed.title.trim() : "";
+      const subheading = typeof parsed.subheading === "string" ? parsed.subheading.trim() : "";
+      const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : "";
+
+      if (!title || !subheading || !reason) {
+        return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
+      }
+
+      return {
+        title: title.slice(0, 80),
+        subheading: subheading.slice(0, 48),
+        reason: reason.slice(0, 320),
+        source: "groq",
+      };
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      console.warn(`[generateMaintenanceMessage] Groq request failed: ${errMsg}`);
+      return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
+    }
   });
 
 /**
@@ -1791,14 +1966,39 @@ export const getAdminUserDetail = createServerFn({ method: "GET" })
     };
   });
 
+async function getNoticeDbClient(contextSupabase: unknown) {
+  if (process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return supabaseAdmin as unknown as { from: (table: string) => any };
+  }
+  return contextSupabase as unknown as { from: (table: string) => any };
+}
+
+async function recordAdminAuditBestEffort(
+  adminId: string,
+  action: string,
+  detail: Record<string, unknown>,
+) {
+  if (!process.env["SUPABASE_SERVICE_ROLE_KEY"]) return;
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("admin_audit_log").insert({
+      admin_id: adminId,
+      action,
+      detail: detail as never,
+    });
+  } catch {
+    // Primary admin mutation succeeded; audit failure should not discard persisted state.
+  }
+}
+
 export const getAdminNotices = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<AdminNotice[]> => {
     await assertAdmin(context.supabase as never, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const adminDb = supabaseAdmin as unknown as { from: (table: string) => any };
-    const { data, error } = await supabaseAdmin
-      .from("system_notices" as never)
+    const adminDb = await getNoticeDbClient(context.supabase);
+    const { data, error } = await adminDb
+      .from("system_notices")
       .select(
         "id,title,message,severity,enabled,starts_at,ends_at,created_at,updated_at,archived_at",
       )
@@ -1945,13 +2145,396 @@ const noticeInputSchema = z
     { message: "The end time must be after the start time.", path: ["endsAt"] },
   );
 
+export type PolishedAdminNoticeCopy = {
+  title: string;
+  message: string;
+  source: "groq" | "formatter";
+  usedFallback: boolean;
+  fallbackReason?: string;
+};
+
+function readServerGroqKey(): string | null {
+  const raw = process.env["GROQ_API_KEY"];
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/^["']|["']$/g, "").trim();
+  return trimmed || null;
+}
+
+const COMMON_NOTICE_TYPOS: ReadonlyArray<[RegExp, string]> = [
+  [/\b(?:availabble|avalable|availble|avaiable|avilable|availabe)\b/gi, "available"],
+  [/\b(?:upadte|updte|updt|updae|updaet|upadate)\b/gi, "update"],
+  [/\b(?:upadted|updted|updaetd)\b/gi, "updated"],
+  [/\b(?:maintanance|maintnance|maintenence|maintainance|maintainence)\b/gi, "maintenance"],
+  [/\b(?:instal|instll|instaal)\b/gi, "install"],
+  [/\b(?:pleae|pleas|plz|pls)\b/gi, "please"],
+  [/\b(?:websit|webiste|wbsite)\b/gi, "website"],
+  [/\b(?:problm|probelm|prblm)\b/gi, "problem"],
+  [/\b(?:fixng|fixin)\b/gi, "fixing"],
+  [/\b(?:tnight|tonite)\b/gi, "tonight"],
+  [/\b(?:tmrw|tomorow|tommorow)\b/gi, "tomorrow"],
+  [/\b(?:immediatly|imediately)\b/gi, "immediately"],
+  [/\b(?:temporarly|temprarily|temporaly)\b/gi, "temporarily"],
+  [/\b(?:unavailble|unavalable|unavailabble)\b/gi, "unavailable"],
+  [/\b(?:notificaton|notfication)\b/gi, "notification"],
+  [/\b(?:schems|schmes)\b/gi, "schemes"],
+  [/\b(?:wether|weathr)\b/gi, "weather"],
+  [/\b(?:markts|makrets)\b/gi, "markets"],
+  [/\b(?:refrsh|refesh)\b/gi, "refresh"],
+  [/\b(?:verion|verson|versn)\b/gi, "version"],
+  [/\b(?:downlod|dowload)\b/gi, "download"],
+  [/\b(?:servce|serivce)\b/gi, "service"],
+  [/\b(?:inconvenince|inconvience)\b/gi, "inconvenience"],
+  [/\b(?:sory|srry)\b/gi, "sorry"],
+  [/\b(?:thnks|thx)\b/gi, "thanks"],
+  [/\btil\b/gi, "until"],
+  [/\bmsg\b/gi, "message"],
+];
+
+function fixCommonNoticeTypos(text: string): string {
+  let result = text.replace(/\s+/g, " ").trim();
+  for (const [pattern, replacement] of COMMON_NOTICE_TYPOS) {
+    result = result.replace(pattern, (matched) =>
+      matched[0] && matched[0] === matched[0].toUpperCase() && matched[0] !== matched[0].toLowerCase()
+        ? replacement.charAt(0).toUpperCase() + replacement.slice(1)
+        : replacement,
+    );
+  }
+  return result;
+}
+
+function toTitleCasePhrase(phrase: string): string {
+  const minor = new Set(["a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to"]);
+  return phrase
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      if (index > 0 && minor.has(lower)) return lower;
+      return word.replace(/^[a-z]/, (c) => c.toUpperCase());
+    })
+    .join(" ");
+}
+
+function buildConciseFallbackTitle(
+  rawTitle: string,
+  rawBody: string,
+  severity?: "info" | "warning" | "error" | "maintenance",
+): string {
+  const cleanTitle = fixCommonNoticeTypos(rawTitle).replace(/[.!?।]+$/g, "").trim();
+  const cleanBody = fixCommonNoticeTypos(rawBody).replace(/[.!?।]+$/g, "").trim();
+  const lower = `${cleanTitle} ${cleanBody}`.toLowerCase();
+
+  // Domain-specific concise headlines first (especially for short drafts).
+  if (/\b(?:new\s+)?(?:app\s+|website\s+)?update\s+available\b|\bnew\s+(?:app\s+)?(?:update|version)\b|\binstall\s+(?:the\s+)?(?:latest\s+)?update\b/i.test(lower)) {
+    return "New Update Available";
+  }
+  if (/onion|कांदा|प्याज/.test(lower) && /rate|price|mandi|भाव|दर|मंडी/.test(lower)) {
+    return "Onion Price Update";
+  }
+  if (/mandi|market|price|rate|apmc|बाजार|भाव|मंडी/.test(lower)) {
+    return "Market Price Update";
+  }
+  if (/weather|rain|storm|wind|हवामान|पाऊस|मौसम|बारिश/.test(lower)) {
+    return "Weather Advisory Update";
+  }
+  if (/scheme|subsidy|योजना|अनुदान|सब्सिडी/.test(lower)) {
+    return "Government Scheme Update";
+  }
+  if (/diagnos|disease|crop|pest|रोग|कीड|निदान/.test(lower)) {
+    return "Crop Care Update";
+  }
+  if (/maintenance|देखभाल/.test(lower)) {
+    return "Scheduled Maintenance Notice";
+  }
+
+  if (cleanTitle) {
+    const words = cleanTitle.split(/\s+/).filter(Boolean);
+    if (
+      words.length >= 2 &&
+      words.length <= 6 &&
+      cleanTitle.length <= 56 &&
+      cleanTitle.toLowerCase() !== cleanBody.toLowerCase()
+    ) {
+      return toTitleCasePhrase(cleanTitle);
+    }
+    if (words.length > 6) {
+      return toTitleCasePhrase(words.slice(0, 5).join(" ")).slice(0, 56);
+    }
+  }
+
+  if (/sync|fix|down|server|issue|problem|update|अपडेट/.test(lower)) {
+    return severity === "maintenance" ? "Scheduled Service Update" : "Service Status Update";
+  }
+
+  // Extract up to 4 meaningful words from the draft (never copying the whole sentence).
+  const stopWords = new Set([
+    "the",
+    "a",
+    "an",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "to",
+    "for",
+    "of",
+    "in",
+    "on",
+    "at",
+    "we",
+    "you",
+    "our",
+    "your",
+    "this",
+    "that",
+    "please",
+    "kindly",
+    "hai",
+    "he",
+    "ho",
+    "ka",
+    "ki",
+    "ke",
+  ]);
+  const tokens = cleanBody
+    .replace(/[.!?।,:;()[\]"]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const meaningful = tokens.filter((w) => !stopWords.has(w.toLowerCase())).slice(0, 4);
+  if (meaningful.length >= 2 && meaningful.length < tokens.length) {
+    return toTitleCasePhrase(meaningful.join(" ")).slice(0, 56);
+  }
+
+  if (severity === "maintenance") return "Scheduled Maintenance Notice";
+  if (severity === "error") return "Urgent Service Notice";
+  if (severity === "warning") return "Important Notice";
+  return "MarketMitra Update";
+}
+
+function formatDeterministicNoticeCopy(
+  input: {
+    title?: string | undefined;
+    message?: string | undefined;
+    severity?: "info" | "warning" | "error" | "maintenance" | undefined;
+  },
+  fallbackReason: string,
+): PolishedAdminNoticeCopy {
+  const fixedTitle = fixCommonNoticeTypos(input.title ?? "");
+  const fixedBody = fixCommonNoticeTypos(input.message ?? "");
+  const baseBody = fixedBody || fixedTitle;
+  const hasDevanagari = /[\u0900-\u097F]/.test(baseBody);
+  const lower = baseBody.toLowerCase();
+  const wordCount = baseBody.split(/\s+/).filter(Boolean).length;
+
+  let title = buildConciseFallbackTitle(fixedTitle, baseBody, input.severity);
+
+  // Extract any timeframe phrase mentioned by the admin so we preserve it honestly.
+  const etaMatch =
+    /\b(?:until|by|till)\s+(?:tonight|today(?:\s+evening)?|tomorrow(?:\s+morning)?|evening|morning|afternoon|\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i.exec(
+      baseBody,
+    );
+  const etaSuffix = etaMatch
+    ? ` We expect everything to be ready ${etaMatch[0].toLowerCase().replace(/^till\b/, "by")}.`
+    : "";
+
+  let message = baseBody
+    .replace(/\s+([.,!?।])/g, "$1")
+    .replace(/([.,!?]){2,}/g, "$1")
+    .replace(/(^|[.!?]\s+)([a-z])/g, (_, prefix: string, ch: string) => `${prefix}${ch.toUpperCase()}`)
+    .trim();
+
+  // Expand short telegraphic drafts into polite, complete farmer-friendly notices.
+  if (!hasDevanagari && wordCount <= 6) {
+    if (/\b(?:new\s+)?(?:app\s+|website\s+)?update\s+available\b|\bnew\s+(?:app\s+)?(?:update|version)\b|\binstall\s+(?:the\s+)?(?:latest\s+)?update\b/i.test(lower)) {
+      title = "New Update Available";
+      message =
+        "A new update is now available on MarketMitra. Please refresh or install the latest version for the best experience.";
+    } else if (/\b(?:maintenance|server\s+down|under\s+update|fixing)\b/i.test(lower)) {
+      message = `MarketMitra is undergoing a brief maintenance update to keep your information accurate.${etaSuffix || " Please check back shortly."}`;
+    } else if (/\b(?:onion|mandi|market|price|rate)\b/i.test(lower)) {
+      const subject = message.replace(/[.!?]+$/, "");
+      message = `${subject}. Open Markets to check the latest verified mandi rates.${etaSuffix}`;
+    } else if (/\b(?:weather|rain|storm|wind)\b/i.test(lower)) {
+      const subject = message.replace(/[.!?]+$/, "");
+      message = `${subject}. Please check the Weather section for your local forecast.`;
+    } else if (/\b(?:scheme|subsidy)\b/i.test(lower)) {
+      const subject = message.replace(/[.!?]+$/, "");
+      message = `${subject}. Visit Government Schemes to review the updated details.`;
+    }
+  }
+
+  if (message && !/[.!?।]$/.test(message)) {
+    message = hasDevanagari ? `${message}।` : `${message}.`;
+  }
+
+  // Final guarantee: Title and Message are never identical.
+  const normTitle = title.replace(/[.!?।]+$/g, "").trim().toLowerCase();
+  const normMessage = message.replace(/[.!?।]+$/g, "").trim().toLowerCase();
+  if (normTitle === normMessage) {
+    if (hasDevanagari) {
+      title =
+        input.severity === "maintenance"
+          ? "देखभाल सूचना"
+          : input.severity === "warning" || input.severity === "error"
+            ? "महत्त्वाची सूचना"
+            : "MarketMitra अपडेट";
+      message = `${baseBody.replace(/[।.!?]+$/, "")}। अधिक माहितीसाठी MarketMitra तपासा।`;
+    } else {
+      const cleanClause = message.replace(/[.!?]+$/, "");
+      message = `${cleanClause}. Please check MarketMitra for the latest details.`;
+    }
+  }
+
+  return {
+    title: title.slice(0, 80),
+    message: message.slice(0, 480),
+    source: "formatter",
+    usedFallback: true,
+    fallbackReason,
+  };
+}
+
+/**
+ * Polish an admin's rough notice draft (English, Hinglish, or Marathi) into
+ * a short, punchy Title (3-6 words) and a clear, corrected farmer-friendly Message.
+ * Calls Groq directly via fetch when GROQ_API_KEY is configured, with smart fallback.
+ */
+export const polishAdminNotice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        title: z.string().trim().max(160).optional(),
+        message: z.string().trim().max(860).optional(),
+        severity: z.enum(["info", "warning", "error", "maintenance"]).default("info"),
+      })
+      .refine(
+        (val) => (val.title ?? "").trim().length + (val.message ?? "").trim().length >= 2,
+        { message: "Enter a short draft in Title or Message first." },
+      )
+      .parse(input),
+  )
+  .handler(async ({ data, context }): Promise<PolishedAdminNoticeCopy> => {
+    await assertAdmin(context.supabase as never, context.userId);
+
+    const groqApiKey = readServerGroqKey();
+    if (!groqApiKey) {
+      console.warn(
+        "[polishAdminNotice] GROQ_API_KEY is missing from server process.env; using local formatter fallback.",
+      );
+      return formatDeterministicNoticeCopy(data, "GROQ_API_KEY missing");
+    }
+
+    const rawCombined = (data.message?.trim() || data.title?.trim() || "").toLowerCase();
+
+    try {
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${groqApiKey}`,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(12_000),
+        body: JSON.stringify({
+          model: "llama-3.3-70b-versatile",
+          temperature: 0.25,
+          max_tokens: 320,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "system",
+              content:
+                "You are an editor for MarketMitra, an Indian agricultural app for farmers.\n" +
+                "Rewrite the admin's rough draft (which may contain typos, broken grammar, shorthand, Hinglish, or Marathi) into a polished in-app notice.\n" +
+                "Strict rules:\n" +
+                "1. Fix ALL spelling, grammar, capitalization, and phrasing mistakes.\n" +
+                "2. Language: If the draft is written in Devanagari Marathi, output clean natural Marathi. Otherwise (English or Hinglish/Romanized), output crisp, polite, everyday English.\n" +
+                '3. Return ONLY a JSON object with exact keys "title" and "message".\n' +
+                '4. "title": A short, punchy 3 to 6 word headline (max 56 characters). NEVER copy the full message sentence into the title. No trailing period, no emojis.\n' +
+                '5. "message": 1 to 2 clear, polite, farmer-friendly sentences with proper capitalization and punctuation (max 320 characters). No emojis, no robotic buzzwords, no AI clichés.\n' +
+                "6. NEVER echo the rough input verbatim. Preserve exact crops, places, dates, or timelines mentioned in the draft without inventing new facts.",
+            },
+            {
+              role: "user",
+              content:
+                `Severity: ${data.severity}\n` +
+                `Rough title: ${data.title?.trim() || "(none)"}\n` +
+                `Rough message: ${data.message?.trim() || "(none)"}\n` +
+                "Rewrite into clean JSON { title, message }.",
+            },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => "");
+        console.warn(
+          `[polishAdminNotice] Groq API returned HTTP ${response.status}: ${errBody.slice(0, 200)}`,
+        );
+        return formatDeterministicNoticeCopy(data, `Groq HTTP ${response.status}`);
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = payload.choices?.[0]?.message?.content?.trim() ?? "";
+      const jsonMatch = /\{[\s\S]*\}/.exec(content);
+      if (!jsonMatch) {
+        console.warn("[polishAdminNotice] Groq returned non-JSON content; using fallback.");
+        return formatDeterministicNoticeCopy(data, "Invalid AI response format");
+      }
+
+      const parsed = JSON.parse(jsonMatch[0]) as { title?: unknown; message?: unknown };
+      let title = typeof parsed.title === "string" ? parsed.title.replace(/\s+/g, " ").trim() : "";
+      const message =
+        typeof parsed.message === "string" ? parsed.message.replace(/\s+/g, " ").trim() : "";
+
+      if (!title || !message) {
+        console.warn("[polishAdminNotice] Groq JSON missing title or message; using fallback.");
+        return formatDeterministicNoticeCopy(data, "Incomplete AI response");
+      }
+
+      // Enforce concise headline: never duplicate the full message into the title.
+      title = title.replace(/[.!?।]+$/g, "").trim();
+      const titleWords = title.split(/\s+/).filter(Boolean);
+      if (
+        title.toLowerCase() === message.replace(/[.!?।]+$/g, "").trim().toLowerCase() ||
+        titleWords.length > 8 ||
+        title.length > 68
+      ) {
+        title = buildConciseFallbackTitle(title, message, data.severity);
+      }
+
+      // Guard against verbatim echo of a broken/raw input string.
+      if (
+        rawCombined.length >= 12 &&
+        message.toLowerCase() === rawCombined &&
+        title.toLowerCase() === rawCombined
+      ) {
+        console.warn("[polishAdminNotice] Groq echoed raw draft verbatim; applying local polish.");
+        return formatDeterministicNoticeCopy(data, "Echoed raw draft");
+      }
+
+      return {
+        title: title.slice(0, 80),
+        message: message.slice(0, 800),
+        source: "groq",
+        usedFallback: false,
+      };
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      console.warn(`[polishAdminNotice] Groq request failed: ${errMsg}`);
+      return formatDeterministicNoticeCopy(data, "Groq request failed");
+    }
+  });
+
 export const saveAdminNotice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => noticeInputSchema.parse(input))
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }): Promise<{ id: string; notice: AdminNotice }> => {
     await assertAdmin(context.supabase as never, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const adminDb = supabaseAdmin as unknown as { from: (table: string) => any };
+    const adminDb = await getNoticeDbClient(context.supabase);
     const values = {
       title: data.title,
       message: data.message,
@@ -1961,40 +2544,99 @@ export const saveAdminNotice = createServerFn({ method: "POST" })
       ends_at: data.endsAt,
       updated_by: context.userId,
     };
+    const selectColumns =
+      "id,title,message,severity,enabled,starts_at,ends_at,created_at,updated_at,archived_at";
     const result = data.id
       ? await adminDb
-          .from("system_notices" as never)
-          .update(values as never)
+          .from("system_notices")
+          .update(values)
           .eq("id", data.id)
           .is("archived_at", null)
-          .select("id")
+          .select(selectColumns)
           .maybeSingle()
       : await adminDb
-          .from("system_notices" as never)
-          .insert({ ...values, created_by: context.userId } as never)
-          .select("id")
+          .from("system_notices")
+          .insert({ ...values, created_by: context.userId })
+          .select(selectColumns)
           .single();
 
     if (result.error) {
       throw new Error(`Could not save the system notice: ${result.error.message}`);
     }
     if (!result.data) {
+      throw new Error("The system notice could not be found or was already deleted.");
+    }
+
+    await recordAdminAuditBestEffort(
+      context.userId,
+      data.id ? "notice_updated" : "notice_created",
+      {
+        notice_id: result.data.id,
+        severity: data.severity,
+        enabled: data.enabled,
+        result: "success",
+      },
+    );
+
+    return {
+      id: result.data.id as string,
+      notice: result.data as AdminNotice,
+    };
+  });
+
+export const endAdminNotice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }): Promise<{ ok: true; notice: AdminNotice }> => {
+    await assertAdmin(context.supabase as never, context.userId);
+    const adminDb = await getNoticeDbClient(context.supabase);
+
+    const existing = await adminDb
+      .from("system_notices")
+      .select("id,starts_at")
+      .eq("id", data.id)
+      .is("archived_at", null)
+      .maybeSingle();
+
+    if (existing.error) {
+      throw new Error(`Could not locate the system notice: ${existing.error.message}`);
+    }
+    if (!existing.data) {
       throw new Error("The system notice could not be found.");
     }
 
-    const { error: auditError } = await supabaseAdmin.from("admin_audit_log").insert({
-      admin_id: context.userId,
-      action: data.id ? "notice_updated" : "notice_created",
-      detail: {
-        notice_id: result.data.id,
-        severity: data.severity,
-        result: "success",
-      },
-    });
-    if (auditError) {
-      throw new Error(`Notice saved, but audit logging failed: ${auditError.message}`);
+    const nowIso = new Date().toISOString();
+    const startsAt = existing.data.starts_at as string | null;
+    const safeEndsAt =
+      startsAt && Date.parse(startsAt) >= Date.parse(nowIso) ? null : nowIso;
+
+    const { data: updated, error } = await adminDb
+      .from("system_notices")
+      .update({
+        enabled: false,
+        ends_at: safeEndsAt,
+        updated_by: context.userId,
+      })
+      .eq("id", data.id)
+      .is("archived_at", null)
+      .select(
+        "id,title,message,severity,enabled,starts_at,ends_at,created_at,updated_at,archived_at",
+      )
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Could not end the system notice: ${error.message}`);
     }
-    return { id: result.data.id };
+    if (!updated) {
+      throw new Error("The system notice could not be found.");
+    }
+
+    await recordAdminAuditBestEffort(context.userId, "notice_ended", {
+      notice_id: data.id,
+      result: "success",
+    });
+
+    return { ok: true, notice: updated as AdminNotice };
   });
 
 export const archiveAdminNotice = createServerFn({ method: "POST" })
@@ -2002,10 +2644,9 @@ export const archiveAdminNotice = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase as never, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const adminDb = supabaseAdmin as unknown as { from: (table: string) => any };
+    const adminDb = await getNoticeDbClient(context.supabase);
     const { data: notice, error } = await adminDb
-      .from("system_notices" as never)
+      .from("system_notices")
       .update({
         enabled: false,
         archived_at: new Date().toISOString(),
@@ -2017,18 +2658,16 @@ export const archiveAdminNotice = createServerFn({ method: "POST" })
       .maybeSingle();
 
     if (error) {
-      throw new Error(`Could not archive the system notice: ${error.message}`);
+      throw new Error(`Could not delete the system notice: ${error.message}`);
     }
     if (!notice) {
       throw new Error("The system notice could not be found.");
     }
-    const { error: auditError } = await supabaseAdmin.from("admin_audit_log").insert({
-      admin_id: context.userId,
-      action: "notice_archived",
-      detail: { notice_id: data.id, result: "success" },
+
+    await recordAdminAuditBestEffort(context.userId, "notice_archived", {
+      notice_id: data.id,
+      result: "success",
     });
-    if (auditError) {
-      throw new Error(`Notice archived, but audit logging failed: ${auditError.message}`);
-    }
+
     return { ok: true };
   });
