@@ -47,6 +47,7 @@ import { AdminPushAlertsView } from "@/components/admin/admin-views-push";
 import { AdminSettingsView } from "@/components/admin/admin-views-settings";
 import { LogoMark } from "@/components/brand";
 import { supabase } from "@/integrations/supabase/client";
+import { attemptStaleChunkReload, isStaleChunkError } from "@/lib/chunk-recovery";
 import {
   getAdminErrors,
   getAdminFeedback,
@@ -81,7 +82,57 @@ export const Route = createFileRoute("/admin")({
     ],
   }),
   component: AdminPage,
+  errorComponent: AdminRouteError,
 });
+
+function AdminRouteError({ error, reset }: { error: unknown; reset: () => void }) {
+  const isChunkError = isStaleChunkError(error);
+  const [reloading, setReloading] = useState(false);
+
+  useEffect(() => {
+    if (isChunkError && attemptStaleChunkReload(error)) {
+      setReloading(true);
+    }
+  }, [error, isChunkError]);
+
+  return (
+    <div className="mm-admin mm-admin-canvas grid min-h-[100dvh] place-items-center px-6">
+      <div className="adm-glass-strong w-full max-w-md rounded-3xl p-7 text-center">
+        <h1 className="text-lg font-bold tracking-tight" style={{ color: "var(--adm-text)" }}>
+          {reloading
+            ? "Updating Admin Console…"
+            : isChunkError
+              ? "Admin Console updated"
+              : "Could not load Admin Console"}
+        </h1>
+        <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--adm-text-muted)" }}>
+          {reloading
+            ? "Reloading to fetch the latest release files."
+            : isChunkError
+              ? "A newer deployment is live. Reload to open the latest Admin Console."
+              : "An unexpected error occurred while loading this view."}
+        </p>
+        {!reloading && (
+          <div className="mt-5 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (isChunkError) {
+                  window.location.reload();
+                  return;
+                }
+                reset();
+              }}
+              className="adm-btn-primary inline-flex h-9 items-center justify-center rounded-xl px-4 text-xs font-semibold"
+            >
+              {isChunkError ? "Reload page" : "Try again"}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /* ------------------------------------------------------------------- hooks */
 
@@ -721,7 +772,7 @@ function AdminConsole({
   ) : activeTab === "push" ? (
     <AdminPushAlertsView />
   ) : activeTab === "feedback" ? (
-    <AdminFeedbackView />
+    <AdminFeedbackView mobile={!isDesktop} />
   ) : activeTab === "errors" ? (
     <AdminErrorsLogsView
       {...(unresolvedErrorCount !== null ? { unresolvedErrorCount } : {})}
