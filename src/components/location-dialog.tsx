@@ -1,13 +1,25 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Globe,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
-  DialogFooter,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import {
   INDIAN_STATES_HIERARCHY,
   fetchStateHierarchy,
@@ -17,8 +29,8 @@ import {
   normalizeStateName,
   type StateGeoData,
 } from "@/lib/geo-hierarchy";
-import { Check, ChevronDown, Loader2, MapPin, Search, X, AlertCircle, Info } from "lucide-react";
 import { useLang } from "@/lib/i18n";
+import { useLocationContext } from "@/lib/location";
 
 interface LocationDialogProps {
   open: boolean;
@@ -37,6 +49,30 @@ interface LocationDialogProps {
   }) => Promise<void>;
 }
 
+type SearchMatch =
+  | {
+      kind: "state";
+      key: string;
+      primary: string;
+      secondary: string;
+      state: string;
+      score: number;
+    }
+  | {
+      kind: "district" | "taluka" | "village";
+      key: string;
+      primary: string;
+      secondary: string;
+      state: string;
+      district: string;
+      taluka: string;
+      village: string;
+      score: number;
+    };
+
+const DEFAULT_SEARCH_STATE = "Maharashtra";
+const MAX_SEARCH_RESULTS = 20;
+
 export function LocationDialog({
   open,
   onOpenChange,
@@ -44,11 +80,23 @@ export function LocationDialog({
   onSave,
 }: LocationDialogProps) {
   const { t } = useLang();
+  const {
+    detect: detectGpsLocation,
+    status: gpsStatus,
+    error: gpsError,
+    location: contextLocation,
+  } = useLocationContext();
+
   // Selection states
   const [selectedState, setSelectedState] = useState<string>("");
   const [selectedDistrict, setSelectedDistrict] = useState<string>("");
   const [selectedTaluka, setSelectedTaluka] = useState<string>("");
   const [selectedVillage, setSelectedVillage] = useState<string>("");
+
+  // Search & progressive disclosure UI states
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showManual, setShowManual] = useState(false);
+  const [gpsTriggered, setGpsTriggered] = useState(false);
 
   // Data loading states
   const [stateData, setStateData] = useState<StateGeoData | null>(null);
@@ -56,33 +104,53 @@ export function LocationDialog({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Initialize from current location when modal opens
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Active state used for live search index (defaults to user's state or Maharashtra)
+  const searchState = selectedState || DEFAULT_SEARCH_STATE;
+
+  // Reset modal state cleanly whenever opened
   useEffect(() => {
-    if (open) {
-      const initialNormState = currentLocation?.state
-        ? normalizeStateName(currentLocation.state) || currentLocation.state
-        : "";
-      setSelectedState(initialNormState);
-      setSelectedDistrict(currentLocation?.district || "");
-      setSelectedTaluka(currentLocation?.city || "");
-      setSelectedVillage("");
-      setLoadError(null);
-    }
+    if (!open) return;
+
+    const initialNormState = currentLocation?.state
+      ? normalizeStateName(currentLocation.state) || currentLocation.state
+      : "";
+    setSelectedState(initialNormState);
+    setSelectedDistrict(currentLocation?.district || "");
+    setSelectedTaluka(currentLocation?.city || "");
+    setSelectedVillage("");
+    setSearchQuery("");
+    setShowManual(false);
+    setGpsTriggered(false);
+    setLoadError(null);
   }, [open, currentLocation]);
 
-  // When state changes, fetch its geographic directory
+  // Close automatically once a user-triggered GPS detection succeeds
   useEffect(() => {
-    if (!selectedState) {
-      setStateData(null);
-      setLoadingStateData(false);
-      return;
+    if (!open || !gpsTriggered) return;
+    if (gpsStatus === "ready" && contextLocation) {
+      setGpsTriggered(false);
+      const label =
+        [contextLocation.city, contextLocation.district].filter(Boolean).join(", ") ||
+        contextLocation.place ||
+        "Current location";
+      toast.success(`Location set to ${label}`);
+      onOpenChange(false);
+    } else if (gpsStatus === "denied" || gpsStatus === "error") {
+      setGpsTriggered(false);
     }
+  }, [open, gpsTriggered, gpsStatus, contextLocation, onOpenChange]);
+
+  // Fetch geographic directory for active search/selected state
+  useEffect(() => {
+    if (!open || !searchState) return;
 
     let active = true;
     setLoadingStateData(true);
     setLoadError(null);
 
-    fetchStateHierarchy(selectedState)
+    fetchStateHierarchy(searchState)
       .then((data) => {
         if (!active) return;
         setStateData(data);
@@ -94,33 +162,157 @@ export function LocationDialog({
         setLoadError(
           err instanceof Error
             ? err.message
-            : "Failed to load directory for this state. Please try again.",
+            : "Could not load locations for this state. Please try again.",
         );
       });
 
     return () => {
       active = false;
     };
-  }, [selectedState]);
+  }, [open, searchState]);
 
-  // Derived options based on strict parent-child hierarchy
-  const availableDistricts = useMemo(() => {
-    return getDistricts(stateData);
-  }, [stateData]);
+  // Derived manual options
+  const availableDistricts = useMemo(() => getDistricts(stateData), [stateData]);
+  const availableTalukas = useMemo(
+    () => getSubDistricts(stateData, selectedDistrict),
+    [stateData, selectedDistrict],
+  );
+  const availableVillages = useMemo(
+    () => getVillages(stateData, selectedDistrict, selectedTaluka),
+    [stateData, selectedDistrict, selectedTaluka],
+  );
 
-  const availableTalukas = useMemo(() => {
-    return getSubDistricts(stateData, selectedDistrict);
-  }, [stateData, selectedDistrict]);
+  // Fast live search across villages, talukas, districts (plus Indian state switching)
+  const searchResults = useMemo<SearchMatch[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
 
-  const availableVillages = useMemo(() => {
-    return getVillages(stateData, selectedDistrict, selectedTaluka);
-  }, [stateData, selectedDistrict, selectedTaluka]);
+    const matches: SearchMatch[] = [];
 
-  // Handlers for cascading state resets
+    // 1. State matches so users outside the active state can switch in 1 tap
+    for (const stateName of INDIAN_STATES_HIERARCHY) {
+      const lower = stateName.toLowerCase();
+      if (lower === searchState.toLowerCase()) continue;
+      if (lower.startsWith(q) || lower.includes(q)) {
+        matches.push({
+          kind: "state",
+          key: `state:${stateName}`,
+          primary: stateName,
+          secondary: "Switch search state",
+          state: stateName,
+          score: lower.startsWith(q) ? 95 : 40,
+        });
+      }
+    }
+
+    // 2. Districts, talukas, and villages inside the active state dataset
+    if (stateData?.districts) {
+      for (const dObj of stateData.districts) {
+        const districtName = dObj.district.trim();
+        if (!districtName) continue;
+        const dLower = districtName.toLowerCase();
+
+        if (dLower.includes(q)) {
+          const matchingSub =
+            dObj.subDistricts.find(
+              (s) => s.subDistrict.trim().toLowerCase() === dLower,
+            )?.subDistrict.trim() ??
+            dObj.subDistricts[0]?.subDistrict.trim() ??
+            districtName;
+
+          matches.push({
+            kind: "district",
+            key: `d:${searchState}:${districtName}`,
+            primary: districtName,
+            secondary: `District · ${searchState}`,
+            state: searchState,
+            district: districtName,
+            taluka: matchingSub,
+            village: "",
+            score: dLower === q ? 120 : dLower.startsWith(q) ? 105 : 65,
+          });
+        }
+
+        for (const sObj of dObj.subDistricts ?? []) {
+          const talukaName = sObj.subDistrict.trim();
+          if (!talukaName) continue;
+          const tLower = talukaName.toLowerCase();
+
+          if (tLower.includes(q)) {
+            matches.push({
+              kind: "taluka",
+              key: `t:${searchState}:${districtName}:${talukaName}`,
+              primary: talukaName,
+              secondary: `${districtName}, ${searchState}`,
+              state: searchState,
+              district: districtName,
+              taluka: talukaName,
+              village: "",
+              score: tLower === q ? 115 : tLower.startsWith(q) ? 100 : 60,
+            });
+          }
+
+          for (const rawVillage of sObj.villages ?? []) {
+            const villageName = rawVillage.trim();
+            if (!villageName) continue;
+            const vLower = villageName.toLowerCase();
+
+            if (vLower.includes(q)) {
+              const score = vLower === q ? 110 : vLower.startsWith(q) ? 90 : 45;
+              // Keep memory bounded while scanning large state datasets
+              if (matches.length < 180 || score >= 90) {
+                matches.push({
+                  kind: "village",
+                  key: `v:${searchState}:${districtName}:${talukaName}:${villageName}`,
+                  primary: villageName,
+                  secondary: `${talukaName}, ${districtName}`,
+                  state: searchState,
+                  district: districtName,
+                  taluka: talukaName,
+                  village: villageName,
+                  score,
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    matches.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.primary.localeCompare(b.primary);
+    });
+
+    return matches.slice(0, MAX_SEARCH_RESULTS);
+  }, [searchQuery, stateData, searchState]);
+
+  const handleSelectSearchMatch = (match: SearchMatch) => {
+    if (match.kind === "state") {
+      setSelectedState(match.state);
+      setSelectedDistrict("");
+      setSelectedTaluka("");
+      setSelectedVillage("");
+      setSearchQuery("");
+      searchInputRef.current?.focus();
+      return;
+    }
+
+    setSelectedState(match.state);
+    setSelectedDistrict(match.district);
+    setSelectedTaluka(match.taluka);
+    setSelectedVillage(match.village);
+    setSearchQuery("");
+  };
+
+  const handleUseCurrentLocation = () => {
+    setGpsTriggered(true);
+    void detectGpsLocation();
+  };
+
   const handleStateChange = (newState: string) => {
     if (newState === selectedState) return;
     setSelectedState(newState);
-    // Reset all downstream children
     setSelectedDistrict("");
     setSelectedTaluka("");
     setSelectedVillage("");
@@ -129,7 +321,6 @@ export function LocationDialog({
   const handleDistrictChange = (newDistrict: string) => {
     if (newDistrict === selectedDistrict) return;
     setSelectedDistrict(newDistrict);
-    // Reset dependent city/taluka and village
     setSelectedTaluka("");
     setSelectedVillage("");
   };
@@ -137,12 +328,7 @@ export function LocationDialog({
   const handleTalukaChange = (newTaluka: string) => {
     if (newTaluka === selectedTaluka) return;
     setSelectedTaluka(newTaluka);
-    // Reset dependent village
     setSelectedVillage("");
-  };
-
-  const handleVillageChange = (newVillage: string) => {
-    setSelectedVillage(newVillage);
   };
 
   const handleConfirm = async () => {
@@ -159,404 +345,354 @@ export function LocationDialog({
       });
       onOpenChange(false);
     } catch {
-      // Error is surfaced by location context
+      // Error surfaced by location context
     } finally {
       setSaving(false);
     }
   };
 
   const isValidSelection = Boolean(selectedState && selectedDistrict && selectedTaluka);
+  const isLocating = gpsTriggered && gpsStatus === "locating";
+
+  const selectedSummary = useMemo(() => {
+    const parts = [selectedVillage || selectedTaluka, selectedDistrict].filter(
+      (part, index, arr) => Boolean(part) && arr.indexOf(part) === index,
+    );
+    if (parts.length > 0) return parts.join(", ");
+    return selectedState || "";
+  }, [selectedVillage, selectedTaluka, selectedDistrict, selectedState]);
+
+  const showSearchList = searchQuery.trim().length >= 2;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md p-5 sm:max-w-lg sm:p-6 max-h-[90vh] overflow-y-auto">
-        <DialogHeader className="space-y-1.5 pb-2 border-b border-border/60">
-          <div className="flex items-center gap-2 text-primary">
-            <span className="grid size-8 place-items-center rounded-xl bg-primary/10">
-              <MapPin className="size-4" />
+      <DialogContent className="w-[calc(100%-1.5rem)] max-w-[430px] gap-0 overflow-hidden rounded-[26px] border border-slate-900/[0.08] bg-white/95 p-0 shadow-[0_28px_70px_-18px_rgba(15,23,42,0.28)] backdrop-blur-2xl sm:max-w-[460px] dark:border-white/[0.1] dark:bg-slate-900/94 dark:shadow-[0_28px_80px_-16px_rgba(0,0,0,0.8)]">
+        {/* Compact Header */}
+        <DialogHeader className="px-5 pt-5 pb-3 text-left">
+          <div className="flex items-center gap-2.5 pr-7">
+            <span className="grid size-8.5 shrink-0 place-items-center rounded-xl bg-emerald-600/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+              <MapPin className="size-4" strokeWidth={2.2} />
             </span>
-            <DialogTitle className="text-base font-extrabold sm:text-lg">
-              {t("selectFarmLocation")}
-            </DialogTitle>
+            <div className="min-w-0">
+              <DialogTitle className="truncate font-display text-base font-bold tracking-tight text-slate-950 sm:text-[17px] dark:text-slate-50">
+                {t("selectFarmLocation")}
+              </DialogTitle>
+              <DialogDescription className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+                Used for nearby mandis &amp; local weather
+              </DialogDescription>
+            </div>
           </div>
-          <DialogDescription className="text-xs text-muted-foreground">
-            {t("locationDialogDesc")}
-          </DialogDescription>
         </DialogHeader>
 
-        {/* Stepper Indicator */}
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-1 text-[11px] font-bold">
-          <div
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
-              selectedState ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
-            }`}
-          >
-            <span>{t("stepState")}</span>
-            {selectedState && <Check className="size-3 shrink-0" />}
+        {/* Scrollable Body */}
+        <div className="max-h-[65dvh] space-y-3 overflow-y-auto px-5 pb-4">
+          {/* 1. Primary Unified Search Bar */}
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search village, taluka, or district…"
+              autoComplete="off"
+              className="h-11 w-full rounded-2xl border border-slate-900/[0.1] bg-slate-900/[0.03] pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-emerald-600/50 focus:bg-white focus:ring-2 focus:ring-emerald-500/15 dark:border-white/[0.12] dark:bg-white/[0.05] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-emerald-400/50 dark:focus:bg-slate-900"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchQuery("");
+                  searchInputRef.current?.focus();
+                }}
+                className="absolute top-1/2 right-2.5 grid size-6 -translate-y-1/2 place-items-center rounded-full text-slate-400 hover:bg-slate-900/[0.06] hover:text-slate-700 dark:hover:bg-white/[0.08] dark:hover:text-slate-200"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : loadingStateData ? (
+              <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-emerald-600 dark:text-emerald-400" />
+            ) : null}
           </div>
-          <div
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
-              selectedDistrict
-                ? "bg-primary/10 text-primary"
-                : selectedState
-                  ? "bg-muted text-foreground"
-                  : "bg-muted/40 text-muted-foreground/60"
-            }`}
-          >
-            <span>{t("stepDistrict")}</span>
-            {selectedDistrict && <Check className="size-3 shrink-0" />}
-          </div>
-          <div
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
-              selectedTaluka
-                ? "bg-primary/10 text-primary"
-                : selectedDistrict
-                  ? "bg-muted text-foreground"
-                  : "bg-muted/40 text-muted-foreground/60"
-            }`}
-          >
-            <span>{t("stepTaluka")}</span>
-            {selectedTaluka && <Check className="size-3 shrink-0" />}
-          </div>
-          <div
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
-              selectedVillage
-                ? "bg-primary/10 text-primary"
-                : selectedTaluka
-                  ? "bg-muted text-foreground"
-                  : "bg-muted/40 text-muted-foreground/60"
-            }`}
-          >
-            <span>{t("stepVillage")}</span>
-            {selectedVillage && <Check className="size-3 shrink-0" />}
-          </div>
-        </div>
 
-        {/* Error message */}
-        {loadError && (
-          <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-            <AlertCircle className="size-4 shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="font-bold">{t("unableLoadLocations")}</p>
-              <p className="mt-0.5 text-[11px] text-destructive/90">{loadError}</p>
+          {/* Live Search Results Dropdown */}
+          {showSearchList && (
+            <div className="overflow-hidden rounded-2xl border border-slate-900/[0.08] bg-white shadow-sm dark:border-white/[0.1] dark:bg-slate-950/70">
+              {loadingStateData && searchResults.length === 0 ? (
+                <div className="flex items-center gap-2 px-3.5 py-4 text-xs text-slate-500 dark:text-slate-400">
+                  <Loader2 className="size-3.5 animate-spin text-emerald-600" />
+                  <span>Loading {searchState} directory…</span>
+                </div>
+              ) : searchResults.length === 0 ? (
+                <div className="px-4 py-4 text-center">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    No match in {searchState}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Type another state name or tap &ldquo;Select manually&rdquo; below.
+                  </p>
+                </div>
+              ) : (
+                <ul className="max-h-56 divide-y divide-slate-900/[0.05] overflow-y-auto dark:divide-white/[0.06]">
+                  {searchResults.map((match) => (
+                    <li key={match.key}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSearchMatch(match)}
+                        className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-emerald-50/70 active:bg-emerald-100/60 dark:hover:bg-emerald-500/10"
+                      >
+                        <span
+                          className={`grid size-7.5 shrink-0 place-items-center rounded-xl ${
+                            match.kind === "state"
+                              ? "bg-sky-500/12 text-sky-600 dark:text-sky-300"
+                              : "bg-slate-900/[0.05] text-slate-600 dark:bg-white/[0.07] dark:text-slate-300"
+                          }`}
+                        >
+                          {match.kind === "state" ? (
+                            <Globe className="size-3.5" />
+                          ) : (
+                            <MapPin className="size-3.5" />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                            {match.primary}
+                          </span>
+                          <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
+                            {match.secondary}
+                          </span>
+                        </span>
+                        <span className="shrink-0 rounded-full border border-slate-900/[0.08] bg-slate-900/[0.03] px-2 py-0.5 text-[10px] font-medium capitalize text-slate-500 dark:border-white/[0.09] dark:bg-white/[0.04] dark:text-slate-400">
+                          {match.kind}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-            <Button
+          )}
+
+          {/* 2. One-Tap GPS Current Location Button */}
+          {!showSearchList && (
+            <button
               type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              onClick={() => {
-                if (selectedState) {
+              disabled={isLocating || saving}
+              onClick={handleUseCurrentLocation}
+              className="group flex w-full items-center gap-3 rounded-2xl border border-emerald-600/20 bg-emerald-500/[0.06] px-3.5 py-3 text-left transition-all hover:border-emerald-600/35 hover:bg-emerald-500/[0.11] active:scale-[0.99] disabled:opacity-65 dark:border-emerald-400/20 dark:bg-emerald-500/[0.09] dark:hover:border-emerald-400/35 dark:hover:bg-emerald-500/[0.14]"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white shadow-sm dark:bg-emerald-500 dark:text-emerald-950">
+                {isLocating ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <LocateFixed className="size-4" strokeWidth={2.2} />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-bold text-emerald-800 dark:text-emerald-200">
+                  {isLocating ? "Detecting location…" : "Use current location"}
+                </span>
+                <span className="block truncate text-[11px] text-emerald-700/80 dark:text-emerald-300/75">
+                  Instant GPS detection for your farm
+                </span>
+              </span>
+            </button>
+          )}
+
+          {/* Inline GPS or Directory Error */}
+          {(gpsError && (gpsStatus === "denied" || gpsStatus === "error")) && (
+            <p className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+              <span>{gpsError}</span>
+            </p>
+          )}
+
+          {loadError && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
+              <span className="min-w-0 flex-1">{loadError}</span>
+              <button
+                type="button"
+                onClick={() => {
                   setLoadingStateData(true);
                   setLoadError(null);
-                  fetchStateHierarchy(selectedState)
+                  fetchStateHierarchy(searchState)
                     .then((data) => {
                       setStateData(data);
                       setLoadingStateData(false);
                     })
                     .catch((e: unknown) => {
                       setLoadingStateData(false);
-                      setLoadError(e instanceof Error ? e.message : "Error loading data");
+                      setLoadError(
+                        e instanceof Error ? e.message : "Could not load directory.",
+                      );
                     });
-                }
-              }}
-            >
-              {t("retry")}
-            </Button>
-          </div>
-        )}
+                }}
+                className="shrink-0 rounded-lg border border-destructive/30 px-2.5 py-1 text-[11px] font-semibold hover:bg-destructive/10"
+              >
+                {t("retry")}
+              </button>
+            </div>
+          )}
 
-        {/* 4 Cascading Dropdowns */}
-        <div className="space-y-4 pt-1">
-          {/* 1. STATE */}
-          <SearchableSelect
-            label={t("stateLabelFull")}
-            placeholder={t("searchStatePlaceholder")}
-            searchPlaceholder={t("typeToSearch")}
-            optionalLabel={t("optionalTag")}
-            value={selectedState}
-            options={INDIAN_STATES_HIERARCHY as unknown as string[]}
-            onChange={handleStateChange}
-            disabled={saving}
-          />
+          {/* 3. Progressive Disclosure Toggle: Select manually */}
+          {!showSearchList && (
+            <div className="pt-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManual((prev) => !prev)}
+                  aria-expanded={showManual}
+                  className="inline-flex items-center gap-1.5 rounded-lg py-1 text-xs font-semibold text-slate-600 transition hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-100"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  <span>Select manually</span>
+                  <ChevronDown
+                    className={`size-3.5 transition-transform duration-200 ${
+                      showManual ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
 
-          {/* 2. DISTRICT */}
-          <SearchableSelect
-            label={t("stepDistrict")}
-            placeholder={
-              !selectedState
-                ? t("selectStateFirst")
-                : loadingStateData
-                  ? t("loadingDistricts")
-                  : t("searchDistrictPlaceholder")
-            }
-            searchPlaceholder={t("typeToSearch")}
-            optionalLabel={t("optionalTag")}
-            value={selectedDistrict}
-            options={availableDistricts}
-            onChange={handleDistrictChange}
-            disabled={!selectedState || loadingStateData || saving}
-            loading={loadingStateData}
-            emptyMessage={!selectedState ? t("selectStateFirst") : t("noMatchingDistricts")}
-          />
-
-          {/* 3. CITY / TALUKA */}
-          <SearchableSelect
-            label={t("talukaLabelFull")}
-            placeholder={!selectedDistrict ? t("selectDistrictFirst") : t("searchTalukaPlaceholder")}
-            searchPlaceholder={t("typeToSearch")}
-            optionalLabel={t("optionalTag")}
-            value={selectedTaluka}
-            options={availableTalukas}
-            onChange={handleTalukaChange}
-            disabled={!selectedDistrict || saving}
-            emptyMessage={!selectedDistrict ? t("selectDistrictFirst") : t("noTalukasFound")}
-          />
-
-          {/* 4. VILLAGE */}
-          <div>
-            <SearchableSelect
-              label={t("villageLabelOptional")}
-              placeholder={
-                !selectedTaluka
-                  ? t("selectTalukaFirst")
-                  : availableVillages.length === 0
-                    ? t("villageUnavailable")
-                    : t("searchVillagePlaceholder")
-              }
-              searchPlaceholder={t("typeToSearch")}
-              optionalLabel={t("optionalTag")}
-              value={selectedVillage}
-              options={availableVillages}
-              onChange={handleVillageChange}
-              disabled={!selectedTaluka || availableVillages.length === 0 || saving}
-              optional
-              emptyMessage={
-                availableVillages.length === 0 ? t("villageUnavailable") : t("noMatchingVillages")
-              }
-            />
-
-            {selectedTaluka && availableVillages.length === 0 && (
-              <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-muted/50 p-2 text-[11px] text-muted-foreground">
-                <Info className="size-3.5 shrink-0 mt-0.5 text-primary" />
-                <p>{t("villageFallbackNote")}</p>
+                <span className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+                  Searching in {searchState}
+                </span>
               </div>
-            )}
-          </div>
+
+              {showManual && (
+                <div className="mt-2.5 grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-900/[0.08] bg-slate-900/[0.025] p-3.5 sm:grid-cols-2 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                  <CompactSelect
+                    label="State"
+                    value={selectedState}
+                    placeholder="Choose state"
+                    options={INDIAN_STATES_HIERARCHY as unknown as string[]}
+                    onChange={handleStateChange}
+                    disabled={saving}
+                  />
+
+                  <CompactSelect
+                    label="District"
+                    value={selectedDistrict}
+                    placeholder={
+                      !selectedState
+                        ? "Select state first"
+                        : loadingStateData
+                          ? "Loading…"
+                          : "Choose district"
+                    }
+                    options={availableDistricts}
+                    onChange={handleDistrictChange}
+                    disabled={!selectedState || loadingStateData || saving}
+                  />
+
+                  <CompactSelect
+                    label="Taluka"
+                    value={selectedTaluka}
+                    placeholder={!selectedDistrict ? "Select district first" : "Choose taluka"}
+                    options={availableTalukas}
+                    onChange={handleTalukaChange}
+                    disabled={!selectedDistrict || saving}
+                  />
+
+                  <CompactSelect
+                    label="Village (optional)"
+                    value={selectedVillage}
+                    placeholder={
+                      !selectedTaluka
+                        ? "Select taluka first"
+                        : availableVillages.length === 0
+                          ? "Not listed"
+                          : "Choose village"
+                    }
+                    options={availableVillages}
+                    onChange={setSelectedVillage}
+                    disabled={!selectedTaluka || availableVillages.length === 0 || saving}
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Selected hierarchy preview */}
-        {selectedState && (
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3 text-xs">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              {t("selectedLocationLabel")}
-            </p>
-            <p className="mt-1 font-bold text-foreground">
-              {[selectedVillage, selectedTaluka, selectedDistrict, selectedState]
-                .filter(Boolean)
-                .join(" \u2192 ")}
-            </p>
+        {/* Clean Compact Footer: Selected Pill + Save Button */}
+        <div className="flex items-center justify-between gap-3 border-t border-slate-900/[0.07] bg-slate-900/[0.02] px-5 py-3.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+          <div className="min-w-0 flex-1">
+            {selectedSummary ? (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-900/[0.08] bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-2xs dark:border-white/[0.1] dark:bg-slate-800/80 dark:text-slate-200">
+                <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+                <span className="truncate">
+                  <span className="text-slate-400 dark:text-slate-400">Selected: </span>
+                  <strong className="font-semibold text-slate-900 dark:text-slate-50">
+                    {selectedSummary}
+                  </strong>
+                </span>
+              </span>
+            ) : (
+              <span className="text-xs text-slate-400 dark:text-slate-500">
+                No location selected
+              </span>
+            )}
           </div>
-        )}
 
-        <DialogFooter className="flex flex-row justify-end gap-2 pt-2 border-t border-border/60">
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-            disabled={saving}
-            className="h-9 px-4 text-xs font-bold"
-          >
-            {t("cancel")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
+            disabled={!isValidSelection || saving || isLocating}
             onClick={() => void handleConfirm()}
-            disabled={!isValidSelection || saving}
-            className="h-9 px-4 text-xs font-bold gap-1.5"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-5 text-xs font-bold text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
           >
             {saving ? (
               <>
                 <Loader2 className="size-3.5 animate-spin" />
-                {t("savingShort")}
+                <span>{t("savingShort")}</span>
               </>
             ) : (
               <>
-                <Check className="size-3.5" />
-                {t("saveLocationCta")}
+                <Check className="size-3.5" strokeWidth={2.5} />
+                <span>{t("save")}</span>
               </>
             )}
-          </Button>
-        </DialogFooter>
+          </button>
+        </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-/* =========================================================
-   SEARCHABLE SELECT / COMBOBOX COMPONENT
-========================================================= */
-
-function SearchableSelect({
+function CompactSelect({
   label,
-  placeholder,
-  searchPlaceholder = "Type to search...",
-  optionalLabel = "(optional)",
   value,
+  placeholder,
   options,
   onChange,
-  disabled = false,
-  loading = false,
-  optional = false,
-  emptyMessage = "No options found",
+  disabled,
 }: {
   label: string;
-  placeholder: string;
-  searchPlaceholder?: string;
-  optionalLabel?: string;
   value: string;
+  placeholder: string;
   options: string[];
-  onChange: (val: string) => void;
+  onChange: (next: string) => void;
   disabled?: boolean;
-  loading?: boolean;
-  optional?: boolean;
-  emptyMessage?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // Close when clicking outside
-  useEffect(() => {
-    if (!open) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [open]);
-
-  // Focus search input on open
-  useEffect(() => {
-    if (open) {
-      setSearch("");
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [open]);
-
-  const filtered = useMemo(() => {
-    if (!search.trim()) return options;
-    const q = search.trim().toLowerCase();
-    return options.filter((opt) => opt.toLowerCase().includes(q));
-  }, [options, search]);
-
   return (
-    <div className="relative" ref={containerRef}>
-      <div className="flex items-center justify-between mb-1">
-        <label className="text-[11px] font-bold text-foreground">{label}</label>
-        {optional && (
-          <span className="text-[10px] text-muted-foreground font-medium">{optionalLabel}</span>
-        )}
-      </div>
-
-      {/* Trigger Button */}
-      <button
-        type="button"
+    <label className="block min-w-0">
+      <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+        {label}
+      </span>
+      <select
+        value={value}
         disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
-        className={`flex h-10 w-full items-center justify-between rounded-xl border px-3 text-left text-xs transition-colors focus:outline-none focus:ring-1 focus:ring-primary ${
-          disabled
-            ? "bg-muted/40 text-muted-foreground/50 border-border/50 cursor-not-allowed"
-            : open
-              ? "border-primary bg-background ring-1 ring-primary"
-              : "border-border bg-background hover:bg-muted/40 text-foreground"
-        }`}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 h-9.5 w-full min-w-0 truncate rounded-xl border border-slate-900/[0.1] bg-white px-2.5 text-xs font-medium text-slate-900 outline-none transition focus:border-emerald-600/50 focus:ring-2 focus:ring-emerald-500/15 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[0.1] dark:bg-slate-900 dark:text-slate-100"
       >
-        <span className={`truncate ${!value ? "text-muted-foreground" : "font-semibold"}`}>
-          {value || placeholder}
-        </span>
-
-        <div className="flex items-center gap-1 text-muted-foreground">
-          {loading ? (
-            <Loader2 className="size-3.5 animate-spin text-primary" />
-          ) : value && !disabled ? (
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                onChange("");
-              }}
-              className="grid size-4 place-items-center rounded-full hover:bg-muted"
-            >
-              <X className="size-3 text-muted-foreground hover:text-foreground" />
-            </span>
-          ) : (
-            <ChevronDown className="size-3.5" />
-          )}
-        </div>
-      </button>
-
-      {/* Dropdown Panel */}
-      {open && !disabled && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 rounded-xl border border-border bg-popover shadow-lg">
-          {/* Search Input */}
-          <div className="flex items-center border-b border-border/70 px-2.5 py-1.5">
-            <Search className="size-3.5 text-muted-foreground mr-2 shrink-0" />
-            <input
-              ref={inputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={searchPlaceholder}
-              className="h-7 w-full bg-transparent text-xs text-popover-foreground placeholder:text-muted-foreground focus:outline-none"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-3" />
-              </button>
-            )}
-          </div>
-
-          {/* Options List */}
-          <div className="max-h-52 overflow-y-auto p-1 text-xs">
-            {filtered.length === 0 ? (
-              <div className="p-3 text-center text-xs text-muted-foreground">{emptyMessage}</div>
-            ) : (
-              filtered.map((item) => {
-                const isSelected = item === value;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => {
-                      onChange(item);
-                      setOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-                      isSelected
-                        ? "bg-primary/10 text-primary font-bold"
-                        : "hover:bg-muted text-popover-foreground"
-                    }`}
-                  >
-                    <span className="truncate">{item}</span>
-                    {isSelected && <Check className="size-3.5 text-primary shrink-0 ml-2" />}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+        <option value="">{placeholder}</option>
+        {options.map((opt) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
