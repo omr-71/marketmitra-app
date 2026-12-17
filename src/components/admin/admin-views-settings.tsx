@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  Edit3,
+  Loader2,
   LogOut,
   Moon,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
+  Wand2,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -23,7 +26,15 @@ import {
   type AdminThemeMode,
 } from "@/components/admin/admin-types";
 import { supabase } from "@/integrations/supabase/client";
-import { getAdminFeatureFlags, setFeatureFlag } from "@/lib/admin.functions";
+import {
+  parseMaintenanceMessage,
+  serializeMaintenanceMessage,
+} from "@/lib/admin-content-payloads";
+import {
+  generateMaintenanceMessage,
+  getAdminFeatureFlags,
+  setFeatureFlag,
+} from "@/lib/admin.functions";
 
 const MAINTENANCE_REASONS = [
   "Scheduled maintenance",
@@ -31,6 +42,14 @@ const MAINTENANCE_REASONS = [
   "Performance issue under investigation",
   "Accuracy verification in progress",
 ] as const;
+
+type MaintenanceEditorState = {
+  preset: string;
+  rawNote: string;
+  title: string;
+  subheading: string;
+  detail: string;
+};
 
 export function AdminSettingsView({
   email,
@@ -46,10 +65,16 @@ export function AdminSettingsView({
   const qc = useQueryClient();
   const flagsFn = useServerFn(getAdminFeatureFlags);
   const updateFlag = useServerFn(setFeatureFlag);
+  const generateCopyFn = useServerFn(generateMaintenanceMessage);
 
   const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [reason, setReason] = useState<string>(MAINTENANCE_REASONS[0]);
-  const [message, setMessage] = useState("");
+  const [editor, setEditor] = useState<MaintenanceEditorState>({
+    preset: MAINTENANCE_REASONS[0],
+    rawNote: "",
+    title: "",
+    subheading: MAINTENANCE_REASONS[0],
+    detail: "",
+  });
 
   const flags = useQuery({
     queryKey: ["admin", "flags"],
@@ -67,7 +92,6 @@ export function AdminSettingsView({
     onSuccess: () => {
       toast.success("Feature switch updated.");
       setEditingKey(null);
-      setMessage("");
       void qc.invalidateQueries({ queryKey: ["admin", "flags"] });
       void qc.invalidateQueries({ queryKey: ["admin", "audit"] });
       void qc.invalidateQueries({ queryKey: ["feature-flags"] });
@@ -75,13 +99,54 @@ export function AdminSettingsView({
     onError: (error) => toast.error(error.message),
   });
 
+  const generateCopy = useMutation({
+    mutationFn: (vars: { featureKey: string; featureLabel: string; rawNote: string }) =>
+      generateCopyFn({ data: vars }),
+    onSuccess: (generated) => {
+      setEditor((prev) => ({
+        ...prev,
+        title: generated.title,
+        subheading: generated.subheading,
+        detail: generated.reason,
+      }));
+      toast.success("Maintenance copy generated. Review or edit before saving.");
+    },
+    onError: (error) => toast.error(error.message || "Could not generate message."),
+  });
+
+  const openEditorForFlag = (flag: {
+    key: string;
+    label: string;
+    enabled: boolean;
+    reason?: string | null;
+    maintenance_message?: string | null;
+  }) => {
+    if (editingKey === flag.key) {
+      setEditingKey(null);
+      return;
+    }
+    const parsed = parseMaintenanceMessage(flag.maintenance_message, flag.reason);
+    const matchingPreset = MAINTENANCE_REASONS.find(
+      (preset) => preset.toLowerCase() === (flag.reason ?? "").toLowerCase(),
+    );
+
+    setEditingKey(flag.key);
+    setEditor({
+      preset: matchingPreset ?? (flag.reason ? "custom" : MAINTENANCE_REASONS[0]),
+      rawNote: "",
+      title: parsed.title ?? "",
+      subheading: parsed.subheading ?? (matchingPreset ?? MAINTENANCE_REASONS[0]),
+      detail: parsed.detail ?? "",
+    });
+  };
+
   return (
     <div className="adm-view-enter grid gap-5 lg:grid-cols-12 lg:items-start">
       {/* Feature Switches */}
       <div className="lg:col-span-7">
         <AdminCard
           title="Feature Switches"
-          subtitle="Toggle platform capabilities or place individual features into farmer-friendly maintenance mode"
+          subtitle="Toggle platform capabilities or configure custom farmer-friendly maintenance notices"
           icon={<SlidersHorizontal className="size-4" />}
           action={
             flags.data ? (
@@ -115,6 +180,11 @@ export function AdminSettingsView({
             <ul className="space-y-2.5">
               {flags.data.map((flag) => {
                 const isEditing = editingKey === flag.key;
+                const parsedSaved = parseMaintenanceMessage(
+                  flag.maintenance_message,
+                  flag.reason,
+                );
+
                 return (
                   <li
                     key={flag.key}
@@ -144,69 +214,104 @@ export function AdminSettingsView({
                           style={{ color: "var(--adm-text-muted)" }}
                         >
                           key: {flag.key}
-                          {flag.updated_at ? ` · updated ${formatAdminDateTime(flag.updated_at)}` : ""}
+                          {flag.updated_at
+                            ? ` · updated ${formatAdminDateTime(flag.updated_at)}`
+                            : ""}
                         </p>
-                        {!flag.enabled && (flag.reason || flag.maintenance_message) && (
-                          <p
-                            className="mt-1.5 text-xs"
-                            style={{ color: "var(--adm-warn)" }}
-                          >
-                            {flag.reason}
-                            {flag.maintenance_message ? ` — ${flag.maintenance_message}` : ""}
-                          </p>
-                        )}
+                        {!flag.enabled &&
+                          (parsedSaved.title || parsedSaved.subheading || parsedSaved.detail) && (
+                            <div
+                              className="mt-2 rounded-xl px-3 py-2 text-xs"
+                              style={{
+                                background: "var(--adm-warn-soft)",
+                                border: "1px solid var(--adm-warn-border)",
+                                color: "var(--adm-warn)",
+                              }}
+                            >
+                              {parsedSaved.title && (
+                                <p className="font-semibold">{parsedSaved.title}</p>
+                              )}
+                              {parsedSaved.subheading && (
+                                <p className="text-[11px] font-medium opacity-90">
+                                  {parsedSaved.subheading}
+                                </p>
+                              )}
+                              {parsedSaved.detail && (
+                                <p className="mt-0.5 text-[11px] opacity-90">
+                                  {parsedSaved.detail}
+                                </p>
+                              )}
+                            </div>
+                          )}
                       </div>
 
-                      {flag.enabled ? (
-                        <button
-                          type="button"
-                          disabled={toggle.isPending}
-                          onClick={() => {
-                            setEditingKey(isEditing ? null : flag.key);
-                            setReason(MAINTENANCE_REASONS[0]);
-                            setMessage("");
-                          }}
-                          className="adm-btn h-9 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
-                        >
-                          {isEditing ? "Cancel" : "Set maintenance"}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={toggle.isPending}
-                          onClick={() =>
-                            toggle.mutate({
-                              key: flag.key,
-                              enabled: true,
-                              reason: null,
-                              message: null,
-                            })
-                          }
-                          className="adm-btn-primary h-9 rounded-xl px-3.5 text-xs font-semibold disabled:opacity-50"
-                        >
-                          Restore feature
-                        </button>
-                      )}
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {flag.enabled ? (
+                          <button
+                            type="button"
+                            disabled={toggle.isPending}
+                            onClick={() => openEditorForFlag(flag)}
+                            className="adm-btn h-9 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
+                          >
+                            {isEditing ? "Cancel" : "Set maintenance"}
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={toggle.isPending}
+                              onClick={() => openEditorForFlag(flag)}
+                              className="adm-btn inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
+                            >
+                              <Edit3 className="size-3.5" />
+                              <span>{isEditing ? "Close" : "Edit message"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={toggle.isPending}
+                              onClick={() =>
+                                toggle.mutate({
+                                  key: flag.key,
+                                  enabled: true,
+                                  reason: null,
+                                  message: null,
+                                })
+                              }
+                              className="adm-btn-primary h-9 rounded-xl px-3.5 text-xs font-semibold disabled:opacity-50"
+                            >
+                              Restore feature
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
 
-                    {isEditing && flag.enabled && (
+                    {isEditing && (
                       <div
-                        className="mt-3.5 space-y-3 rounded-xl p-3.5"
+                        className="mt-3.5 space-y-3.5 rounded-2xl p-4"
                         style={{
                           background: "var(--adm-surface-strong)",
-                          border: "1px solid var(--adm-border)",
+                          border: "1px solid var(--adm-border-strong)",
                         }}
                       >
+                        {/* Preset Selector */}
                         <label className="block">
                           <span
                             className="block text-[11px] font-semibold"
                             style={{ color: "var(--adm-text-muted)" }}
                           >
-                            Maintenance reason
+                            Reason preset
                           </span>
                           <select
-                            value={reason}
-                            onChange={(e) => setReason(e.target.value)}
+                            value={editor.preset}
+                            onChange={(e) => {
+                              const nextPreset = e.target.value;
+                              setEditor((prev) => ({
+                                ...prev,
+                                preset: nextPreset,
+                                ...(nextPreset !== "custom" ? { subheading: nextPreset } : {}),
+                              }));
+                            }}
                             className="adm-input mt-1 h-9 w-full rounded-xl px-3 text-xs"
                           >
                             {MAINTENANCE_REASONS.map((preset) => (
@@ -214,25 +319,172 @@ export function AdminSettingsView({
                                 {preset}
                               </option>
                             ))}
+                            <option value="custom">Custom note</option>
                           </select>
                         </label>
+
+                        {/* Raw Note + Generate Proper Message */}
+                        <div
+                          className="rounded-xl p-3"
+                          style={{
+                            background: "var(--adm-surface-subtle)",
+                            border: "1px solid var(--adm-border)",
+                          }}
+                        >
+                          <label className="block">
+                            <span
+                              className="block text-[11px] font-semibold"
+                              style={{ color: "var(--adm-text-secondary)" }}
+                            >
+                              Quick note (English, Hinglish, or Marathi)
+                            </span>
+                            <textarea
+                              rows={2}
+                              maxLength={400}
+                              value={editor.rawNote}
+                              onChange={(e) =>
+                                setEditor((prev) => ({
+                                  ...prev,
+                                  preset: "custom",
+                                  rawNote: e.target.value,
+                                }))
+                              }
+                              placeholder='e.g. "onion rates sync problem fixing till tonight"'
+                              className="adm-input mt-1.5 w-full resize-none rounded-xl px-3 py-2 text-xs leading-relaxed"
+                            />
+                          </label>
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                            <span
+                              className="text-[11px]"
+                              style={{ color: "var(--adm-text-muted)" }}
+                            >
+                              Drafts a clear title, status label, and farmer-friendly note.
+                            </span>
+                            <button
+                              type="button"
+                              disabled={
+                                generateCopy.isPending || editor.rawNote.trim().length < 2
+                              }
+                              onClick={() =>
+                                generateCopy.mutate({
+                                  featureKey: flag.key,
+                                  featureLabel: flag.label,
+                                  rawNote: editor.rawNote.trim(),
+                                })
+                              }
+                              className="adm-btn inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold disabled:opacity-45"
+                            >
+                              {generateCopy.isPending ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
+                                <Wand2 className="size-3.5" />
+                              )}
+                              <span>
+                                {generateCopy.isPending
+                                  ? "Generating…"
+                                  : "Generate proper message"}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Editable Output Fields */}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block">
+                            <span
+                              className="block text-[11px] font-semibold"
+                              style={{ color: "var(--adm-text-muted)" }}
+                            >
+                              Title (shown as heading)
+                            </span>
+                            <input
+                              type="text"
+                              maxLength={80}
+                              value={editor.title}
+                              onChange={(e) =>
+                                setEditor((prev) => ({ ...prev, title: e.target.value }))
+                              }
+                              placeholder={`${flag.label} is updating`}
+                              className="adm-input mt-1 h-9 w-full rounded-xl px-3 text-xs"
+                            />
+                          </label>
+
+                          <label className="block">
+                            <span
+                              className="block text-[11px] font-semibold"
+                              style={{ color: "var(--adm-text-muted)" }}
+                            >
+                              Subheading / Status badge
+                            </span>
+                            <input
+                              type="text"
+                              maxLength={48}
+                              value={editor.subheading}
+                              onChange={(e) =>
+                                setEditor((prev) => ({ ...prev, subheading: e.target.value }))
+                              }
+                              placeholder="Scheduled Maintenance"
+                              className="adm-input mt-1 h-9 w-full rounded-xl px-3 text-xs"
+                            />
+                          </label>
+                        </div>
 
                         <label className="block">
                           <span
                             className="block text-[11px] font-semibold"
                             style={{ color: "var(--adm-text-muted)" }}
                           >
-                            Farmer-facing note (optional)
+                            Detailed farmer-friendly reason
                           </span>
-                          <input
-                            type="text"
-                            maxLength={400}
-                            value={message}
-                            onChange={(e) => setMessage(e.target.value)}
-                            placeholder="Brief explanation shown when a farmer opens this tool…"
-                            className="adm-input mt-1 h-9 w-full rounded-xl px-3 text-xs"
+                          <textarea
+                            rows={2}
+                            maxLength={360}
+                            value={editor.detail}
+                            onChange={(e) =>
+                              setEditor((prev) => ({ ...prev, detail: e.target.value }))
+                            }
+                            placeholder="Clear explanation shown to farmers when they open this section…"
+                            className="adm-input mt-1 w-full resize-y rounded-xl px-3 py-2 text-xs leading-relaxed"
                           />
                         </label>
+
+                        {/* Compact Live Preview */}
+                        {(editor.title.trim() ||
+                          editor.subheading.trim() ||
+                          editor.detail.trim()) && (
+                          <div
+                            className="rounded-xl p-3 text-center"
+                            style={{
+                              background: "var(--adm-surface-subtle)",
+                              border: "1px dashed var(--adm-border-strong)",
+                            }}
+                          >
+                            <span
+                              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                background: "var(--adm-warn-soft)",
+                                color: "var(--adm-warn)",
+                                border: "1px solid var(--adm-warn-border)",
+                              }}
+                            >
+                              {editor.subheading.trim() || "Scheduled Maintenance"}
+                            </span>
+                            <p
+                              className="mt-2 text-sm font-bold"
+                              style={{ color: "var(--adm-text)" }}
+                            >
+                              {editor.title.trim() || `${flag.label} is updating`}
+                            </p>
+                            {editor.detail.trim() && (
+                              <p
+                                className="mx-auto mt-1 max-w-sm text-xs leading-relaxed"
+                                style={{ color: "var(--adm-text-secondary)" }}
+                              >
+                                {editor.detail.trim()}
+                              </p>
+                            )}
+                          </div>
+                        )}
 
                         <div className="flex justify-end gap-2">
                           <button
@@ -245,17 +497,31 @@ export function AdminSettingsView({
                           <button
                             type="button"
                             disabled={toggle.isPending}
-                            onClick={() =>
+                            onClick={() => {
+                              const resolvedSubheading =
+                                editor.subheading.trim() ||
+                                (editor.preset !== "custom"
+                                  ? editor.preset
+                                  : "Temporarily Paused");
+                              const serializedMessage = serializeMaintenanceMessage({
+                                title: editor.title,
+                                subheading: resolvedSubheading,
+                                detail: editor.detail,
+                              });
                               toggle.mutate({
                                 key: flag.key,
                                 enabled: false,
-                                reason,
-                                message: message.trim() || null,
-                              })
-                            }
-                            className="adm-btn-danger h-8 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
+                                reason: resolvedSubheading,
+                                message: serializedMessage,
+                              });
+                            }}
+                            className="adm-btn-danger h-8 rounded-xl px-3.5 text-xs font-semibold disabled:opacity-50"
                           >
-                            {toggle.isPending ? "Saving…" : "Disable feature"}
+                            {toggle.isPending
+                              ? "Saving…"
+                              : flag.enabled
+                                ? "Disable feature"
+                                : "Save message"}
                           </button>
                         </div>
                       </div>
@@ -291,7 +557,9 @@ export function AdminSettingsView({
               <span className="flex w-full items-center justify-between">
                 <Sun
                   className="size-4"
-                  style={{ color: theme === "light" ? "var(--adm-accent)" : "var(--adm-text-muted)" }}
+                  style={{
+                    color: theme === "light" ? "var(--adm-accent)" : "var(--adm-text-muted)",
+                  }}
                 />
                 {theme === "light" && <StatusPill label="Active" tone="success" />}
               </span>
@@ -320,7 +588,9 @@ export function AdminSettingsView({
               <span className="flex w-full items-center justify-between">
                 <Moon
                   className="size-4"
-                  style={{ color: theme === "dark" ? "var(--adm-accent)" : "var(--adm-text-muted)" }}
+                  style={{
+                    color: theme === "dark" ? "var(--adm-accent)" : "var(--adm-text-muted)",
+                  }}
                 />
                 {theme === "dark" && <StatusPill label="Active" tone="success" />}
               </span>

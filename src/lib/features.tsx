@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import { parseMaintenanceMessage } from "@/lib/admin-content-payloads";
 import { useLang, type Lang } from "@/lib/i18n";
 
 export type FeatureFlag = {
@@ -189,14 +190,23 @@ export function MaintenanceNotice({ flag }: { flag: FeatureFlag }) {
   const copy = MAINTENANCE_COPY[lang] ?? MAINTENANCE_COPY.en;
 
   const localizedLabel = FEATURE_LABELS_I18N[flag.key]?.[lang] ?? flag.label;
-  const reasonText = flag.reason?.trim() ?? "";
+  const parsedCustom = parseMaintenanceMessage(flag.maintenance_message, flag.reason);
+  const rawSubheading = parsedCustom.subheading ?? "";
   const isScheduled =
-    /scheduled|maintenance/i.test(reasonText) ||
-    (!reasonText && flag.status === "maintenance");
+    /scheduled|maintenance/i.test(rawSubheading) ||
+    (!rawSubheading && flag.status === "maintenance");
 
-  const statusBadge = isScheduled ? copy.scheduledBadge : copy.pausedBadge;
-  const headline = `${localizedLabel} ${isScheduled ? copy.titleSuffix : copy.pausedSuffix}`;
-  const description = flag.maintenance_message?.trim() || copy.defaultMessage;
+  const statusBadge =
+    rawSubheading && !/^scheduled maintenance$/i.test(rawSubheading)
+      ? rawSubheading
+      : isScheduled
+        ? copy.scheduledBadge
+        : copy.pausedBadge;
+
+  const headline =
+    parsedCustom.title ??
+    `${localizedLabel} ${isScheduled ? copy.titleSuffix : copy.pausedSuffix}`;
+  const description = parsedCustom.detail ?? copy.defaultMessage;
 
   const isFlagDisabled = (key: string) =>
     flag.key === key || allFlags?.some((item) => item.key === key && !item.enabled) === true;
@@ -231,18 +241,10 @@ export function MaintenanceNotice({ flag }: { flag: FeatureFlag }) {
 
           {/* Compact Focal Header */}
           <div className="flex flex-col items-center text-center">
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-200">
-                <span className="size-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
-                {statusBadge}
-              </span>
-
-              {reasonText && !/^scheduled maintenance$/i.test(reasonText) && (
-                <span className="inline-flex items-center rounded-full border border-slate-900/[0.08] bg-slate-900/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-300">
-                  {reasonText}
-                </span>
-              )}
-            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-200">
+              <span className="size-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
+              {statusBadge}
+            </span>
 
             <div className="relative mt-4">
               <div className="grid size-13 place-items-center rounded-[18px] border border-emerald-600/15 bg-gradient-to-b from-emerald-50 to-white text-emerald-700 shadow-[0_10px_24px_-10px_rgba(5,150,105,0.28),inset_0_1px_0_rgba(255,255,255,1)] sm:size-14 sm:rounded-[20px] dark:border-emerald-400/20 dark:from-emerald-500/18 dark:to-emerald-500/6 dark:text-emerald-300 dark:shadow-[0_12px_26px_-10px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.14)]">
