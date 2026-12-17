@@ -18,26 +18,36 @@ import {
   prefetchCommonCrops,
 } from "@/lib/market-queries";
 import type { PriceRecord } from "@/lib/market-types";
+import { useServerFn } from "@tanstack/react-start";
 import { locateMarket, locateMarketSync } from "@/lib/market-geo";
 import {
-  DEFAULT_RATE_PER_KM,
-  estimateTransport,
+  TRANSPORT_VEHICLES,
+  estimateFuelTransport,
+  getTransportVehicle,
   roadDistanceKm,
+  type Coords,
+  type TransportEstimate,
+  type VehicleTypeId,
 } from "@/lib/transport";
+import {
+  getLiveFuelRates,
+  getRoadRoutes,
+  type RoadRouteResult,
+} from "@/lib/transport.functions";
 import { inr } from "@/lib/format";
 import {
-  ArrowUpDown,
   Award,
   Building2,
   ChevronRight,
   Filter,
+  Fuel,
   MapPin,
   RefreshCw,
+  Route as RouteIcon,
   Search,
   SlidersHorizontal,
   TrendingUp,
   Truck,
-  CheckCircle2,
 } from "lucide-react";
 
 const searchSchema = z.object({
@@ -73,11 +83,38 @@ function MarketsPage() {
 
   const crop = findCrop(cropId) ?? crops[0]!;
 
+  const loadRoadRoutes = useServerFn(getRoadRoutes);
+  const loadFuelRates = useServerFn(getLiveFuelRates);
+
   const [query, setQuery] = useState("");
-  const [ratePerKm, setRatePerKm] = useState(DEFAULT_RATE_PER_KM);
+  const [vehicleId, setVehicleId] = useState<VehicleTypeId>("pickup");
+  const [customFuelPrice, setCustomFuelPrice] = useState<number | null>(null);
+  const [customMileage, setCustomMileage] = useState<number | null>(null);
   const [commission, setCommission] = useState(2);
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<"profit" | "price" | "distance" | "name">("profit");
+
+  const activeVehicle = useMemo(() => getTransportVehicle(vehicleId), [vehicleId]);
+
+  const fuelQuery = useQuery({
+    queryKey: ["live-fuel-rates", currentState, currentDistrict],
+    queryFn: () =>
+      loadFuelRates({
+        data: {
+          state: currentState,
+          district: currentDistrict,
+        },
+      }),
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: false,
+  });
+
+  const baseFuelPrice =
+    activeVehicle.fuelType === "petrol"
+      ? (fuelQuery.data?.petrol ?? 105)
+      : (fuelQuery.data?.diesel ?? 91.5);
+  const effectiveFuelPrice = customFuelPrice ?? baseFuelPrice;
+  const effectiveMileage = customMileage ?? activeVehicle.defaultMileageKmL;
 
   useEffect(() => {
     track("market_search", {
@@ -144,7 +181,7 @@ function MarketsPage() {
     );
   }, [latestPerMarket, query]);
 
-  /* Instant 0ms Haversine road distances (km * 1.25) with optional background refinement. */
+  /* Resolve mandi coordinates (instant sync table + background geocoding) and exact OSRM road routes. */
   const origin = useMemo(
     () =>
       location?.latitude != null && location?.longitude != null
@@ -156,38 +193,33 @@ function MarketsPage() {
     [location?.latitude, location?.longitude],
   );
 
-  const [distances, setDistances] = useState<Record<string, number>>({});
-  const distanceCacheRef = useRef<Record<string, number>>({});
-
-  const distanceKey = (record: PriceRecord) =>
-    `${record.market}|${record.district}|${record.state}`;
+  const [resolvedCoordsMap, setResolvedCoordsMap] = useState<Record<string, Coords>>({});
+  const coordsCacheRef = useRef<Record<string, Coords>>({});
 
   const geoTargets = visible.slice(0, GEO_LIMIT);
-
   const geoKey = origin ? geoTargets.map((r) => r.market).join("|") : "";
 
-  // Synchronous 0ms Haversine distances from cached + built-in mandi coordinates
-  const syncDistances = useMemo(() => {
-    const out: Record<string, number> = {};
-    if (!origin) return out;
+  // Synchronous 0ms mandi coordinates from built-in table
+  const syncCoords = useMemo(() => {
+    const out: Record<string, Coords> = {};
     for (const record of visible) {
       const coords = locateMarketSync(record.market, record.district, record.state);
       if (coords) {
-        out[record.market] = roadDistanceKm(origin, coords);
+        out[record.market] = coords;
       }
     }
     return out;
-  }, [origin, visible]);
+  }, [visible]);
 
-  // Background refinement only for mandis missing from the instant coordinate table
+  // Background coordinate lookup only for mandis missing from the sync table
   useEffect(() => {
     if (!origin || geoTargets.length === 0) return;
 
     const pendingTargets = geoTargets.filter(
       (record) =>
-        syncDistances[record.market] == null &&
-        distanceCacheRef.current[distanceKey(record)] == null &&
-        distances[record.market] == null,
+        !syncCoords[record.market] &&
+        !coordsCacheRef.current[record.market] &&
+        !resolvedCoordsMap[record.market],
     );
 
     if (pendingTargets.length === 0) return;
@@ -195,7 +227,7 @@ function MarketsPage() {
     let cancelled = false;
 
     void (async () => {
-      const resolved: Record<string, number> = {};
+      const found: Record<string, Coords> = {};
 
       await Promise.all(
         pendingTargets.map(async (record) => {
@@ -204,31 +236,15 @@ function MarketsPage() {
             record.district,
             record.state,
           );
-
           if (cancelled || !coords) return;
-
-          const km = roadDistanceKm(origin, coords);
-
-          distanceCacheRef.current[distanceKey(record)] = km;
-          resolved[record.market] = km;
+          coordsCacheRef.current[record.market] = coords;
+          found[record.market] = coords;
         }),
       );
 
-      if (cancelled) return;
+      if (cancelled || Object.keys(found).length === 0) return;
 
-      setDistances((prev) => {
-        let changed = false;
-        const next = { ...prev };
-
-        for (const [market, km] of Object.entries(resolved)) {
-          if (next[market] !== km) {
-            next[market] = km;
-            changed = true;
-          }
-        }
-
-        return changed ? next : prev;
-      });
+      setResolvedCoordsMap((prev) => ({ ...prev, ...found }));
     })();
 
     return () => {
@@ -237,35 +253,79 @@ function MarketsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geoKey, origin?.latitude, origin?.longitude]);
 
-  const resolvedDistances = useMemo(() => {
-    const merged: Record<string, number> = { ...syncDistances, ...distances };
+  const allMarketCoords = useMemo(
+    () => ({ ...syncCoords, ...coordsCacheRef.current, ...resolvedCoordsMap }),
+    [syncCoords, resolvedCoordsMap],
+  );
 
-    for (const [key, km] of Object.entries(distanceCacheRef.current)) {
-      const market = key.split("|")[0];
-      if (market && km != null) merged[market] = km;
+  // Build OSRM routing payload for visible mandis with known coordinates
+  const routeDestinations = useMemo(() => {
+    if (!origin) return [];
+    const list: Array<{ id: string; latitude: number; longitude: number }> = [];
+    for (const record of geoTargets) {
+      const coords = allMarketCoords[record.market];
+      if (!coords) continue;
+      list.push({
+        id: record.market,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      });
     }
+    return list;
+  }, [origin, geoTargets, allMarketCoords]);
 
-    return merged;
-  }, [syncDistances, distances]);
+  const routeSignature = origin
+    ? `${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}|${routeDestinations
+        .map((d) => `${d.id}:${d.latitude.toFixed(3)},${d.longitude.toFixed(3)}`)
+        .join(";")}`
+    : "";
+
+  const roadRoutesQuery = useQuery({
+    queryKey: ["osrm-road-routes", routeSignature],
+    enabled: Boolean(origin && routeDestinations.length > 0),
+    queryFn: () =>
+      loadRoadRoutes({
+        data: {
+          origin: origin!,
+          destinations: routeDestinations,
+        },
+      }),
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: false,
+  });
+
+  const exactRoutesByMarket = useMemo(() => {
+    const map: Record<string, RoadRouteResult> = {};
+    for (const route of roadRoutesQuery.data?.routes ?? []) {
+      map[route.id] = route;
+    }
+    return map;
+  }, [roadRoutesQuery.data?.routes]);
 
   const rows = useMemo(
     () =>
       visible.map((record) => {
         const gross = record.modalPrice * qty;
-        const km = resolvedDistances[record.market];
+        const exactRoute = exactRoutesByMarket[record.market];
+        const coords = allMarketCoords[record.market];
+        const fallbackKm = origin && coords ? roadDistanceKm(origin, coords) : null;
+        const km = exactRoute?.distanceKm ?? fallbackKm;
+
         const transport =
           km != null
-            ? estimateTransport(km, qty, ratePerKm)
+            ? estimateFuelTransport({
+                distanceKm: km,
+                quintals: qty,
+                vehicleId,
+                fuelPricePerLitre: effectiveFuelPrice,
+                mileageKmPerLitre: effectiveMileage,
+                durationMin: exactRoute?.durationMin ?? null,
+                isExactRoute: Boolean(exactRoute?.exact),
+              })
             : null;
 
-        const commissionCost = Math.round(
-          (gross * commission) / 100,
-        );
-
-        const net =
-          gross -
-          (transport?.totalCost ?? 0) -
-          commissionCost;
+        const commissionCost = Math.round((gross * commission) / 100);
+        const net = gross - (transport?.totalCost ?? 0) - commissionCost;
 
         return {
           record,
@@ -275,7 +335,17 @@ function MarketsPage() {
           net,
         };
       }),
-    [visible, qty, resolvedDistances, ratePerKm, commission],
+    [
+      visible,
+      qty,
+      exactRoutesByMarket,
+      allMarketCoords,
+      origin,
+      vehicleId,
+      effectiveFuelPrice,
+      effectiveMileage,
+      commission,
+    ],
   );
 
   // Sort rows based on active sorting filter
@@ -497,6 +567,66 @@ function MarketsPage() {
             </div>
           </div>
 
+          {/* Compact Vehicle & Live Fuel Strip */}
+          <div className="mb-3.5 flex flex-col gap-2 rounded-2xl border border-slate-200/85 bg-white/90 p-2.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:px-3.5 dark:border-white/10 dark:bg-card/85">
+            <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
+              {TRANSPORT_VEHICLES.map((vehicle) => {
+                const active = vehicle.id === vehicleId;
+                return (
+                  <button
+                    key={vehicle.id}
+                    type="button"
+                    onClick={() => {
+                      setVehicleId(vehicle.id);
+                      setCustomMileage(null);
+                      setCustomFuelPrice(null);
+                    }}
+                    className={`press shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                      active
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "bg-muted/60 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {vehicle.shortLabel}
+                    <span className="ml-1 opacity-75">({vehicle.defaultMileageKmL} km/L)</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:justify-end">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold ${
+                  fuelQuery.data?.isLive && customFuelPrice === null
+                    ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                }`}
+              >
+                <Fuel className="size-3 shrink-0" />
+                <span className="capitalize">{activeVehicle.fuelType}</span>
+                <span>₹{effectiveFuelPrice.toFixed(2)}/L</span>
+                <span className="opacity-75">
+                  ·{" "}
+                  {customFuelPrice !== null
+                    ? "Custom"
+                    : fuelQuery.data?.isLive
+                      ? `${fuelQuery.data.matchedDistrict ?? currentState} (Live)`
+                      : fuelQuery.data
+                        ? `Ref. ${fuelQuery.data.updatedDate}`
+                        : "Loading…"}
+                </span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setShowFilters((s) => !s)}
+                className="text-[11px] font-bold text-primary hover:underline"
+              >
+                {showFilters ? "Hide settings" : "Edit fuel / mileage"}
+              </button>
+            </div>
+          </div>
+
           {/* Collapsible Filter Drawer */}
           <AnimatePresence>
             {showFilters && (
@@ -507,39 +637,93 @@ function MarketsPage() {
                 exit={{ opacity: 0, height: 0, y: -8 }}
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               >
-                <div className="grid gap-5 md:grid-cols-2">
+                <div className="grid gap-4 md:grid-cols-3">
+                  {/* Live / Editable Fuel Price */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                      <span className="flex items-center gap-1.5 text-foreground">
+                        <Fuel className="size-3.5 text-primary" />
+                        <span className="capitalize">{activeVehicle.fuelType} price</span>
+                      </span>
+                      {customFuelPrice !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setCustomFuelPrice(null)}
+                          className="text-[10px] font-semibold text-primary hover:underline"
+                        >
+                          Reset live
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mt-2 flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-bold text-muted-foreground">
+                          ₹
+                        </span>
+                        <input
+                          type="number"
+                          min={50}
+                          max={200}
+                          step={0.1}
+                          value={effectiveFuelPrice}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val) && val > 0) {
+                              setCustomFuelPrice(val);
+                            }
+                          }}
+                          aria-label={`${activeVehicle.fuelType} price per litre`}
+                          className="h-9 w-full rounded-xl border border-border bg-background pr-8 pl-7 text-xs font-bold tabular-nums outline-none focus:border-primary"
+                        />
+                        <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                          /L
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="mt-1.5 text-[11px] font-medium text-muted-foreground">
+                      {fuelQuery.data
+                        ? `${fuelQuery.data.source} · ${fuelQuery.data.updatedDate}`
+                        : "Fetching state fuel rate…"}
+                    </p>
+                  </div>
+
+                  {/* Vehicle Mileage */}
                   <div>
                     <div className="flex items-center justify-between text-xs font-bold">
                       <span className="flex items-center gap-1.5 text-foreground">
-                        <Truck className="size-3.5 text-primary" /> {t("transportRateKm")}
+                        <Truck className="size-3.5 text-primary" /> {activeVehicle.label} mileage
                       </span>
-                      <span className="rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary">
-                        {inr(ratePerKm)}/km
+                      <span className="rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary tabular-nums">
+                        {effectiveMileage} km/L
                       </span>
                     </div>
 
                     <input
                       type="range"
-                      min={5}
-                      max={120}
+                      min={3}
+                      max={65}
                       step={1}
-                      value={ratePerKm}
-                      onChange={(e) => setRatePerKm(Number(e.target.value))}
+                      value={effectiveMileage}
+                      onChange={(e) => setCustomMileage(Number(e.target.value))}
                       className="mt-2.5 h-1.5 w-full appearance-none rounded-full bg-muted accent-primary cursor-pointer"
-                      aria-label="Transport rate per km"
+                      aria-label="Vehicle mileage km per litre"
                     />
 
                     <p className="mt-1.5 text-[11px] font-medium text-muted-foreground">
-                      {t("transportRateHint")}
+                      Typical capacity: {activeVehicle.capacityHint} · ₹
+                      {(effectiveFuelPrice / Math.max(1, effectiveMileage)).toFixed(2)}/km fuel
                     </p>
                   </div>
 
+                  {/* Mandi Commission */}
                   <div>
                     <div className="flex items-center justify-between text-xs font-bold">
                       <span className="flex items-center gap-1.5 text-foreground">
                         <Filter className="size-3.5 text-primary" /> {t("commissionRate")}
                       </span>
-                      <span className="rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary">
+                      <span className="rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary tabular-nums">
                         {commission}%
                       </span>
                     </div>
@@ -616,7 +800,7 @@ function MarketsPage() {
 type MarketRow = {
   record: PriceRecord;
   gross: number;
-  transport: ReturnType<typeof estimateTransport> | null;
+  transport: TransportEstimate | null;
   commissionCost: number;
   net: number;
 };
@@ -767,10 +951,17 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
         <div className="mt-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 text-[11px] font-semibold text-muted-foreground">
           {row.transport ? (
             <p className="flex min-w-0 items-start gap-1.5 leading-snug">
-              <Truck className="mt-0.5 size-3.5 shrink-0 text-primary" />
+              <RouteIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
               <span className="min-w-0 break-words">
-                ~{row.transport.distanceKm} km · {inr(row.transport.ratePerKm)}/km ·{" "}
-                {inr(row.transport.perQuintal)}/{crop.unit}
+                {row.transport.isExactRoute ? "" : "~"}
+                {row.transport.distanceKm} km{" "}
+                {row.transport.isExactRoute ? "road" : "est."} ({row.transport.roundTripKm} km
+                round-trip
+                {row.transport.durationMin ? ` · ${row.transport.durationMin}m` : ""}) •{" "}
+                {row.transport.fuelType === "petrol" ? "Petrol" : "Diesel"} ₹
+                {row.transport.fuelPricePerLitre.toFixed(2)}/L •{" "}
+                {inr(row.transport.totalCost)} transport ({inr(row.transport.perQuintal)}/
+                {crop.unit})
               </span>
             </p>
           ) : (

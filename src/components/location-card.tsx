@@ -118,6 +118,9 @@ export const LocationCard = memo(function LocationCard({ className = "" }: { cla
                 city: sel.village || sel.taluka,
                 taluka: sel.taluka,
                 village: sel.village,
+                ...(sel.latitude != null && sel.longitude != null
+                  ? { latitude: sel.latitude, longitude: sel.longitude }
+                  : {}),
               });
             }}
           />

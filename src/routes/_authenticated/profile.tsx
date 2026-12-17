@@ -314,6 +314,9 @@ function ProfilePage() {
                   city: sel.village || sel.taluka,
                   taluka: sel.taluka,
                   village: sel.village,
+                  ...(sel.latitude != null && sel.longitude != null
+                    ? { latitude: sel.latitude, longitude: sel.longitude }
+                    : {}),
                 });
 
                 try {
@@ -321,6 +324,9 @@ function ProfilePage() {
                     village: sel.village || sel.taluka || null,
                     district: sel.district || null,
                     state: sel.state || null,
+                    ...(sel.latitude != null && sel.longitude != null
+                      ? { latitude: sel.latitude, longitude: sel.longitude }
+                      : {}),
                   });
                   toast.success(t("save"));
                 } catch {

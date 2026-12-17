@@ -35,6 +35,8 @@ type Ctx = {
     city?: string;
     village?: string;
     taluka?: string;
+    latitude?: number | null;
+    longitude?: number | null;
   }) => Promise<void>;
 };
 
@@ -216,6 +218,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       city?: string;
       village?: string;
       taluka?: string;
+      latitude?: number | null;
+      longitude?: number | null;
     }) => {
       const village = next.village?.trim() ?? "";
       const taluka = next.taluka?.trim() ?? "";
@@ -227,23 +231,36 @@ export function LocationProvider({ children }: { children: ReactNode }) {
 
       setStatus("locating");
       setError(null);
-      const hit = await geocodePlace({
-        city: primaryPlace,
-        district: next.district,
-        state: next.state,
-      });
+
+      const hasExactCoords =
+        typeof next.latitude === "number" &&
+        Number.isFinite(next.latitude) &&
+        typeof next.longitude === "number" &&
+        Number.isFinite(next.longitude);
+
+      const hit = hasExactCoords
+        ? null
+        : await geocodePlace({
+            city: primaryPlace,
+            taluka,
+            district: next.district,
+            state: next.state,
+          });
+
+      const resolvedLat = hasExactCoords ? next.latitude! : (hit?.latitude ?? null);
+      const resolvedLon = hasExactCoords ? next.longitude! : (hit?.longitude ?? null);
 
       persist({
         state: next.state || hit?.state || "",
         district: next.district || hit?.district || "",
         city: primaryPlace,
         place: displayPlace || primaryPlace || next.district || next.state,
-        latitude: hit?.latitude ?? null,
-        longitude: hit?.longitude ?? null,
+        latitude: resolvedLat,
+        longitude: resolvedLon,
         source: "manual",
         updatedAt: new Date().toISOString(),
       });
-      if (!hit) {
+      if (resolvedLat === null || resolvedLon === null) {
         setError(
           "Saved, but we could not pinpoint that exact place for weather coordinates. District-level weather will be used.",
         );

@@ -45,21 +45,56 @@ async function search(query: string): Promise<GeocodeHit[]> {
     }));
 }
 
+import { searchIndiaPlaces } from "@/lib/transport.functions";
+
 /**
- * Resolve coordinates for a manually entered place. Tries the most specific
- * query first (city), then falls back to district and state so the farmer
- * always gets a usable forecast.
+ * Resolve exact village/town coordinates for a manually selected place.
+ * Tries our server-side Nominatim + Photon village geocoder first (for exact village lat/lng),
+ * then falls back to Open-Meteo geocoding so manual entry always gets real coordinates.
  */
 export async function geocodePlace(input: {
   city?: string;
+  taluka?: string;
   district?: string;
   state?: string;
 }): Promise<GeocodeHit | null> {
   const city = input.city?.trim();
+  const taluka = input.taluka?.trim();
   const district = input.district?.trim();
   const state = input.state?.trim();
 
-  const attempts = [city, district, state].filter((v): v is string => Boolean(v));
+  // 1. Server-side exact village lookup (Nominatim + Photon)
+  const fullParts = [city, taluka && taluka !== city ? taluka : "", district, state].filter(
+    Boolean,
+  );
+  if (fullParts.length > 0) {
+    try {
+      const hits = await searchIndiaPlaces({
+        data: {
+          query: fullParts.slice(0, 3).join(", "),
+          ...(state ? { state } : {}),
+        },
+      });
+      if (hits.length > 0) {
+        const best =
+          (district
+            ? hits.find((h) => h.district.toLowerCase().includes(district.toLowerCase()))
+            : undefined) ?? hits[0]!;
+        return {
+          name: best.village || best.taluka || best.primary,
+          district: best.district || district || "",
+          state: best.state || state || "",
+          latitude: best.latitude,
+          longitude: best.longitude,
+        };
+      }
+    } catch {
+      // Fall through to Open-Meteo browser geocoding
+    }
+  }
+
+  // 2. Fallback: Open-Meteo geocoding
+  const attempts = [city, taluka, district, state].filter((v): v is string => Boolean(v));
   if (attempts.length === 0) return null;
 
   for (const attempt of attempts) {
