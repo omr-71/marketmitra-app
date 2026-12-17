@@ -4,6 +4,10 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { schemes } from "@/lib/schemes";
 import {
+  parseFeedbackAdminPayload,
+  serializeFeedbackAdminPayload,
+} from "@/lib/admin-content-payloads";
+import {
   ADMIN_FEEDBACK_CATEGORIES,
   adminFeedbackListInputSchema,
   assertFeedbackAdmin,
@@ -69,6 +73,11 @@ export type AdminFeedback = {
   pageContext: string | null;
   status: "new" | "in_review" | "resolved" | "rejected";
   adminNotes: string | null;
+  internalNotes: string | null;
+  replyText: string | null;
+  repliedAt: string | null;
+  replySeenAt: string | null;
+  replyNotifiedAt: string | null;
   createdAt: string;
 };
 
@@ -77,6 +86,27 @@ export type AdminFeedbackPage = {
   total: number;
   page: number;
   pageSize: number;
+};
+
+export type UserFeedbackItem = {
+  id: string;
+  feedbackType: "share_feedback" | "report_problem";
+  category: string;
+  customCategory: string | null;
+  subject: string;
+  message: string;
+  status: "new" | "in_review" | "resolved" | "rejected";
+  createdAt: string;
+  replyText: string | null;
+  repliedAt: string | null;
+  replySeenAt: string | null;
+};
+
+export type PolishedFeedbackReply = {
+  reply: string;
+  source: "groq" | "formatter";
+  usedFallback: boolean;
+  fallbackReason?: string;
 };
 
 export { ADMIN_FEEDBACK_CATEGORIES };
@@ -766,43 +796,107 @@ export const getAdminSchemes = createServerFn({ method: "GET" })
     };
   });
 
+const adminFeedbackListWithReplySchema = adminFeedbackListInputSchema.extend({
+  replyStatus: z.enum(["all", "needs_reply", "replied"]).default("all"),
+});
+
+function mapAdminFeedbackRow(item: {
+  id: string;
+  user_id: string | null;
+  user_email: string | null;
+  user_full_name: string;
+  user_location: string | null;
+  feedback_type: string;
+  category: string;
+  custom_category: string | null;
+  subject: string;
+  message: string;
+  page_context: string | null;
+  status: string;
+  admin_notes: string | null;
+  created_at: string;
+}): AdminFeedback {
+  const parsed = parseFeedbackAdminPayload(item.admin_notes);
+  return {
+    id: item.id,
+    userId: item.user_id,
+    userEmail: item.user_email,
+    userFullName: item.user_full_name,
+    userLocation: item.user_location,
+    feedbackType: item.feedback_type as AdminFeedback["feedbackType"],
+    category: item.category,
+    customCategory: item.custom_category,
+    subject: item.subject,
+    message: item.message,
+    pageContext: item.page_context,
+    status: item.status as AdminFeedback["status"],
+    adminNotes: parsed.internalNotes,
+    internalNotes: parsed.internalNotes,
+    replyText: parsed.replyText,
+    repliedAt: parsed.repliedAt,
+    replySeenAt: parsed.seenAt,
+    replyNotifiedAt: parsed.notifiedAt,
+    createdAt: item.created_at,
+  };
+}
+
 export const getAdminFeedback = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => adminFeedbackListInputSchema.parse(input))
+  .validator((input: unknown) => adminFeedbackListWithReplySchema.parse(input))
   .handler(async ({ context, data }): Promise<AdminFeedbackPage> => {
     await assertFeedbackAdmin(context.supabase as never, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const feedbackArgs = {
-      _search: data.search,
-      ...(data.feedbackType ? { _feedback_type: data.feedbackType } : {}),
-      ...(data.category ? { _category: data.category } : {}),
-      ...(data.status ? { _status: data.status } : {}),
-      _page: data.page,
-      _page_size: data.pageSize,
-    };
-    const { data: rows, error } = await supabaseAdmin.rpc("admin_list_user_feedback", {
-      ...feedbackArgs,
-    });
 
-    if (error) throw new Error(`Could not load feedback: ${error.message}`);
+    if (data.replyStatus === "all") {
+      const feedbackArgs = {
+        _search: data.search,
+        ...(data.feedbackType ? { _feedback_type: data.feedbackType } : {}),
+        ...(data.category ? { _category: data.category } : {}),
+        ...(data.status ? { _status: data.status } : {}),
+        _page: data.page,
+        _page_size: data.pageSize,
+      };
+      const { data: rows, error } = await supabaseAdmin.rpc("admin_list_user_feedback", {
+        ...feedbackArgs,
+      });
+
+      if (error) throw new Error(`Could not load feedback: ${error.message}`);
+      return {
+        items: (rows ?? []).map((item) => mapAdminFeedbackRow(item)),
+        total: rows?.[0]?.total_count ?? 0,
+        page: data.page,
+        pageSize: data.pageSize,
+      };
+    }
+
+    // Filter accurately by reply status across up to 250 matching rows.
+    const collected: AdminFeedback[] = [];
+    let rpcPage = 1;
+    let rpcTotal = 0;
+    while (rpcPage <= 5) {
+      const { data: rows, error } = await supabaseAdmin.rpc("admin_list_user_feedback", {
+        _search: data.search,
+        ...(data.feedbackType ? { _feedback_type: data.feedbackType } : {}),
+        ...(data.category ? { _category: data.category } : {}),
+        ...(data.status ? { _status: data.status } : {}),
+        _page: rpcPage,
+        _page_size: 50,
+      });
+      if (error) throw new Error(`Could not load feedback: ${error.message}`);
+      if (!rows || rows.length === 0) break;
+      if (rpcPage === 1) rpcTotal = rows[0]?.total_count ?? 0;
+      collected.push(...rows.map((item) => mapAdminFeedbackRow(item)));
+      if (collected.length >= rpcTotal || rows.length < 50) break;
+      rpcPage += 1;
+    }
+
+    const filtered = collected.filter((item) =>
+      data.replyStatus === "replied" ? Boolean(item.replyText) : !item.replyText,
+    );
+    const start = (data.page - 1) * data.pageSize;
     return {
-      items: (rows ?? []).map((item) => ({
-        id: item.id,
-        userId: item.user_id,
-        userEmail: item.user_email,
-        userFullName: item.user_full_name,
-        userLocation: item.user_location,
-        feedbackType: item.feedback_type as AdminFeedback["feedbackType"],
-        category: item.category,
-        customCategory: item.custom_category,
-        subject: item.subject,
-        message: item.message,
-        pageContext: item.page_context,
-        status: item.status as AdminFeedback["status"],
-        adminNotes: item.admin_notes,
-        createdAt: item.created_at,
-      })),
-      total: rows?.[0]?.total_count ?? 0,
+      items: filtered.slice(start, start + data.pageSize),
+      total: filtered.length,
       page: data.page,
       pageSize: data.pageSize,
     };
@@ -841,12 +935,385 @@ export const updateAdminFeedbackNotes = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => updateAdminFeedbackNotesInputSchema.parse(input))
   .handler(async ({ context, data }) => {
+    await assertFeedbackAdmin(context.supabase as never, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    return updateFeedbackNotes(data, {
-      supabase: context.supabase as never,
-      supabaseAdmin: createFeedbackMutationStore(supabaseAdmin),
-      userId: context.userId,
+    const { data: existingRow, error: loadError } = await supabaseAdmin
+      .from("user_feedback")
+      .select("admin_notes")
+      .eq("id", data.id)
+      .maybeSingle();
+
+    if (loadError) {
+      throw new Error(`Could not load existing feedback record: ${loadError.message}`);
+    }
+
+    const existing = parseFeedbackAdminPayload(existingRow?.admin_notes);
+    const serialized = serializeFeedbackAdminPayload({
+      ...existing,
+      internalNotes: data.notes.trim() || null,
     });
+
+    return updateFeedbackNotes(
+      { id: data.id, notes: serialized ?? "" },
+      {
+        supabase: context.supabase as never,
+        supabaseAdmin: createFeedbackMutationStore(supabaseAdmin),
+        userId: context.userId,
+      },
+    );
+  });
+
+function formatDeterministicFeedbackReply(
+  rawDraft: string,
+  fallbackReason: string,
+): PolishedFeedbackReply {
+  const fixed = fixCommonNoticeTypos(rawDraft)
+    .replace(/\s+([.,!?।])/g, "$1")
+    .replace(/([.,!?]){2,}/g, "$1")
+    .trim();
+  const hasDevanagari = /[\u0900-\u097F]/.test(fixed);
+  const lower = fixed.toLowerCase().replace(/[.!?]+$/, "").trim();
+  const words = fixed.split(/\s+/).filter(Boolean);
+
+  let reply = fixed
+    .replace(/(^|[.!?]\s+)([a-z])/g, (_, prefix: string, ch: string) => `${prefix}${ch.toUpperCase()}`)
+    .trim();
+
+  if (!hasDevanagari && words.length <= 5) {
+    if (/^(fixed|done|resolved|solved|issue fixed|bug fixed|prob fixed)$/.test(lower)) {
+      reply = "Thanks for reporting this — the issue is now fixed.";
+    } else if (/^(thanks|thank you|thx|ty|appreciated|noted)$/.test(lower)) {
+      reply = "Thank you for your feedback; we appreciate you sharing this.";
+    } else if (/^(working on it|checking|looking into it|fixing|will fix|soon)$/.test(lower)) {
+      reply = "Thanks for letting us know; we are working on this now.";
+    } else if (/^(added|updated|live now)$/.test(lower)) {
+      reply = "Thanks for the suggestion — this update is now live.";
+    }
+  }
+
+  if (reply && !/[.!?।]$/.test(reply)) {
+    reply = hasDevanagari ? `${reply}।` : `${reply}.`;
+  }
+
+  return {
+    reply: reply.slice(0, 600),
+    source: "formatter",
+    usedFallback: true,
+    fallbackReason,
+  };
+}
+
+/**
+ * Polish an admin's rough feedback reply draft into a concise, polite ~8-15 word reply
+ * faithful to the admin's exact intent. Uses Groq directly when configured, with local fallback.
+ */
+export const polishFeedbackReply = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        replyDraft: z.string().trim().min(2, "Write a short draft reply first.").max(600),
+        subject: z.string().trim().max(160).optional(),
+        userMessage: z.string().trim().max(1000).optional(),
+        feedbackType: z.enum(["share_feedback", "report_problem"]).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }): Promise<PolishedFeedbackReply> => {
+    await assertFeedbackAdmin(context.supabase as never, context.userId);
+
+    const groqApiKey = readServerGroqKey();
+    if (!groqApiKey) {
+      console.warn(
+        "[polishFeedbackReply] GROQ_API_KEY is missing from server process.env; using local formatter fallback.",
+      );
+      return formatDeterministicFeedbackReply(data.replyDraft, "GROQ_API_KEY missing");
+    }
+
+    try {
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${groqApiKey}`,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(12_000),
+        body: JSON.stringify({
+          model: "llama-3.3-70b-versatile",
+          temperature: 0.2,
+          max_tokens: 160,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "system",
+              content:
+                "You edit short admin replies for MarketMitra, an Indian agricultural app for farmers.\n" +
+                "Rewrite the admin's rough reply draft (English, Hinglish, or Marathi) into a crisp, polite, natural reply.\n" +
+                "Strict rules:\n" +
+                "1. Length: Keep the reply concise — strictly around 8 to 15 words (aim for ~10 words).\n" +
+                "2. Accuracy: Match the admin's exact intent. NEVER invent promises, timelines, or details not stated in the draft.\n" +
+                "3. Fix ALL spelling, grammar, capitalization, and phrasing errors.\n" +
+                "4. Language: If the admin wrote in Devanagari Marathi, reply in clean natural Marathi. Otherwise output clear, warm, everyday English.\n" +
+                "5. Tone: Human and direct — zero fluff, zero robotic phrasing, zero AI clichés, no emojis.\n" +
+                '6. Return ONLY a JSON object with exact key "reply".',
+            },
+            {
+              role: "user",
+              content:
+                `Submission type: ${data.feedbackType ?? "share_feedback"}\n` +
+                `User subject: ${data.subject || "(none)"}\n` +
+                `User message: ${(data.userMessage || "(none)").slice(0, 400)}\n` +
+                `Admin rough reply: ${data.replyDraft}\n` +
+                'Rewrite into clean JSON { "reply": "..." }.',
+            },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => "");
+        console.warn(
+          `[polishFeedbackReply] Groq API returned HTTP ${response.status}: ${errBody.slice(0, 200)}`,
+        );
+        return formatDeterministicFeedbackReply(data.replyDraft, `Groq HTTP ${response.status}`);
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = payload.choices?.[0]?.message?.content?.trim() ?? "";
+      const jsonMatch = /\{[\s\S]*\}/.exec(content);
+      if (!jsonMatch) {
+        console.warn("[polishFeedbackReply] Groq returned non-JSON content; using fallback.");
+        return formatDeterministicFeedbackReply(data.replyDraft, "Invalid AI response format");
+      }
+
+      const parsed = JSON.parse(jsonMatch[0]) as { reply?: unknown };
+      const reply =
+        typeof parsed.reply === "string" ? parsed.reply.replace(/\s+/g, " ").trim() : "";
+
+      if (!reply) {
+        console.warn("[polishFeedbackReply] Groq JSON missing reply; using fallback.");
+        return formatDeterministicFeedbackReply(data.replyDraft, "Incomplete AI response");
+      }
+
+      return {
+        reply: reply.slice(0, 600),
+        source: "groq",
+        usedFallback: false,
+      };
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      console.warn(`[polishFeedbackReply] Groq request failed: ${errMsg}`);
+      return formatDeterministicFeedbackReply(data.replyDraft, "Groq request failed");
+    }
+  });
+
+/**
+ * Save an admin reply against a user feedback record and dispatch a strictly one-time
+ * in-app + FCM notification to the submitting user.
+ */
+export const replyToAdminFeedback = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        replyText: z.string().trim().min(1, "Reply cannot be empty.").max(600),
+        markResolved: z.boolean().default(true),
+      })
+      .parse(input),
+  )
+  .handler(
+    async ({
+      context,
+      data,
+    }): Promise<{ ok: true; repliedAt: string; pushed: boolean; notified: boolean }> => {
+      await assertFeedbackAdmin(context.supabase as never, context.userId);
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+      const { data: row, error: loadError } = await supabaseAdmin
+        .from("user_feedback")
+        .select("id,user_id,subject,status,admin_notes")
+        .eq("id", data.id)
+        .maybeSingle();
+
+      if (loadError) {
+        throw new Error(`Could not load feedback submission: ${loadError.message}`);
+      }
+      if (!row) {
+        throw new Error("That feedback submission could not be found.");
+      }
+
+      const existing = parseFeedbackAdminPayload(row.admin_notes);
+      const nowIso = new Date().toISOString();
+      const replyChanged = existing.replyText !== data.replyText;
+      const shouldNotify = Boolean(row.user_id && !existing.notifiedAt);
+
+      const serialized = serializeFeedbackAdminPayload({
+        internalNotes: existing.internalNotes,
+        replyText: data.replyText,
+        repliedAt: replyChanged ? nowIso : (existing.repliedAt ?? nowIso),
+        seenAt: replyChanged ? null : existing.seenAt,
+        notifiedAt: existing.notifiedAt ?? (row.user_id ? nowIso : null),
+      });
+
+      const store = createFeedbackMutationStore(supabaseAdmin);
+      const notesResult = await store.applyMutation({
+        feedbackId: data.id,
+        adminId: context.userId,
+        operation: "notes",
+        notes: serialized,
+      });
+      if (notesResult.error) {
+        throw new Error(`Could not save reply: ${notesResult.error}`);
+      }
+
+      if (data.markResolved && row.status !== "resolved") {
+        await store.applyMutation({
+          feedbackId: data.id,
+          adminId: context.userId,
+          operation: "status",
+          status: "resolved",
+        });
+      }
+
+      let pushed = false;
+      if (shouldNotify && row.user_id) {
+        const baseDedupeKey = `feedback-reply:${row.id}`;
+        const historyDedupeKey = `${row.user_id}:${baseDedupeKey}`;
+        const notifTitle = "Reply to your feedback";
+        const notifUrl = "/profile#your-feedback";
+
+        try {
+          const { dispatchNotificationUnchecked } = await import("@/lib/notification.server");
+          const dispatchResult = await dispatchNotificationUnchecked({
+            category: "updates",
+            title: notifTitle,
+            body: data.replyText,
+            url: notifUrl,
+            userId: row.user_id,
+            dedupeKey: baseDedupeKey,
+          });
+          pushed = dispatchResult.accepted > 0;
+        } catch (error) {
+          const errMsg = error instanceof Error ? error.message : String(error);
+          console.warn(`[replyToAdminFeedback] FCM dispatch skipped: ${errMsg}`);
+        }
+
+        // Guarantee one in-app notification row even when user has no registered FCM device.
+        try {
+          await supabaseAdmin.from("notification_history").upsert(
+            {
+              user_id: row.user_id,
+              category: "updates",
+              title: notifTitle,
+              body: data.replyText,
+              url: notifUrl,
+              data: {
+                feedback_id: row.id,
+                subject: row.subject,
+                dedupe_key: baseDedupeKey,
+              },
+              dedupe_key: historyDedupeKey,
+              is_read: false,
+            },
+            { onConflict: "user_id,dedupe_key", ignoreDuplicates: true },
+          );
+        } catch (error) {
+          const errMsg = error instanceof Error ? error.message : String(error);
+          console.warn(`[replyToAdminFeedback] notification_history upsert failed: ${errMsg}`);
+        }
+      }
+
+      await recordAdminAuditBestEffort(context.userId, "feedback_replied", {
+        feedback_id: data.id,
+        marked_resolved: data.markResolved,
+        pushed,
+        notified: shouldNotify,
+      });
+
+      return {
+        ok: true,
+        repliedAt: replyChanged ? nowIso : (existing.repliedAt ?? nowIso),
+        pushed,
+        notified: shouldNotify,
+      };
+    },
+  );
+
+export const getMyFeedbackAndReplies = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<UserFeedbackItem[]> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await supabaseAdmin
+      .from("user_feedback")
+      .select(
+        "id,feedback_type,category,custom_category,subject,message,status,admin_notes,created_at",
+      )
+      .eq("user_id", context.userId)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (error) {
+      throw new Error(`Could not load your feedback: ${error.message}`);
+    }
+
+    return (rows ?? []).map((row) => {
+      const parsed = parseFeedbackAdminPayload(row.admin_notes);
+      return {
+        id: row.id,
+        feedbackType: row.feedback_type as UserFeedbackItem["feedbackType"],
+        category: row.category,
+        customCategory: row.custom_category,
+        subject: row.subject,
+        message: row.message,
+        status: row.status as UserFeedbackItem["status"],
+        createdAt: row.created_at,
+        replyText: parsed.replyText,
+        repliedAt: parsed.repliedAt,
+        replySeenAt: parsed.seenAt,
+      };
+    });
+  });
+
+export const markFeedbackReplySeen = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }): Promise<{ ok: true }> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error: loadError } = await supabaseAdmin
+      .from("user_feedback")
+      .select("id,admin_notes")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    if (loadError) {
+      throw new Error(`Could not update feedback state: ${loadError.message}`);
+    }
+    if (!row) return { ok: true };
+
+    const parsed = parseFeedbackAdminPayload(row.admin_notes);
+    if (!parsed.replyText || parsed.seenAt) {
+      return { ok: true };
+    }
+
+    const serialized = serializeFeedbackAdminPayload({
+      ...parsed,
+      seenAt: new Date().toISOString(),
+    });
+
+    const { error: updateError } = await supabaseAdmin
+      .from("user_feedback")
+      .update({ admin_notes: serialized })
+      .eq("id", data.id)
+      .eq("user_id", context.userId);
+
+    if (updateError) {
+      throw new Error(`Could not mark reply as seen: ${updateError.message}`);
+    }
+    return { ok: true };
   });
 
 export const submitUserFeedback = createServerFn({ method: "POST" })

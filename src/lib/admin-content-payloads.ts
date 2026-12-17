@@ -127,3 +127,87 @@ export function parseNoticeContent(rawMessage: string): ParsedNoticeContent {
     actionLabel: safeInline ? "Open" : null,
   };
 }
+
+/* ------------------------------------------- Feedback Reply Admin Payload */
+
+const FEEDBACK_REPLY_PREFIX = "MM_FBR_V1:";
+
+export type FeedbackAdminPayload = {
+  internalNotes: string | null;
+  replyText: string | null;
+  repliedAt: string | null;
+  seenAt: string | null;
+  notifiedAt: string | null;
+};
+
+export function parseFeedbackAdminPayload(
+  rawAdminNotes: string | null | undefined,
+): FeedbackAdminPayload {
+  const trimmed = rawAdminNotes?.trim() ?? "";
+  if (trimmed.startsWith(FEEDBACK_REPLY_PREFIX)) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(FEEDBACK_REPLY_PREFIX.length)) as {
+        internalNotes?: unknown;
+        replyText?: unknown;
+        repliedAt?: unknown;
+        seenAt?: unknown;
+        notifiedAt?: unknown;
+      };
+      return {
+        internalNotes:
+          typeof parsed.internalNotes === "string" && parsed.internalNotes.trim()
+            ? parsed.internalNotes.trim()
+            : null,
+        replyText:
+          typeof parsed.replyText === "string" && parsed.replyText.trim()
+            ? parsed.replyText.trim()
+            : null,
+        repliedAt:
+          typeof parsed.repliedAt === "string" && parsed.repliedAt.trim()
+            ? parsed.repliedAt.trim()
+            : null,
+        seenAt:
+          typeof parsed.seenAt === "string" && parsed.seenAt.trim()
+            ? parsed.seenAt.trim()
+            : null,
+        notifiedAt:
+          typeof parsed.notifiedAt === "string" && parsed.notifiedAt.trim()
+            ? parsed.notifiedAt.trim()
+            : null,
+      };
+    } catch {
+      // Fall back to plain internal note if JSON was corrupted.
+    }
+  }
+
+  return {
+    internalNotes: trimmed || null,
+    replyText: null,
+    repliedAt: null,
+    seenAt: null,
+    notifiedAt: null,
+  };
+}
+
+export function serializeFeedbackAdminPayload(
+  payload: FeedbackAdminPayload,
+): string | null {
+  const internalNotes = payload.internalNotes?.trim() || null;
+  const replyText = payload.replyText?.trim() || null;
+  const repliedAt = replyText ? payload.repliedAt ?? new Date().toISOString() : null;
+  const seenAt = replyText ? payload.seenAt ?? null : null;
+  const notifiedAt = replyText ? payload.notifiedAt ?? null : null;
+
+  if (!replyText && !internalNotes) return null;
+  if (!replyText) return internalNotes;
+
+  const serialized = `${FEEDBACK_REPLY_PREFIX}${JSON.stringify({
+    ...(internalNotes ? { internalNotes } : {}),
+    replyText,
+    repliedAt,
+    ...(seenAt ? { seenAt } : {}),
+    ...(notifiedAt ? { notifiedAt } : {}),
+  })}`;
+
+  return serialized.slice(0, 4000);
+}

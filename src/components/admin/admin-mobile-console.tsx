@@ -14,6 +14,7 @@ import {
   Home,
   Loader2,
   LogOut,
+  MessageSquare,
   Moon,
   RefreshCw,
   RotateCcw,
@@ -916,6 +917,7 @@ export function AdminMobileConsole({
               activeTab === "market" ||
               activeTab === "diagnostics" ||
               activeTab === "push" ||
+              activeTab === "feedback" ||
               activeTab === "settings"
             }
             icon={<Grid2x2 className="size-4" />}
@@ -958,6 +960,12 @@ export function AdminMobileConsole({
             active={activeTab === "push"}
             icon={<Bell className="size-4" />}
             onClick={() => selectAndCloseMore("push")}
+          />
+          <SheetNavTile
+            label="Feedback"
+            active={activeTab === "feedback"}
+            icon={<MessageSquare className="size-4" />}
+            onClick={() => selectAndCloseMore("feedback")}
           />
           <SheetNavTile
             label="Settings"

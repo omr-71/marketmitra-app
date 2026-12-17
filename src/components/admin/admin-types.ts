@@ -4,6 +4,7 @@ export type AdminTabId =
   | "market"
   | "diagnostics"
   | "push"
+  | "feedback"
   | "errors"
   | "settings";
 
@@ -54,10 +55,17 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     group: "Platform",
   },
   {
+    id: "feedback",
+    label: "Feedback",
+    shortLabel: "Feedback",
+    description: "User feedback, problem reports, quick replies, and delivery status",
+    group: "Platform",
+  },
+  {
     id: "errors",
     label: "Errors & Logs",
     shortLabel: "Errors",
-    description: "Application errors, farmer reports, and security audit trail",
+    description: "Application errors and security audit trail",
     group: "System",
   },
   {
@@ -90,7 +98,8 @@ export function resolveLegacyHashToTab(hash: string): AdminTabId | null {
     return "diagnostics";
   }
   if (clean.includes("notice") || clean.includes("fcm") || clean.includes("push")) return "push";
-  if (clean.includes("error") || clean.includes("feedback") || clean.includes("audit")) return "errors";
+  if (clean.includes("feedback")) return "feedback";
+  if (clean.includes("error") || clean.includes("audit")) return "errors";
   if (clean.includes("feature") || clean.includes("setting")) return "settings";
   if (clean.includes("overview") || clean.includes("health") || clean.includes("activity")) return "overview";
   return null;

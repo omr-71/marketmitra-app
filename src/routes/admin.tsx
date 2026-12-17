@@ -13,6 +13,7 @@ import {
   Loader2,
   LockKeyhole,
   LogOut,
+  MessageSquare,
   Moon,
   RefreshCw,
   ScanLine,
@@ -39,6 +40,7 @@ import {
 } from "@/components/admin/admin-types";
 import { AdminDiagnosticsSchemesView } from "@/components/admin/admin-views-diagnostics";
 import { AdminErrorsLogsView } from "@/components/admin/admin-views-errors";
+import { AdminFeedbackView } from "@/components/admin/admin-views-feedback";
 import { AdminMarketView } from "@/components/admin/admin-views-market";
 import { AdminOverviewView } from "@/components/admin/admin-views-overview";
 import { AdminPushAlertsView } from "@/components/admin/admin-views-push";
@@ -616,10 +618,10 @@ function AdminConsole({
   });
 
   const openFeedbackSummary = useQuery({
-    queryKey: ["admin", "feedback", "open-count"],
+    queryKey: ["admin", "feedback", "needs-reply-count"],
     queryFn: () =>
       feedbackFn({
-        data: { search: "", status: "new", page: 1, pageSize: 1 },
+        data: { search: "", replyStatus: "needs_reply", page: 1, pageSize: 10 },
       }),
     retry: false,
     refetchInterval: 120_000,
@@ -718,10 +720,11 @@ function AdminConsole({
     />
   ) : activeTab === "push" ? (
     <AdminPushAlertsView />
+  ) : activeTab === "feedback" ? (
+    <AdminFeedbackView />
   ) : activeTab === "errors" ? (
     <AdminErrorsLogsView
       {...(unresolvedErrorCount !== null ? { unresolvedErrorCount } : {})}
-      {...(openFeedbackCount !== null ? { openFeedbackCount } : {})}
     />
   ) : (
     <AdminSettingsView
@@ -831,7 +834,12 @@ function AdminConsole({
                       unresolvedErrorCount !== null &&
                       unresolvedErrorCount > 0
                         ? unresolvedErrorCount
-                        : undefined;
+                        : item.id === "feedback" &&
+                            openFeedbackCount !== null &&
+                            openFeedbackCount > 0
+                          ? openFeedbackCount
+                          : undefined;
+                    const badgeTone = item.id === "errors" ? "danger" : "warn";
 
                     return (
                       <button
@@ -863,10 +871,17 @@ function AdminConsole({
                             {badge !== undefined && (
                               <span
                                 className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums"
-                                style={{
-                                  background: "var(--adm-danger-soft)",
-                                  color: "var(--adm-danger)",
-                                }}
+                                style={
+                                  badgeTone === "danger"
+                                    ? {
+                                        background: "var(--adm-danger-soft)",
+                                        color: "var(--adm-danger)",
+                                      }
+                                    : {
+                                        background: "var(--adm-warn-soft)",
+                                        color: "var(--adm-warn)",
+                                      }
+                                }
                               >
                                 {badge}
                               </span>
@@ -1063,6 +1078,8 @@ function RailIcon({ id }: { id: AdminTabId }) {
       return <ScanLine className="size-4 shrink-0" />;
     case "push":
       return <Bell className="size-4 shrink-0" />;
+    case "feedback":
+      return <MessageSquare className="size-4 shrink-0" />;
     case "errors":
       return <AlertTriangle className="size-4 shrink-0" />;
     case "settings":
