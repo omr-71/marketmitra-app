@@ -84,9 +84,20 @@ function readSavedLocation(): FarmLocation | null {
 
 export function LocationProvider({ children }: { children: ReactNode }) {
   const { profile, updateProfile } = useSession();
-  const [location, setLocation] = useState<FarmLocation | null>(readSavedLocation);
-  const [status, setStatus] = useState<Ctx["status"]>(() => (location ? "ready" : "idle"));
+  const [location, setLocation] = useState<FarmLocation | null>(null);
+  const [status, setStatus] = useState<Ctx["status"]>("idle");
+  const [hydrated, setHydrated] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Hydrate saved location after mount so SSR and initial client render match deterministically.
+  useEffect(() => {
+    const saved = readSavedLocation();
+    if (saved) {
+      setLocation(saved);
+      setStatus("ready");
+    }
+    setHydrated(true);
+  }, []);
 
   // Fall back to whatever the profile already knows.
   useEffect(() => {
@@ -244,7 +255,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   // First load: ask the device only when nothing is saved and permission is not blocked.
   const autoTried = useRef(false);
   useEffect(() => {
-    if (autoTried.current || location || status !== "idle") return;
+    if (!hydrated || autoTried.current || location || status !== "idle") return;
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
     autoTried.current = true;
     if (!("permissions" in navigator)) {
@@ -257,7 +268,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         if (result.state !== "denied") void detect();
       })
       .catch(() => {});
-  }, [location, status, detect]);
+  }, [hydrated, location, status, detect]);
 
   // Keep an automatic (GPS) location fresh when the farmer returns to the app.
   useEffect(() => {

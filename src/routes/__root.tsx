@@ -556,14 +556,21 @@ function BootSplash() {
 }
 
 function RootShell({ children }: { children: ReactNode }) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const darkSurface = isDarkSurfacePath(pathname);
+
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      data-auth-surface={darkSurface ? "dark" : undefined}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: APK_EARLY_DETECT_SCRIPT }} />
         <style dangerouslySetInnerHTML={{ __html: BOOT_SPLASH_CSS }} />
         <HeadContent />
       </head>
-      <body>
+      <body suppressHydrationWarning>
         <BootSplash />
         {children}
         <Scripts />
