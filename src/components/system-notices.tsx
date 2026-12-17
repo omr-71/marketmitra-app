@@ -310,8 +310,8 @@ export function SystemNotices() {
   const handleOpenProfileFeedback = () => {
     const id = currentReply.id;
     acknowledgeReplyOnce(id);
-    void router.navigate({ to: "/profile" as never, hash: "your-feedback" }).catch(() => {
-      window.location.assign("/profile#your-feedback");
+    void router.navigate({ to: "/feedback" as never }).catch(() => {
+      window.location.assign("/feedback");
     });
   };
 

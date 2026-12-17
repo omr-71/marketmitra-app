@@ -1022,91 +1022,47 @@ export const polishFeedbackReply = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<PolishedFeedbackReply> => {
     await assertFeedbackAdmin(context.supabase as never, context.userId);
 
-    const groqApiKey = readServerGroqKey();
-    if (!groqApiKey) {
-      console.warn(
-        "[polishFeedbackReply] GROQ_API_KEY is missing from server process.env; using local formatter fallback.",
-      );
-      return formatDeterministicFeedbackReply(data.replyDraft, "GROQ_API_KEY missing");
+    const groqResult = await callAdminGroqJson({
+      logTag: "polishFeedbackReply",
+      temperature: 0.2,
+      maxTokens: 480,
+      systemPrompt:
+        "You edit short admin replies for MarketMitra, an Indian agricultural app for farmers.\n" +
+        "Rewrite the admin's rough reply draft (English, Hinglish, or Marathi) into a crisp, polite, natural reply.\n" +
+        "Strict rules:\n" +
+        "1. Length: Keep the reply concise — strictly around 8 to 15 words (aim for ~10 words).\n" +
+        "2. Accuracy: Match the admin's exact intent. NEVER invent promises, timelines, or details not stated in the draft.\n" +
+        "3. Fix ALL spelling, grammar, capitalization, and phrasing errors.\n" +
+        "4. Language: If the admin wrote in Devanagari Marathi, reply in clean natural Marathi. Otherwise output clear, warm, everyday English.\n" +
+        "5. Tone: Human and direct — zero fluff, zero robotic phrasing, zero AI clichés, no emojis.\n" +
+        '6. Return ONLY a JSON object with exact key "reply".',
+      userPrompt:
+        `Submission type: ${data.feedbackType ?? "share_feedback"}\n` +
+        `User subject: ${data.subject || "(none)"}\n` +
+        `User message: ${(data.userMessage || "(none)").slice(0, 400)}\n` +
+        `Admin rough reply: ${data.replyDraft}\n` +
+        'Rewrite into clean JSON { "reply": "..." }.',
+    });
+
+    if (!groqResult.ok) {
+      return formatDeterministicFeedbackReply(data.replyDraft, groqResult.reason);
     }
 
-    try {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${groqApiKey}`,
-          "Content-Type": "application/json",
-        },
-        signal: AbortSignal.timeout(12_000),
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          temperature: 0.2,
-          max_tokens: 160,
-          response_format: { type: "json_object" },
-          messages: [
-            {
-              role: "system",
-              content:
-                "You edit short admin replies for MarketMitra, an Indian agricultural app for farmers.\n" +
-                "Rewrite the admin's rough reply draft (English, Hinglish, or Marathi) into a crisp, polite, natural reply.\n" +
-                "Strict rules:\n" +
-                "1. Length: Keep the reply concise — strictly around 8 to 15 words (aim for ~10 words).\n" +
-                "2. Accuracy: Match the admin's exact intent. NEVER invent promises, timelines, or details not stated in the draft.\n" +
-                "3. Fix ALL spelling, grammar, capitalization, and phrasing errors.\n" +
-                "4. Language: If the admin wrote in Devanagari Marathi, reply in clean natural Marathi. Otherwise output clear, warm, everyday English.\n" +
-                "5. Tone: Human and direct — zero fluff, zero robotic phrasing, zero AI clichés, no emojis.\n" +
-                '6. Return ONLY a JSON object with exact key "reply".',
-            },
-            {
-              role: "user",
-              content:
-                `Submission type: ${data.feedbackType ?? "share_feedback"}\n` +
-                `User subject: ${data.subject || "(none)"}\n` +
-                `User message: ${(data.userMessage || "(none)").slice(0, 400)}\n` +
-                `Admin rough reply: ${data.replyDraft}\n` +
-                'Rewrite into clean JSON { "reply": "..." }.',
-            },
-          ],
-        }),
-      });
+    const reply =
+      typeof groqResult.parsed["reply"] === "string"
+        ? groqResult.parsed["reply"].replace(/\s+/g, " ").trim()
+        : "";
 
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => "");
-        console.warn(
-          `[polishFeedbackReply] Groq API returned HTTP ${response.status}: ${errBody.slice(0, 200)}`,
-        );
-        return formatDeterministicFeedbackReply(data.replyDraft, `Groq HTTP ${response.status}`);
-      }
-
-      const payload = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const content = payload.choices?.[0]?.message?.content?.trim() ?? "";
-      const jsonMatch = /\{[\s\S]*\}/.exec(content);
-      if (!jsonMatch) {
-        console.warn("[polishFeedbackReply] Groq returned non-JSON content; using fallback.");
-        return formatDeterministicFeedbackReply(data.replyDraft, "Invalid AI response format");
-      }
-
-      const parsed = JSON.parse(jsonMatch[0]) as { reply?: unknown };
-      const reply =
-        typeof parsed.reply === "string" ? parsed.reply.replace(/\s+/g, " ").trim() : "";
-
-      if (!reply) {
-        console.warn("[polishFeedbackReply] Groq JSON missing reply; using fallback.");
-        return formatDeterministicFeedbackReply(data.replyDraft, "Incomplete AI response");
-      }
-
-      return {
-        reply: reply.slice(0, 600),
-        source: "groq",
-        usedFallback: false,
-      };
-    } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
-      console.warn(`[polishFeedbackReply] Groq request failed: ${errMsg}`);
-      return formatDeterministicFeedbackReply(data.replyDraft, "Groq request failed");
+    if (!reply) {
+      console.warn("[polishFeedbackReply] Groq JSON missing reply; using fallback.");
+      return formatDeterministicFeedbackReply(data.replyDraft, "Incomplete AI response");
     }
+
+    return {
+      reply: reply.slice(0, 600),
+      source: "groq",
+      usedFallback: false,
+    };
   });
 
 /**
@@ -1183,7 +1139,7 @@ export const replyToAdminFeedback = createServerFn({ method: "POST" })
         const baseDedupeKey = `feedback-reply:${row.id}`;
         const historyDedupeKey = `${row.user_id}:${baseDedupeKey}`;
         const notifTitle = "Reply to your feedback";
-        const notifUrl = "/profile#your-feedback";
+        const notifUrl = "/feedback";
 
         try {
           const { dispatchNotificationUnchecked } = await import("@/lib/notification.server");
@@ -1340,7 +1296,7 @@ export const getAdminHealth = createServerFn({ method: "GET" })
     const weatherUrl =
       "https://api.open-meteo.com/v1/forecast?latitude=19.99&longitude=73.79&current=temperature_2m&timezone=Asia%2FKolkata";
 
-    const groqApiKey = process.env["GROQ_API_KEY"];
+    const groqApiKey = readServerGroqKey();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [weather, aiProvider, marketCheck, database] = await Promise.all([
       probe("Open-Meteo weather", weatherUrl, "Weather provider reachable"),
@@ -1574,88 +1530,48 @@ export const generateMaintenanceMessage = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<GeneratedMaintenanceCopy> => {
     await assertAdmin(context.supabase as never, context.userId);
 
-    const groqApiKey = readServerGroqKey();
-    if (!groqApiKey) {
-      console.warn(
-        "[generateMaintenanceMessage] GROQ_API_KEY is missing from server process.env; using local formatter fallback.",
-      );
+    const groqResult = await callAdminGroqJson({
+      logTag: "generateMaintenanceMessage",
+      temperature: 0.25,
+      maxTokens: 560,
+      systemPrompt:
+        "You write concise, calm, farmer-friendly status notices for MarketMitra (an Indian agricultural app). " +
+        "Read the admin's rough note (which may be in English, Hinglish, or Marathi, with typos or shorthand) and fix all spelling and grammar. " +
+        "Return ONLY valid JSON with three keys: " +
+        '"title" (short human-friendly heading, 3-6 words, no emojis), ' +
+        '"subheading" (2-4 word status badge like "Scheduled Maintenance", "Data Sync Update", or "Temporarily Paused"), ' +
+        '"reason" (1-2 short natural sentences explaining what is being updated and any expected timeframe mentioned in the note). ' +
+        "Keep the tone honest, clear, and warm. Never invent timeframes not in the note, never use robotic jargon or buzzwords.",
+      userPrompt: `Feature: ${data.featureLabel} (${data.featureKey})\nAdmin note: ${data.rawNote}`,
+    });
+
+    if (!groqResult.ok) {
       return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
     }
 
-    try {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${groqApiKey}`,
-          "Content-Type": "application/json",
-        },
-        signal: AbortSignal.timeout(12_000),
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          temperature: 0.25,
-          max_tokens: 300,
-          response_format: { type: "json_object" },
-          messages: [
-            {
-              role: "system",
-              content:
-                "You write concise, calm, farmer-friendly status notices for MarketMitra (an Indian agricultural app). " +
-                "Read the admin's rough note (which may be in English, Hinglish, or Marathi, with typos or shorthand) and fix all spelling and grammar. " +
-                "Return ONLY valid JSON with three keys: " +
-                '"title" (short human-friendly heading, 3-6 words, no emojis), ' +
-                '"subheading" (2-4 word status badge like "Scheduled Maintenance", "Data Sync Update", or "Temporarily Paused"), ' +
-                '"reason" (1-2 short natural sentences explaining what is being updated and any expected timeframe mentioned in the note). ' +
-                "Keep the tone honest, clear, and warm. Never invent timeframes not in the note, never use robotic jargon or buzzwords.",
-            },
-            {
-              role: "user",
-              content: `Feature: ${data.featureLabel} (${data.featureKey})\nAdmin note: ${data.rawNote}`,
-            },
-          ],
-        }),
-      });
+    const title =
+      typeof groqResult.parsed["title"] === "string"
+        ? groqResult.parsed["title"].replace(/\s+/g, " ").trim()
+        : "";
+    const subheading =
+      typeof groqResult.parsed["subheading"] === "string"
+        ? groqResult.parsed["subheading"].replace(/\s+/g, " ").trim()
+        : "";
+    const reason =
+      typeof groqResult.parsed["reason"] === "string"
+        ? groqResult.parsed["reason"].replace(/\s+/g, " ").trim()
+        : "";
 
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => "");
-        console.warn(
-          `[generateMaintenanceMessage] Groq API returned HTTP ${response.status}: ${errBody.slice(0, 200)}`,
-        );
-        return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
-      }
-
-      const payload = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const text = payload.choices?.[0]?.message?.content?.trim() ?? "";
-      const jsonMatch = /\{[\s\S]*\}/.exec(text);
-      if (!jsonMatch) {
-        return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
-      }
-      const parsed = JSON.parse(jsonMatch[0]) as {
-        title?: unknown;
-        subheading?: unknown;
-        reason?: unknown;
-      };
-
-      const title = typeof parsed.title === "string" ? parsed.title.trim() : "";
-      const subheading = typeof parsed.subheading === "string" ? parsed.subheading.trim() : "";
-      const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : "";
-
-      if (!title || !subheading || !reason) {
-        return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
-      }
-
-      return {
-        title: title.slice(0, 80),
-        subheading: subheading.slice(0, 48),
-        reason: reason.slice(0, 320),
-        source: "groq",
-      };
-    } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
-      console.warn(`[generateMaintenanceMessage] Groq request failed: ${errMsg}`);
+    if (!title || !subheading || !reason) {
       return formatDeterministicMaintenanceCopy(data.featureLabel, data.rawNote);
     }
+
+    return {
+      title: title.slice(0, 80),
+      subheading: subheading.slice(0, 48),
+      reason: reason.slice(0, 320),
+      source: "groq",
+    };
   });
 
 /**
@@ -2620,11 +2536,110 @@ export type PolishedAdminNoticeCopy = {
   fallbackReason?: string;
 };
 
-function readServerGroqKey(): string | null {
-  const raw = process.env["GROQ_API_KEY"];
-  if (!raw) return null;
+const ADMIN_GROQ_MODELS = [
+  "qwen/qwen3.8-27b",
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+] as const;
+
+function sanitizeServerSecret(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
   const trimmed = raw.trim().replace(/^["']|["']$/g, "").trim();
   return trimmed || null;
+}
+
+function readServerGroqKey(): string | null {
+  const fromProcess =
+    sanitizeServerSecret(process.env["GROQ_API_KEY"]) ??
+    sanitizeServerSecret(process.env["GROQ_SPRAY_API_KEY"]);
+  if (fromProcess) return fromProcess;
+
+  const metaEnv = (import.meta as { env?: Record<string, unknown> }).env;
+  if (metaEnv) {
+    const fromMeta =
+      sanitizeServerSecret(metaEnv["GROQ_API_KEY"]) ??
+      sanitizeServerSecret(metaEnv["GROQ_SPRAY_API_KEY"]);
+    if (fromMeta) return fromMeta;
+  }
+
+  return null;
+}
+
+async function callAdminGroqJson(input: {
+  logTag: string;
+  systemPrompt: string;
+  userPrompt: string;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<
+  | { ok: true; parsed: Record<string, unknown>; model: string }
+  | { ok: false; reason: string }
+> {
+  const groqApiKey = readServerGroqKey();
+  if (!groqApiKey) {
+    console.warn(
+      `[${input.logTag}] GROQ_API_KEY is missing from server runtime env; using local formatter fallback.`,
+    );
+    return { ok: false, reason: "GROQ_API_KEY missing" };
+  }
+
+  let lastReason = "Groq request failed";
+  for (const model of ADMIN_GROQ_MODELS) {
+    try {
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${groqApiKey}`,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(12_000),
+        body: JSON.stringify({
+          model,
+          temperature: input.temperature ?? 0.2,
+          max_tokens: input.maxTokens ?? 512,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: input.systemPrompt },
+            { role: "user", content: input.userPrompt },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => "");
+        lastReason = `Groq HTTP ${response.status}`;
+        console.warn(
+          `[${input.logTag}] Groq model ${model} returned HTTP ${response.status}: ${errBody.slice(0, 180)}`,
+        );
+        // On auth failure, retrying other models will not succeed.
+        if (response.status === 401 || response.status === 403) {
+          return { ok: false, reason: lastReason };
+        }
+        continue;
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const rawContent = payload.choices?.[0]?.message?.content?.trim() ?? "";
+      const cleaned = rawContent.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      const jsonMatch = /\{[\s\S]*\}/.exec(cleaned);
+      if (!jsonMatch) {
+        lastReason = "Invalid AI response format";
+        console.warn(`[${input.logTag}] Model ${model} returned non-JSON content; trying next.`);
+        continue;
+      }
+
+      const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+      return { ok: true, parsed, model };
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      lastReason = "Groq request failed";
+      console.warn(`[${input.logTag}] Groq model ${model} request failed: ${errMsg}`);
+    }
+  }
+
+  return { ok: false, reason: lastReason };
 }
 
 const COMMON_NOTICE_TYPOS: ReadonlyArray<[RegExp, string]> = [
@@ -2885,115 +2900,74 @@ export const polishAdminNotice = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<PolishedAdminNoticeCopy> => {
     await assertAdmin(context.supabase as never, context.userId);
 
-    const groqApiKey = readServerGroqKey();
-    if (!groqApiKey) {
-      console.warn(
-        "[polishAdminNotice] GROQ_API_KEY is missing from server process.env; using local formatter fallback.",
-      );
-      return formatDeterministicNoticeCopy(data, "GROQ_API_KEY missing");
-    }
-
     const rawCombined = (data.message?.trim() || data.title?.trim() || "").toLowerCase();
 
-    try {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${groqApiKey}`,
-          "Content-Type": "application/json",
-        },
-        signal: AbortSignal.timeout(12_000),
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          temperature: 0.25,
-          max_tokens: 320,
-          response_format: { type: "json_object" },
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are an editor for MarketMitra, an Indian agricultural app for farmers.\n" +
-                "Rewrite the admin's rough draft (which may contain typos, broken grammar, shorthand, Hinglish, or Marathi) into a polished in-app notice.\n" +
-                "Strict rules:\n" +
-                "1. Fix ALL spelling, grammar, capitalization, and phrasing mistakes.\n" +
-                "2. Language: If the draft is written in Devanagari Marathi, output clean natural Marathi. Otherwise (English or Hinglish/Romanized), output crisp, polite, everyday English.\n" +
-                '3. Return ONLY a JSON object with exact keys "title" and "message".\n' +
-                '4. "title": A short, punchy 3 to 6 word headline (max 56 characters). NEVER copy the full message sentence into the title. No trailing period, no emojis.\n' +
-                '5. "message": 1 to 2 clear, polite, farmer-friendly sentences with proper capitalization and punctuation (max 320 characters). No emojis, no robotic buzzwords, no AI clichés.\n' +
-                "6. NEVER echo the rough input verbatim. Preserve exact crops, places, dates, or timelines mentioned in the draft without inventing new facts.",
-            },
-            {
-              role: "user",
-              content:
-                `Severity: ${data.severity}\n` +
-                `Rough title: ${data.title?.trim() || "(none)"}\n` +
-                `Rough message: ${data.message?.trim() || "(none)"}\n` +
-                "Rewrite into clean JSON { title, message }.",
-            },
-          ],
-        }),
-      });
+    const groqResult = await callAdminGroqJson({
+      logTag: "polishAdminNotice",
+      temperature: 0.25,
+      maxTokens: 560,
+      systemPrompt:
+        "You are an editor for MarketMitra, an Indian agricultural app for farmers.\n" +
+        "Rewrite the admin's rough draft (which may contain typos, broken grammar, shorthand, Hinglish, or Marathi) into a polished in-app notice.\n" +
+        "Strict rules:\n" +
+        "1. Fix ALL spelling, grammar, capitalization, and phrasing mistakes.\n" +
+        "2. Language: If the draft is written in Devanagari Marathi, output clean natural Marathi. Otherwise (English or Hinglish/Romanized), output crisp, polite, everyday English.\n" +
+        '3. Return ONLY a JSON object with exact keys "title" and "message".\n' +
+        '4. "title": A short, punchy 3 to 6 word headline (max 56 characters). NEVER copy the full message sentence into the title. No trailing period, no emojis.\n' +
+        '5. "message": 1 to 2 clear, polite, farmer-friendly sentences with proper capitalization and punctuation (max 320 characters). No emojis, no robotic buzzwords, no AI clichés.\n' +
+        "6. NEVER echo the rough input verbatim. Preserve exact crops, places, dates, or timelines mentioned in the draft without inventing new facts.",
+      userPrompt:
+        `Severity: ${data.severity}\n` +
+        `Rough title: ${data.title?.trim() || "(none)"}\n` +
+        `Rough message: ${data.message?.trim() || "(none)"}\n` +
+        "Rewrite into clean JSON { title, message }.",
+    });
 
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => "");
-        console.warn(
-          `[polishAdminNotice] Groq API returned HTTP ${response.status}: ${errBody.slice(0, 200)}`,
-        );
-        return formatDeterministicNoticeCopy(data, `Groq HTTP ${response.status}`);
-      }
-
-      const payload = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const content = payload.choices?.[0]?.message?.content?.trim() ?? "";
-      const jsonMatch = /\{[\s\S]*\}/.exec(content);
-      if (!jsonMatch) {
-        console.warn("[polishAdminNotice] Groq returned non-JSON content; using fallback.");
-        return formatDeterministicNoticeCopy(data, "Invalid AI response format");
-      }
-
-      const parsed = JSON.parse(jsonMatch[0]) as { title?: unknown; message?: unknown };
-      let title = typeof parsed.title === "string" ? parsed.title.replace(/\s+/g, " ").trim() : "";
-      const message =
-        typeof parsed.message === "string" ? parsed.message.replace(/\s+/g, " ").trim() : "";
-
-      if (!title || !message) {
-        console.warn("[polishAdminNotice] Groq JSON missing title or message; using fallback.");
-        return formatDeterministicNoticeCopy(data, "Incomplete AI response");
-      }
-
-      // Enforce concise headline: never duplicate the full message into the title.
-      title = title.replace(/[.!?।]+$/g, "").trim();
-      const titleWords = title.split(/\s+/).filter(Boolean);
-      if (
-        title.toLowerCase() === message.replace(/[.!?।]+$/g, "").trim().toLowerCase() ||
-        titleWords.length > 8 ||
-        title.length > 68
-      ) {
-        title = buildConciseFallbackTitle(title, message, data.severity);
-      }
-
-      // Guard against verbatim echo of a broken/raw input string.
-      if (
-        rawCombined.length >= 12 &&
-        message.toLowerCase() === rawCombined &&
-        title.toLowerCase() === rawCombined
-      ) {
-        console.warn("[polishAdminNotice] Groq echoed raw draft verbatim; applying local polish.");
-        return formatDeterministicNoticeCopy(data, "Echoed raw draft");
-      }
-
-      return {
-        title: title.slice(0, 80),
-        message: message.slice(0, 800),
-        source: "groq",
-        usedFallback: false,
-      };
-    } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
-      console.warn(`[polishAdminNotice] Groq request failed: ${errMsg}`);
-      return formatDeterministicNoticeCopy(data, "Groq request failed");
+    if (!groqResult.ok) {
+      return formatDeterministicNoticeCopy(data, groqResult.reason);
     }
+
+    let title =
+      typeof groqResult.parsed["title"] === "string"
+        ? groqResult.parsed["title"].replace(/\s+/g, " ").trim()
+        : "";
+    const message =
+      typeof groqResult.parsed["message"] === "string"
+        ? groqResult.parsed["message"].replace(/\s+/g, " ").trim()
+        : "";
+
+    if (!title || !message) {
+      console.warn("[polishAdminNotice] Groq JSON missing title or message; using fallback.");
+      return formatDeterministicNoticeCopy(data, "Incomplete AI response");
+    }
+
+    // Enforce concise headline: never duplicate the full message into the title.
+    title = title.replace(/[.!?।]+$/g, "").trim();
+    const titleWords = title.split(/\s+/).filter(Boolean);
+    if (
+      title.toLowerCase() === message.replace(/[.!?।]+$/g, "").trim().toLowerCase() ||
+      titleWords.length > 8 ||
+      title.length > 68
+    ) {
+      title = buildConciseFallbackTitle(title, message, data.severity);
+    }
+
+    // Guard against verbatim echo of a broken/raw input string.
+    if (
+      rawCombined.length >= 12 &&
+      message.toLowerCase() === rawCombined &&
+      title.toLowerCase() === rawCombined
+    ) {
+      console.warn("[polishAdminNotice] Groq echoed raw draft verbatim; applying local polish.");
+      return formatDeterministicNoticeCopy(data, "Echoed raw draft");
+    }
+
+    return {
+      title: title.slice(0, 80),
+      message: message.slice(0, 800),
+      source: "groq",
+      usedFallback: false,
+    };
   });
 
 export const saveAdminNotice = createServerFn({ method: "POST" })

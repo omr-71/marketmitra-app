@@ -11,6 +11,11 @@ import {
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import {
+  attemptStaleChunkReload,
+  installGlobalChunkRecovery,
+  isStaleChunkError,
+} from "../lib/chunk-recovery";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { LangProvider } from "../lib/i18n";
 import { SessionProvider } from "../lib/session";
@@ -382,38 +387,59 @@ function NotFoundComponent() {
 }
 
 function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
-  console.error(error);
   const router = useRouter();
+  const isChunkError = isStaleChunkError(error);
+  const [reloading, setReloading] = useState(false);
+
   useEffect(() => {
+    if (isChunkError && attemptStaleChunkReload(error)) {
+      setReloading(true);
+      return;
+    }
+    console.error(error);
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
+  }, [error, isChunkError]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
+          {reloading
+            ? "Updating MarketMitra…"
+            : isChunkError
+              ? "A new version is available"
+              : "This page didn't load"}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+          {reloading
+            ? "Refreshing to load the latest update."
+            : isChunkError
+              ? "Please reload the page to load the latest app files."
+              : "Something went wrong on our end. You can try refreshing or head back home."}
         </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button
-            onClick={() => {
-              router.invalidate();
-              reset();
-            }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Try again
-          </button>
-          <a
-            href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-          >
-            Go home
-          </a>
-        </div>
+        {!reloading && (
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <button
+              onClick={() => {
+                if (isChunkError) {
+                  window.location.reload();
+                  return;
+                }
+                router.invalidate();
+                reset();
+              }}
+              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              {isChunkError ? "Reload page" : "Try again"}
+            </button>
+            <a
+              href="/"
+              className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              Go home
+            </a>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -583,6 +609,11 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  // Automatically recover once if a stale Vite deployment chunk fails to load.
+  useEffect(() => {
+    return installGlobalChunkRecovery();
+  }, []);
 
   // Connect Android system back gestures / hardware back key to SPA overlays & router history.
   useEffect(() => {

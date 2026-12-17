@@ -19,6 +19,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known/assetlinks[.]json'
 import { Route as AuthenticatedCropsRouteImport } from './routes/_authenticated/crops'
 import { Route as AuthenticatedDiagnoseRouteImport } from './routes/_authenticated/diagnose'
+import { Route as AuthenticatedFeedbackRouteImport } from './routes/_authenticated/feedback'
 import { Route as AuthenticatedHomeRouteImport } from './routes/_authenticated/home'
 import { Route as AuthenticatedLinkRouteImport } from './routes/_authenticated/link'
 import { Route as AuthenticatedMarketsRouteImport } from './routes/_authenticated/markets'
@@ -85,6 +86,11 @@ const AuthenticatedCropsRoute = AuthenticatedCropsRouteImport.update({
 const AuthenticatedDiagnoseRoute = AuthenticatedDiagnoseRouteImport.update({
   id: '/diagnose',
   path: '/diagnose',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedFeedbackRoute = AuthenticatedFeedbackRouteImport.update({
+  id: '/feedback',
+  path: '/feedback',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedHomeRoute = AuthenticatedHomeRouteImport.update({
@@ -188,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/crops': typeof AuthenticatedCropsRoute
   '/diagnose': typeof AuthenticatedDiagnoseRoute
+  '/feedback': typeof AuthenticatedFeedbackRoute
   '/home': typeof AuthenticatedHomeRoute
   '/link': typeof AuthenticatedLinkRoute
   '/markets': typeof AuthenticatedMarketsRoute
@@ -216,6 +223,7 @@ export interface FileRoutesByTo {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/crops': typeof AuthenticatedCropsRoute
   '/diagnose': typeof AuthenticatedDiagnoseRoute
+  '/feedback': typeof AuthenticatedFeedbackRoute
   '/home': typeof AuthenticatedHomeRoute
   '/link': typeof AuthenticatedLinkRoute
   '/markets': typeof AuthenticatedMarketsRoute
@@ -245,6 +253,7 @@ export interface FileRoutesById {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/_authenticated/crops': typeof AuthenticatedCropsRoute
   '/_authenticated/diagnose': typeof AuthenticatedDiagnoseRoute
+  '/_authenticated/feedback': typeof AuthenticatedFeedbackRoute
   '/_authenticated/home': typeof AuthenticatedHomeRoute
   '/_authenticated/link': typeof AuthenticatedLinkRoute
   '/_authenticated/markets': typeof AuthenticatedMarketsRoute
@@ -275,6 +284,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/crops'
     | '/diagnose'
+    | '/feedback'
     | '/home'
     | '/link'
     | '/markets'
@@ -303,6 +313,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/crops'
     | '/diagnose'
+    | '/feedback'
     | '/home'
     | '/link'
     | '/markets'
@@ -331,6 +342,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/_authenticated/crops'
     | '/_authenticated/diagnose'
+    | '/_authenticated/feedback'
     | '/_authenticated/home'
     | '/_authenticated/link'
     | '/_authenticated/markets'
@@ -436,6 +448,13 @@ declare module '@tanstack/react-router' {
       path: '/diagnose'
       fullPath: '/diagnose'
       preLoaderRoute: typeof AuthenticatedDiagnoseRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/feedback': {
+      id: '/_authenticated/feedback'
+      path: '/feedback'
+      fullPath: '/feedback'
+      preLoaderRoute: typeof AuthenticatedFeedbackRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/home': {
@@ -576,6 +595,7 @@ const AuthenticatedSchemesRouteWithChildren =
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedCropsRoute: typeof AuthenticatedCropsRoute
   AuthenticatedDiagnoseRoute: typeof AuthenticatedDiagnoseRoute
+  AuthenticatedFeedbackRoute: typeof AuthenticatedFeedbackRoute
   AuthenticatedHomeRoute: typeof AuthenticatedHomeRoute
   AuthenticatedLinkRoute: typeof AuthenticatedLinkRoute
   AuthenticatedMarketsRoute: typeof AuthenticatedMarketsRoute
@@ -591,6 +611,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCropsRoute: AuthenticatedCropsRoute,
   AuthenticatedDiagnoseRoute: AuthenticatedDiagnoseRoute,
+  AuthenticatedFeedbackRoute: AuthenticatedFeedbackRoute,
   AuthenticatedHomeRoute: AuthenticatedHomeRoute,
   AuthenticatedLinkRoute: AuthenticatedLinkRoute,
   AuthenticatedMarketsRoute: AuthenticatedMarketsRoute,

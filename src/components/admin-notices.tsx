@@ -174,7 +174,11 @@ export function AdminNotices() {
         body: polished.message,
       }));
       if (polished.usedFallback) {
-        toast.info("Formatted locally (AI key unavailable). Review or edit before publishing.");
+        const reason =
+          polished.fallbackReason === "GROQ_API_KEY missing"
+            ? "AI key unavailable"
+            : polished.fallbackReason || "AI service unavailable";
+        toast.info(`Formatted locally (${reason}). Review or edit before publishing.`);
       } else {
         toast.success("Notice polished. Review or edit before publishing.");
       }
