@@ -1179,3 +1179,159 @@ test("e-NAM adapter supports non-Nashik Maharashtra districts and other Indian s
   assert.equal(belagavi.length, 1);
   assert.equal(belagavi[0]!.market, "Belgaum");
 });
+
+test("AGMARKNET variety uses indexed Arrival_Date filters without sort and daily uses state.keyword + commodity with exact state casing", async () => {
+  clearMarketCaches();
+  const today = istToday();
+  const apiDate = today.split("-").reverse().join("/");
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env["AGMARKNET_API_KEY"];
+  process.env["AGMARKNET_API_KEY"] = "filter-test-key";
+
+  const varietyUrls: URL[] = [];
+  const dailyUrls: URL[] = [];
+
+  globalThis.fetch = async (input) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    if (url.pathname.includes("35985678-0d79-46b4-9ed6-6f13308a1d24")) {
+      varietyUrls.push(url);
+      return new Response(
+        JSON.stringify({
+          records: [
+            {
+              Arrival_Date: apiDate,
+              Commodity: "Potato",
+              District: "Agra",
+              Market: "Agra APMC",
+              Variety: "Desi",
+              Min_Price: 1100,
+              Max_Price: 1500,
+              Modal_Price: 1300,
+              State: "Uttar Pradesh",
+            },
+          ],
+          total: 1,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (url.pathname.includes("9ef84268-d588-465a-a308-a864a43d0070")) {
+      dailyUrls.push(url);
+      const stateKw = url.searchParams.get("filters[state.keyword]");
+      if (stateKw === "NCT of Delhi") {
+        return new Response(
+          JSON.stringify({
+            records: [
+              {
+                arrival_date: apiDate,
+                commodity: "Onion",
+                district: "Delhi",
+                market: "Azadpur",
+                variety: "Red",
+                min_price: 1600,
+                max_price: 2500,
+                modal_price: 2100,
+                state: "NCT of Delhi",
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ records: [], total: 0 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ records: [], total: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    const varietyProvider = providers.find(({ id }) => id === "agmarknet_variety");
+    const dailyProvider = providers.find(({ id }) => id === "agmarknet_daily");
+    assert.ok(varietyProvider && dailyProvider);
+
+    const varietyResult = await varietyProvider.fetch({
+      commodity: "Potato",
+      state: "Uttar Pradesh",
+    });
+    assert.equal(varietyResult.records.length, 1);
+    assert.ok(varietyUrls.length >= 1);
+    assert.ok(varietyUrls.every((u) => Boolean(u.searchParams.get("filters[Arrival_Date]"))));
+    assert.ok(varietyUrls.every((u) => u.searchParams.get("sort[Arrival_Date]") === null));
+
+    const dailyResult = await dailyProvider.fetch({
+      commodity: "Onion",
+      state: "NCT of Delhi",
+    });
+    assert.equal(dailyResult.records.length, 1);
+    assert.equal(dailyResult.records[0]!.market, "Azadpur");
+    assert.equal(dailyUrls[0]!.searchParams.get("filters[state.keyword]"), "NCT of Delhi");
+    assert.equal(dailyUrls[0]!.searchParams.get("filters[commodity]"), "Onion");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env["AGMARKNET_API_KEY"];
+    else process.env["AGMARKNET_API_KEY"] = originalApiKey;
+    clearMarketCaches();
+  }
+});
+
+test("e-NAM and CEDA back off cleanly after upstream failure without repeated network calls", async () => {
+  clearMarketCaches();
+  const originalFetch = globalThis.fetch;
+  let enamFetchCount = 0;
+  let cedaFetchCount = 0;
+
+  globalThis.fetch = async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("enam.gov.in")) {
+      enamFetchCount += 1;
+      return new Response("", { status: 500 });
+    }
+    if (url.includes("agmarknet.ceda.ashoka.edu.in")) {
+      cedaFetchCount += 1;
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    }
+    return new Response(JSON.stringify({ records: [], total: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    // e-NAM throws on initial HTTP 500, then backs off cleanly on subsequent calls.
+    await assert.rejects(
+      () => fetchEnamPrices({ commodity: "Onion", state: "Maharashtra" }),
+      /HTTP 500/,
+    );
+    assert.equal(enamFetchCount, 1);
+
+    const backedOffEnam = await fetchEnamPrices({ commodity: "Onion", state: "Maharashtra" });
+    assert.equal(enamFetchCount, 1);
+    assert.deepEqual(backedOffEnam.records, []);
+    assert.equal(backedOffEnam.skippedLog, true);
+
+    // CEDA fails gracefully on timeout without throwing, then backs off cleanly.
+    const cedaProvider = providers.find(({ id }) => id === "ceda_agmarknet");
+    assert.ok(cedaProvider);
+    const firstCeda = await cedaProvider.fetch({ commodity: "Onion", state: "Maharashtra" });
+    assert.deepEqual(firstCeda.records, []);
+    assert.equal(firstCeda.skippedLog, true);
+    const callsAfterFirst = cedaFetchCount;
+    assert.ok(callsAfterFirst >= 1);
+
+    const secondCeda = await cedaProvider.fetch({ commodity: "Onion", state: "Maharashtra" });
+    assert.equal(cedaFetchCount, callsAfterFirst);
+    assert.deepEqual(secondCeda.records, []);
+    assert.equal(secondCeda.skippedLog, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearMarketCaches();
+  }
+});

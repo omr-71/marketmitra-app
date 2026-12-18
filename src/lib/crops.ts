@@ -60,7 +60,14 @@ export const crops: Crop[] = [
   {
     id: "paddy",
     commodity: "Paddy(Dhan)(Common)",
-    commodityAliases: ["Paddy", "Dhan", "Paddy Dhan Common", "Rice", "Paddy(Dhan)"],
+    commodityAliases: [
+      "Paddy(Common)",
+      "Paddy",
+      "Dhan",
+      "Paddy Dhan Common",
+      "Rice",
+      "Paddy(Dhan)",
+    ],
     name: { en: "Paddy", mr: "भात", hi: "धान" },
     unit: "quintal",
     emoji: "🌾",
@@ -114,7 +121,14 @@ export const crops: Crop[] = [
   {
     id: "tur",
     commodity: "Arhar (Tur/Red Gram)(Whole)",
-    commodityAliases: ["Arhar", "Tur", "Red Gram", "Pigeon Pea", "Arhar (Tur)"],
+    commodityAliases: [
+      "Red gram/Arhar/Tur(whole)",
+      "Arhar",
+      "Tur",
+      "Red Gram",
+      "Pigeon Pea",
+      "Arhar (Tur)",
+    ],
     name: { en: "Tur / Arhar", mr: "तूर", hi: "अरहर" },
     unit: "quintal",
     emoji: "🫛",

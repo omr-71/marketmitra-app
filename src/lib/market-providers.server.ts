@@ -116,6 +116,9 @@ type ProviderResult = {
   sourceUpdatedAt: string | null;
 
   statusCode: number | null;
+
+  /** When true, suppresses writing repetitive backoff/no-op rows to `api_fetch_logs`. */
+  skippedLog?: boolean;
 };
 
 type Provider = {
@@ -141,8 +144,11 @@ type Provider = {
   fetch: (filters: MarketFilters, deadlineAtMs?: number) => Promise<ProviderResult>;
 };
 
-const DATA_GOV_REQUEST_BUDGET_MS = 4_500;
+const DATA_GOV_REQUEST_TIMEOUT_MS = 8_000;
+const DATA_GOV_REQUEST_BUDGET_MS = 10_000;
 const EXTERNAL_PROVIDER_TIMEOUT_MS = 3_500;
+const MSAMB_PROVIDER_TIMEOUT_MS = 4_500;
+const CEDA_PROVIDER_TIMEOUT_MS = 11_000;
 const ENAM_PROVIDER_TIMEOUT_MS = 2_500;
 const MERGED_CACHE_TTL_MS = 2 * 60_000;
 const MERGED_CACHE_MAX_ENTRIES = 200;
@@ -461,7 +467,7 @@ export function normalizeRows(
 
 async function getJson(url: URL, deadlineAtMs?: number) {
   const method = "GET";
-  const timeoutMs = EXTERNAL_PROVIDER_TIMEOUT_MS;
+  const timeoutMs = DATA_GOV_REQUEST_TIMEOUT_MS;
   const retryDelayMs = 150;
   const maxAttempts = 1;
   const startedAt = Date.now();
@@ -621,16 +627,46 @@ const dataGovCache = new Map<string, { payload: unknown; statusCode: number; exp
 
 const AGMARKNET_STATE_VARIANTS: Record<string, string[]> = {
   chattisgarh: ["Chattisgarh", "Chhattisgarh"],
-  chhattisgarh: ["Chhattisgarh", "Chattisgarh"],
-  uttrakhand: ["Uttrakhand", "Uttarakhand"],
+  chhattisgarh: ["Chattisgarh", "Chhattisgarh"],
+  uttrakhand: ["Uttarakhand", "Uttrakhand"],
   uttarakhand: ["Uttarakhand", "Uttrakhand"],
   pondicherry: ["Pondicherry", "Puducherry"],
-  puducherry: ["Puducherry", "Pondicherry"],
+  puducherry: ["Pondicherry", "Puducherry"],
+  nctofdelhi: ["NCT of Delhi", "Delhi"],
+  delhi: ["NCT of Delhi", "Delhi"],
+  jammuandkashmir: ["Jammu and Kashmir", "Jammu & Kashmir"],
 };
+
+function agmarknetStateAttempts(state: string): string[] {
+  const trimmed = state.trim();
+  if (!trimmed) return [""];
+  const variants = AGMARKNET_STATE_VARIANTS[normalizedName(trimmed)];
+  return variants ? [...variants] : [titleCase(trimmed)];
+}
+
+function formatAgmarknetState(state: string): string {
+  const trimmed = state.trim();
+  if (!trimmed) return "";
+  const variants = AGMARKNET_STATE_VARIANTS[normalizedName(trimmed)];
+  if (variants) {
+    return variants.find((v) => v.toLowerCase() === trimmed.toLowerCase()) ?? variants[0]!;
+  }
+  return titleCase(trimmed);
+}
+
+function isoToAgmarknetDate(isoDate: string): string {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : isoDate;
+}
 
 function getAgmarknetApiKey() {
   return process.env[AGMARKNET_KEY_ENV]?.trim() || null;
 }
+
+type AgmarknetUrlOptions = {
+  dailyStateMode?: "keyword" | "text";
+  includeDailyCommodity?: boolean;
+};
 
 function buildAgmarknetUrl(
   resourceId: string,
@@ -639,6 +675,7 @@ function buildAgmarknetUrl(
   limit: number,
   offset: number,
   arrivalDate?: string,
+  options?: AgmarknetUrlOptions,
 ) {
   const url = new URL(`https://api.data.gov.in/resource/${resourceId}`);
   url.searchParams.set("api-key", apiKey);
@@ -646,7 +683,12 @@ function buildAgmarknetUrl(
   url.searchParams.set("limit", String(limit));
   url.searchParams.set("offset", String(offset));
   if (resourceId === AGMARKNET_VARIETY) {
-    url.searchParams.set("sort[Arrival_Date]", "desc");
+    // Only apply expensive archive-wide descending sort when not filtering by an exact date.
+    if (arrivalDate) {
+      url.searchParams.set("filters[Arrival_Date]", arrivalDate);
+    } else {
+      url.searchParams.set("sort[Arrival_Date]", "desc");
+    }
     if (filters.commodity) {
       const variants = marketCommodityVariants(filters.commodity);
       const exactVariant = variants.find(
@@ -654,14 +696,24 @@ function buildAgmarknetUrl(
       );
       url.searchParams.set("filters[Commodity]", exactVariant ?? titleCase(filters.commodity));
     }
-    if (filters.state) url.searchParams.set("filters[State]", titleCase(filters.state));
+    if (filters.state) url.searchParams.set("filters[State]", formatAgmarknetState(filters.state));
     if (filters.district) url.searchParams.set("filters[District]", titleCase(filters.district));
     if (filters.market) url.searchParams.set("filters[Market]", titleCase(filters.market));
-    if (arrivalDate) url.searchParams.set("filters[Arrival_Date]", arrivalDate);
   } else if (resourceId === AGMARKNET_DAILY) {
-    // Filter server-side by state so daily snapshot pagination covers every market in the
-    // requested state without truncating early, while crop/district aliases match in memory.
-    if (filters.state) url.searchParams.set("filters[state]", titleCase(filters.state));
+    // Use exact `state.keyword` matching so multi-word states (e.g. Uttar Pradesh, Madhya Pradesh)
+    // do not bleed across other states, and narrow by commodity so big states don't time out.
+    if (filters.state) {
+      const stateParam =
+        options?.dailyStateMode === "text" ? "filters[state]" : "filters[state.keyword]";
+      url.searchParams.set(stateParam, formatAgmarknetState(filters.state));
+    }
+    if (options?.includeDailyCommodity !== false && filters.commodity) {
+      const variants = marketCommodityVariants(filters.commodity);
+      const exactVariant = variants.find(
+        (v) => normalizedName(v) === normalizedName(filters.commodity),
+      );
+      url.searchParams.set("filters[commodity]", exactVariant ?? titleCase(filters.commodity));
+    }
   }
   return url;
 }
@@ -673,7 +725,11 @@ async function fetchAgmarknetRows(
   maxRecords: number,
   arrivalDate?: string,
   deadlineAtMs?: number,
-  options?: { stopBeforeIsoDate?: string },
+  options?: {
+    stopBeforeIsoDate?: string;
+    dailyStateMode?: "keyword" | "text";
+    includeDailyCommodity?: boolean;
+  },
 ) {
   const rows: Record<string, unknown>[] = [];
   let payload: unknown = null;
@@ -689,7 +745,12 @@ async function fetchAgmarknetRows(
     let response: { payload: unknown; statusCode: number };
     try {
       response = await getJson(
-        buildAgmarknetUrl(resourceId, apiKey, filters, limit, offset, arrivalDate),
+        buildAgmarknetUrl(resourceId, apiKey, filters, limit, offset, arrivalDate, {
+          ...(options?.dailyStateMode ? { dailyStateMode: options.dailyStateMode } : {}),
+          ...(options?.includeDailyCommodity !== undefined
+            ? { includeDailyCommodity: options.includeDailyCommodity }
+            : {}),
+        }),
         requestDeadlineAtMs,
       );
     } catch (error) {
@@ -833,13 +894,15 @@ const agmarknetVariety: Provider = {
     const today = istToday();
     const yesterdayDate = new Date(`${today}T00:00:00Z`);
     yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
-    const stopBeforeIsoDate = yesterdayDate.toISOString().slice(0, 10);
+    const yesterday = yesterdayDate.toISOString().slice(0, 10);
+    const targetArrivalDates = [isoToAgmarknetDate(today), isoToAgmarknetDate(yesterday)];
 
-    const request = (f: MarketFilters, arrivalDate?: string, limit = AGMARKNET_MAX_RECORDS) =>
+    const request = (f: MarketFilters, arrivalDate: string, limit = AGMARKNET_MAX_RECORDS) =>
       fetchAgmarknetRows(AGMARKNET_VARIETY, apiKey, f, limit, arrivalDate, deadlineAtMs, {
-        stopBeforeIsoDate,
+        stopBeforeIsoDate: yesterday,
       });
 
+    const stateAttempts = agmarknetStateAttempts(filters.state);
     const commodityAttempts = marketCommodityVariants(filters.commodity);
     const districtAttempts = filters.district
       ? expandDistrictVariants(filters.district)
@@ -852,53 +915,69 @@ const agmarknetVariety: Provider = {
     const collectedRecords: PriceRecord[] = [];
     let sawRows = false;
     let sawNormalizedRecords = false;
+    let sawSuccess = false;
+    let firstError: unknown = null;
 
-    for (const commodity of commodityAttempts) {
-      let matchedThisCommodity = false;
-
-      // Query every district spelling alias (e.g. Nashik + Nasik, Ahilyanagar + Ahmednagar)
-      // while budget remains so markets reported under alternate spellings are all merged.
-      for (const district of districtAttempts) {
-        if (collectedRecords.length > 0 && deadlineAtMs && deadlineAtMs - Date.now() < 350) {
+    for (const state of stateAttempts) {
+      for (const commodity of commodityAttempts) {
+        if (deadlineAtMs && deadlineAtMs - Date.now() < 600) {
           break;
         }
+        let matchedThisCommodity = false;
 
-        let response: {
-          rows: Record<string, unknown>[];
-          payload: unknown;
-          statusCode: number | null;
-        };
-        try {
-          response = await request({
+        // Query every district spelling alias (e.g. Nashik + Nasik, Ahilyanagar + Ahmednagar)
+        // across IST today and yesterday in parallel using indexed `filters[Arrival_Date]`
+        // instead of full-archive sorting.
+        for (const district of districtAttempts) {
+          if (collectedRecords.length > 0 && deadlineAtMs && deadlineAtMs - Date.now() < 350) {
+            break;
+          }
+
+          const queryFilters: MarketFilters = {
             ...filters,
+            state,
             commodity,
             ...(district ? { district } : {}),
-          });
-        } catch (error) {
-          if (collectedRecords.length > 0) break;
-          throw error;
+          };
+
+          const dateResponses = await Promise.allSettled(
+            targetArrivalDates.map((arrivalDate) => request(queryFilters, arrivalDate)),
+          );
+
+          for (const settled of dateResponses) {
+            if (settled.status === "rejected") {
+              if (!firstError) firstError = settled.reason;
+              continue;
+            }
+            sawSuccess = true;
+            const response = settled.value;
+            payload = response.payload;
+            statusCode = response.statusCode;
+
+            sawRows ||= response.rows.length > 0;
+            const normalizedRecords = normalizeRows(response.rows, {
+              providerId: this.id,
+              source: "AGMARKNET · Government of India",
+              sourceUpdatedAt: datasetUpdatedAt((response.payload ?? {}) as { updated_date?: string }),
+              fetchedAt,
+            });
+            sawNormalizedRecords ||= normalizedRecords.length > 0;
+            const current = currentMarketRecords(normalizedRecords, filters);
+            if (current.length > 0) {
+              collectedRecords.push(...current);
+              matchedThisCommodity = true;
+            }
+          }
         }
 
-        payload = response.payload;
-
-        statusCode = response.statusCode;
-
-        sawRows ||= response.rows.length > 0;
-        const normalizedRecords = normalizeRows(response.rows, {
-          providerId: this.id,
-          source: "AGMARKNET · Government of India",
-          sourceUpdatedAt: datasetUpdatedAt((response.payload ?? {}) as { updated_date?: string }),
-          fetchedAt,
-        });
-        sawNormalizedRecords ||= normalizedRecords.length > 0;
-        const current = currentMarketRecords(normalizedRecords, filters);
-        if (current.length > 0) {
-          collectedRecords.push(...current);
-          matchedThisCommodity = true;
-        }
+        if (matchedThisCommodity) break;
       }
 
-      if (matchedThisCommodity) break;
+      if (collectedRecords.length > 0) break;
+    }
+
+    if (!sawSuccess && firstError) {
+      throw firstError;
     }
 
     const records = currentMarketRecords(collectedRecords, filters);
@@ -944,57 +1023,125 @@ const agmarknetDaily: Provider = {
 
     const fetchedAt = new Date().toISOString();
 
-    const stateAttempts = AGMARKNET_STATE_VARIANTS[normalizedName(filters.state)] ?? [
-      filters.state,
-    ];
-    let fetched = await fetchAgmarknetRows(
-      AGMARKNET_DAILY,
-      apiKey,
-      { ...filters, state: stateAttempts[0]! },
-      AGMARKNET_MAX_RECORDS,
-      undefined,
-      deadlineAtMs,
-    );
+    const stateAttempts = agmarknetStateAttempts(filters.state);
+    const commodityAttempts = marketCommodityVariants(filters.commodity);
 
-    if (fetched.rows.length === 0 && stateAttempts.length > 1) {
-      for (const altState of stateAttempts.slice(1)) {
-        if (deadlineAtMs && deadlineAtMs - Date.now() < 350) break;
-        fetched = await fetchAgmarknetRows(
-          AGMARKNET_DAILY,
-          apiKey,
-          { ...filters, state: altState },
-          AGMARKNET_MAX_RECORDS,
-          undefined,
-          deadlineAtMs,
-        );
-        if (fetched.rows.length > 0) break;
+    const filterStateCommodity = (rows: Record<string, unknown>[]) =>
+      rows.filter(
+        (row) =>
+          marketCommodityMatches(pick(row, "commodity"), filters.commodity) &&
+          looseEq(pick(row, "state"), filters.state),
+      );
+
+    const filterFull = (rows: Record<string, unknown>[]) =>
+      rows.filter(
+        (row) =>
+          marketCommodityMatches(pick(row, "commodity"), filters.commodity) &&
+          looseEq(pick(row, "state"), filters.state) &&
+          (!filters.district || districtEq(pick(row, "district"), filters.district)) &&
+          (!filters.market ||
+            looseEq(pick(row, "market"), filters.market) ||
+            normalizeMarketName(pick(row, "market")) === normalizeMarketName(filters.market)),
+      );
+
+    let fetched: {
+      rows: Record<string, unknown>[];
+      payload: unknown;
+      statusCode: number | null;
+    } = { rows: [], payload: null, statusCode: null };
+    let matchedRows: Record<string, unknown>[] = [];
+    let sawSuccess = false;
+    let firstError: unknown = null;
+
+    // 1. Primary path: exact state (`filters[state.keyword]`) + `filters[commodity]` so big states
+    //    (Maharashtra, Uttar Pradesh, Madhya Pradesh, Tamil Nadu) return all matching mandis fast.
+    outer: for (const state of stateAttempts) {
+      for (const commodity of commodityAttempts) {
+        if (deadlineAtMs && deadlineAtMs - Date.now() < 600) break outer;
+        try {
+          const attempt = await fetchAgmarknetRows(
+            AGMARKNET_DAILY,
+            apiKey,
+            { ...filters, state, commodity },
+            AGMARKNET_MAX_RECORDS,
+            undefined,
+            deadlineAtMs,
+            { dailyStateMode: "keyword", includeDailyCommodity: true },
+          );
+          sawSuccess = true;
+          fetched = attempt;
+          const stateCommodityMatches = filterStateCommodity(attempt.rows);
+          if (stateCommodityMatches.length > 0) {
+            matchedRows = filterFull(attempt.rows);
+            break outer;
+          }
+        } catch (error) {
+          if (!firstError) firstError = error;
+        }
       }
     }
 
-    // If upstream ignored/rejected the state query filter, fall back to unfiltered snapshot
-    // pagination and match state/district/commodity strictly in memory.
-    if (fetched.rows.length === 0 && (!deadlineAtMs || deadlineAtMs - Date.now() >= 350)) {
-      fetched = await fetchAgmarknetRows(
-        AGMARKNET_DAILY,
-        apiKey,
-        { ...filters, state: "" },
-        AGMARKNET_MAX_RECORDS,
-        undefined,
-        deadlineAtMs,
-      );
+    // 2. Fallback if commodity filter returned no matching rows and enough budget remains:
+    //    query exact state without commodity filter and match strictly in memory.
+    if (
+      matchedRows.length === 0 &&
+      fetched.rows.length === 0 &&
+      (!deadlineAtMs || deadlineAtMs - Date.now() >= 1_500)
+    ) {
+      for (const state of stateAttempts) {
+        if (deadlineAtMs && deadlineAtMs - Date.now() < 1_000) break;
+        try {
+          const attempt = await fetchAgmarknetRows(
+            AGMARKNET_DAILY,
+            apiKey,
+            { ...filters, state },
+            AGMARKNET_MAX_RECORDS,
+            undefined,
+            deadlineAtMs,
+            { dailyStateMode: "keyword", includeDailyCommodity: false },
+          );
+          sawSuccess = true;
+          fetched = attempt;
+          if (attempt.rows.length > 0) {
+            matchedRows = filterFull(attempt.rows);
+            break;
+          }
+        } catch (error) {
+          if (!firstError) firstError = error;
+        }
+      }
+    }
+
+    // 3. Last fallback if upstream ignored `.keyword` filter: retry text `filters[state]` + commodity.
+    if (
+      matchedRows.length === 0 &&
+      fetched.rows.length === 0 &&
+      (!deadlineAtMs || deadlineAtMs - Date.now() >= 1_500)
+    ) {
+      try {
+        const attempt = await fetchAgmarknetRows(
+          AGMARKNET_DAILY,
+          apiKey,
+          { ...filters, state: stateAttempts[0]!, commodity: commodityAttempts[0]! },
+          AGMARKNET_MAX_RECORDS,
+          undefined,
+          deadlineAtMs,
+          { dailyStateMode: "text", includeDailyCommodity: true },
+        );
+        sawSuccess = true;
+        fetched = attempt;
+        matchedRows = filterFull(attempt.rows);
+      } catch (error) {
+        if (!firstError) firstError = error;
+      }
+    }
+
+    if (!sawSuccess && firstError) {
+      throw firstError;
     }
 
     const { payload, statusCode } = fetched;
-
-    const rows = fetched.rows.filter(
-      (row) =>
-        marketCommodityMatches(pick(row, "commodity"), filters.commodity) &&
-        looseEq(pick(row, "state"), filters.state) &&
-        (!filters.district || districtEq(pick(row, "district"), filters.district)) &&
-        (!filters.market ||
-          looseEq(pick(row, "market"), filters.market) ||
-          normalizeMarketName(pick(row, "market")) === normalizeMarketName(filters.market)),
-    );
+    const rows = matchedRows;
 
     const sourceUpdatedAt = datasetUpdatedAt((payload ?? {}) as { updated_date?: string });
     const records = normalizeRows(rows, {
@@ -1115,6 +1262,43 @@ const storedArchive: Provider = {
 
 const CEDA_ID = "ceda_agmarknet";
 const CEDA_BASE = "https://agmarknet.ceda.ashoka.edu.in/api";
+const CEDA_LOOKUP_TIMEOUT_MS = 5_000;
+const CEDA_RESULT_CACHE_TTL_MS = 30 * 60_000;
+const CEDA_RESULT_CACHE_MAX = 150;
+const CEDA_BACKOFF_INITIAL_MS = 5 * 60_000;
+const CEDA_BACKOFF_MAX_MS = 15 * 60_000;
+
+type CedaResultCacheEntry = {
+  expiresAt: number;
+  records: PriceRecord[];
+  sourceUpdatedAt: string | null;
+  statusCode: number;
+};
+
+const cedaResultCache = new Map<string, CedaResultCacheEntry>();
+let cedaBackoffUntilMs = 0;
+let cedaConsecutiveFailures = 0;
+
+function recordCedaFailure() {
+  cedaConsecutiveFailures += 1;
+  const delayMs = Math.min(
+    CEDA_BACKOFF_MAX_MS,
+    CEDA_BACKOFF_INITIAL_MS * cedaConsecutiveFailures,
+  );
+  cedaBackoffUntilMs = Date.now() + delayMs;
+}
+
+function resetCedaBackoff() {
+  cedaConsecutiveFailures = 0;
+  cedaBackoffUntilMs = 0;
+}
+
+function clearCedaCaches() {
+  cedaLookup = null;
+  cedaDistrictsCache.clear();
+  cedaResultCache.clear();
+  resetCedaBackoff();
+}
 
 const STATE_ALIASES: Record<string, string> = {
   chattisgarh: "chhattisgarh",
@@ -1141,90 +1325,147 @@ const cedaAgmarknet: Provider = {
   envKey: null,
   coverage: "State and district daily averages (CEDA AGMARKNET open data)",
   archive: false,
-  async fetch(filters) {
+  timeoutMs: CEDA_PROVIDER_TIMEOUT_MS,
+  async fetch(filters, deadlineAtMs) {
     if (filters.market) {
-      return { records: [], sourceUpdatedAt: null, statusCode: 200 };
+      return { records: [], sourceUpdatedAt: null, statusCode: 200, skippedLog: true };
     }
 
-    const lookup = await loadCedaLookup();
-
-    const stateMatch = findCedaState(lookup.states, filters.state);
-    if (!stateMatch) {
-      return { records: [], sourceUpdatedAt: null, statusCode: 200 };
+    if (Date.now() < cedaBackoffUntilMs) {
+      return { records: [], sourceUpdatedAt: null, statusCode: null, skippedLog: true };
     }
 
-    const variants = marketCommodityVariants(filters.commodity);
-    const commMatch =
-      variants
-        .map((candidate) =>
-          lookup.commodities.find((commodity) => looseEq(commodity.name, candidate)),
-        )
-        .find((commodity) => commodity !== undefined) ??
-      variants
-        .map((candidate) => {
-          const norm = normalizedName(candidate);
-          if (norm.length < 3) return undefined;
-          return lookup.commodities.find((commodity) => {
-            const cNorm = normalizedName(commodity.name);
-            return cNorm.includes(norm) || norm.includes(cNorm);
-          });
-        })
-        .find((commodity) => commodity !== undefined);
-    if (!commMatch) {
-      return { records: [], sourceUpdatedAt: null, statusCode: 200 };
-    }
+    const effectiveDeadline = deadlineAtMs ?? Date.now() + CEDA_PROVIDER_TIMEOUT_MS;
 
-    let districtMatch: CedaDistrict | null = null;
-    if (filters.district) {
-      const districts = await loadCedaDistricts(stateMatch.id);
-      districtMatch =
-        districts.find((district) => districtEq(district.name, filters.district!)) ?? null;
-      if (!districtMatch) return { records: [], sourceUpdatedAt: null, statusCode: 200 };
-    }
+    try {
+      const lookup = await loadCedaLookup(effectiveDeadline);
 
-    const endDate = istToday();
-    const startDate = new Date(`${endDate}T00:00:00Z`);
-    startDate.setUTCDate(startDate.getUTCDate() - 1);
-    const response = await fetch(`${CEDA_BASE}/prices`, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      signal: AbortSignal.timeout(EXTERNAL_PROVIDER_TIMEOUT_MS),
-      body: JSON.stringify({
-        state_id: stateMatch.id,
-        commodity_id: commMatch.id,
-        district_id: districtMatch?.id ?? null,
-        calculation_type: "d",
-        start_date: startDate.toISOString().slice(0, 10),
-        end_date: endDate,
-      }),
-    });
+      const stateMatch = findCedaState(lookup.states, filters.state);
+      if (!stateMatch) {
+        return { records: [], sourceUpdatedAt: null, statusCode: 200, skippedLog: true };
+      }
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const error = new Error(`HTTP ${response.status}`) as Error & { statusCode: number };
-      error.statusCode = response.status;
-      console.error(`[market] CEDA prices failed ${response.status}: ${body.slice(0, 300)}`);
-      throw error;
-    }
+      const variants = marketCommodityVariants(filters.commodity);
+      const commMatch =
+        variants
+          .map((candidate) =>
+            lookup.commodities.find((commodity) => looseEq(commodity.name, candidate)),
+          )
+          .find((commodity) => commodity !== undefined) ??
+        variants
+          .map((candidate) => {
+            const norm = normalizedName(candidate);
+            if (norm.length < 3) return undefined;
+            return lookup.commodities.find((commodity) => {
+              const cNorm = normalizedName(commodity.name);
+              return cNorm.includes(norm) || norm.includes(cNorm);
+            });
+          })
+          .find((commodity) => commodity !== undefined);
+      if (!commMatch) {
+        return { records: [], sourceUpdatedAt: null, statusCode: 200, skippedLog: true };
+      }
 
-    const payload = await response.json();
-    const sourceUpdatedAt =
-      payload && typeof payload === "object" && !Array.isArray(payload)
-        ? datasetUpdatedAt(payload as Record<string, unknown>)
-        : null;
-    const fetchedAt = new Date().toISOString();
+      let districtMatch: CedaDistrict | null = null;
+      if (filters.district) {
+        const districts = await loadCedaDistricts(stateMatch.id, effectiveDeadline);
+        districtMatch =
+          districts.find((district) => districtEq(district.name, filters.district!)) ?? null;
+        if (!districtMatch) {
+          return { records: [], sourceUpdatedAt: null, statusCode: 200, skippedLog: true };
+        }
+      }
 
-    return {
-      records: normalizeCedaPriceRecords(payload, {
+      const endDate = istToday();
+      const startDate = new Date(`${endDate}T00:00:00Z`);
+      startDate.setUTCDate(startDate.getUTCDate() - 1);
+      const startIso = startDate.toISOString().slice(0, 10);
+
+      const cacheKey = `${stateMatch.id}|${commMatch.id}|${districtMatch?.id ?? "state"}|${startIso}|${endDate}`;
+      const cached = cedaResultCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return {
+          records: cached.records,
+          sourceUpdatedAt: cached.sourceUpdatedAt,
+          statusCode: cached.statusCode,
+          skippedLog: cached.records.length === 0,
+        };
+      }
+      if (cached) cedaResultCache.delete(cacheKey);
+
+      const remainingMs = Math.max(500, effectiveDeadline - Date.now());
+      const response = await fetch(`${CEDA_BASE}/prices`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        signal: AbortSignal.timeout(remainingMs),
+        body: JSON.stringify({
+          state_id: stateMatch.id,
+          commodity_id: commMatch.id,
+          district_id: districtMatch?.id ?? null,
+          calculation_type: "d",
+          start_date: startIso,
+          end_date: endDate,
+        }),
+      });
+
+      if (!response.ok) {
+        const body = await response.text().catch(() => "");
+        recordCedaFailure();
+        console.warn(`[market] CEDA prices failed ${response.status}: ${body.slice(0, 300)}`);
+        return {
+          records: [],
+          sourceUpdatedAt: null,
+          statusCode: response.status,
+          skippedLog: true,
+        };
+      }
+
+      const payload = await response.json();
+      resetCedaBackoff();
+      const sourceUpdatedAt =
+        payload && typeof payload === "object" && !Array.isArray(payload)
+          ? datasetUpdatedAt(payload as Record<string, unknown>)
+          : null;
+      const fetchedAt = new Date().toISOString();
+
+      const records = normalizeCedaPriceRecords(payload, {
         filters,
         stateName: stateMatch.name,
         districtName: districtMatch?.name ?? null,
         fetchedAt,
         sourceUpdatedAt,
-      }),
-      sourceUpdatedAt,
-      statusCode: response.status,
-    };
+      });
+
+      if (cedaResultCache.size >= CEDA_RESULT_CACHE_MAX) {
+        const oldestKey = cedaResultCache.keys().next().value;
+        if (oldestKey) cedaResultCache.delete(oldestKey);
+      }
+      cedaResultCache.set(cacheKey, {
+        records,
+        sourceUpdatedAt,
+        statusCode: response.status,
+        expiresAt: Date.now() + CEDA_RESULT_CACHE_TTL_MS,
+      });
+
+      return {
+        records,
+        sourceUpdatedAt,
+        statusCode: response.status,
+        skippedLog: records.length === 0,
+      };
+    } catch (error) {
+      recordCedaFailure();
+      console.warn("[market] CEDA request backed off after failure", {
+        failure: error instanceof Error ? error.name : "error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return {
+        records: [],
+        sourceUpdatedAt: null,
+        statusCode: null,
+        skippedLog: true,
+      };
+    }
   },
 };
 
@@ -1235,7 +1476,7 @@ const msambApmc: Provider = {
   envKey: null,
   coverage: "Maharashtra APMCs · live daily wholesale prices (MSAMB)",
   archive: false,
-  timeoutMs: DATA_GOV_REQUEST_BUDGET_MS,
+  timeoutMs: MSAMB_PROVIDER_TIMEOUT_MS,
   async fetch(filters, deadlineAtMs) {
     return fetchMsambPrices(filters, deadlineAtMs);
   },
@@ -1290,17 +1531,21 @@ type CedaLookup = {
 
 let cedaLookup: { at: number; value: CedaLookup } | null = null;
 
-async function loadCedaLookup(): Promise<CedaLookup> {
+async function loadCedaLookup(deadlineAtMs?: number): Promise<CedaLookup> {
   if (cedaLookup && Date.now() - cedaLookup.at < 6 * 3600_000) return cedaLookup.value;
+
+  const lookupTimeoutMs = deadlineAtMs
+    ? Math.max(500, Math.min(CEDA_LOOKUP_TIMEOUT_MS, deadlineAtMs - Date.now()))
+    : CEDA_LOOKUP_TIMEOUT_MS;
 
   const [statesRes, commoditiesRes] = await Promise.all([
     fetch(`${CEDA_BASE}/states`, {
       headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(2_000),
+      signal: AbortSignal.timeout(lookupTimeoutMs),
     }),
     fetch(`${CEDA_BASE}/commodities`, {
       headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(2_000),
+      signal: AbortSignal.timeout(lookupTimeoutMs),
     }),
   ]);
 
@@ -1341,13 +1586,17 @@ async function loadCedaLookup(): Promise<CedaLookup> {
 type CedaDistrict = { id: number; name: string };
 const cedaDistrictsCache = new Map<number, { at: number; value: CedaDistrict[] }>();
 
-async function loadCedaDistricts(stateId: number): Promise<CedaDistrict[]> {
+async function loadCedaDistricts(stateId: number, deadlineAtMs?: number): Promise<CedaDistrict[]> {
   const cached = cedaDistrictsCache.get(stateId);
   if (cached && Date.now() - cached.at < 6 * 3600_000) return cached.value;
 
+  const lookupTimeoutMs = deadlineAtMs
+    ? Math.max(500, Math.min(CEDA_LOOKUP_TIMEOUT_MS, deadlineAtMs - Date.now()))
+    : CEDA_LOOKUP_TIMEOUT_MS;
+
   const response = await fetch(`${CEDA_BASE}/districts?state_id=${stateId}`, {
     headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(2_000),
+    signal: AbortSignal.timeout(lookupTimeoutMs),
   });
   if (!response.ok) throw new Error(`CEDA district lookup failed (HTTP ${response.status})`);
 
@@ -1463,6 +1712,8 @@ export type AggregateResult = {
 };
 
 async function logAttempts(attempts: ProviderAttempt[], filters: MarketFilters) {
+  if (attempts.length === 0) return;
+
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
@@ -1569,6 +1820,7 @@ export function clearMarketCaches() {
   mergedResultCache.clear();
   inFlightAggregations.clear();
   dataGovCache.clear();
+  clearCedaCaches();
   clearMsambCache();
   clearEnamCache();
 }
@@ -1664,15 +1916,15 @@ export async function aggregateMarketPrices(filters: MarketFilters): Promise<Agg
 
 async function runAggregateMarketPrices(filters: MarketFilters): Promise<AggregateResult> {
   const attempts: ProviderAttempt[] = [];
+  const attemptsToLog: ProviderAttempt[] = [];
 
   const successes: { provider: Provider; result: ProviderResult }[] = [];
-  const providerDeadlineAtMs = Date.now() + DATA_GOV_REQUEST_BUDGET_MS;
 
   const runnable = providers.filter((p) => !p.envKey || Boolean(process.env[p.envKey]));
 
   for (const provider of providers) {
     if (provider.envKey && !process.env[provider.envKey]) {
-      attempts.push({
+      const missingKeyAttempt: ProviderAttempt = {
         providerId: provider.id,
 
         provider: provider.name,
@@ -1690,7 +1942,9 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
         durationMs: 0,
 
         error: "API key not configured",
-      });
+      };
+      attempts.push(missingKeyAttempt);
+      attemptsToLog.push(missingKeyAttempt);
     }
   }
 
@@ -1713,13 +1967,14 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
     provider: Provider;
     attempt: ProviderAttempt;
     result?: ProviderResult;
+    skipLog?: boolean;
   };
 
   const settled = await Promise.allSettled(
     runnable.map(async (provider): Promise<SettledProviderOutcome> => {
       const started = Date.now();
       const timeoutMs = provider.timeoutMs ?? EXTERNAL_PROVIDER_TIMEOUT_MS;
-      const singleDeadline = Math.min(providerDeadlineAtMs, started + timeoutMs);
+      const singleDeadline = started + timeoutMs;
 
       try {
         const rawResult = await withTimeout(
@@ -1754,7 +2009,8 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
           error: result.records.length === 0 ? "No current records returned" : null,
         };
 
-        if (result.records.length === 0) {
+        const skipLog = Boolean(rawResult.skippedLog);
+        if (result.records.length === 0 && !skipLog) {
           console.warn("[market] provider returned no matching records", {
             provider: provider.id,
             failure: "empty_records",
@@ -1762,7 +2018,9 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
           });
         }
 
-        return result.records.length > 0 ? { provider, attempt, result } : { provider, attempt };
+        return result.records.length > 0
+          ? { provider, attempt, result, skipLog }
+          : { provider, attempt, skipLog };
       } catch (error) {
         const dataGovError = error instanceof DataGovRequestError ? error : null;
         const statusCode =
@@ -1808,12 +2066,15 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
     const outcome = settled[i]!;
     if (outcome.status === "fulfilled") {
       attempts.push(outcome.value.attempt);
+      if (!outcome.value.skipLog) {
+        attemptsToLog.push(outcome.value.attempt);
+      }
       if (outcome.value.result) {
         successes.push({ provider: outcome.value.provider, result: outcome.value.result });
       }
     } else {
       const provider = runnable[i]!;
-      attempts.push({
+      const failedAttempt: ProviderAttempt = {
         providerId: provider.id,
         provider: provider.name,
         ok: false,
@@ -1826,13 +2087,15 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
           outcome.reason instanceof Error && outcome.reason.message
             ? outcome.reason.message
             : "Provider request failed",
-      });
+      };
+      attempts.push(failedAttempt);
+      attemptsToLog.push(failedAttempt);
     }
   }
 
   // Don't let slow diagnostic DB logging stall the user's mandi response.
   await Promise.race([
-    logAttempts(attempts, filters),
+    logAttempts(attemptsToLog, filters),
     new Promise<void>((resolve) => setTimeout(resolve, 250)),
   ]);
 

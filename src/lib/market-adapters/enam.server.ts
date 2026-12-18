@@ -29,6 +29,8 @@ const ENAM_TRADE_DATA_URL = "https://enam.gov.in/Ajax_ctrl/trade_data_list";
 const ENAM_DEFAULT_TIMEOUT_MS = 2_500;
 const ENAM_STATE_CACHE_TTL_MS = 5 * 60_000;
 const ENAM_STATE_CACHE_MAX = 30;
+const ENAM_BACKOFF_INITIAL_MS = 5 * 60_000;
+const ENAM_BACKOFF_MAX_MS = 15 * 60_000;
 
 const ENAM_STATE_MAP: Record<string, string> = {
   chattisgarh: "CHHATTISGARH",
@@ -48,9 +50,30 @@ type EnamCacheEntry = {
 };
 
 const enamStateCache = new Map<string, EnamCacheEntry>();
+let enamBackoffUntilMs = 0;
+let enamConsecutiveFailures = 0;
+
+export function isEnamInBackoff(nowMs: number = Date.now()): boolean {
+  return nowMs < enamBackoffUntilMs;
+}
+
+function recordEnamFailure() {
+  enamConsecutiveFailures += 1;
+  const delayMs = Math.min(
+    ENAM_BACKOFF_MAX_MS,
+    ENAM_BACKOFF_INITIAL_MS * enamConsecutiveFailures,
+  );
+  enamBackoffUntilMs = Date.now() + delayMs;
+}
+
+function resetEnamBackoff() {
+  enamConsecutiveFailures = 0;
+  enamBackoffUntilMs = 0;
+}
 
 export function clearEnamCache() {
   enamStateCache.clear();
+  resetEnamBackoff();
 }
 
 function formatEnamStateName(state: string): string {
@@ -235,7 +258,21 @@ export function normalizeEnamRows(
 export async function fetchEnamPrices(
   filters: MarketFilters,
   deadlineAtMs?: number,
-): Promise<{ records: PriceRecord[]; sourceUpdatedAt: string | null; statusCode: number | null }> {
+): Promise<{
+  records: PriceRecord[];
+  sourceUpdatedAt: string | null;
+  statusCode: number | null;
+  skippedLog?: boolean;
+}> {
+  if (isEnamInBackoff()) {
+    return {
+      records: [],
+      sourceUpdatedAt: null,
+      statusCode: null,
+      skippedLog: true,
+    };
+  }
+
   const stateName = formatEnamStateName(filters.state);
   const today = istToday();
   const yesterdayDate = new Date(`${today}T00:00:00Z`);
@@ -268,20 +305,31 @@ export async function fetchEnamPrices(
     toDate: today,
   }).toString();
 
-  const response = await fetch(ENAM_TRADE_DATA_URL, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
-      "x-requested-with": "XMLHttpRequest",
-      referer: "https://enam.gov.in/dashboard/trade-data",
-      origin: "https://enam.gov.in",
-      accept: "application/json, text/javascript, */*; q=0.01",
-    },
-    body,
-    signal: AbortSignal.timeout(remainingMs),
-  });
+  let response: Response;
+  try {
+    response = await fetch(ENAM_TRADE_DATA_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "x-requested-with": "XMLHttpRequest",
+        referer: "https://enam.gov.in/dashboard/trade-data",
+        origin: "https://enam.gov.in",
+        accept: "application/json, text/javascript, */*; q=0.01",
+        "user-agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      },
+      body,
+      signal: AbortSignal.timeout(remainingMs),
+    });
+  } catch (error) {
+    recordEnamFailure();
+    throw error;
+  }
 
   if (!response.ok) {
+    if (response.status >= 500 || response.status === 429) {
+      recordEnamFailure();
+    }
     const error = new Error(`e-NAM responded with HTTP ${response.status}`) as Error & {
       statusCode: number;
     };
@@ -293,10 +341,13 @@ export async function fetchEnamPrices(
   try {
     payload = await response.json();
   } catch {
+    recordEnamFailure();
     const error = new Error("e-NAM returned non-JSON response") as Error & { statusCode: number };
     error.statusCode = response.status;
     throw error;
   }
+
+  resetEnamBackoff();
 
   const rawRows =
     payload &&
