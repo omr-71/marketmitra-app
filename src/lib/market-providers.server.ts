@@ -24,6 +24,7 @@ import {
   type Freshness,
 } from "./market-freshness";
 import {
+  agmarknetCommodityPlan,
   cropForCommodity,
   marketCommodityMatches,
   marketCommodityVariants,
@@ -706,6 +707,18 @@ type AgmarknetUrlOptions = {
   includeDailyCommodity?: boolean;
 };
 
+function resolveAgmarknetCommodityParam(commodity: string): string {
+  const targetNorm = normalizedName(commodity);
+  const plan = agmarknetCommodityPlan(commodity);
+  const exactPlanMatch = [...plan.active, ...plan.fallback].find(
+    (v) => normalizedName(v) === targetNorm,
+  );
+  if (exactPlanMatch) return exactPlanMatch;
+  const variants = marketCommodityVariants(commodity);
+  const exactVariant = variants.find((v) => normalizedName(v) === targetNorm);
+  return exactVariant ?? titleCase(commodity);
+}
+
 function buildAgmarknetUrl(
   resourceId: string,
   apiKey: string,
@@ -728,11 +741,7 @@ function buildAgmarknetUrl(
       url.searchParams.set("sort[Arrival_Date]", "desc");
     }
     if (filters.commodity) {
-      const variants = marketCommodityVariants(filters.commodity);
-      const exactVariant = variants.find(
-        (v) => normalizedName(v) === normalizedName(filters.commodity),
-      );
-      url.searchParams.set("filters[Commodity]", exactVariant ?? titleCase(filters.commodity));
+      url.searchParams.set("filters[Commodity]", resolveAgmarknetCommodityParam(filters.commodity));
     }
     if (filters.state) url.searchParams.set("filters[State]", formatAgmarknetState(filters.state));
     if (filters.district) url.searchParams.set("filters[District]", titleCase(filters.district));
@@ -746,11 +755,7 @@ function buildAgmarknetUrl(
       url.searchParams.set(stateParam, formatAgmarknetState(filters.state));
     }
     if (options?.includeDailyCommodity !== false && filters.commodity) {
-      const variants = marketCommodityVariants(filters.commodity);
-      const exactVariant = variants.find(
-        (v) => normalizedName(v) === normalizedName(filters.commodity),
-      );
-      url.searchParams.set("filters[commodity]", exactVariant ?? titleCase(filters.commodity));
+      url.searchParams.set("filters[commodity]", resolveAgmarknetCommodityParam(filters.commodity));
     }
   }
   return url;
@@ -878,8 +883,16 @@ export async function fetchAgmarknetHistory(filters: MarketFilters): Promise<Pri
   if (!apiKey) throw new Error(`${AGMARKNET_KEY_ENV} is not configured`);
 
   const fetchedAt = new Date().toISOString();
-  let result = await fetchAgmarknetRows(AGMARKNET_VARIETY, apiKey, filters, 60);
-  for (const commodity of marketCommodityVariants(filters.commodity).slice(1)) {
+  const plan = agmarknetCommodityPlan(filters.commodity);
+  const candidates = [...plan.active, ...plan.fallback];
+  const firstCommodity = candidates[0] ?? filters.commodity;
+  let result = await fetchAgmarknetRows(
+    AGMARKNET_VARIETY,
+    apiKey,
+    { ...filters, commodity: firstCommodity },
+    60,
+  );
+  for (const commodity of candidates.slice(1)) {
     if (result.rows.length > 0) break;
     result = await fetchAgmarknetRows(AGMARKNET_VARIETY, apiKey, { ...filters, commodity }, 60);
   }
@@ -993,7 +1006,7 @@ const agmarknetVariety: Provider = {
       });
 
     const stateAttempts = agmarknetStateAttempts(filters.state);
-    const commodityAttempts = marketCommodityVariants(filters.commodity);
+    const commodityPlan = agmarknetCommodityPlan(filters.commodity);
     const districtAttempts = filters.district
       ? expandDistrictVariants(filters.district)
       : [undefined];
@@ -1075,63 +1088,106 @@ const agmarknetVariety: Provider = {
 
     const isMhDistrictQuery = Boolean(filters.district && isMaharashtraState(filters.state));
 
+    const fetchCommodityForState = async (
+      state: string,
+      commodity: string,
+    ): Promise<{ records: PriceRecord[]; usedStateSweep: boolean }> => {
+      // Maharashtra full-sweep optimization: a single day's `(State=Maharashtra, Commodity)`
+      // returns all 36 Maharashtra districts in 2 fast requests (zero 429s, captures every
+      // upstream district spelling/typo in memory, and warms `dataGovCache` for all districts).
+      // If that sweep finds 0 matching rows (e.g. strict district-only mocks/filters), fall back
+      // to explicit per-district alias queries.
+      let usedStateSweep = false;
+      let commodityRecords: PriceRecord[] = [];
+      if (isMhDistrictQuery) {
+        const stateSweepBatch = await runDateBatch(
+          state,
+          commodity,
+          primaryDates,
+          yesterday,
+          MAX_FRESHNESS_DAYS,
+          [undefined],
+        );
+        if (stateSweepBatch.length > 0) {
+          commodityRecords = stateSweepBatch;
+          usedStateSweep = true;
+        }
+      }
+
+      if (!usedStateSweep) {
+        const primaryBatch = await runDateBatch(
+          state,
+          commodity,
+          primaryDates,
+          yesterday,
+          MAX_FRESHNESS_DAYS,
+        );
+        if (primaryBatch.length > 0) {
+          commodityRecords = primaryBatch;
+        }
+      }
+
+      return { records: commodityRecords, usedStateSweep };
+    };
+
     for (const state of stateAttempts) {
-      for (const commodity of commodityAttempts) {
-        if (deadlineAtMs && deadlineAtMs - Date.now() < 600) {
+      let stateUsedSweep = false;
+      const activeMatchedCommodities: string[] = [];
+
+      // Query ALL co-active AGMARKNET commodity names for this crop (e.g. Paddy(Common) +
+      // Paddy(Fine/Superfine/Grade A) + Paddy(Basmati) + Rice, Groundnut + Ground Nut Seed,
+      // Banana + Banana - Green, Turmeric + Turmeric(raw)) without early-breaking after the first hit.
+      for (let i = 0; i < commodityPlan.active.length; i += 1) {
+        const commodity = commodityPlan.active[i]!;
+        const minBudgetMs = i === 0 ? 600 : 1_200;
+        if (deadlineAtMs && deadlineAtMs - Date.now() < minBudgetMs) {
           break;
         }
+        const res = await fetchCommodityForState(state, commodity);
+        if (res.records.length > 0) {
+          collectedRecords.push(...res.records);
+          stateUsedSweep ||= res.usedStateSweep;
+          activeMatchedCommodities.push(commodity);
+        }
+      }
 
-        // Maharashtra full-sweep optimization: a single day's `(State=Maharashtra, Commodity)`
-        // returns all 36 Maharashtra districts in 2 fast requests (zero 429s, captures every
-        // upstream district spelling/typo in memory, and warms `dataGovCache` for all districts).
-        // If that sweep finds 0 matching rows (e.g. strict district-only mocks/filters), fall back
-        // to explicit per-district alias queries.
-        let usedStateSweep = false;
-        if (isMhDistrictQuery) {
-          const stateSweepBatch = await runDateBatch(
-            state,
-            commodity,
-            primaryDates,
-            yesterday,
-            MAX_FRESHNESS_DAYS,
-            [undefined],
-          );
-          if (stateSweepBatch.length > 0) {
-            collectedRecords.push(...stateSweepBatch);
-            usedStateSweep = true;
+      // Only try legacy / alternate AGMARKNET spellings if all co-active names yielded zero rows.
+      if (collectedRecords.length === 0) {
+        for (const commodity of commodityPlan.fallback) {
+          if (deadlineAtMs && deadlineAtMs - Date.now() < 600) {
+            break;
+          }
+          const res = await fetchCommodityForState(state, commodity);
+          if (res.records.length > 0) {
+            collectedRecords.push(...res.records);
+            stateUsedSweep ||= res.usedStateSweep;
+            activeMatchedCommodities.push(commodity);
+            break;
           }
         }
+      }
 
-        if (!usedStateSweep) {
-          const primaryBatch = await runDateBatch(
-            state,
-            commodity,
-            primaryDates,
-            yesterday,
-            MAX_FRESHNESS_DAYS,
-          );
-          if (primaryBatch.length > 0) {
-            collectedRecords.push(...primaryBatch);
-          }
-        }
-
-        // Sparse district fallback: when querying a specific district and today/yesterday have
-        // fewer than 4 distinct markets, pull the previous 2-3 trading days (labeled by real date).
-        if (filters.district) {
-          const currentDistinct = new Set(
-            collectedRecords.map((r) => normalizeMarketName(r.market)),
-          );
-          if (
-            currentDistinct.size < SPARSE_DISTRICT_MIN_MARKETS &&
-            (!deadlineAtMs || deadlineAtMs - Date.now() >= 1_500)
-          ) {
+      // Sparse district fallback: when querying a specific district and today/yesterday have
+      // fewer than 4 distinct markets, pull the previous 2-3 trading days (labeled by real date).
+      if (filters.district) {
+        const currentDistinct = new Set(collectedRecords.map((r) => normalizeMarketName(r.market)));
+        if (
+          currentDistinct.size < SPARSE_DISTRICT_MIN_MARKETS &&
+          (!deadlineAtMs || deadlineAtMs - Date.now() >= 1_500)
+        ) {
+          const fallbackCommodities =
+            activeMatchedCommodities.length > 0
+              ? activeMatchedCommodities
+              : commodityPlan.active.slice(0, 2);
+          for (const commodity of fallbackCommodities) {
+            if (deadlineAtMs && deadlineAtMs - Date.now() < 1_200) break;
             const recentBatch = await runDateBatch(
               state,
               commodity,
               fallbackDates,
               threeDaysAgo,
               RECENT_TRADING_WINDOW_DAYS,
-              usedStateSweep ? [undefined] : undefined,
+              stateUsedSweep ? [undefined] : undefined,
             );
             for (const record of recentBatch) {
               if (!currentDistinct.has(normalizeMarketName(record.market))) {
@@ -1140,8 +1196,6 @@ const agmarknetVariety: Provider = {
             }
           }
         }
-
-        if (collectedRecords.length > 0) break;
       }
 
       if (collectedRecords.length > 0) break;
@@ -1200,7 +1254,8 @@ const agmarknetDaily: Provider = {
     const fetchedAt = new Date().toISOString();
 
     const stateAttempts = agmarknetStateAttempts(filters.state);
-    const commodityAttempts = marketCommodityVariants(filters.commodity);
+    const commodityPlan = agmarknetCommodityPlan(filters.commodity);
+    const isKnownCatalogCrop = Boolean(cropForCommodity(filters.commodity));
 
     const filterStateCommodity = (rows: Record<string, unknown>[]) =>
       rows.filter(
@@ -1225,43 +1280,88 @@ const agmarknetDaily: Provider = {
       payload: unknown;
       statusCode: number | null;
     } = { rows: [], payload: null, statusCode: null };
-    let matchedRows: Record<string, unknown>[] = [];
+    const matchedRows: Record<string, unknown>[] = [];
+    let sawStateCommodityMatch = false;
     let sawSuccess = false;
     let firstError: unknown = null;
 
-    // 1. Primary path: exact state (`filters[state.keyword]`) + `filters[commodity]` so big states
-    //    (Maharashtra, Uttar Pradesh, Madhya Pradesh, Tamil Nadu) return all matching mandis fast.
-    outer: for (const state of stateAttempts) {
-      for (const commodity of commodityAttempts) {
-        if (deadlineAtMs && deadlineAtMs - Date.now() < 600) break outer;
-        try {
-          const attempt = await fetchAgmarknetRows(
-            AGMARKNET_DAILY,
-            apiKey,
-            { ...filters, state, commodity },
-            AGMARKNET_MAX_RECORDS,
-            undefined,
-            deadlineAtMs,
-            { dailyStateMode: "keyword", includeDailyCommodity: true },
-          );
-          sawSuccess = true;
-          fetched = attempt;
-          const stateCommodityMatches = filterStateCommodity(attempt.rows);
-          if (stateCommodityMatches.length > 0) {
-            matchedRows = filterFull(attempt.rows);
-            break outer;
+    // 1. Primary path: exact state (`filters[state.keyword]`) + `filters[commodity]` across ALL
+    //    co-active AGMARKNET commodity names (bounded concurrency 3) so big states stay fast and
+    //    secondary active names (e.g. Ground Nut Seed, Paddy(Fine/Superfine/Grade A), Rice,
+    //    Banana - Green, Turmeric(raw)) are never dropped by early exit.
+    for (const state of stateAttempts) {
+      if (deadlineAtMs && deadlineAtMs - Date.now() < 600) break;
+      const MAX_DAILY_CONCURRENCY = 3;
+      for (let i = 0; i < commodityPlan.active.length; i += MAX_DAILY_CONCURRENCY) {
+        if (i > 0 && deadlineAtMs && deadlineAtMs - Date.now() < 1_000) break;
+        const chunk = commodityPlan.active.slice(i, i + MAX_DAILY_CONCURRENCY);
+        const settled = await Promise.allSettled(
+          chunk.map((commodity) =>
+            fetchAgmarknetRows(
+              AGMARKNET_DAILY,
+              apiKey,
+              { ...filters, state, commodity },
+              AGMARKNET_MAX_RECORDS,
+              undefined,
+              deadlineAtMs,
+              { dailyStateMode: "keyword", includeDailyCommodity: true },
+            ),
+          ),
+        );
+        for (const item of settled) {
+          if (item.status === "rejected") {
+            if (!firstError) firstError = item.reason;
+            continue;
           }
-        } catch (error) {
-          if (!firstError) firstError = error;
+          sawSuccess = true;
+          fetched = item.value;
+          const stateCommodityMatches = filterStateCommodity(item.value.rows);
+          if (stateCommodityMatches.length > 0) {
+            sawStateCommodityMatch = true;
+            matchedRows.push(...filterFull(item.value.rows));
+          }
         }
       }
+
+      // Legacy / alternate spellings only when co-active names yielded zero rows for this state.
+      if (!sawStateCommodityMatch) {
+        for (const commodity of commodityPlan.fallback) {
+          if (deadlineAtMs && deadlineAtMs - Date.now() < 600) break;
+          try {
+            const attempt = await fetchAgmarknetRows(
+              AGMARKNET_DAILY,
+              apiKey,
+              { ...filters, state, commodity },
+              AGMARKNET_MAX_RECORDS,
+              undefined,
+              deadlineAtMs,
+              { dailyStateMode: "keyword", includeDailyCommodity: true },
+            );
+            sawSuccess = true;
+            fetched = attempt;
+            const stateCommodityMatches = filterStateCommodity(attempt.rows);
+            if (stateCommodityMatches.length > 0) {
+              sawStateCommodityMatch = true;
+              matchedRows.push(...filterFull(attempt.rows));
+              break;
+            }
+          } catch (error) {
+            if (!firstError) firstError = error;
+          }
+        }
+      }
+
+      if (sawStateCommodityMatch) break;
     }
 
-    // 2. Fallback if commodity filter returned no matching rows and enough budget remains:
+    // 2. Fallback for unlisted custom commodities (or when commodity-filtered calls failed):
     //    query exact state without commodity filter and match strictly in memory.
+    //    Skip for known catalog crops that already got clean HTTP 200 zero-row responses so
+    //    sparse crops (e.g. Sugarcane) never waste 8s downloading an entire state dump.
     if (
       matchedRows.length === 0 &&
-      fetched.rows.length === 0 &&
+      !sawStateCommodityMatch &&
+      (!isKnownCatalogCrop || !sawSuccess) &&
       (!deadlineAtMs || deadlineAtMs - Date.now() >= 1_500)
     ) {
       for (const state of stateAttempts) {
@@ -1279,7 +1379,7 @@ const agmarknetDaily: Provider = {
           sawSuccess = true;
           fetched = attempt;
           if (attempt.rows.length > 0) {
-            matchedRows = filterFull(attempt.rows);
+            matchedRows.push(...filterFull(attempt.rows));
             break;
           }
         } catch (error) {
@@ -1291,14 +1391,15 @@ const agmarknetDaily: Provider = {
     // 3. Last fallback if upstream ignored `.keyword` filter: retry text `filters[state]` + commodity.
     if (
       matchedRows.length === 0 &&
-      fetched.rows.length === 0 &&
+      !sawStateCommodityMatch &&
+      !sawSuccess &&
       (!deadlineAtMs || deadlineAtMs - Date.now() >= 1_500)
     ) {
       try {
         const attempt = await fetchAgmarknetRows(
           AGMARKNET_DAILY,
           apiKey,
-          { ...filters, state: stateAttempts[0]!, commodity: commodityAttempts[0]! },
+          { ...filters, state: stateAttempts[0]!, commodity: commodityPlan.active[0] ?? filters.commodity },
           AGMARKNET_MAX_RECORDS,
           undefined,
           deadlineAtMs,
@@ -1306,7 +1407,7 @@ const agmarknetDaily: Provider = {
         );
         sawSuccess = true;
         fetched = attempt;
-        matchedRows = filterFull(attempt.rows);
+        matchedRows.push(...filterFull(attempt.rows));
       } catch (error) {
         if (!firstError) firstError = error;
       }
@@ -1320,15 +1421,17 @@ const agmarknetDaily: Provider = {
     const rows = matchedRows;
 
     const sourceUpdatedAt = datasetUpdatedAt((payload ?? {}) as { updated_date?: string });
-    const records = normalizeRows(rows, {
-      providerId: this.id,
+    const records = dedupe(
+      normalizeRows(rows, {
+        providerId: this.id,
 
-      source: "AGMARKNET daily snapshot · Government of India",
+        source: "AGMARKNET daily snapshot · Government of India",
 
-      sourceUpdatedAt,
+        sourceUpdatedAt,
 
-      fetchedAt,
-    });
+        fetchedAt,
+      }),
+    );
     if (rows.length > 0 && records.length === 0) {
       throw new DataGovRequestError(
         "invalid_json",

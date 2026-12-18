@@ -13,6 +13,10 @@ export type DefaultCropPrice = {
 export type Crop = {
   id: string;
   commodity: string;
+  /** Co-active live AGMARKNET commodity names queried together so no active markets are dropped. */
+  agmarknetCommodities?: string[];
+  /** Legacy / alternate AGMARKNET spellings queried only if active names return zero rows. */
+  agmarknetFallbacks?: string[];
   commodityAliases?: string[];
   name: Record<Lang, string>;
   unit: string;
@@ -24,6 +28,7 @@ export const crops: Crop[] = [
   {
     id: "onion",
     commodity: "Onion",
+    agmarknetCommodities: ["Onion"],
     commodityAliases: ["Onion", "Pyaj", "Kanda"],
     name: { en: "Onion", mr: "कांदा", hi: "प्याज" },
     unit: "quintal",
@@ -33,6 +38,7 @@ export const crops: Crop[] = [
   {
     id: "tomato",
     commodity: "Tomato",
+    agmarknetCommodities: ["Tomato"],
     commodityAliases: ["Tomato", "Tamatar"],
     name: { en: "Tomato", mr: "टोमॅटो", hi: "टमाटर" },
     unit: "quintal",
@@ -42,6 +48,7 @@ export const crops: Crop[] = [
   {
     id: "potato",
     commodity: "Potato",
+    agmarknetCommodities: ["Potato"],
     commodityAliases: ["Potato", "Aloo", "Batata"],
     name: { en: "Potato", mr: "बटाटा", hi: "आलू" },
     unit: "quintal",
@@ -51,6 +58,7 @@ export const crops: Crop[] = [
   {
     id: "wheat",
     commodity: "Wheat",
+    agmarknetCommodities: ["Wheat"],
     commodityAliases: ["Wheat", "Gehun", "Gehu"],
     name: { en: "Wheat", mr: "गहू", hi: "गेहूं" },
     unit: "quintal",
@@ -60,8 +68,18 @@ export const crops: Crop[] = [
   {
     id: "paddy",
     commodity: "Paddy(Dhan)(Common)",
+    agmarknetCommodities: [
+      "Paddy(Common)",
+      "Paddy(Fine/Superfine/Grade A)",
+      "Paddy(Basmati)",
+      "Rice",
+    ],
+    agmarknetFallbacks: ["Paddy(Dhan)(Common)", "Paddy(Dhan)(Basmati)"],
     commodityAliases: [
       "Paddy(Common)",
+      "Paddy(Fine/Superfine/Grade A)",
+      "Paddy(Basmati)",
+      "Paddy(Dhan)(Basmati)",
       "Paddy",
       "Dhan",
       "Paddy Dhan Common",
@@ -76,7 +94,9 @@ export const crops: Crop[] = [
   {
     id: "cotton",
     commodity: "Cotton",
-    commodityAliases: ["Cotton", "Kapas", "Cotton (Unhulled)"],
+    agmarknetCommodities: ["Cotton"],
+    agmarknetFallbacks: ["Cotton(Raw)", "Cotton (Unhulled)"],
+    commodityAliases: ["Cotton", "Cotton(Raw)", "Cotton (Raw)", "Kapas", "Cotton (Unhulled)"],
     name: { en: "Cotton", mr: "कापूस", hi: "कपास" },
     unit: "quintal",
     emoji: "☁️",
@@ -85,6 +105,8 @@ export const crops: Crop[] = [
   {
     id: "soyabean",
     commodity: "Soyabean",
+    agmarknetCommodities: ["Soyabean"],
+    agmarknetFallbacks: ["Soybean"],
     commodityAliases: ["Soybean", "Soya Bean", "Soyabean"],
     name: { en: "Soybean", mr: "सोयाबीन", hi: "सोयाबीन" },
     unit: "quintal",
@@ -94,6 +116,7 @@ export const crops: Crop[] = [
   {
     id: "maize",
     commodity: "Maize",
+    agmarknetCommodities: ["Maize"],
     commodityAliases: ["Maize", "Makka", "Corn"],
     name: { en: "Maize", mr: "मका", hi: "मक्का" },
     unit: "quintal",
@@ -103,6 +126,7 @@ export const crops: Crop[] = [
   {
     id: "bajra",
     commodity: "Bajra(Pearl Millet/Cumbu)",
+    agmarknetCommodities: ["Bajra(Pearl Millet/Cumbu)"],
     commodityAliases: ["Bajra", "Pearl Millet", "Cumbu", "Bajri"],
     name: { en: "Bajra", mr: "बाजरी", hi: "बाजरा" },
     unit: "quintal",
@@ -112,6 +136,7 @@ export const crops: Crop[] = [
   {
     id: "jowar",
     commodity: "Jowar(Sorghum)",
+    agmarknetCommodities: ["Jowar(Sorghum)"],
     commodityAliases: ["Jowar", "Sorghum", "Jowari"],
     name: { en: "Jowar", mr: "ज्वारी", hi: "ज्वार" },
     unit: "quintal",
@@ -121,6 +146,8 @@ export const crops: Crop[] = [
   {
     id: "tur",
     commodity: "Arhar (Tur/Red Gram)(Whole)",
+    agmarknetCommodities: ["Red gram/Arhar/Tur(whole)"],
+    agmarknetFallbacks: ["Arhar (Tur/Red Gram)(Whole)"],
     commodityAliases: [
       "Red gram/Arhar/Tur(whole)",
       "Arhar",
@@ -137,6 +164,7 @@ export const crops: Crop[] = [
   {
     id: "gram",
     commodity: "Bengal Gram(Gram)(Whole)",
+    agmarknetCommodities: ["Bengal Gram(Gram)(Whole)"],
     commodityAliases: ["Bengal Gram", "Gram", "Chickpea", "Chana", "Gram Raw(Whole)"],
     name: { en: "Gram", mr: "हरभरा", hi: "चना" },
     unit: "quintal",
@@ -146,7 +174,21 @@ export const crops: Crop[] = [
   {
     id: "groundnut",
     commodity: "Groundnut",
-    commodityAliases: ["Groundnut", "Peanut", "Ground Nut", "Moongfali"],
+    agmarknetCommodities: [
+      "Groundnut",
+      "Ground Nut Seed",
+      "Groundnut pods(raw)",
+      "Groundnut(Split)",
+    ],
+    commodityAliases: [
+      "Groundnut",
+      "Ground Nut Seed",
+      "Groundnut pods(raw)",
+      "Groundnut(Split)",
+      "Peanut",
+      "Ground Nut",
+      "Moongfali",
+    ],
     name: { en: "Groundnut", mr: "भुईमूग", hi: "मूंगफली" },
     unit: "quintal",
     emoji: "🥜",
@@ -155,6 +197,7 @@ export const crops: Crop[] = [
   {
     id: "sugarcane",
     commodity: "Sugarcane",
+    agmarknetCommodities: ["Sugarcane"],
     commodityAliases: ["Sugarcane", "Sugar Cane", "Ganna"],
     name: { en: "Sugarcane", mr: "ऊस", hi: "गन्ना" },
     unit: "quintal",
@@ -164,6 +207,7 @@ export const crops: Crop[] = [
   {
     id: "grapes",
     commodity: "Grapes",
+    agmarknetCommodities: ["Grapes"],
     commodityAliases: ["Grapes", "Grape", "Angoor"],
     name: { en: "Grapes", mr: "द्राक्षे", hi: "अंगूर" },
     unit: "quintal",
@@ -173,7 +217,8 @@ export const crops: Crop[] = [
   {
     id: "banana",
     commodity: "Banana",
-    commodityAliases: ["Banana", "Kela", "Banana - Ripe", "Banana - Green"],
+    agmarknetCommodities: ["Banana", "Banana - Green"],
+    commodityAliases: ["Banana", "Banana - Green", "Banana - Ripe", "Kela"],
     name: { en: "Banana", mr: "केळी", hi: "केला" },
     unit: "quintal",
     emoji: "🍌",
@@ -182,6 +227,8 @@ export const crops: Crop[] = [
   {
     id: "chilli",
     commodity: "Green Chilli",
+    agmarknetCommodities: ["Green Chilli"],
+    agmarknetFallbacks: ["Green Chilly", "Chillies(Green)"],
     commodityAliases: ["Green Chilly", "Chilli Green", "Chili Green", "Chillies(Green)", "Chilli"],
     name: { en: "Green Chilli", mr: "हिरवी मिरची", hi: "हरी मिर्च" },
     unit: "quintal",
@@ -191,7 +238,8 @@ export const crops: Crop[] = [
   {
     id: "turmeric",
     commodity: "Turmeric",
-    commodityAliases: ["Turmeric", "Haldi", "Turmeric (raw)"],
+    agmarknetCommodities: ["Turmeric", "Turmeric(raw)"],
+    commodityAliases: ["Turmeric", "Turmeric(raw)", "Turmeric (raw)", "Haldi"],
     name: { en: "Turmeric", mr: "हळद", hi: "हल्दी" },
     unit: "quintal",
     emoji: "🟡",

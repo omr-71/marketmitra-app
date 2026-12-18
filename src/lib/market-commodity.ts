@@ -2,6 +2,16 @@ import { crops, findCrop } from "./crops.ts";
 
 const normalizeName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+const dedupeByNormalized = (candidates: string[]): string[] => {
+  const seen = new Set<string>();
+  return candidates.filter((candidate) => {
+    const normalized = normalizeName(candidate);
+    if (!normalized || seen.has(normalized)) return false;
+    seen.add(normalized);
+    return true;
+  });
+};
+
 export function cropForCommodity(commodity: string) {
   if (!commodity) return undefined;
   const normalized = normalizeName(commodity);
@@ -11,6 +21,8 @@ export function cropForCommodity(commodity: string) {
     (crop) =>
       crop.id.toLowerCase() === normalized ||
       normalizeName(crop.commodity) === normalized ||
+      crop.agmarknetCommodities?.some((alias) => normalizeName(alias) === normalized) ||
+      crop.agmarknetFallbacks?.some((alias) => normalizeName(alias) === normalized) ||
       crop.commodityAliases?.some((alias) => normalizeName(alias) === normalized) ||
       normalizeName(crop.name.en) === normalized ||
       normalizeName(crop.name.mr) === normalized ||
@@ -22,16 +34,39 @@ export function cropForCommodity(commodity: string) {
 export function marketCommodityVariants(commodity: string): string[] {
   const crop = cropForCommodity(commodity);
   const candidates = crop
-    ? [crop.commodity, commodity, ...(crop.commodityAliases ?? [])]
+    ? [
+        crop.commodity,
+        commodity,
+        ...(crop.agmarknetCommodities ?? []),
+        ...(crop.agmarknetFallbacks ?? []),
+        ...(crop.commodityAliases ?? []),
+      ]
     : [commodity];
-  const seen = new Set<string>();
+  return dedupeByNormalized(candidates);
+}
 
-  return candidates.filter((candidate) => {
-    const normalized = normalizeName(candidate);
-    if (!normalized || seen.has(normalized)) return false;
-    seen.add(normalized);
-    return true;
-  });
+/**
+ * Returns the live AGMARKNET query plan for a commodity:
+ * - `active`: live upstream AGMARKNET commodity strings to query together (never early-break across co-active names).
+ * - `fallback`: legacy / alternate spellings queried only when `active` returns zero rows.
+ */
+export function agmarknetCommodityPlan(commodity: string): {
+  active: string[];
+  fallback: string[];
+} {
+  const crop = cropForCommodity(commodity);
+  if (!crop) {
+    const trimmed = commodity.trim();
+    return { active: trimmed ? [trimmed] : [], fallback: [] };
+  }
+  const active = dedupeByNormalized(
+    crop.agmarknetCommodities?.length ? crop.agmarknetCommodities : [crop.commodity],
+  );
+  const activeNorms = new Set(active.map(normalizeName));
+  const fallback = dedupeByNormalized(crop.agmarknetFallbacks ?? []).filter(
+    (name) => !activeNorms.has(normalizeName(name)),
+  );
+  return { active, fallback };
 }
 
 /** Matches only the same catalog commodity, including its explicit aliases. */

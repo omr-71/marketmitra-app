@@ -1705,3 +1705,150 @@ test("Maharashtra full-sweep preserves every APMC and sub-yard and summarizes pe
     clearMarketCaches();
   }
 });
+
+test("AGMARKNET fans out across co-active multi-commodity names without early-break truncation", async () => {
+  clearMarketCaches();
+  const today = istToday();
+  const apiDate = today.split("-").reverse().join("/");
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env["AGMARKNET_API_KEY"];
+  process.env["AGMARKNET_API_KEY"] = "multi-crop-fanout-key";
+
+  const requestedVarietyCommodities: string[] = [];
+  const requestedDailyCommodities: string[] = [];
+
+  globalThis.fetch = async (input) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    if (url.pathname.includes("35985678-0d79-46b4-9ed6-6f13308a1d24")) {
+      const commodity = url.searchParams.get("filters[Commodity]") ?? "";
+      requestedVarietyCommodities.push(commodity);
+      if (commodity === "Groundnut" && url.searchParams.get("filters[Arrival_Date]") === apiDate) {
+        return new Response(
+          JSON.stringify({
+            records: [
+              {
+                Arrival_Date: apiDate,
+                Commodity: "Groundnut",
+                District: "Jalgaon",
+                Market: "Jalgaon APMC",
+                Variety: "Local",
+                Min_Price: 5800,
+                Max_Price: 6800,
+                Modal_Price: 6300,
+                State: "Maharashtra",
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (
+        commodity === "Ground Nut Seed" &&
+        url.searchParams.get("filters[Arrival_Date]") === apiDate
+      ) {
+        return new Response(
+          JSON.stringify({
+            records: [
+              {
+                Arrival_Date: apiDate,
+                Commodity: "Ground Nut Seed",
+                District: "Solapur",
+                Market: "Barshi APMC",
+                Variety: "Bold",
+                Min_Price: 6100,
+                Max_Price: 7200,
+                Modal_Price: 6700,
+                State: "Maharashtra",
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+    }
+    if (url.pathname.includes("9ef84268-d588-465a-a308-a864a43d0070")) {
+      const commodity = url.searchParams.get("filters[commodity]") ?? "";
+      requestedDailyCommodities.push(commodity);
+      if (commodity === "Paddy(Common)") {
+        return new Response(
+          JSON.stringify({
+            records: [
+              {
+                arrival_date: apiDate,
+                commodity: "Paddy(Common)",
+                district: "Gondia",
+                market: "Gondia APMC",
+                variety: "Common",
+                min_price: 2100,
+                max_price: 2450,
+                modal_price: 2300,
+                state: "Maharashtra",
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (commodity === "Rice") {
+        return new Response(
+          JSON.stringify({
+            records: [
+              {
+                arrival_date: apiDate,
+                commodity: "Rice",
+                district: "Pune",
+                market: "Baramati APMC",
+                variety: "Sona",
+                min_price: 3400,
+                max_price: 4200,
+                modal_price: 3800,
+                state: "Maharashtra",
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+    }
+    return new Response(JSON.stringify({ records: [], total: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    const varietyProvider = providers.find(({ id }) => id === "agmarknet_variety");
+    const dailyProvider = providers.find(({ id }) => id === "agmarknet_daily");
+    assert.ok(varietyProvider && dailyProvider);
+
+    const groundnut = await varietyProvider.fetch({
+      commodity: "Groundnut",
+      state: "Maharashtra",
+    });
+    assert.ok(requestedVarietyCommodities.includes("Groundnut"));
+    assert.ok(requestedVarietyCommodities.includes("Ground Nut Seed"));
+    assert.deepEqual(groundnut.records.map((r) => r.market).sort(), [
+      "Barshi APMC",
+      "Jalgaon APMC",
+    ]);
+
+    const paddy = await dailyProvider.fetch({
+      commodity: "Paddy(Dhan)(Common)",
+      state: "Maharashtra",
+    });
+    assert.equal(requestedDailyCommodities[0], "Paddy(Common)");
+    assert.ok(requestedDailyCommodities.includes("Rice"));
+    assert.deepEqual(paddy.records.map((r) => r.market).sort(), ["Baramati APMC", "Gondia APMC"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env["AGMARKNET_API_KEY"];
+    else process.env["AGMARKNET_API_KEY"] = originalApiKey;
+    clearMarketCaches();
+  }
+});
