@@ -219,13 +219,13 @@ function HomePage() {
               <LogoMark priority className="size-full" />
             </Link>
 
-            <div className="hidden max-w-full flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground md:flex">
-              <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-[11px] font-bold text-foreground shadow-xs">
+            <div className="hidden max-w-full flex-wrap items-center gap-2 font-sans text-xs font-medium text-muted-foreground md:flex">
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/80 bg-card px-2.5 py-1 font-sans text-[11px] font-medium tracking-tight text-foreground shadow-xs">
                 <MapPin className="size-3 shrink-0 text-primary" />
                 <span className="max-w-[200px] truncate sm:max-w-xs">{locationLabel}</span>
               </span>
               <span className="hidden text-border sm:inline">|</span>
-              <span className="shrink-0 whitespace-nowrap tabular-nums text-[11px]">
+              <span className="shrink-0 whitespace-nowrap font-sans text-[11px] font-medium tracking-tight tabular-nums">
                 <LiveClock />
               </span>
             </div>
@@ -712,25 +712,25 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
     <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-6 lg:p-7">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 pb-3 md:gap-3 md:pb-4">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+        <div className="min-w-0">
+          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("todaysBestMandiRate")}
           </p>
           <div className="mt-1 flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-xl bg-primary/10 text-lg">
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-lg">
               {primary.emoji}
             </span>
-            <h2 className="font-display text-xl font-black tracking-tight text-foreground sm:text-2xl">
+            <h2 className="font-display text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
               {primary.name[lang]}
             </h2>
-            <span className="hidden rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-bold text-muted-foreground sm:inline-block">
+            <span className="hidden rounded-full border border-border bg-muted/60 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground sm:inline-block">
               {primary.commodity}
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-sans text-[11px] font-medium tracking-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
             <CheckCircle2 className="size-3" />
             {t("validatedApmcData")}
           </span>
@@ -811,27 +811,27 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
 
             {/* Min / Modal / Max Numbers */}
             <div className="mt-3.5 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-center shadow-xs md:mt-5 md:p-3">
-              <div>
-                <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+              <div className="min-w-0 px-1">
+                <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                   {t("minPrice")}
                 </p>
-                <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums sm:text-sm">
+                <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-foreground sm:text-sm">
                   {inr(best.minPrice)}
                 </p>
               </div>
-              <div className="border-x border-border/70">
-                <p className="text-[9px] font-bold uppercase tracking-wide text-primary">
+              <div className="min-w-0 border-x border-border/70 px-1">
+                <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-primary">
                   {t("modalPrice")}
                 </p>
-                <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums text-primary sm:text-sm">
+                <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-primary sm:text-sm">
                   {inr(best.modalPrice)}
                 </p>
               </div>
-              <div>
-                <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+              <div className="min-w-0 px-1">
+                <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                   {t("maxPrice")}
                 </p>
-                <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums sm:text-sm">
+                <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-foreground sm:text-sm">
                   {inr(best.maxPrice)}
                 </p>
               </div>
@@ -853,25 +853,30 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
 
           {/* District Market Pulse Side (Right) */}
           <div className="min-w-0 lg:col-span-7">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-extrabold text-foreground">{t("districtMarketPulse")}</h3>
-                <p className="text-[11px] font-medium text-muted-foreground">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
+                  {t("districtMarketPulse")}
+                </h3>
+                <p className="mt-0.5 font-sans text-xs font-normal leading-snug text-muted-foreground">
                   {t("modalRatesAcross")} {location.district}
                 </p>
               </div>
 
               {records.length > 0 && (
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
-                    {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
+                    <span className="font-sans font-semibold tabular-nums text-foreground">
+                      {marketCount}
+                    </span>
+                    <span>APMC {marketCount === 1 ? "market" : "markets"}</span>
                   </span>
                 </div>
               )}
             </div>
 
             {records.length > 1 ? (
-              <div className="mt-3 md:mt-4">
+              <div className="mt-3 min-w-0 md:mt-4">
                 <MarketPulse records={records} unitLabel="markets" />
               </div>
             ) : records.length === 1 ? (
@@ -887,27 +892,27 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
 
             {records.length > 0 && (
               <div className="mt-3 grid grid-cols-3 gap-2 md:mt-4 md:gap-2.5">
-                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
-                  <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
+                  <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.06em] text-muted-foreground">
                     {t("reportingMandis")}
                   </p>
-                  <p className="mt-1 font-display text-sm font-black tabular-nums sm:text-base">
+                  <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground sm:text-base">
                     {marketCount}
                   </p>
                 </div>
-                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
-                  <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
+                  <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.06em] text-muted-foreground">
                     {t("districtAverage")}
                   </p>
-                  <p className="mt-1 font-display text-sm font-black tabular-nums sm:text-base">
+                  <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground sm:text-base">
                     {inr(avgModal)}
                   </p>
                 </div>
-                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
-                  <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
+                  <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.06em] text-muted-foreground">
                     {t("priceSpread")}
                   </p>
-                  <p className="mt-1 font-display text-sm font-black tabular-nums sm:text-base">
+                  <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground sm:text-base">
                     {inr(spread)}
                   </p>
                 </div>
@@ -994,10 +999,10 @@ const MarketPulse = memo(function MarketPulse({
   ].join(" ");
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-border/80 bg-muted/15 p-2">
+    <div className="relative min-w-0 max-w-full overflow-hidden rounded-xl border border-border/80 bg-muted/15 p-2.5">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-36 w-full sm:h-40"
+        className="block h-36 w-full max-w-full sm:h-40"
         role="img"
         aria-label="District modal price trend"
       >
@@ -1052,12 +1057,25 @@ const MarketPulse = memo(function MarketPulse({
         ))}
       </svg>
 
-      <div className="flex items-center justify-between border-t border-border/60 px-2 pt-1 text-[9px] font-bold text-muted-foreground">
-        <span>Min: {inr(Math.round(min))}</span>
-        <span className="hidden sm:inline">
-          {validRecords.length} reported {unitLabel}
+      <div className="mt-1 flex items-center justify-between gap-2 border-t border-border/60 px-1.5 pt-1.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
+        <span className="min-w-0 truncate">
+          Min:{" "}
+          <strong className="font-sans font-semibold tabular-nums text-foreground">
+            {inr(Math.round(min))}
+          </strong>
         </span>
-        <span>Max: {inr(Math.round(max))}</span>
+        <span className="hidden sm:inline">
+          <strong className="font-sans font-semibold tabular-nums text-foreground">
+            {validRecords.length}
+          </strong>{" "}
+          reported {unitLabel}
+        </span>
+        <span className="min-w-0 truncate text-right">
+          Max:{" "}
+          <strong className="font-sans font-semibold tabular-nums text-foreground">
+            {inr(Math.round(max))}
+          </strong>
+        </span>
       </div>
     </div>
   );
@@ -1083,13 +1101,13 @@ const MarketActivity = memo(function MarketActivity({
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-6">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-6">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3 md:pb-4">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+        <div className="min-w-0">
+          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("apmcMarketActivity")}
           </p>
-          <h2 className="mt-0.5 font-display text-base font-black tracking-tight text-foreground sm:text-lg">
+          <h2 className="mt-0.5 font-display text-base font-bold tracking-tight text-foreground sm:text-lg">
             {t("todayPrices")}
           </h2>
         </div>
@@ -1097,7 +1115,7 @@ const MarketActivity = memo(function MarketActivity({
         <Link
           to="/markets"
           search={{ crop: primary.id, qty: 20 }}
-          className="group inline-flex items-center gap-1 text-xs font-bold text-primary transition-colors hover:text-primary/80"
+          className="group inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold tracking-tight text-primary transition-colors hover:text-primary/80"
         >
           {t("viewAll")}
           <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
@@ -1129,22 +1147,22 @@ const MarketActivity = memo(function MarketActivity({
               className="group flex items-center justify-between gap-3 rounded-xl py-2.5 transition-colors hover:bg-muted/40 md:py-3.5 sm:px-3"
             >
               <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-muted/60 text-sm font-bold text-foreground">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-muted/60 font-sans text-sm font-semibold tabular-nums text-foreground">
                   {index === 0 ? "1" : primary.emoji}
                 </span>
 
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="min-w-0 truncate text-xs font-extrabold text-foreground sm:text-sm">
+                      <p className="min-w-0 truncate font-display text-xs font-bold tracking-tight text-foreground sm:text-sm">
                         {record.market}
                       </p>
                       {index === 0 && (
-                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 font-sans text-[10px] font-medium tracking-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                           {t("topRate")}
                         </span>
                       )}
                     </div>
-                  <p className="truncate text-[10px] font-medium text-muted-foreground">
+                  <p className="mt-0.5 truncate font-sans text-[11px] font-normal text-muted-foreground">
                     {record.district} · {record.variety ?? primary.name[lang]} · {record.date}
                   </p>
                 </div>
@@ -1152,10 +1170,10 @@ const MarketActivity = memo(function MarketActivity({
 
               <div className="flex shrink-0 items-center gap-2.5">
                 <div className="text-right">
-                  <p className="font-display text-xs font-black tabular-nums text-foreground sm:text-sm">
+                  <p className="font-display text-xs font-bold tracking-tight tabular-nums text-foreground sm:text-sm">
                     {inr(record.modalPrice)}
                   </p>
-                  <p className="text-[9px] font-medium text-muted-foreground">/ quintal</p>
+                  <p className="font-sans text-[10px] font-normal text-muted-foreground">/ quintal</p>
                 </div>
                 <ArrowRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
               </div>
@@ -1197,24 +1215,24 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
     : "";
 
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-border dark:bg-card">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-border dark:bg-card">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("todaysBestMarketRate")}
           </p>
           <div className="mt-1 flex items-center gap-2">
             <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-lg">
               {primary.emoji}
             </span>
-            <h2 className="truncate font-display text-xl font-black tracking-tight text-foreground">
+            <h2 className="truncate font-display text-xl font-extrabold tracking-tight text-foreground">
               {primary.name[lang]}
             </h2>
           </div>
         </div>
 
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-sans text-[11px] font-medium tracking-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
           <CheckCircle2 className="size-3" />
           {t("validatedApmcData")}
         </span>
@@ -1272,27 +1290,27 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
           </div>
 
           <div className="mt-3 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-center shadow-xs">
-            <div>
-              <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+            <div className="min-w-0 px-1">
+              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 {t("minPrice")}
               </p>
-              <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums">
+              <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-foreground">
                 {inr(best.minPrice)}
               </p>
             </div>
-            <div className="border-x border-border/70">
-              <p className="text-[9px] font-bold uppercase tracking-wide text-primary">
+            <div className="min-w-0 border-x border-border/70 px-1">
+              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-primary">
                 {t("modalPrice")}
               </p>
-              <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums text-primary">
+              <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-primary">
                 {inr(best.modalPrice)}
               </p>
             </div>
-            <div>
-              <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+            <div className="min-w-0 px-1">
+              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 {t("maxPrice")}
               </p>
-              <p className="mt-0.5 font-display text-xs font-extrabold tabular-nums">
+              <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-foreground">
                 {inr(best.maxPrice)}
               </p>
             </div>
@@ -1341,19 +1359,24 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-border dark:bg-card">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-extrabold text-foreground">{t("districtMarketPulse")}</h3>
-          <p className="text-[11px] font-medium text-muted-foreground">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-border dark:bg-card">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
+            {t("districtMarketPulse")}
+          </h3>
+          <p className="mt-0.5 font-sans text-xs font-normal leading-snug text-muted-foreground">
             {t("modalRatesAcross")} {district}
           </p>
         </div>
 
         {records.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
-              {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
+              <span className="font-sans font-semibold tabular-nums text-foreground">
+                {marketCount}
+              </span>
+              <span>APMC {marketCount === 1 ? "market" : "markets"}</span>
             </span>
           </div>
         )}
@@ -1371,7 +1394,7 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
       ) : (
         <>
           {records.length > 1 ? (
-            <div className="mt-3">
+            <div className="mt-3 min-w-0">
               <MarketPulse records={records} unitLabel="markets" />
             </div>
           ) : records.length === 1 ? (
@@ -1383,23 +1406,29 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
 
           {records.length > 0 && (
             <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs">
-                <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs">
+                <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.05em] text-muted-foreground">
                   {t("reportingMarkets")}
                 </p>
-                <p className="mt-1 font-display text-sm font-black tabular-nums">{marketCount}</p>
+                <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground">
+                  {marketCount}
+                </p>
               </div>
-              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs">
-                <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs">
+                <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.05em] text-muted-foreground">
                   {t("districtAverage")}
                 </p>
-                <p className="mt-1 font-display text-sm font-black tabular-nums">{inr(avgModal)}</p>
+                <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground">
+                  {inr(avgModal)}
+                </p>
               </div>
-              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2 shadow-xs">
-                <p className="text-[9px] font-bold uppercase leading-tight tracking-wider text-muted-foreground">
+              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs">
+                <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.05em] text-muted-foreground">
                   {t("priceSpread")}
                 </p>
-                <p className="mt-1 font-display text-sm font-black tabular-nums">{inr(spread)}</p>
+                <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground">
+                  {inr(spread)}
+                </p>
               </div>
             </div>
           )}
