@@ -6,7 +6,11 @@
  */
 
 import { cropForCommodity } from "../market-commodity";
-import { marketDistrictMatches, marketDistrictVariants } from "../market-district";
+import {
+  canonicalDistrictName,
+  marketDistrictMatches,
+  marketDistrictVariants,
+} from "../market-district";
 import type { PriceRecord } from "../market-types";
 
 const NON_ALNUM = /[^a-z0-9]/g;
@@ -191,9 +195,11 @@ export function expandDistrictVariants(district: string): string[] {
   const extended = EXTENDED_DISTRICT_ALIAS_GROUPS.find((group) =>
     group.some((candidate) => normalizeToken(candidate) === norm),
   );
-  // Put canonical official spelling (e.g. "Ahilyanagar" before "Ahmadnagar") first so upstream
+  const canonical = canonicalDistrictName(district);
+  // Put canonical official spelling (e.g. "Ahilyanagar" before "Ahmadnagar",
+  // "Belagavi" before "Belgaum", "Prayagraj" before "Allahabad") first so upstream
   // AGMARKNET queries hit the primary spelling immediately.
-  const all = [...(extended ?? []), ...base];
+  const all = [...(canonical ? [canonical] : []), ...(extended ?? []), ...base];
   const seen = new Set<string>();
   const out: string[] = [];
 
@@ -248,12 +254,15 @@ export function districtsMatch(recordDistrict: string, selectedDistrict: string)
 
 /**
  * Canonical district token used internally for cross-source `marketIdentity`
- * so "Ahmednagar" (AGMARKNET) and "Ahilyanagar" (MSAMB) map to the same district key.
+ * so "Ahmednagar" / "Ahmadnagar" (AGMARKNET) and "Ahilyanagar" (MSAMB), or
+ * "Belgaum" and "Belagavi", map to the same canonical district key across all Indian states.
  */
 export function canonicalDistrictToken(district: string): string {
   const token = normalizeToken(district);
   const mh = MAHARASHTRA_CANONICAL_DISTRICT[token];
   if (mh) return normalizeToken(mh);
+  const canonical = canonicalDistrictName(district);
+  if (canonical) return normalizeToken(canonical);
   const group = EXTENDED_DISTRICT_ALIAS_GROUPS.find((g) =>
     g.some((candidate) => normalizeToken(candidate) === token),
   );
@@ -264,7 +273,7 @@ export function canonicalDistrictToken(district: string): string {
  * Standardizes a market/APMC name for cross-source deduplication so
  * "APMC Lasalgaon", "Lasalgaon APMC", "LASALGAON", and "Lasalgaon Market"
  * all collapse to "lasalgaon", while distinct taluka sub-yards like
- * "Pune-Moshi", "Pune-Manjri", "Junnar (Alephata)", and "Junnar-Otur"
+ * "Pune-Moshi", "Pune-Manjri", "Junnar (Alephata)", "Indore (F&V)", and "Junnar-Otur"
  * remain completely distinct.
  */
 export function normalizeMarketName(market: string): string {
@@ -272,7 +281,9 @@ export function normalizeMarketName(market: string): string {
     .toLowerCase()
     .replace(/\bagricultur(?:e|al)\s+produce\s+market\s+comm?itt?ee\b/gi, " ")
     .replace(/\bkrishi\s+upaj\s+mandi(?:\s+samiti)?\b/gi, " ")
-    .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|sub\s+yard|samiti|kums|rbz)\b/gi, " ")
+    .replace(/\bregulated\s+market(?:\s+comm?itt?ee)?\b/gi, " ")
+    .replace(/\bmarket\s+comm?itt?ee\b/gi, " ")
+    .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|samiti|kums|rmc|rbz)\b/gi, " ")
     .replace(NON_ALNUM, "");
   return cleaned || normalizeToken(market);
 }
@@ -308,20 +319,52 @@ export function cleanVarietyLabel(raw: string | null | undefined): string | null
   return toTitleCase(trimmed);
 }
 
+/** Canonical state token map covering official/legacy Indian state & UT spellings. */
+const CANONICAL_STATE_TOKENS: Record<string, string> = {
+  chattisgarh: "chhattisgarh",
+  chhattisgarh: "chhattisgarh",
+  uttrakhand: "uttarakhand",
+  uttarakhand: "uttarakhand",
+  pondicherry: "puducherry",
+  puducherry: "puducherry",
+  orissa: "odisha",
+  odisha: "odisha",
+  nctofdelhi: "nctofdelhi",
+  delhi: "nctofdelhi",
+  jammuandkashmir: "jammuandkashmir",
+  jammukashmir: "jammuandkashmir",
+  andamanandnicobar: "andamanandnicobar",
+  andamanandnicobarislands: "andamanandnicobar",
+  andamannicobar: "andamanandnicobar",
+  dadraandnagarhaveli: "dadraandnagarhaveli",
+  dadranagarhaveli: "dadraandnagarhaveli",
+  damananddiu: "damananddiu",
+  damandiu: "damananddiu",
+};
+
+/** Canonical state token used for cross-source state matching and deduplication. */
+export function canonicalStateToken(state: string): string {
+  const token = normalizeToken(state);
+  return CANONICAL_STATE_TOKENS[token] ?? token;
+}
+
 /**
  * Canonical cross-source deduplication key:
- * `canonicalDistrictToken + normalizedMarketName + normalizedCommodity + normalizedVariety + arrivalDate`.
- * Including the canonical district token ensures spelling/casing variants of the same district
- * (e.g. "Ahmadnagar" / "Ahmednagar" / "Ahilyanagar") merge cleanly while shared market names
- * across different districts (e.g. Karjat in Raigad vs Ahilyanagar) never drop valid rows.
+ * `canonicalStateToken + canonicalDistrictToken + normalizedMarketName + normalizedCommodity + normalizedVariety + arrivalDate`.
+ * Including canonical state & district tokens ensures spelling/casing variants of the same
+ * state/district merge cleanly while shared market names across different states/districts
+ * never drop valid rows.
  */
 export function recordDedupeKey(
   record: Pick<PriceRecord, "market" | "commodity" | "variety" | "date"> & {
+    state?: string | null;
     district?: string | null;
   },
 ): string {
+  const stateKey = record.state ? canonicalStateToken(record.state) : "";
   const districtKey = record.district ? canonicalDistrictToken(record.district) : "";
   return [
+    stateKey,
     districtKey,
     normalizeMarketName(record.market),
     normalizeCommodityName(record.commodity),

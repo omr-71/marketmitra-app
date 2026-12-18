@@ -53,3 +53,35 @@ test("Ahmadnagar, Ahmednagar, and Ahilyanagar resolve to the same canonical dist
     [{ district: "Ahilyanagar" }, { district: "Ahmednagar" }],
   );
 });
+
+test("all-India district aliases resolve cleanly across states", () => {
+  const pairs: [string, string][] = [
+    ["Belgaum", "Belagavi"],
+    ["Bangalore", "Bengaluru Urban"],
+    ["Gulbarga", "Kalaburagi"],
+    ["Shimoga", "Shivamogga"],
+    ["Allahabad", "Prayagraj"],
+    ["Faizabad", "Ayodhya"],
+    ["Hoshangabad", "Narmadapuram"],
+    ["Baroda", "Vadodara"],
+    ["Ahmadabad", "Ahmedabad"],
+    ["Mahesana", "Mehsana"],
+    ["Trichy", "Tiruchirappalli"],
+    ["Tuticorin", "Thoothukudi"],
+    ["Ranga Reddy", "Rangareddy"],
+    ["Cuddapah", "YSR Kadapa"],
+    ["Chittaurgarh", "Chittorgarh"],
+    ["Firozpur", "Ferozepur"],
+    ["Gurgaon", "Gurugram"],
+    ["Baleshwar", "Balasore"],
+    ["East Midnapore", "Purba Medinipur"],
+    ["Calicut", "Kozhikode"],
+    ["Guwahati", "Kamrup Metropolitan"],
+  ];
+
+  for (const [legacy, canonical] of pairs) {
+    assert.equal(marketDistrictMatches(legacy, canonical), true, `${legacy} <-> ${canonical}`);
+    assert.equal(marketDistrictMatches(canonical, legacy), true, `${canonical} <-> ${legacy}`);
+    assert.equal(canonicalDistrictName(legacy), canonical, `canonical(${legacy})`);
+  }
+});

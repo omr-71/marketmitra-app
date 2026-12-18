@@ -38,6 +38,7 @@ import {
 } from "./market-adapters/msamb.server";
 import {
   canonicalDistrictToken,
+  canonicalStateToken,
   dedupeMergedRecords,
   districtsMatch,
   expandDistrictVariants,
@@ -349,6 +350,12 @@ function districtEq(a: string, b: string) {
   return districtsMatch(a, b);
 }
 
+function statesMatch(a: string, b: string) {
+  const left = canonicalStateToken(a);
+  const right = canonicalStateToken(b);
+  return Boolean(left && right && left === right);
+}
+
 /** Rejects malformed / impossible rows so bad upstream data can never render. */
 
 function isValid(record: PriceRecord) {
@@ -370,7 +377,7 @@ function isValid(record: PriceRecord) {
 export function matchesMarketFilters(record: PriceRecord, filters: MarketFilters) {
   return (
     marketCommodityMatches(record.commodity, filters.commodity) &&
-    looseEq(record.state, filters.state) &&
+    statesMatch(record.state, filters.state) &&
     (!filters.district || districtEq(record.district, filters.district)) &&
     (!filters.market ||
       looseEq(record.market, filters.market) ||
@@ -643,7 +650,8 @@ const AGMARKNET_VARIETY = "35985678-0d79-46b4-9ed6-6f13308a1d24";
 const AGMARKNET_DAILY = "9ef84268-d588-465a-a308-a864a43d0070";
 const AGMARKNET_KEY_ENV = "AGMARKNET_API_KEY";
 const AGMARKNET_PAGE_SIZE = 1000;
-const AGMARKNET_MAX_RECORDS = 10_000;
+const AGMARKNET_MAX_RECORDS = 50_000;
+const AGMARKNET_PAGINATION_CONCURRENCY = 3;
 
 const dataGovCache = new Map<string, { payload: unknown; statusCode: number; expiresAt: number }>();
 
@@ -654,9 +662,16 @@ const AGMARKNET_STATE_VARIANTS: Record<string, string[]> = {
   uttarakhand: ["Uttarakhand", "Uttrakhand"],
   pondicherry: ["Pondicherry", "Puducherry"],
   puducherry: ["Pondicherry", "Puducherry"],
+  orissa: ["Odisha", "Orissa"],
+  odisha: ["Odisha", "Orissa"],
   nctofdelhi: ["NCT of Delhi", "Delhi"],
   delhi: ["NCT of Delhi", "Delhi"],
   jammuandkashmir: ["Jammu and Kashmir", "Jammu & Kashmir"],
+  jammukashmir: ["Jammu and Kashmir", "Jammu & Kashmir"],
+  andamanandnicobar: ["Andaman and Nicobar", "Andaman and Nicobar Islands"],
+  andamanandnicobarislands: ["Andaman and Nicobar", "Andaman and Nicobar Islands"],
+  dadraandnagarhaveli: ["Dadra and Nagar Haveli", "Dadra & Nagar Haveli"],
+  damananddiu: ["Daman and Diu", "Daman & Diu"],
 };
 
 function agmarknetStateAttempts(state: string): string[] {
@@ -754,65 +769,102 @@ async function fetchAgmarknetRows(
   },
 ) {
   const rows: Record<string, unknown>[] = [];
-  let payload: unknown = null;
-  let statusCode: number | null = null;
   const limit = Math.min(AGMARKNET_PAGE_SIZE, maxRecords);
   const requestDeadlineAtMs = deadlineAtMs ?? Date.now() + DATA_GOV_REQUEST_BUDGET_MS;
+  const urlOptions: AgmarknetUrlOptions = {
+    ...(options?.dailyStateMode ? { dailyStateMode: options.dailyStateMode } : {}),
+    ...(options?.includeDailyCommodity !== undefined
+      ? { includeDailyCommodity: options.includeDailyCommodity }
+      : {}),
+  };
 
-  for (let offset = 0; offset < maxRecords; offset += limit) {
-    if (offset > 0 && requestDeadlineAtMs - Date.now() < 250) {
-      break;
+  const fetchPage = (offset: number) =>
+    getJson(
+      buildAgmarknetUrl(resourceId, apiKey, filters, limit, offset, arrivalDate, urlOptions),
+      requestDeadlineAtMs,
+    );
+
+  const pageIsStale = (pageRows: Record<string, unknown>[]): boolean => {
+    if (resourceId !== AGMARKNET_VARIETY || !options?.stopBeforeIsoDate || pageRows.length === 0) {
+      return false;
+    }
+    let newestPageDate = "";
+    for (const row of pageRows) {
+      const rowDate = toIsoDate(pick(row, "arrival_date", "arrivaldate", "date"));
+      if (rowDate && rowDate > newestPageDate) {
+        newestPageDate = rowDate;
+      }
+    }
+    return Boolean(newestPageDate && newestPageDate < options.stopBeforeIsoDate);
+  };
+
+  // Page 0: read rows and upstream `total` so we know exact remaining offsets.
+  const firstResponse = await fetchPage(0);
+  let payload: unknown = firstResponse.payload;
+  let statusCode: number | null = firstResponse.statusCode;
+  const firstPageRows = payloadRows(payload);
+  rows.push(...firstPageRows);
+
+  const total =
+    payload && typeof payload === "object" && !Array.isArray(payload)
+      ? numericValue((payload as Record<string, unknown>)["total"])
+      : null;
+
+  if (
+    firstPageRows.length < limit ||
+    rows.length >= maxRecords ||
+    (total !== null && rows.length >= total) ||
+    pageIsStale(firstPageRows)
+  ) {
+    return { rows, payload, statusCode };
+  }
+
+  // When upstream reports `total`, fetch every remaining page (`offset = 1000, 2000, ...`
+  // until `offset >= total`) in bounded concurrent batches of 3 to avoid data.gov.in HTTP 429s.
+  if (total !== null && total > limit) {
+    const targetCount = Math.min(total, maxRecords);
+    const remainingOffsets: number[] = [];
+    for (let offset = limit; offset < targetCount; offset += limit) {
+      remainingOffsets.push(offset);
     }
 
+    for (let i = 0; i < remainingOffsets.length; i += AGMARKNET_PAGINATION_CONCURRENCY) {
+      if (requestDeadlineAtMs - Date.now() < 250) break;
+      const chunk = remainingOffsets.slice(i, i + AGMARKNET_PAGINATION_CONCURRENCY);
+      const settled = await Promise.allSettled(chunk.map((offset) => fetchPage(offset)));
+
+      let shouldStop = false;
+      for (const item of settled) {
+        if (item.status !== "fulfilled") continue;
+        payload = item.value.payload;
+        statusCode = item.value.statusCode;
+        const pageRows = payloadRows(item.value.payload);
+        rows.push(...pageRows);
+        if (pageRows.length === 0 || pageRows.length < limit || pageIsStale(pageRows)) {
+          shouldStop = true;
+        }
+      }
+      if (shouldStop || rows.length >= targetCount) break;
+    }
+
+    return { rows, payload, statusCode };
+  }
+
+  // Fallback sequential pagination when upstream omits `total`: continue until short/empty page.
+  for (let offset = limit; offset < maxRecords; offset += limit) {
+    if (requestDeadlineAtMs - Date.now() < 250) break;
     let response: { payload: unknown; statusCode: number };
     try {
-      response = await getJson(
-        buildAgmarknetUrl(resourceId, apiKey, filters, limit, offset, arrivalDate, {
-          ...(options?.dailyStateMode ? { dailyStateMode: options.dailyStateMode } : {}),
-          ...(options?.includeDailyCommodity !== undefined
-            ? { includeDailyCommodity: options.includeDailyCommodity }
-            : {}),
-        }),
-        requestDeadlineAtMs,
-      );
-    } catch (error) {
-      // Preserve pages already collected when a subsequent page hits budget/timeout.
-      if (offset > 0 && rows.length > 0) {
-        break;
-      }
-      throw error;
+      response = await fetchPage(offset);
+    } catch {
+      // Preserve pages already collected if a subsequent page hits budget/timeout.
+      break;
     }
-
     payload = response.payload;
     statusCode = response.statusCode;
     const pageRows = payloadRows(payload);
     rows.push(...pageRows);
-
-    const total =
-      payload && typeof payload === "object" && !Array.isArray(payload)
-        ? numericValue((payload as Record<string, unknown>)["total"])
-        : null;
-
-    // For date-sorted variety queries, stop paginating only once every dated row on the
-    // page is strictly older than the freshness window so multi-district pages never cut off early.
-    if (resourceId === AGMARKNET_VARIETY && options?.stopBeforeIsoDate && pageRows.length > 0) {
-      let newestPageDate = "";
-      for (const row of pageRows) {
-        const rowDate = toIsoDate(pick(row, "arrival_date", "arrivaldate", "date"));
-        if (rowDate && rowDate > newestPageDate) {
-          newestPageDate = rowDate;
-        }
-      }
-      if (newestPageDate && newestPageDate < options.stopBeforeIsoDate) {
-        break;
-      }
-    }
-
-    if (
-      pageRows.length < limit ||
-      rows.length >= maxRecords ||
-      (total !== null && rows.length >= total)
-    ) {
+    if (pageRows.length < limit || rows.length >= maxRecords || pageIsStale(pageRows)) {
       break;
     }
   }
@@ -1124,14 +1176,14 @@ const agmarknetDaily: Provider = {
       rows.filter(
         (row) =>
           marketCommodityMatches(pick(row, "commodity"), filters.commodity) &&
-          looseEq(pick(row, "state"), filters.state),
+          statesMatch(pick(row, "state"), filters.state),
       );
 
     const filterFull = (rows: Record<string, unknown>[]) =>
       rows.filter(
         (row) =>
           marketCommodityMatches(pick(row, "commodity"), filters.commodity) &&
-          looseEq(pick(row, "state"), filters.state) &&
+          statesMatch(pick(row, "state"), filters.state) &&
           (!filters.district || districtEq(pick(row, "district"), filters.district)) &&
           (!filters.market ||
             looseEq(pick(row, "market"), filters.market) ||
@@ -1286,43 +1338,53 @@ const storedArchive: Provider = {
 
   archive: true,
 
-  async fetch(filters) {
+  async fetch(filters, deadlineAtMs) {
     const fetchedAt = new Date().toISOString();
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const today = istToday();
     const minDate = shiftIsoDate(today, -RECENT_TRADING_WINDOW_DAYS);
-    let query = supabaseAdmin
+    const ARCHIVE_PAGE_SIZE = 1000;
+    const ARCHIVE_MAX_PAGES = 25;
+    const allRows: Record<string, unknown>[] = [];
+    const stateAttempts = agmarknetStateAttempts(filters.state);
+    const commodityVariants = marketCommodityVariants(filters.commodity);
+    const districtVariants = filters.district ? expandDistrictVariants(filters.district) : null;
 
-      .from("market_prices")
+    for (let page = 0; page < ARCHIVE_MAX_PAGES; page += 1) {
+      if (page > 0 && deadlineAtMs && deadlineAtMs - Date.now() < 300) break;
 
-      .select(
-        "commodity, variety, state, district, market, min_price, max_price, modal_price, arrival_date",
-      )
+      const offset = page * ARCHIVE_PAGE_SIZE;
+      let query = supabaseAdmin
+        .from("market_prices")
+        .select(
+          "commodity, variety, state, district, market, min_price, max_price, modal_price, arrival_date",
+        )
+        .in("commodity", commodityVariants)
+        .in("state", stateAttempts)
+        .gte("arrival_date", minDate)
+        .lte("arrival_date", today)
+        .order("arrival_date", { ascending: false })
+        .range(offset, offset + ARCHIVE_PAGE_SIZE - 1);
 
-      .in("commodity", marketCommodityVariants(filters.commodity))
+      if (districtVariants) query = query.in("district", districtVariants);
+      if (filters.market) query = query.eq("market", filters.market);
 
-      .in("state", agmarknetStateAttempts(filters.state))
+      const { data, error } = await query;
 
-      .gte("arrival_date", minDate)
+      if (error) {
+        if (allRows.length > 0) break;
+        throw new Error(error.message);
+      }
 
-      .lte("arrival_date", today)
-
-      .order("arrival_date", { ascending: false })
-
-      .limit(filters.district ? 500 : 1500);
-
-    if (filters.district) query = query.in("district", expandDistrictVariants(filters.district));
-
-    if (filters.market) query = query.eq("market", filters.market);
-
-    const { data, error } = await query;
-
-    if (error) throw new Error(error.message);
+      const pageRows = (data ?? []) as unknown as Record<string, unknown>[];
+      allRows.push(...pageRows);
+      if (pageRows.length < ARCHIVE_PAGE_SIZE) break;
+    }
 
     return {
-      records: normalizeRows((data ?? []) as unknown as Record<string, unknown>[], {
+      records: normalizeRows(allRows, {
         providerId: this.id,
 
         source: "AGMARKNET (last stored official record)",
@@ -1864,10 +1926,10 @@ async function persist(records: PriceRecord[]) {
 }
 
 const marketKey = (r: PriceRecord) =>
-  `${canonicalDistrictToken(r.district)}|${normalizeMarketName(r.market)}|${normalizeCommodityName(r.commodity)}|${normalizeVarietyName(r.variety)}`;
+  `${canonicalStateToken(r.state)}|${canonicalDistrictToken(r.district)}|${normalizeMarketName(r.market)}|${normalizeCommodityName(r.commodity)}|${normalizeVarietyName(r.variety)}`;
 
 const marketIdentity = (r: PriceRecord) =>
-  `${normalizeMarketName(r.market)}|${canonicalDistrictToken(r.district)}`;
+  `${canonicalStateToken(r.state)}|${normalizeMarketName(r.market)}|${canonicalDistrictToken(r.district)}`;
 
 const providerFnIds = new WeakMap<Provider["fetch"], number>();
 let nextProviderFnId = 1;

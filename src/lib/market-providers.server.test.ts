@@ -1504,3 +1504,121 @@ test("sparse district queries fall back cleanly to 2-3 trading days and preserve
     clearMarketCaches();
   }
 });
+
+test("AGMARKNET paginates all pages beyond 2000 rows and matches all-India state spelling aliases without dropping records", async () => {
+  clearMarketCaches();
+  const today = istToday();
+  const apiDate = today.split("-").reverse().join("/");
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env["AGMARKNET_API_KEY"];
+  process.env["AGMARKNET_API_KEY"] = "all-india-pagination-key";
+
+  const seenOffsets = new Set<number>();
+
+  globalThis.fetch = async (input) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    const offset = Number(url.searchParams.get("offset") ?? "0");
+    const stateKw = url.searchParams.get("filters[state.keyword]") ?? "";
+
+    // Simulate 2,500 rows across 3 pages (0, 1000, 2000) for Uttarakhand queried via "Uttrakhand".
+    if (stateKw === "Uttarakhand") {
+      seenOffsets.add(offset);
+      if (offset === 0) {
+        const page0 = Array.from({ length: 1000 }, (_, i) => ({
+          arrival_date: apiDate,
+          commodity: "Potato",
+          district: "Dehradun",
+          market: i === 0 ? "Dehradun APMC" : "Dehradun APMC",
+          variety: "Local",
+          min_price: 1000,
+          max_price: 1600,
+          modal_price: 1300,
+          state: "Uttarakhand",
+        }));
+        return new Response(JSON.stringify({ records: page0, total: 2002 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (offset === 1000) {
+        const page1 = Array.from({ length: 1000 }, () => ({
+          arrival_date: apiDate,
+          commodity: "Potato",
+          district: "Hardwar",
+          market: "Haridwar APMC",
+          variety: "Local",
+          min_price: 1050,
+          max_price: 1650,
+          modal_price: 1350,
+          state: "Uttarakhand",
+        }));
+        return new Response(JSON.stringify({ records: page1, total: 2002 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (offset === 2000) {
+        return new Response(
+          JSON.stringify({
+            records: [
+              {
+                arrival_date: apiDate,
+                commodity: "Potato",
+                district: "Udhamsingh Nagar",
+                market: "Haldwani APMC",
+                variety: "Local",
+                min_price: 1100,
+                max_price: 1700,
+                modal_price: 1400,
+                state: "Uttarakhand",
+              },
+              {
+                arrival_date: apiDate,
+                commodity: "Potato",
+                district: "Nainital",
+                market: "Ramnagar APMC",
+                variety: "Local",
+                min_price: 1120,
+                max_price: 1720,
+                modal_price: 1420,
+                state: "Uttarakhand",
+              },
+            ],
+            total: 2002,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+    }
+
+    return new Response(JSON.stringify({ records: [], total: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    const dailyProvider = providers.find(({ id }) => id === "agmarknet_daily");
+    assert.ok(dailyProvider);
+
+    // User passes legacy spelling "Uttrakhand"; upstream returns "Uttarakhand" across 3 pages.
+    const result = await dailyProvider.fetch({
+      commodity: "Potato",
+      state: "Uttrakhand",
+    });
+    assert.deepEqual([...seenOffsets].sort((a, b) => a - b), [0, 1000, 2000]);
+    assert.deepEqual(result.records.map((r) => r.market).sort(), [
+      "Dehradun APMC",
+      "Haldwani APMC",
+      "Haridwar APMC",
+      "Ramnagar APMC",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env["AGMARKNET_API_KEY"];
+    else process.env["AGMARKNET_API_KEY"] = originalApiKey;
+    clearMarketCaches();
+  }
+});

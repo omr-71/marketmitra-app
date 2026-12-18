@@ -592,15 +592,21 @@ export async function fetchMsambPrices(
     const htmlGrids: string[] = [gridSettled.value.html];
     let lastStatusCode: number | null = gridSettled.value.statusCode;
 
-    // Fetch secondary code (e.g. Wheat Unhusked or Rice Paddy-Hus) if budget allows.
-    for (const extra of matches.slice(1, 2)) {
+    // Fetch all remaining matched commodity codes (e.g. Wheat Unhusked, Rice Paddy-Hus,
+    // Groundnut wet/dry) in bounded parallel batches without slicing away any code.
+    const extraMatches = matches.slice(1);
+    const MAX_MSAMB_CONCURRENCY = 3;
+    for (let idx = 0; idx < extraMatches.length; idx += MAX_MSAMB_CONCURRENCY) {
       if (deadlineAtMs && deadlineAtMs - Date.now() < 400) break;
-      try {
-        const extraGrid = await fetchMsambGridHtml(extra.code, deadlineAtMs);
-        lastStatusCode = extraGrid.statusCode;
-        htmlGrids.push(extraGrid.html);
-      } catch {
-        break;
+      const chunk = extraMatches.slice(idx, idx + MAX_MSAMB_CONCURRENCY);
+      const settledChunk = await Promise.allSettled(
+        chunk.map((extra) => fetchMsambGridHtml(extra.code, deadlineAtMs)),
+      );
+      for (const item of settledChunk) {
+        if (item.status === "fulfilled") {
+          lastStatusCode = item.value.statusCode;
+          htmlGrids.push(item.value.html);
+        }
       }
     }
 
@@ -621,20 +627,29 @@ export async function fetchMsambPrices(
   const fetchedAt = new Date().toISOString();
   const htmlGrids: string[] = [];
   let lastStatusCode: number | null = 200;
+  let firstError: unknown = null;
 
-  for (const match of matches.slice(0, 2)) {
+  const MAX_MSAMB_CONCURRENCY = 3;
+  for (let idx = 0; idx < matches.length; idx += MAX_MSAMB_CONCURRENCY) {
     if (deadlineAtMs && deadlineAtMs - Date.now() < 350 && htmlGrids.length > 0) {
       break;
     }
-
-    try {
-      const { html, statusCode } = await fetchMsambGridHtml(match.code, deadlineAtMs);
-      lastStatusCode = statusCode;
-      htmlGrids.push(html);
-    } catch (error) {
-      if (htmlGrids.length === 0) throw error;
-      break;
+    const chunk = matches.slice(idx, idx + MAX_MSAMB_CONCURRENCY);
+    const settledChunk = await Promise.allSettled(
+      chunk.map((match) => fetchMsambGridHtml(match.code, deadlineAtMs)),
+    );
+    for (const item of settledChunk) {
+      if (item.status === "fulfilled") {
+        lastStatusCode = item.value.statusCode;
+        htmlGrids.push(item.value.html);
+      } else if (!firstError) {
+        firstError = item.reason;
+      }
     }
+  }
+
+  if (htmlGrids.length === 0 && firstError) {
+    throw firstError;
   }
 
   return {
