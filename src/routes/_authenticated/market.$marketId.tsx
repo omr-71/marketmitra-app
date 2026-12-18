@@ -1,17 +1,27 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { buildPageHead, canonicalUrl, SITE_URL } from "@/lib/seo";
 import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { Screen, TopBar } from "@/components/app-shell";
 import { ChartSkeleton } from "@/components/skeletons";
-import { UnavailableState } from "@/components/market-meta";
 import { useLang } from "@/lib/i18n";
 import { crops, findCrop, getDefaultCropPrice, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { noRecentMarketPricesMessage } from "@/lib/market-district";
+import { locateMarket, locateMarketSync } from "@/lib/market-geo";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import { marketPricesQuery } from "@/lib/market-queries";
+import {
+  TRANSPORT_VEHICLES,
+  estimateFuelTransport,
+  getTransportVehicle,
+  roadDistanceKm,
+  type Coords,
+  type VehicleTypeId,
+} from "@/lib/transport";
+import { getLiveFuelRates, getRoadRoutes } from "@/lib/transport.functions";
 import { formatIstDate, inr } from "@/lib/format";
 import { toast } from "sonner";
 import {
@@ -20,12 +30,18 @@ import {
   BarChart3,
   Building2,
   Calendar,
-  ChevronRight,
+  Fuel,
   MapPin,
+  Minus,
+  Percent,
+  Plus,
   RefreshCw,
+  Route as RouteIcon,
   Sparkles,
   TrendingDown,
   TrendingUp,
+  Truck,
+  Wallet,
 } from "lucide-react";
 
 function WhatsAppIcon({ className = "size-4" }: { className?: string }) {
@@ -55,6 +71,8 @@ const searchSchema = z.object({
   crop: z.string().catch("onion"),
   state: z.string().catch("Maharashtra"),
   district: z.string().catch(""),
+  qty: z.coerce.number().min(1).max(500).optional().catch(undefined),
+  commission: z.coerce.number().min(0).max(10).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_authenticated/market/$marketId")({
@@ -91,7 +109,13 @@ export const Route = createFileRoute("/_authenticated/market/$marketId")({
 function MarketDetailPage() {
   const { t, lang } = useLang();
   const { marketId } = Route.useParams();
-  const { crop: cropId, state: searchState, district: searchDistrict } = Route.useSearch();
+  const {
+    crop: cropId,
+    state: searchState,
+    district: searchDistrict,
+    qty: searchQty,
+    commission: searchCommission,
+  } = Route.useSearch();
   const { location } = useLocationContext();
 
   const effectiveDistrict = searchDistrict || location?.district || "Nashik";
@@ -99,6 +123,107 @@ function MarketDetailPage() {
 
   const crop = findCrop(cropId) ?? crops[0]!;
   const defaultPricing = getDefaultCropPrice(crop.commodity);
+
+  const loadRoadRoutes = useServerFn(getRoadRoutes);
+  const loadFuelRates = useServerFn(getLiveFuelRates);
+
+  const [batchQty, setBatchQty] = useState(searchQty ?? 20);
+  const [vehicleId, setVehicleId] = useState<VehicleTypeId>("pickup");
+  const [customFuelPrice, setCustomFuelPrice] = useState<number | null>(null);
+  const [customMileage, setCustomMileage] = useState<number | null>(null);
+  const [commission, setCommission] = useState(searchCommission ?? 2);
+  const [resolvedMarketCoords, setResolvedMarketCoords] = useState<Coords | null>(null);
+
+  useEffect(() => {
+    if (searchQty != null) setBatchQty(searchQty);
+  }, [searchQty]);
+
+  useEffect(() => {
+    if (searchCommission != null) setCommission(searchCommission);
+  }, [searchCommission]);
+
+  const activeVehicle = useMemo(() => getTransportVehicle(vehicleId), [vehicleId]);
+
+  const fuelQuery = useQuery({
+    queryKey: ["live-fuel-rates", effectiveState, effectiveDistrict],
+    queryFn: () =>
+      loadFuelRates({
+        data: {
+          state: effectiveState,
+          district: effectiveDistrict,
+        },
+      }),
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: false,
+  });
+
+  const baseFuelPrice =
+    activeVehicle.fuelType === "petrol"
+      ? (fuelQuery.data?.petrol ?? 105)
+      : (fuelQuery.data?.diesel ?? 91.5);
+  const effectiveFuelPrice = customFuelPrice ?? baseFuelPrice;
+  const effectiveMileage = customMileage ?? activeVehicle.defaultMileageKmL;
+
+  const origin = useMemo<Coords | null>(
+    () =>
+      location?.latitude != null && location?.longitude != null
+        ? {
+            latitude: location.latitude,
+            longitude: location.longitude,
+          }
+        : null,
+    [location?.latitude, location?.longitude],
+  );
+
+  const syncMarketCoords = useMemo(
+    () => locateMarketSync(marketId, effectiveDistrict, effectiveState),
+    [marketId, effectiveDistrict, effectiveState],
+  );
+
+  useEffect(() => {
+    if (syncMarketCoords) {
+      setResolvedMarketCoords(null);
+      return;
+    }
+
+    let cancelled = false;
+    void locateMarket(marketId, effectiveDistrict, effectiveState).then((coords) => {
+      if (!cancelled && coords) {
+        setResolvedMarketCoords(coords);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [marketId, effectiveDistrict, effectiveState, syncMarketCoords]);
+
+  const marketCoords = syncMarketCoords ?? resolvedMarketCoords;
+
+  const routeSignature =
+    origin && marketCoords
+      ? `${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}|${marketId}:${marketCoords.latitude.toFixed(3)},${marketCoords.longitude.toFixed(3)}`
+      : "";
+
+  const roadRouteQuery = useQuery({
+    queryKey: ["osrm-road-route-detail", routeSignature],
+    enabled: Boolean(origin && marketCoords),
+    queryFn: () =>
+      loadRoadRoutes({
+        data: {
+          origin: origin!,
+          destinations: [
+            {
+              id: marketId,
+              latitude: marketCoords!.latitude,
+              longitude: marketCoords!.longitude,
+            },
+          ],
+        },
+      }),
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: false,
+  });
 
   const todayQuery = useQuery(
     marketPricesQuery({
@@ -147,6 +272,42 @@ function MarketDetailPage() {
   };
 
   const points = historyQuery.data?.points ?? [];
+
+  // Route distance, round-trip fuel transport, and net profit breakdown
+  const exactRoute = roadRouteQuery.data?.routes?.[0] ?? null;
+  const fallbackKm = origin && marketCoords ? roadDistanceKm(origin, marketCoords) : null;
+  const roadKm = exactRoute?.distanceKm ?? fallbackKm;
+
+  const transport = useMemo(
+    () =>
+      roadKm != null
+        ? estimateFuelTransport({
+            distanceKm: roadKm,
+            quintals: batchQty,
+            vehicleId,
+            fuelPricePerLitre: effectiveFuelPrice,
+            mileageKmPerLitre: effectiveMileage,
+            durationMin: exactRoute?.durationMin ?? null,
+            isExactRoute: Boolean(exactRoute?.exact),
+          })
+        : null,
+    [
+      roadKm,
+      batchQty,
+      vehicleId,
+      effectiveFuelPrice,
+      effectiveMileage,
+      exactRoute?.durationMin,
+      exactRoute?.exact,
+    ],
+  );
+
+  const grossValue = activeRecord.modalPrice * batchQty;
+  const transportDeduction = transport?.totalCost ?? 0;
+  const commissionCost = Math.round((grossValue * commission) / 100);
+  const netProfit = grossValue - transportDeduction - commissionCost;
+  const netPerQuintal = batchQty > 0 ? Math.round(netProfit / batchQty) : 0;
+  const originLabel = location?.city || location?.district || "Your location";
 
   // 14-day history chart points
   const chartData = points.length > 0
@@ -355,11 +516,6 @@ function MarketDetailPage() {
                     <Building2 className="size-3.5" />
                     {t("verifiedApmcHub")}
                   </span>
-
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-                    <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    {t("agmarknetActive")}
-                  </span>
                 </div>
 
                 <h1 className="mt-2.5 break-words font-display text-xl font-black leading-tight tracking-tight text-foreground sm:text-3xl lg:text-4xl">
@@ -370,7 +526,7 @@ function MarketDetailPage() {
                 <div className="mt-2 flex flex-wrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1 text-xs font-semibold text-muted-foreground">
                   <span className="flex items-center gap-1 text-foreground">
                     <MapPin className="size-3.5 text-primary shrink-0" />
-                    {effectiveDistrict}, {effectiveState}
+                    {effectiveDistrict}
                   </span>
                   <span>·</span>
                   <span className="flex items-center gap-1">
@@ -489,6 +645,415 @@ function MarketDetailPage() {
                 <p className="mt-0.5 line-clamp-2 text-[10px] font-semibold leading-snug text-emerald-600 dark:text-emerald-400">
                   {spreadPct}% {t("spreadRangeSuffix")}
                 </p>
+              </div>
+            </div>
+          </section>
+
+          {/* =====================================================
+              ROUTE, FUEL, TRANSPORT & NET PROFIT BREAKDOWN
+          ===================================================== */}
+          <section className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 bg-white p-4 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-white/20" />
+
+            {/* Section Header + Batch Quantity Control */}
+            <div className="flex flex-col gap-3 border-b border-border/60 pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                  <Truck className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-black text-foreground sm:text-lg">
+                    Transport, Route &amp; Net Profit
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Estimate round-trip fuel cost, commission, and net take-home for {marketId}
+                  </p>
+                </div>
+              </div>
+
+              {/* Compact Batch Quantity Stepper */}
+              <div className="flex items-center justify-between gap-2 self-start rounded-2xl border border-border/60 bg-muted/40 px-2.5 py-1.5 sm:self-auto">
+                <span className="text-[11px] font-bold text-muted-foreground">
+                  {t("batchLabel")}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setBatchQty((q) => Math.max(1, q - 5))}
+                    className="press grid size-6 place-items-center rounded-lg bg-background text-foreground shadow-2xs hover:bg-muted"
+                    aria-label="Decrease quantity"
+                  >
+                    <Minus className="size-3" />
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={batchQty}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val)) {
+                        setBatchQty(Math.max(1, Math.min(500, Math.round(val))));
+                      }
+                    }}
+                    aria-label={`${t("batchLabel")} in ${crop.unit}`}
+                    className="h-6 w-12 rounded-lg border border-border/70 bg-background text-center text-xs font-extrabold tabular-nums outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setBatchQty((q) => Math.min(500, q + 5))}
+                    className="press grid size-6 place-items-center rounded-lg bg-background text-foreground shadow-2xs hover:bg-muted"
+                    aria-label="Increase quantity"
+                  >
+                    <Plus className="size-3" />
+                  </button>
+                  <span className="pl-0.5 text-[11px] font-semibold text-muted-foreground">
+                    {crop.unit}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 1. Vehicle & Mileage Selector + Fuel Rate & Commission Controls */}
+            <div className="mt-4 rounded-2xl border border-border/60 bg-muted/25 p-3.5 dark:bg-muted/15 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                  Vehicle &amp; Mileage
+                </span>
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Capacity: <strong className="text-foreground">{activeVehicle.capacityHint}</strong>
+                </span>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {TRANSPORT_VEHICLES.map((vehicle) => {
+                  const active = vehicle.id === vehicleId;
+                  return (
+                    <button
+                      key={vehicle.id}
+                      type="button"
+                      onClick={() => {
+                        setVehicleId(vehicle.id);
+                        setCustomMileage(null);
+                        setCustomFuelPrice(null);
+                      }}
+                      className={`press flex min-w-0 flex-col items-start rounded-xl border px-3 py-2 text-left transition-all ${
+                        active
+                          ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                          : "border-border/60 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                      }`}
+                    >
+                      <span className="w-full truncate text-xs font-extrabold">
+                        {vehicle.shortLabel}
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[10px] font-semibold tabular-nums ${
+                          active ? "text-primary-foreground/85" : "text-muted-foreground"
+                        }`}
+                      >
+                        {vehicle.defaultMileageKmL} km/L ·{" "}
+                        {vehicle.fuelType === "petrol" ? "Petrol" : "Diesel"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Fuel Rate, Mileage & Commission Inputs */}
+              <div className="mt-4 grid gap-4 border-t border-border/50 pt-4 md:grid-cols-3">
+                {/* Diesel / Petrol Rate & Reference Note */}
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                    <span className="flex items-center gap-1.5 text-foreground">
+                      <Fuel className="size-3.5 shrink-0 text-primary" />
+                      <span className="capitalize">{activeVehicle.fuelType} rate</span>
+                    </span>
+                    {customFuelPrice !== null && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomFuelPrice(null)}
+                        className="text-[10px] font-semibold text-primary hover:underline"
+                      >
+                        Reset rate
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-bold text-muted-foreground">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        min={50}
+                        max={200}
+                        step={0.1}
+                        value={effectiveFuelPrice}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          if (Number.isFinite(val) && val > 0) {
+                            setCustomFuelPrice(val);
+                          }
+                        }}
+                        aria-label={`${activeVehicle.fuelType} price per litre`}
+                        className="h-9 w-full rounded-xl border border-border bg-background pr-8 pl-7 text-xs font-bold tabular-nums outline-none focus:border-primary"
+                      />
+                      <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                        /L
+                      </span>
+                    </div>
+
+                    <span
+                      className={`inline-flex shrink-0 items-center rounded-full border px-2 py-1 text-[10px] font-bold ${
+                        customFuelPrice !== null
+                          ? "border-primary/25 bg-primary/10 text-primary"
+                          : fuelQuery.data?.isLive
+                            ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            : "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                      }`}
+                    >
+                      {customFuelPrice !== null
+                        ? "Custom"
+                        : fuelQuery.data?.isLive
+                          ? "Live"
+                          : fuelQuery.data
+                            ? `Ref. ${fuelQuery.data.updatedDate}`
+                            : "Loading"}
+                    </span>
+                  </div>
+
+                  <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+                    {customFuelPrice !== null
+                      ? "Using your custom pump price for this calculation."
+                      : fuelQuery.data
+                        ? `${fuelQuery.data.source}${fuelQuery.data.matchedDistrict ? ` (${fuelQuery.data.matchedDistrict})` : ""} · ${fuelQuery.data.updatedDate}`
+                        : "Loading regional fuel reference rate…"}
+                  </p>
+                </div>
+
+                {/* Vehicle Mileage */}
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                    <span className="flex items-center gap-1.5 truncate text-foreground">
+                      <Truck className="size-3.5 shrink-0 text-primary" />
+                      <span className="truncate">{activeVehicle.label} mileage</span>
+                    </span>
+                    <span className="shrink-0 rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary tabular-nums">
+                      {effectiveMileage} km/L
+                    </span>
+                  </div>
+
+                  <input
+                    type="range"
+                    min={3}
+                    max={65}
+                    step={1}
+                    value={effectiveMileage}
+                    onChange={(e) => setCustomMileage(Number(e.target.value))}
+                    className="mt-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
+                    aria-label="Vehicle mileage km per litre"
+                  />
+
+                  <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+                    Running cost: ₹{(effectiveFuelPrice / Math.max(1, effectiveMileage)).toFixed(2)}
+                    /km ({activeVehicle.fuelType})
+                  </p>
+                </div>
+
+                {/* Mandi Commission */}
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                    <span className="flex items-center gap-1.5 truncate text-foreground">
+                      <Percent className="size-3.5 shrink-0 text-primary" />
+                      <span className="truncate">{t("commissionRate")}</span>
+                    </span>
+                    <span className="shrink-0 rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary tabular-nums">
+                      {commission}%
+                    </span>
+                  </div>
+
+                  <input
+                    type="range"
+                    min={0}
+                    max={10}
+                    step={0.5}
+                    value={commission}
+                    onChange={(e) => setCommission(Number(e.target.value))}
+                    className="mt-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
+                    aria-label={t("commissionRate")}
+                  />
+
+                  <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+                    {t("commissionRateHint")}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Two-Column Structured Summary: Route Distance + Financial Breakdown */}
+            <div className="mt-4 grid gap-4 lg:grid-cols-2">
+              {/* Left: Road Distance & Route Summary */}
+              <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-border/60 bg-background/60 p-4 dark:bg-background/30">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-foreground">
+                      <RouteIcon className="size-3.5 text-primary" />
+                      Road Distance &amp; Route Summary
+                    </h3>
+                    <span className="rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                      {transport
+                        ? transport.isExactRoute
+                          ? "Road route"
+                          : "Estimated route"
+                        : "Location needed"}
+                    </span>
+                  </div>
+
+                  {transport ? (
+                    <>
+                      <div className="mt-3 grid grid-cols-2 gap-2.5">
+                        <div className="min-w-0 rounded-xl border border-border/50 bg-muted/35 p-2.5 dark:bg-muted/20">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            One-way road
+                          </p>
+                          <p className="mt-0.5 font-display text-base font-black text-foreground tabular-nums sm:text-lg">
+                            {transport.isExactRoute ? "" : "~"}
+                            {transport.distanceKm} km
+                          </p>
+                          <p className="text-[10px] font-medium text-muted-foreground">
+                            {transport.durationMin
+                              ? `~${transport.durationMin} min drive`
+                              : "Direct road estimate"}
+                          </p>
+                        </div>
+
+                        <div className="min-w-0 rounded-xl border border-border/50 bg-muted/35 p-2.5 dark:bg-muted/20">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            Round-trip
+                          </p>
+                          <p className="mt-0.5 font-display text-base font-black text-foreground tabular-nums sm:text-lg">
+                            {transport.roundTripKm} km
+                          </p>
+                          <p className="text-[10px] font-medium text-muted-foreground">
+                            Go &amp; return trip
+                          </p>
+                        </div>
+
+                        <div className="min-w-0 rounded-xl border border-border/50 bg-muted/35 p-2.5 dark:bg-muted/20">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            Fuel needed
+                          </p>
+                          <p className="mt-0.5 font-display text-base font-black text-foreground tabular-nums sm:text-lg">
+                            {transport.litresNeeded} L
+                          </p>
+                          <p className="text-[10px] font-medium capitalize text-muted-foreground">
+                            {transport.fuelType} @ ₹{transport.fuelPricePerLitre.toFixed(2)}/L
+                          </p>
+                        </div>
+
+                        <div className="min-w-0 rounded-xl border border-amber-500/25 bg-amber-500/10 p-2.5 dark:bg-amber-500/15">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                            Transport cost
+                          </p>
+                          <p className="mt-0.5 font-display text-base font-black text-amber-700 tabular-nums dark:text-amber-300 sm:text-lg">
+                            {inr(transport.totalCost)}
+                          </p>
+                          <p className="text-[10px] font-medium text-amber-800/80 dark:text-amber-200/80">
+                            {inr(transport.perQuintal)} / {crop.unit}
+                          </p>
+                        </div>
+                      </div>
+
+                      <p className="mt-3 rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-[11px] font-medium leading-relaxed text-muted-foreground break-words">
+                        <strong className="text-foreground">{originLabel}</strong> →{" "}
+                        <strong className="text-foreground">{marketId}</strong> via{" "}
+                        {transport.vehicleLabel} ({transport.mileageKmPerLitre} km/L · ₹
+                        {transport.ratePerKm.toFixed(2)}/km)
+                      </p>
+                    </>
+                  ) : (
+                    <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/20 p-4 text-xs leading-relaxed text-muted-foreground">
+                      <p className="font-bold text-foreground">
+                        Road distance unavailable for current location
+                      </p>
+                      <p className="mt-1">
+                        Set your village or taluka location to calculate one-way &amp; round-trip
+                        road distance and fuel transport deductions automatically.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Gross, Deductions & Net Profit Breakdown */}
+              <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/[0.06] via-background/80 to-background/60 p-4 dark:from-emerald-500/[0.12] dark:via-card/80 dark:to-card/60">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-foreground">
+                      <Wallet className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                      Profit &amp; Deduction Breakdown
+                    </h3>
+                    <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                      {batchQty} {crop.unit}
+                    </span>
+                  </div>
+
+                  <dl className="mt-3 divide-y divide-border/50 text-xs sm:text-sm">
+                    <div className="flex items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <dt className="font-bold text-foreground">{t("estimatedGross")}</dt>
+                        <dd className="text-[11px] text-muted-foreground">
+                          {batchQty} {crop.unit} × {inr(activeRecord.modalPrice)}
+                        </dd>
+                      </div>
+                      <dd className="shrink-0 font-display text-sm font-black text-foreground tabular-nums sm:text-base">
+                        {inr(grossValue)}
+                      </dd>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <dt className="font-bold text-foreground">{t("freightShort")}</dt>
+                        <dd className="text-[11px] text-muted-foreground">
+                          {transport
+                            ? `${transport.roundTripKm} km round-trip · ${transport.litresNeeded} L ${transport.fuelType}`
+                            : "Route distance not available"}
+                        </dd>
+                      </div>
+                      <dd className="shrink-0 font-display text-sm font-extrabold text-amber-600 tabular-nums dark:text-amber-400 sm:text-base">
+                        {transport ? `- ${inr(transportDeduction)}` : "—"}
+                      </dd>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <dt className="font-bold text-foreground">{t("commissionRate")}</dt>
+                        <dd className="text-[11px] text-muted-foreground">
+                          {commission}% of gross value
+                        </dd>
+                      </div>
+                      <dd className="shrink-0 font-display text-sm font-extrabold text-muted-foreground tabular-nums sm:text-base">
+                        - {inr(commissionCost)}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                {/* Net Profit Highlight */}
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/12 p-3.5 dark:bg-emerald-500/20">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      {t("netInHand")}
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-emerald-800/80 dark:text-emerald-200/80 tabular-nums">
+                      ≈ {inr(netPerQuintal)} / {crop.unit} net
+                    </p>
+                  </div>
+                  <p className="shrink-0 font-display text-xl font-black text-emerald-700 tabular-nums dark:text-emerald-300 sm:text-2xl">
+                    {inr(netProfit)}
+                  </p>
+                </div>
               </div>
             </div>
           </section>

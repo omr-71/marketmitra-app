@@ -25,8 +25,6 @@ import {
   latestPerMarket,
   marketPricesQuery,
   prefetchCommonCrops,
-  sourceBadgeLabel,
-  summarizeMarketSources,
 } from "@/lib/market-queries";
 import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
@@ -41,7 +39,6 @@ import {
   CloudSun,
   Droplets,
   Landmark,
-  Leaf,
   Lightbulb,
   MapPin,
   Navigation,
@@ -342,13 +339,6 @@ function HomePage() {
               t={t}
             />
           </Reveal>
-
-          {/* 6. FIELD SIGNAL */}
-          {weather ? (
-            <Reveal delay={140}>
-              <FieldSignal weather={weather} lang={lang} t={t} />
-            </Reveal>
-          ) : null}
         </div>
 
         {/* =====================================================
@@ -405,55 +395,18 @@ function HomePage() {
           </Reveal>
 
           {/* ===================================================
-              BOTTOM ROW: TODAY'S CROP PRICES + FIELD SIGNAL
+              BOTTOM ROW: TODAY'S CROP PRICES
           =================================================== */}
-          <section className="grid gap-5 lg:grid-cols-12 lg:items-start">
-            <div className="lg:col-span-7 xl:col-span-8">
-              <Reveal delay={160}>
-                <MarketActivity
-                  records={records}
-                  primary={primary}
-                  lang={lang}
-                  pricePending={priceQuery.isPending && records.length === 0}
-                  location={location}
-                  t={t}
-                />
-              </Reveal>
-            </div>
-
-            <div className="lg:col-span-5 xl:col-span-4">
-              {weather ? (
-                <Reveal delay={200}>
-                  <FieldSignal weather={weather} lang={lang} t={t} />
-                </Reveal>
-              ) : weatherQuery.isPending && location?.latitude != null && location?.longitude != null ? (
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-3" role="status" aria-busy="true">
-                  <span className="sr-only">Loading field signal</span>
-                  <div className="flex items-start gap-3">
-                    <Shimmer className="size-10 shrink-0 rounded-xl" />
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <Shimmer className="h-3 w-20 rounded-md" />
-                      <Shimmer className="h-4 w-full rounded-md" />
-                      <Shimmer className="h-3 w-3/4 rounded-md" />
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Shimmer className="h-5 w-14 rounded-md" />
-                    <Shimmer className="h-5 w-20 rounded-md" />
-                    <Shimmer className="h-5 w-20 rounded-md" />
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20 p-5 text-center">
-                  <Leaf className="mx-auto size-5 text-muted-foreground" />
-                  <p className="mt-2 text-xs font-bold text-foreground">{t("fieldSignal")}</p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    {t("fieldSignalEmpty")}
-                  </p>
-                </div>
-              )}
-            </div>
-          </section>
+          <Reveal delay={160}>
+            <MarketActivity
+              records={records}
+              primary={primary}
+              lang={lang}
+              pricePending={priceQuery.isPending && records.length === 0}
+              location={location}
+              t={t}
+            />
+          </Reveal>
 
           {/* Fallback weather error state */}
           {!weather && location?.latitude != null && weatherQuery.data && !weatherQuery.data.ok && (
@@ -913,14 +866,6 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
                   <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
                     {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
                   </span>
-                  {summarizeMarketSources(records).map((src) => (
-                    <span
-                      key={src.label}
-                      className="rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums text-primary"
-                    >
-                      {src.label} · {src.count}
-                    </span>
-                  ))}
                 </div>
               )}
             </div>
@@ -1119,58 +1064,6 @@ const MarketPulse = memo(function MarketPulse({
 });
 
 /* =========================================================
-   FIELD SIGNAL (COMPACT INFORMATIONAL CARD)
-========================================================= */
-
-const FieldSignal = memo(function FieldSignal({
-  weather,
-  lang,
-  t,
-}: {
-  weather: ActiveWeather;
-  lang: Lang;
-  t: (key: DictKey) => string;
-}) {
-  return (
-    <Link
-      to="/weather"
-      className="group block rounded-2xl border border-slate-200/80 bg-white p-3.5 text-foreground shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-5"
-    >
-      <div className="flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-sm">
-          <Leaf className="size-5" />
-        </span>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-primary">
-              {t("fieldSignal")}
-            </p>
-            <ArrowRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
-          </div>
-
-          <p className="mt-1 text-xs font-bold text-foreground sm:text-sm">
-            {todayInsight(weather, lang)}
-          </p>
-
-          <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold text-muted-foreground">
-            <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5">
-              {weather.current.temperature}°C
-            </span>
-            <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5">
-              {weather.current.humidity}% {t("humidity")}
-            </span>
-            <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5">
-              {weather.current.wind} km/h {t("wind")}
-            </span>
-          </div>
-        </div>
-      </div>
-    </Link>
-  );
-});
-
-/* =========================================================
    TODAY'S CROP PRICES (MARKET ACTIVITY)
 ========================================================= */
 
@@ -1250,12 +1143,6 @@ const MarketActivity = memo(function MarketActivity({
                           {t("topRate")}
                         </span>
                       )}
-                      {record.providerId !== "market_benchmark" &&
-                        record.providerId !== "market_fallback" && (
-                          <span className="shrink-0 whitespace-nowrap rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground">
-                            {sourceBadgeLabel(record.providerId)}
-                          </span>
-                        )}
                     </div>
                   <p className="truncate text-[10px] font-medium text-muted-foreground">
                     {record.district} · {record.variety ?? primary.name[lang]} · {record.date}
@@ -1468,14 +1355,6 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
             <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
               {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
             </span>
-            {summarizeMarketSources(records).map((src) => (
-              <span
-                key={src.label}
-                className="shrink-0 rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums text-primary"
-              >
-                {src.label} · {src.count}
-              </span>
-            ))}
           </div>
         )}
       </div>
