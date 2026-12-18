@@ -26,6 +26,7 @@ import {
   resolveMsambCommodityCodes,
 } from "./market-adapters/msamb.server";
 import { clearEnamCache, fetchEnamPrices, normalizeEnamRows } from "./market-adapters/enam.server";
+import { latestPerMarket, summarizeMarketSources } from "./market-queries";
 
 test("normalizes AGMARKNET source fields without changing crop, district, date, or prices", () => {
   const records = normalizeRows(
@@ -1614,6 +1615,88 @@ test("AGMARKNET paginates all pages beyond 2000 rows and matches all-India state
       "Haldwani APMC",
       "Haridwar APMC",
       "Ramnagar APMC",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env["AGMARKNET_API_KEY"];
+    else process.env["AGMARKNET_API_KEY"] = originalApiKey;
+    clearMarketCaches();
+  }
+});
+
+test("Maharashtra full-sweep preserves every APMC and sub-yard and summarizes per-source counts cleanly", async () => {
+  clearMarketCaches();
+  const today = istToday();
+  const apiDate = today.split("-").reverse().join("/");
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env["AGMARKNET_API_KEY"];
+  process.env["AGMARKNET_API_KEY"] = "mh-full-sweep-test-key";
+
+  globalThis.fetch = async (input) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    // Maharashtra state-wide sweep returns rows across multiple Maharashtra districts & sub-yards
+    if (
+      url.pathname.includes("35985678-0d79-46b4-9ed6-6f13308a1d24") &&
+      url.searchParams.get("filters[State]") === "Maharashtra" &&
+      !url.searchParams.get("filters[District]")
+    ) {
+      const records = [
+        { Arrival_Date: apiDate, Commodity: "Onion", District: "Ahilyanagar", Market: "APMC Kopargaon", Variety: "Red", Min_Price: 1200, Max_Price: 2500, Modal_Price: 1900, State: "Maharashtra" },
+        { Arrival_Date: apiDate, Commodity: "Onion", District: "Ahmednagar", Market: "Rahuri(Vambori)", Variety: "Red", Min_Price: 1300, Max_Price: 2600, Modal_Price: 2000, State: "Maharashtra" },
+        { Arrival_Date: apiDate, Commodity: "Onion", District: "Ahmadnagar", Market: "APMC Shrirampur", Variety: "Red", Min_Price: 1100, Max_Price: 2400, Modal_Price: 1850, State: "Maharashtra" },
+        { Arrival_Date: apiDate, Commodity: "Onion", District: "Pune", Market: "Baramati", Variety: "Local", Min_Price: 1400, Max_Price: 2700, Modal_Price: 2100, State: "Maharashtra" },
+        { Arrival_Date: apiDate, Commodity: "Onion", District: "Pune", Market: "Pune(Moshi)", Variety: "Local", Min_Price: 1350, Max_Price: 2650, Modal_Price: 2050, State: "Maharashtra" },
+      ];
+      return new Response(JSON.stringify({ records, total: records.length }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ records: [], total: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    const varietyProvider = providers.find(({ id }) => id === "agmarknet_variety");
+    assert.ok(varietyProvider);
+
+    const ahmadnagar = await varietyProvider.fetch({
+      commodity: "Onion",
+      state: "Maharashtra",
+      district: "Ahmadnagar",
+    });
+    // Captures all 3 spelling variants (Ahilyanagar + Ahmednagar + Ahmadnagar) from the single state sweep
+    assert.deepEqual(ahmadnagar.records.map((r) => r.market).sort(), [
+      "APMC Kopargaon",
+      "APMC Shrirampur",
+      "Rahuri(Vambori)",
+    ]);
+
+    const pune = await varietyProvider.fetch({
+      commodity: "Onion",
+      state: "Maharashtra",
+      district: "Pune",
+    });
+    assert.deepEqual(pune.records.map((r) => r.market).sort(), ["Baramati", "Pune(Moshi)"]);
+
+    // Verify client latestPerMarket & source summary keep every distinct sub-yard and group sources accurately
+    const pulse = latestPerMarket([
+      ...ahmadnagar.records,
+      {
+        ...ahmadnagar.records[0]!,
+        providerId: "msamb_apmc",
+        source: "MSAMB · Maharashtra APMC",
+        market: "Kopargaon-Shirasgaon Tilwani",
+      },
+    ]);
+    assert.equal(pulse.length, 4);
+    assert.deepEqual(summarizeMarketSources(pulse), [
+      { label: "MSAMB", count: 1 },
+      { label: "AGMARKNET", count: 3 },
     ]);
   } finally {
     globalThis.fetch = originalFetch;

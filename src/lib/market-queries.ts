@@ -87,9 +87,32 @@ const DISTRICT_MANDIS: Record<string, readonly string[]> = {
     "Chopda APMC",
     "Raver APMC",
   ],
-  kolhapur: ["Kolhapur APMC", "Gadhinglaj APMC", "Jaysingpur APMC"],
-  amravati: ["Amravati APMC", "Achalpur APMC", "Morshi APMC", "Warud APMC"],
-  nagpur: ["Nagpur APMC", "Kalameshwar APMC", "Katol APMC", "Saoner APMC"],
+  kolhapur: ["Kolhapur APMC", "Gadhinglaj APMC", "Jaysingpur APMC", "Vadgaonpeth APMC"],
+  amravati: ["Amravati APMC", "Achalpur APMC", "Morshi APMC", "Warud APMC", "Daryapur APMC"],
+  nagpur: ["Nagpur APMC", "Kalameshwar APMC", "Katol APMC", "Saoner APMC", "Umred APMC"],
+  "chhatrapati sambhajinagar": [
+    "Chhatrapati Sambhajinagar APMC",
+    "Vaijapur APMC",
+    "Lasur Station APMC",
+    "Sillod APMC",
+    "Paithan APMC",
+    "Kannad APMC",
+  ],
+  aurangabad: [
+    "Chhatrapati Sambhajinagar APMC",
+    "Vaijapur APMC",
+    "Lasur Station APMC",
+    "Sillod APMC",
+    "Paithan APMC",
+    "Kannad APMC",
+  ],
+  satara: ["Satara APMC", "Phaltan APMC", "Karad APMC", "Lonand APMC", "Wai APMC"],
+  sangli: ["Sangli APMC", "Tasgaon APMC", "Miraj APMC", "Islampur APMC", "Vita APMC"],
+  latur: ["Latur APMC", "Udgir APMC", "Ausa APMC", "Nilanga APMC", "Ahmedpur APMC"],
+  beed: ["Beed APMC", "Majalgaon APMC", "Parli Vaijnath APMC", "Georai APMC", "Ambajogai APMC"],
+  akola: ["Akola APMC", "Akot APMC", "Murtizapur APMC", "Telhara APMC", "Balapur APMC"],
+  dhule: ["Dhule APMC", "Dondaicha APMC", "Shirpur APMC", "Sakri APMC"],
+  nandurbar: ["Nandurbar APMC", "Shahada APMC", "Navapur APMC", "Taloda APMC"],
 };
 
 function marketPricesCacheKey(filters: Partial<MarketFilters>): string {
@@ -381,9 +404,52 @@ function clientMarketKey(market: string): string {
     .toLowerCase()
     .replace(/\bagricultur(?:e|al)\s+produce\s+market\s+comm?itt?ee\b/gi, " ")
     .replace(/\bkrishi\s+upaj\s+mandi(?:\s+samiti)?\b/gi, " ")
-    .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|sub\s+yard|samiti|kums|rbz)\b/gi, " ")
+    .replace(/\bregulated\s+market(?:\s+comm?itt?ee)?\b/gi, " ")
+    .replace(/\bmarket\s+comm?itt?ee\b/gi, " ")
+    .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|samiti|kums|rmc|rbz)\b/gi, " ")
     .replace(/[^a-z0-9]/g, "");
   return cleaned || market.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Human-readable compact source label for UI badges (`MSAMB`, `AGMARKNET`, `Archive`, etc.). */
+export function sourceBadgeLabel(providerId: string): string {
+  switch (providerId) {
+    case "msamb_apmc":
+      return "MSAMB";
+    case "agmarknet_variety":
+    case "agmarknet_daily":
+      return "AGMARKNET";
+    case "marketmitra_archive":
+      return "Archive";
+    case "enam_trade":
+      return "e-NAM";
+    case "ceda_agmarknet":
+      return "CEDA";
+    default:
+      return "Benchmark";
+  }
+}
+
+/** Counts discovered markets grouped by official data source (`MSAMB`, `AGMARKNET`, `Archive`, etc.). */
+export function summarizeMarketSources(
+  records: PriceRecord[],
+): Array<{ label: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const record of records) {
+    if (record.providerId === "market_benchmark" || record.providerId === "market_fallback") {
+      continue;
+    }
+    const label = sourceBadgeLabel(record.providerId);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const order = ["MSAMB", "AGMARKNET", "Archive", "e-NAM", "CEDA"];
+  return [...counts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => {
+      const ia = order.indexOf(a.label);
+      const ib = order.indexOf(b.label);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
 }
 
 /** Latest official record per mandi (today/yesterday, or up to 3 trading days on sparse fallback), newest date first. */

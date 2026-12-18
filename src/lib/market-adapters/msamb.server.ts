@@ -35,7 +35,7 @@ const MSAMB_ORIGIN = "https://www.msamb.com";
 const MSAMB_LOOKUPS_TTL_MS = 6 * 3600_000;
 const MSAMB_GRID_CACHE_TTL_MS = 5 * 60_000;
 const MSAMB_GRID_CACHE_MAX = 50;
-const MSAMB_DEFAULT_TIMEOUT_MS = 4_500;
+const MSAMB_DEFAULT_TIMEOUT_MS = 6_000;
 
 const MSAMB_HEADERS: Record<string, string> = {
   "user-agent":
@@ -65,7 +65,10 @@ const MSAMB_KNOWN_COMMODITY_CODES: Record<string, MsambCommodity[]> = {
   ],
   cotton: [{ code: "01001", name: "COTTON" }],
   soyabean: [{ code: "04017", name: "SOYABEAN" }],
-  maize: [{ code: "02015", name: "MAIZE" }],
+  maize: [
+    { code: "02015", name: "MAIZE" },
+    { code: "08046", name: "MAIZE(CORN.)" },
+  ],
   bajra: [{ code: "02002", name: "BAJRI" }],
   jowar: [{ code: "02011", name: "SORGUM(JAWAR)" }],
   tur: [{ code: "03020", name: "PIGEON PEA (Tur)" }],
@@ -76,7 +79,10 @@ const MSAMB_KNOWN_COMMODITY_CODES: Record<string, MsambCommodity[]> = {
   ],
   sugarcane: [{ code: "06003", name: "SUGAR-CANE" }],
   grapes: [{ code: "07008", name: "GRAPES" }],
-  banana: [{ code: "07014", name: "BANANA" }],
+  banana: [
+    { code: "07014", name: "BANANA" },
+    { code: "08040", name: "BANANA(RAW)" },
+  ],
   chilli: [{ code: "10013", name: "GREEN CHILI" }],
   turmeric: [{ code: "10006", name: "TURMERIC" }],
 };
@@ -102,7 +108,7 @@ const MSAMB_CATALOG_ALIASES: Record<string, string[]> = {
   groundnut: ["GROUND NUT PODS (DRY)", "GROUNDNUT PODS (WET)", "GROUNDNUT"],
   sugarcane: ["SUGAR-CANE", "SUGARCANE"],
   grapes: ["GRAPES"],
-  banana: ["BANANA"],
+  banana: ["BANANA", "BANANA(RAW)"],
   chilli: ["GREEN CHILI", "GREEN CHILLI"],
   turmeric: ["TURMERIC"],
 };

@@ -16,6 +16,8 @@ import {
   latestPerMarket as pickLatestPerMarket,
   marketPricesQuery,
   prefetchCommonCrops,
+  sourceBadgeLabel,
+  summarizeMarketSources,
 } from "@/lib/market-queries";
 import type { PriceRecord } from "@/lib/market-types";
 import { useServerFn } from "@tanstack/react-start";
@@ -444,8 +446,16 @@ function MarketsPage() {
                       {t("liveMandiUpdates")}
                     </span>
                     <span className="text-xs font-semibold text-muted-foreground">
-                      {crop.commodity} · APMC
+                      {crop.commodity} · {visible.length} APMC {visible.length === 1 ? "market" : "markets"}
                     </span>
+                    {summarizeMarketSources(visible).map((src) => (
+                      <span
+                        key={src.label}
+                        className="inline-flex shrink-0 items-center rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-bold tabular-nums text-primary"
+                      >
+                        {src.label} · {src.count}
+                      </span>
+                    ))}
                   </div>
 
                   <h1 className="mt-1.5 break-words font-display text-lg font-black leading-snug tracking-tight text-foreground sm:text-2xl lg:text-3xl">
@@ -852,6 +862,13 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
                   {row.record.grade ? ` · ${row.record.grade}` : ""}
                 </span>
               )}
+
+              {row.record.providerId !== "market_benchmark" &&
+                row.record.providerId !== "market_fallback" && (
+                  <span className="inline-flex items-center rounded-lg border border-primary/20 bg-primary/10 px-1.5 sm:px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold text-primary">
+                    {sourceBadgeLabel(row.record.providerId)} · {row.record.date}
+                  </span>
+                )}
             </div>
 
             <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">

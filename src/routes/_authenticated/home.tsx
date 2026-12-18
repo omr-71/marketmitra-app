@@ -25,6 +25,8 @@ import {
   latestPerMarket,
   marketPricesQuery,
   prefetchCommonCrops,
+  sourceBadgeLabel,
+  summarizeMarketSources,
 } from "@/lib/market-queries";
 import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
@@ -907,9 +909,19 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
               </div>
 
               {records.length > 0 && (
-                <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
-                  {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
-                </span>
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
+                    {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
+                  </span>
+                  {summarizeMarketSources(records).map((src) => (
+                    <span
+                      key={src.label}
+                      className="rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums text-primary"
+                    >
+                      {src.label} · {src.count}
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
 
@@ -1008,9 +1020,7 @@ const MarketPulse = memo(function MarketPulse({
   records: Array<{ market: string; modalPrice: number }>;
   unitLabel?: "mandis" | "markets";
 }) {
-  const validRecords = records
-    .slice(0, 8)
-    .filter((record) => Number.isFinite(Number(record.modalPrice)));
+  const validRecords = records.filter((record) => Number.isFinite(Number(record.modalPrice)));
 
   if (validRecords.length < 2) return null;
 
@@ -1192,7 +1202,8 @@ const MarketActivity = memo(function MarketActivity({
         </div>
 
         <Link
-          to="/crops"
+          to="/markets"
+          search={{ crop: primary.id, qty: 20 }}
           className="group inline-flex items-center gap-1 text-xs font-bold text-primary transition-colors hover:text-primary/80"
         >
           {t("viewAll")}
@@ -1209,8 +1220,8 @@ const MarketActivity = memo(function MarketActivity({
           {t("noPrices")}
         </div>
       ) : (
-        <div className="mt-3 divide-y divide-border/60">
-          {records.slice(0, 4).map((record, index) => (
+        <div className="mt-3 max-h-[420px] divide-y divide-border/60 overflow-y-auto pr-0.5">
+          {records.map((record, index) => (
             <Link
               key={`${record.market}-${record.variety}-${record.date}-${index}`}
               to="/market/$marketId"
@@ -1239,9 +1250,15 @@ const MarketActivity = memo(function MarketActivity({
                           {t("topRate")}
                         </span>
                       )}
+                      {record.providerId !== "market_benchmark" &&
+                        record.providerId !== "market_fallback" && (
+                          <span className="shrink-0 whitespace-nowrap rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground">
+                            {sourceBadgeLabel(record.providerId)}
+                          </span>
+                        )}
                     </div>
                   <p className="truncate text-[10px] font-medium text-muted-foreground">
-                    {record.district} · {record.variety ?? primary.name[lang]}
+                    {record.district} · {record.variety ?? primary.name[lang]} · {record.date}
                   </p>
                 </div>
               </div>
@@ -1447,9 +1464,19 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
         </div>
 
         {records.length > 0 && (
-          <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
-            {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
+              {marketCount} APMC {marketCount === 1 ? "market" : "markets"}
+            </span>
+            {summarizeMarketSources(records).map((src) => (
+              <span
+                key={src.label}
+                className="shrink-0 rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums text-primary"
+              >
+                {src.label} · {src.count}
+              </span>
+            ))}
+          </div>
         )}
       </div>
 

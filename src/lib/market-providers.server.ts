@@ -42,6 +42,7 @@ import {
   dedupeMergedRecords,
   districtsMatch,
   expandDistrictVariants,
+  isMaharashtraState,
   normalizeCommodityName,
   normalizeMarketName,
   normalizeToken,
@@ -151,7 +152,7 @@ type Provider = {
 const DATA_GOV_REQUEST_TIMEOUT_MS = 8_000;
 const DATA_GOV_REQUEST_BUDGET_MS = 10_000;
 const EXTERNAL_PROVIDER_TIMEOUT_MS = 3_500;
-const MSAMB_PROVIDER_TIMEOUT_MS = 4_500;
+const MSAMB_PROVIDER_TIMEOUT_MS = 6_000;
 const CEDA_PROVIDER_TIMEOUT_MS = 11_000;
 const ENAM_PROVIDER_TIMEOUT_MS = 2_500;
 const MERGED_CACHE_TTL_MS = 2 * 60_000;
@@ -1013,13 +1014,16 @@ const agmarknetVariety: Provider = {
       arrivalDates: string[],
       stopBeforeIsoDate: string,
       maxAgeDays: number,
+      overrideDistricts?: (string | undefined)[],
     ): Promise<PriceRecord[]> => {
       // Query every district spelling alias (e.g. Ahilyanagar + Ahmednagar + Ahmadnagar)
       // and target arrival dates in bounded concurrent batches (max 3 in flight) using indexed
       // `filters[Arrival_Date]` so multi-alias districts stay fast without triggering data.gov.in HTTP 429s.
-      const taskFns = districtAttempts.flatMap((district) => {
+      const districtsToQuery = overrideDistricts ?? districtAttempts;
+      const { district: _ignoredDistrict, ...filtersWithoutDistrict } = filters;
+      const taskFns = districtsToQuery.flatMap((district) => {
         const queryFilters: MarketFilters = {
-          ...filters,
+          ...filtersWithoutDistrict,
           state,
           commodity,
           ...(district ? { district } : {}),
@@ -1069,21 +1073,46 @@ const agmarknetVariety: Provider = {
       return batchRecords;
     };
 
+    const isMhDistrictQuery = Boolean(filters.district && isMaharashtraState(filters.state));
+
     for (const state of stateAttempts) {
       for (const commodity of commodityAttempts) {
         if (deadlineAtMs && deadlineAtMs - Date.now() < 600) {
           break;
         }
 
-        const primaryBatch = await runDateBatch(
-          state,
-          commodity,
-          primaryDates,
-          yesterday,
-          MAX_FRESHNESS_DAYS,
-        );
-        if (primaryBatch.length > 0) {
-          collectedRecords.push(...primaryBatch);
+        // Maharashtra full-sweep optimization: a single day's `(State=Maharashtra, Commodity)`
+        // returns all 36 Maharashtra districts in 2 fast requests (zero 429s, captures every
+        // upstream district spelling/typo in memory, and warms `dataGovCache` for all districts).
+        // If that sweep finds 0 matching rows (e.g. strict district-only mocks/filters), fall back
+        // to explicit per-district alias queries.
+        let usedStateSweep = false;
+        if (isMhDistrictQuery) {
+          const stateSweepBatch = await runDateBatch(
+            state,
+            commodity,
+            primaryDates,
+            yesterday,
+            MAX_FRESHNESS_DAYS,
+            [undefined],
+          );
+          if (stateSweepBatch.length > 0) {
+            collectedRecords.push(...stateSweepBatch);
+            usedStateSweep = true;
+          }
+        }
+
+        if (!usedStateSweep) {
+          const primaryBatch = await runDateBatch(
+            state,
+            commodity,
+            primaryDates,
+            yesterday,
+            MAX_FRESHNESS_DAYS,
+          );
+          if (primaryBatch.length > 0) {
+            collectedRecords.push(...primaryBatch);
+          }
         }
 
         // Sparse district fallback: when querying a specific district and today/yesterday have
@@ -1102,6 +1131,7 @@ const agmarknetVariety: Provider = {
               fallbackDates,
               threeDaysAgo,
               RECENT_TRADING_WINDOW_DAYS,
+              usedStateSweep ? [undefined] : undefined,
             );
             for (const record of recentBatch) {
               if (!currentDistinct.has(normalizeMarketName(record.market))) {
