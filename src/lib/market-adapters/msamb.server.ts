@@ -9,7 +9,12 @@
  */
 
 import { cropForCommodity, marketCommodityVariants } from "../market-commodity";
-import { isCurrentMarketDate, istToday } from "../market-freshness";
+import {
+  isRecentTradingDate,
+  istToday,
+  MAX_FRESHNESS_DAYS,
+  RECENT_TRADING_WINDOW_DAYS,
+} from "../market-freshness";
 import type { MarketFilters, PriceRecord } from "../market-types";
 import {
   canonicalizeMaharashtraDistrict,
@@ -256,14 +261,16 @@ export function parseMsambGridHtml(
     fetchedAt: string;
     apmcToDistrict?: ReadonlyMap<string, string>;
     now?: Date;
+    maxAgeDays?: number;
   },
 ): PriceRecord[] {
   if (!html || html.includes("No record found")) return [];
 
   const now = options.now ?? new Date();
+  const maxAgeDays = options.maxAgeDays ?? MAX_FRESHNESS_DAYS;
   const today = istToday(now);
   const cutoffDate = new Date(`${today}T00:00:00Z`);
-  cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 2);
+  cutoffDate.setUTCDate(cutoffDate.getUTCDate() - (maxAgeDays + 1));
   const cutoffIso = cutoffDate.toISOString().slice(0, 10);
 
   const canonicalCommodity = cropForCommodity(options.commodity)?.commodity ?? options.commodity;
@@ -293,7 +300,7 @@ export function parseMsambGridHtml(
     }
 
     if (cells.length < 7 || !currentDate) continue;
-    if (!isCurrentMarketDate(currentDate, now)) continue;
+    if (!isRecentTradingDate(currentDate, now, maxAgeDays)) continue;
 
     const [apmcRaw, varietyRaw, unitRaw, arrivalRaw, minRaw, maxRaw, modalRaw] = cells;
     if (!apmcRaw) continue;
@@ -490,6 +497,64 @@ async function fetchMsambGridHtml(
   return { html, statusCode: response.status };
 }
 
+const MSAMB_SPARSE_DISTRICT_MIN_MARKETS = 4;
+
+function parseAndFilterMsambGrids(
+  htmlGrids: string[],
+  filters: MarketFilters,
+  fetchedAt: string,
+  apmcToDistrict: ReadonlyMap<string, string>,
+): PriceRecord[] {
+  const filterRecords = (parsed: PriceRecord[]) =>
+    parsed.filter(
+      (record) =>
+        matchesOptionalDistrict(record.district, filters.district) &&
+        (!filters.market ||
+          normalizeMarketName(record.market) === normalizeMarketName(filters.market)),
+    );
+
+  const currentRecords: PriceRecord[] = [];
+  for (const html of htmlGrids) {
+    currentRecords.push(
+      ...filterRecords(
+        parseMsambGridHtml(html, {
+          commodity: filters.commodity,
+          fetchedAt,
+          apmcToDistrict,
+          maxAgeDays: MAX_FRESHNESS_DAYS,
+        }),
+      ),
+    );
+  }
+
+  if (!filters.district) return currentRecords;
+
+  const currentMarkets = new Set(currentRecords.map((r) => normalizeMarketName(r.market)));
+  if (currentMarkets.size >= MSAMB_SPARSE_DISTRICT_MIN_MARKETS) {
+    return currentRecords;
+  }
+
+  // Sparse district fallback: re-parse the already-fetched MSAMB HTML across the last 3 trading
+  // days (zero extra HTTP requests) and include markets without today/yesterday rows.
+  const supplemented = [...currentRecords];
+  for (const html of htmlGrids) {
+    const recent = filterRecords(
+      parseMsambGridHtml(html, {
+        commodity: filters.commodity,
+        fetchedAt,
+        apmcToDistrict,
+        maxAgeDays: RECENT_TRADING_WINDOW_DAYS,
+      }),
+    );
+    for (const record of recent) {
+      if (!currentMarkets.has(normalizeMarketName(record.market))) {
+        supplemented.push(record);
+      }
+    }
+  }
+  return supplemented;
+}
+
 /**
  * Fetches normalized Maharashtra APMC daily prices from MSAMB matching `filters`.
  */
@@ -524,26 +589,8 @@ export async function fetchMsambPrices(
     apmcToDistrict =
       dirSettled.status === "fulfilled" ? dirSettled.value : new Map<string, string>();
     const fetchedAt = new Date().toISOString();
-    const collected: PriceRecord[] = [];
+    const htmlGrids: string[] = [gridSettled.value.html];
     let lastStatusCode: number | null = gridSettled.value.statusCode;
-
-    const filterAndPush = (html: string) => {
-      const parsed = parseMsambGridHtml(html, {
-        commodity: filters.commodity,
-        fetchedAt,
-        apmcToDistrict,
-      });
-      collected.push(
-        ...parsed.filter(
-          (record) =>
-            matchesOptionalDistrict(record.district, filters.district) &&
-            (!filters.market ||
-              normalizeMarketName(record.market) === normalizeMarketName(filters.market)),
-        ),
-      );
-    };
-
-    filterAndPush(gridSettled.value.html);
 
     // Fetch secondary code (e.g. Wheat Unhusked or Rice Paddy-Hus) if budget allows.
     for (const extra of matches.slice(1, 2)) {
@@ -551,14 +598,14 @@ export async function fetchMsambPrices(
       try {
         const extraGrid = await fetchMsambGridHtml(extra.code, deadlineAtMs);
         lastStatusCode = extraGrid.statusCode;
-        filterAndPush(extraGrid.html);
+        htmlGrids.push(extraGrid.html);
       } catch {
         break;
       }
     }
 
     return {
-      records: collected,
+      records: parseAndFilterMsambGrids(htmlGrids, filters, fetchedAt, apmcToDistrict),
       sourceUpdatedAt: null,
       statusCode: lastStatusCode,
     };
@@ -572,38 +619,26 @@ export async function fetchMsambPrices(
   apmcToDistrict = lookups.apmcToDistrict;
 
   const fetchedAt = new Date().toISOString();
-  const collected: PriceRecord[] = [];
+  const htmlGrids: string[] = [];
   let lastStatusCode: number | null = 200;
 
   for (const match of matches.slice(0, 2)) {
-    if (deadlineAtMs && deadlineAtMs - Date.now() < 350 && collected.length > 0) {
+    if (deadlineAtMs && deadlineAtMs - Date.now() < 350 && htmlGrids.length > 0) {
       break;
     }
 
     try {
       const { html, statusCode } = await fetchMsambGridHtml(match.code, deadlineAtMs);
       lastStatusCode = statusCode;
-      const parsed = parseMsambGridHtml(html, {
-        commodity: filters.commodity,
-        fetchedAt,
-        apmcToDistrict,
-      });
-
-      const filtered = parsed.filter(
-        (record) =>
-          matchesOptionalDistrict(record.district, filters.district) &&
-          (!filters.market ||
-            normalizeMarketName(record.market) === normalizeMarketName(filters.market)),
-      );
-      collected.push(...filtered);
+      htmlGrids.push(html);
     } catch (error) {
-      if (collected.length === 0) throw error;
+      if (htmlGrids.length === 0) throw error;
       break;
     }
   }
 
   return {
-    records: collected,
+    records: parseAndFilterMsambGrids(htmlGrids, filters, fetchedAt, apmcToDistrict),
     sourceUpdatedAt: null,
     statusCode: lastStatusCode,
   };

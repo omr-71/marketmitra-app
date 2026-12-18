@@ -1335,3 +1335,172 @@ test("e-NAM and CEDA back off cleanly after upstream failure without repeated ne
     clearMarketCaches();
   }
 });
+
+test("sparse district queries fall back cleanly to 2-3 trading days and preserve cross-district shared market names", async () => {
+  clearMarketCaches();
+  const today = istToday();
+  const shift = (days: number) => {
+    const dt = new Date(`${today}T00:00:00Z`);
+    dt.setUTCDate(dt.getUTCDate() + days);
+    return dt.toISOString().slice(0, 10);
+  };
+  const twoDaysAgo = shift(-2);
+  const threeDaysAgo = shift(-3);
+  const fetchedAt = new Date().toISOString();
+
+  // Deduplication keeps shared market names in distinct districts separate while merging
+  // Ahmadnagar / Ahmednagar / Ahilyanagar spelling variants for the same district.
+  const deduped = dedupeMergedRecords([
+    {
+      priority: 2,
+      record: {
+        providerId: "agmarknet_variety",
+        source: "AGMARKNET",
+        commodity: "Onion",
+        variety: "Red",
+        grade: null,
+        state: "Maharashtra",
+        district: "Ahmadnagar",
+        market: "APMC Karjat",
+        date: today,
+        arrival: null,
+        minPrice: 1200,
+        maxPrice: 2400,
+        modalPrice: 1900,
+        currency: "INR",
+        fetchedAt,
+        sourceUpdatedAt: null,
+      },
+    },
+    {
+      priority: 4,
+      record: {
+        providerId: "msamb_apmc",
+        source: "MSAMB",
+        commodity: "Onion",
+        variety: "Red",
+        grade: null,
+        state: "Maharashtra",
+        district: "Ahilyanagar",
+        market: "Karjat",
+        date: today,
+        arrival: 1200,
+        minPrice: 1250,
+        maxPrice: 2450,
+        modalPrice: 1950,
+        currency: "INR",
+        fetchedAt,
+        sourceUpdatedAt: null,
+      },
+    },
+    {
+      priority: 4,
+      record: {
+        providerId: "msamb_apmc",
+        source: "MSAMB",
+        commodity: "Onion",
+        variety: "Red",
+        grade: null,
+        state: "Maharashtra",
+        district: "Raigad",
+        market: "Karjat",
+        date: today,
+        arrival: 800,
+        minPrice: 1400,
+        maxPrice: 2600,
+        modalPrice: 2100,
+        currency: "INR",
+        fetchedAt,
+        sourceUpdatedAt: null,
+      },
+    },
+  ]);
+  assert.equal(deduped.records.length, 2);
+  assert.deepEqual(deduped.records.map((r) => r.district).sort(), ["Ahilyanagar", "Raigad"]);
+
+  // Sparse district (< 4 markets today/yesterday) supplements uncovered markets from live 2-3 day rows.
+  const originalProviders = providers.splice(0);
+  const originalFetch = globalThis.fetch;
+  const originalSupabaseUrl = process.env["SUPABASE_URL"];
+  const originalServiceKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  process.env["SUPABASE_URL"] = "https://sparse-district-test.invalid";
+  process.env["SUPABASE_SERVICE_ROLE_KEY"] = "market-test-key";
+  globalThis.fetch = async () =>
+    new Response("[]", { status: 201, headers: { "content-type": "application/json" } });
+
+  const mk = (market: string, date: string, district: string, providerId: string) => ({
+    providerId,
+    source: providerId,
+    commodity: "Onion",
+    variety: "Red",
+    grade: null,
+    state: "Maharashtra",
+    district,
+    market,
+    date,
+    arrival: null,
+    minPrice: 1200,
+    maxPrice: 2600,
+    modalPrice: 2000,
+    currency: "INR" as const,
+    fetchedAt,
+    sourceUpdatedAt: null,
+  });
+
+  providers.push(
+    {
+      id: "agmarknet_daily",
+      name: "AGMARKNET Daily",
+      priority: 3,
+      envKey: null,
+      coverage: "test",
+      archive: false,
+      fetch: async () => ({
+        records: [mk("APMC Rahata", today, "Ahilyanagar", "agmarknet_daily")],
+        sourceUpdatedAt: null,
+        statusCode: 200,
+      }),
+    },
+    {
+      id: "msamb_apmc",
+      name: "MSAMB",
+      priority: 4,
+      envKey: null,
+      coverage: "test",
+      archive: false,
+      fetch: async () => ({
+        records: [
+          mk("Rahata", today, "Ahilyanagar", "msamb_apmc"),
+          mk("Sangamner", twoDaysAgo, "Ahilyanagar", "msamb_apmc"),
+          mk("Kopargaon", threeDaysAgo, "Ahilyanagar", "msamb_apmc"),
+        ],
+        sourceUpdatedAt: null,
+        statusCode: 200,
+      }),
+    },
+  );
+
+  try {
+    const result = await aggregateMarketPrices({
+      commodity: "Onion",
+      state: "Maharashtra",
+      district: "Ahmadnagar",
+    });
+    assert.deepEqual(
+      result.records.map((r) => ({ market: r.market, date: r.date })),
+      [
+        { market: "APMC Rahata", date: today },
+        { market: "Sangamner", date: twoDaysAgo },
+        { market: "Kopargaon", date: threeDaysAgo },
+      ],
+    );
+  } finally {
+    providers.splice(0, providers.length, ...originalProviders);
+    globalThis.fetch = originalFetch;
+    if (originalSupabaseUrl === undefined) delete process.env["SUPABASE_URL"];
+    else process.env["SUPABASE_URL"] = originalSupabaseUrl;
+    if (originalServiceKey === undefined) delete process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    else process.env["SUPABASE_SERVICE_ROLE_KEY"] = originalServiceKey;
+    clearMarketCaches();
+  }
+});

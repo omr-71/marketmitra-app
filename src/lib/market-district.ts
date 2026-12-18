@@ -2,13 +2,35 @@ const normalizeDistrict = (value: string) => value.toLowerCase().replace(/[^a-z0
 
 const DISTRICT_ALIASES: string[][] = [
   ["Nashik", "Nasik"],
-  ["Chhatrapati Sambhajinagar", "Chattrapati Sambhajinagar", "Aurangabad"],
-  ["Ahilyanagar", "Ahmednagar"],
+  ["Chhatrapati Sambhajinagar", "Chattrapati Sambhajinagar", "Sambhajinagar", "Aurangabad"],
+  ["Ahilyanagar", "Ahmednagar", "Ahmadnagar"],
   ["Dharashiv", "Osmanabad"],
+  ["Beed", "Bid"],
+  ["Buldhana", "Buldana"],
+  ["Gondia", "Gondiya"],
+  ["Raigad", "Raigarh"],
+  ["Solapur", "Sholapur"],
+  ["Yavatmal", "Yeotmal", "Yewatmal"],
+  ["Dhule", "Dhulia"],
+  ["Palghar", "Paghar"],
+  ["Thane", "Thana"],
+  ["Pune", "Poona"],
+  ["Ratnagiri", "Ratnagari", "Ratanagari"],
+  ["Sangli", "Sangali"],
+  ["Amravati", "Amraoti"],
+  ["Chandrapur", "Chanda"],
+  ["Kutch", "Kachchh"],
+  ["Vadodara", "Baroda"],
+  ["Bharuch", "Broach"],
+  ["Mehsana", "Mahesana"],
   ["Gurugram", "Gurgaon"],
+  ["Hisar", "Hissar"],
+  ["Sonipat", "Sonepat"],
   ["Prayagraj", "Allahabad"],
   ["Ayodhya", "Faizabad"],
-  ["Bengaluru Urban", "Bangalore Urban", "Bangalore"],
+  ["Varanasi", "Benares"],
+  ["Bengaluru Urban", "Bangalore Urban", "Bangalore", "Bengaluru"],
+  ["Bengaluru Rural", "Bangalore Rural"],
   ["Mysuru", "Mysore"],
   ["Belagavi", "Belgaum"],
   ["Kalaburagi", "Gulbarga"],
@@ -16,6 +38,20 @@ const DISTRICT_ALIASES: string[][] = [
   ["Ballari", "Bellary"],
   ["Shivamogga", "Shimoga"],
   ["Tumakuru", "Tumkur"],
+  ["Chikkamagaluru", "Chikmagalur"],
+  ["Visakhapatnam", "Vishakhapatnam"],
+  ["Tiruchirappalli", "Trichy"],
+  ["Thoothukudi", "Tuticorin"],
+  ["Kozhikode", "Calicut"],
+  ["Thiruvananthapuram", "Trivandrum"],
+  ["Thrissur", "Trichur"],
+  ["Kollam", "Quilon"],
+  ["Alappuzha", "Alleppey"],
+  ["Palakkad", "Palghat"],
+  ["Kannur", "Cannanore"],
+  ["Bardhaman", "Burdwan"],
+  ["Hooghly", "Hugli"],
+  ["Howrah", "Haora"],
 ];
 
 function titleCase(value: string) {
@@ -23,6 +59,16 @@ function titleCase(value: string) {
     .trim()
     .toLowerCase()
     .replace(/(^|[\s()-])\p{L}/gu, (letter) => letter.toUpperCase());
+}
+
+/** Returns the canonical official district spelling (e.g., "Ahmadnagar" / "Ahmednagar" -> "Ahilyanagar"). */
+export function canonicalDistrictName(value: string): string {
+  const normalized = normalizeDistrict(value);
+  if (!normalized) return "";
+  const aliases = DISTRICT_ALIASES.find((group) =>
+    group.some((candidate) => normalizeDistrict(candidate) === normalized),
+  );
+  return aliases ? aliases[0]! : titleCase(value);
 }
 
 export function marketDistrictVariants(value: string) {

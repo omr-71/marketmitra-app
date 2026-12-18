@@ -191,7 +191,9 @@ export function expandDistrictVariants(district: string): string[] {
   const extended = EXTENDED_DISTRICT_ALIAS_GROUPS.find((group) =>
     group.some((candidate) => normalizeToken(candidate) === norm),
   );
-  const all = [...base, ...(extended ?? [])];
+  // Put canonical official spelling (e.g. "Ahilyanagar" before "Ahmadnagar") first so upstream
+  // AGMARKNET queries hit the primary spelling immediately.
+  const all = [...(extended ?? []), ...base];
   const seen = new Set<string>();
   const out: string[] = [];
 
@@ -308,12 +310,19 @@ export function cleanVarietyLabel(raw: string | null | undefined): string | null
 
 /**
  * Canonical cross-source deduplication key:
- * `normalizedMarketName + normalizedCommodity + normalizedVariety + arrivalDate`.
+ * `canonicalDistrictToken + normalizedMarketName + normalizedCommodity + normalizedVariety + arrivalDate`.
+ * Including the canonical district token ensures spelling/casing variants of the same district
+ * (e.g. "Ahmadnagar" / "Ahmednagar" / "Ahilyanagar") merge cleanly while shared market names
+ * across different districts (e.g. Karjat in Raigad vs Ahilyanagar) never drop valid rows.
  */
 export function recordDedupeKey(
-  record: Pick<PriceRecord, "market" | "commodity" | "variety" | "date">,
+  record: Pick<PriceRecord, "market" | "commodity" | "variety" | "date"> & {
+    district?: string | null;
+  },
 ): string {
+  const districtKey = record.district ? canonicalDistrictToken(record.district) : "";
   return [
+    districtKey,
     normalizeMarketName(record.market),
     normalizeCommodityName(record.commodity),
     normalizeVarietyName(record.variety),

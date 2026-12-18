@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  canonicalDistrictName,
   filterDistrictRecords,
   marketDistrictMatches,
   marketDistrictVariants,
@@ -34,5 +35,21 @@ test("empty market message names the selected district", () => {
   assert.equal(
     noRecentMarketPricesMessage("Nashik"),
     "No recent verified market prices available for this crop in Nashik.",
+  );
+});
+
+test("Ahmadnagar, Ahmednagar, and Ahilyanagar resolve to the same canonical district", () => {
+  assert.equal(canonicalDistrictName("Ahmadnagar"), "Ahilyanagar");
+  assert.equal(canonicalDistrictName("Ahmednagar"), "Ahilyanagar");
+  assert.equal(canonicalDistrictName("Ahilyanagar"), "Ahilyanagar");
+  assert.equal(marketDistrictMatches("Ahilyanagar", "Ahmadnagar"), true);
+  assert.equal(marketDistrictMatches("Ahmednagar", "Ahmadnagar"), true);
+  assert.equal(marketDistrictMatches("Ahmadnagar", "Ahilyanagar"), true);
+  assert.deepEqual(
+    filterDistrictRecords(
+      [{ district: "Ahilyanagar" }, { district: "Ahmednagar" }, { district: "Pune" }],
+      "Ahmadnagar",
+    ),
+    [{ district: "Ahilyanagar" }, { district: "Ahmednagar" }],
   );
 });

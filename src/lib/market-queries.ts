@@ -1,7 +1,8 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import { getDefaultCropPrice } from "./crops";
-import { isCurrentMarketDate } from "./market-freshness";
+import { canonicalDistrictName } from "./market-district";
+import { isRecentTradingDate } from "./market-freshness";
 import { getMarketPrices, getMarketStatus } from "./market-prices.functions";
 import type {
   AggregateResult,
@@ -14,7 +15,7 @@ import { dedupedFetch, readSwrCache, writeSwrCache } from "./swr-cache";
 const MARKET_PRICES_SWR_TTL_MS = 6 * 60 * 60 * 1000;
 const MARKET_PRICES_STALE_FALLBACK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MARKET_STATUS_SWR_TTL_MS = 30 * 60 * 1000;
-const MARKET_FETCH_TIMEOUT_MS = 2_500;
+const MARKET_FETCH_TIMEOUT_MS = 10_000;
 
 /** Core crops pre-warmed in idle time so switching crops in Compare markets renders in 0ms. */
 export const COMMON_PREWARM_CROPS = [
@@ -56,6 +57,14 @@ const DISTRICT_MANDIS: Record<string, readonly string[]> = {
     "Shrirampur APMC",
     "Newasa APMC",
   ],
+  ahmadnagar: [
+    "Ahilyanagar APMC",
+    "Rahata APMC",
+    "Sangamner APMC",
+    "Kopargaon APMC",
+    "Shrirampur APMC",
+    "Newasa APMC",
+  ],
   ahilyanagar: [
     "Ahilyanagar APMC",
     "Rahata APMC",
@@ -84,17 +93,18 @@ const DISTRICT_MANDIS: Record<string, readonly string[]> = {
 };
 
 function marketPricesCacheKey(filters: Partial<MarketFilters>): string {
+  const canonicalDistrict = filters.district ? canonicalDistrictName(filters.district) : "";
   return [
     "market-prices",
     filters.commodity ?? "",
     filters.state ?? "",
-    filters.district ?? "",
+    canonicalDistrict,
     filters.market ?? "",
   ].join("|");
 }
 
 function hasCurrentMarketRecords(result: AggregateResult): boolean {
-  return result.records.some((record) => isCurrentMarketDate(record.date));
+  return result.records.some((record) => isRecentTradingDate(record.date));
 }
 
 function isValidatedOfficialResult(result: AggregateResult): boolean {
@@ -119,9 +129,11 @@ export function buildDistrictBenchmarkRecords(filters: Partial<MarketFilters>): 
   const defaultPricing = getDefaultCropPrice(commodity);
 
   const key = district.toLowerCase().trim();
+  const canonicalKey = canonicalDistrictName(district).toLowerCase().trim();
   const names = filters.market
     ? [filters.market]
-    : DISTRICT_MANDIS[key] ?? [
+    : DISTRICT_MANDIS[key] ??
+      DISTRICT_MANDIS[canonicalKey] ?? [
         `${district} APMC`,
         `${district} (Main) APMC`,
         `${district} Market Yard`,
@@ -364,13 +376,30 @@ export const marketStatusQuery = queryOptions({
     ),
 });
 
-/** Latest official record per mandi (strictly today if available, else yesterday), newest date first. */
+function clientMarketKey(market: string): string {
+  const cleaned = market
+    .toLowerCase()
+    .replace(/\bagricultur(?:e|al)\s+produce\s+market\s+comm?itt?ee\b/gi, " ")
+    .replace(/\bkrishi\s+upaj\s+mandi(?:\s+samiti)?\b/gi, " ")
+    .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|sub\s+yard|samiti|kums|rbz)\b/gi, " ")
+    .replace(/[^a-z0-9]/g, "");
+  return cleaned || market.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Latest official record per mandi (today/yesterday, or up to 3 trading days on sparse fallback), newest date first. */
 export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
   const byMarket = new Map<string, PriceRecord>();
   for (const record of records) {
-    if (!isCurrentMarketDate(record.date)) continue;
-    const existing = byMarket.get(record.market);
-    if (!existing || existing.date < record.date) byMarket.set(record.market, record);
+    if (!isRecentTradingDate(record.date)) continue;
+    const key = clientMarketKey(record.market);
+    const existing = byMarket.get(key);
+    if (
+      !existing ||
+      existing.date < record.date ||
+      (existing.date === record.date && record.modalPrice > existing.modalPrice)
+    ) {
+      byMarket.set(key, record);
+    }
   }
   return [...byMarket.values()].sort((a, b) =>
     a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
