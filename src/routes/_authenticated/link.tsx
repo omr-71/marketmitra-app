@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BadgeCheck,
+  BellRing,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
@@ -11,9 +12,12 @@ import {
   Cog,
   Droplets,
   Handshake,
+  LayoutGrid,
   Loader2,
   MapPin,
   MessageCircle,
+  Mic,
+  MicOff,
   Package,
   Pause,
   Phone,
@@ -23,7 +27,6 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
-  Sparkles,
   Tractor,
   Trash2,
   Truck,
@@ -50,6 +53,7 @@ import {
   MACHINE_TYPES,
   shareCost,
   typeLabel,
+  unpackSmartText,
   type BudgetMode,
   type LinkCategory,
   type LinkRequest,
@@ -366,6 +370,7 @@ type QuickCategoryId =
   | "sprayer"
   | "harvester"
   | "transport"
+  | "mandi_ride"
   | "labour";
 
 const QUICK_CATEGORIES: readonly {
@@ -378,7 +383,7 @@ const QUICK_CATEGORIES: readonly {
   {
     id: "all",
     label: { en: "All", mr: "सर्व", hi: "सभी" },
-    icon: Sparkles,
+    icon: LayoutGrid,
     defaultCategory: "machine",
     defaultResourceType: "tractor",
   },
@@ -415,14 +420,21 @@ const QUICK_CATEGORIES: readonly {
     label: { en: "Transport", mr: "वाहतूक", hi: "ट्रांसपोर्ट" },
     icon: Truck,
     defaultCategory: "resource",
-    defaultResourceType: "crates",
+    defaultResourceType: "transport",
+  },
+  {
+    id: "mandi_ride",
+    label: { en: "Mandi Ride", mr: "मंडी राइड", hi: "मंडी राइड" },
+    icon: Truck,
+    defaultCategory: "resource",
+    defaultResourceType: "mandi_ride",
   },
   {
     id: "labour",
     label: { en: "Labour", mr: "मजुरी", hi: "मज़दूरी" },
     icon: Users,
     defaultCategory: "resource",
-    defaultResourceType: "hand_tools",
+    defaultResourceType: "labour",
   },
 ];
 
@@ -456,6 +468,8 @@ function matchesQuickCategory(
       );
     case "transport":
       return (
+        rt === "transport" ||
+        rt === "mandi_ride" ||
         rt === "crates" ||
         rt === "tarpaulin" ||
         text.includes("transport") ||
@@ -464,14 +478,21 @@ function matchesQuickCategory(
         text.includes("trolley") ||
         text.includes("truck")
       );
+    case "mandi_ride":
+      return (
+        rt === "mandi_ride" ||
+        text.includes("mandi ride") ||
+        text.includes("apmc") ||
+        text.includes("मंडी")
+      );
     case "labour":
       return (
-        rt === "hand_tools" ||
-        rt === "other_resource" ||
+        rt === "labour" ||
         text.includes("labour") ||
         text.includes("labor") ||
         text.includes("worker") ||
-        text.includes("team")
+        text.includes("मजूर") ||
+        text.includes("मजदूर")
       );
     default:
       return true;
@@ -487,17 +508,25 @@ function categoryIconFor(resourceType: string, category?: LinkCategory) {
     case "seed_drill":
       return Cog;
     case "sprayer":
-    case "water_pump":
       return Droplets;
+    case "water_pump":
+      return Waves;
     case "harvester":
-    case "thresher":
       return Wheat;
+    case "thresher":
+      return Wind;
+    case "transport":
+    case "mandi_ride":
     case "crates":
     case "tarpaulin":
     case "storage_bags":
       return Truck;
+    case "labour":
+      return Users;
     case "hand_tools":
     case "implements":
+    case "other_resource":
+    case "other_machine":
       return Wrench;
     default:
       return category === "machine" ? Tractor : Package;
@@ -585,7 +614,7 @@ const FORM_TYPE_GRID: readonly FormTypeItem[] = [
     label: { en: "Transport", mr: "वाहतूक", hi: "ट्रांसपोर्ट" },
     icon: Truck,
     category: "resource",
-    resourceType: "crates",
+    resourceType: "transport",
   },
   {
     id: "water_pump",
@@ -599,30 +628,127 @@ const FORM_TYPE_GRID: readonly FormTypeItem[] = [
     label: { en: "Labour", mr: "मजुरी", hi: "मज़दूरी" },
     icon: Users,
     category: "resource",
-    resourceType: "hand_tools",
+    resourceType: "labour",
   },
   {
     id: "other",
     label: { en: "Other", mr: "इतर", hi: "अन्य" },
     icon: Wrench,
-    category: "machine",
-    resourceType: "other_machine",
+    category: "resource",
+    resourceType: "other_resource",
   },
 ];
 
 function resolvePickerItem(resourceType?: string): FormTypeItem {
   if (!resourceType) return DEFAULT_FORM_TYPE_ITEM;
+  if (resourceType === "mandi_ride") {
+    return FORM_TYPE_GRID.find((item) => item.id === "transport") ?? DEFAULT_FORM_TYPE_ITEM;
+  }
   const exact = FORM_TYPE_GRID.find(
     (item) => item.resourceType === resourceType || item.id === resourceType,
   );
   if (exact) return exact;
-  if (resourceType === "tarpaulin" || resourceType === "storage_bags") {
+  if (resourceType === "crates" || resourceType === "tarpaulin" || resourceType === "storage_bags") {
     return FORM_TYPE_GRID.find((item) => item.id === "transport") ?? DEFAULT_FORM_TYPE_ITEM;
   }
-  if (resourceType === "other_resource" || resourceType === "implements") {
+  if (
+    resourceType === "other_resource" ||
+    resourceType === "other_machine" ||
+    resourceType === "implements" ||
+    resourceType === "irrigation_pipes"
+  ) {
     return FORM_TYPE_GRID.find((item) => item.id === "other") ?? DEFAULT_FORM_TYPE_ITEM;
   }
   return DEFAULT_FORM_TYPE_ITEM;
+}
+
+/** Browser Web Speech API dictation helper with graceful fallback. */
+function useVoiceDictation(lang: Lang, onTranscript: (text: string) => void) {
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+  }, []);
+
+  const toggleListening = () => {
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      setListening(false);
+      return;
+    }
+
+    if (typeof window === "undefined") return;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((ev: { results: { 0?: { 0?: { transcript?: string } } } }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((ev: { results: { 0?: { 0?: { transcript?: string } } } }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+
+    const SpeechRecognitionCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) {
+      toast.info(
+        lang === "mr"
+          ? "या ब्राउझरवर बोलून टाइप करणे उपलब्ध नाही — कृपया टाइप करा."
+          : lang === "hi"
+            ? "इस ब्राउज़र में बोलकर लिखना उपलब्ध नहीं है — कृपया टाइप करें।"
+            : "Voice typing isn't supported on this browser — please type below.",
+      );
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+        if (transcript) onTranscript(transcript);
+      };
+      recognition.onerror = () => {
+        setListening(false);
+      };
+      recognition.onend = () => {
+        setListening(false);
+      };
+      recognitionRef.current = recognition;
+      setListening(true);
+      recognition.start();
+    } catch {
+      setListening(false);
+      toast.info("Could not start microphone — please type below.");
+    }
+  };
+
+  return { listening, toggleListening };
 }
 
 function ResourceTypeGrid({
@@ -1076,7 +1202,7 @@ function LinkPage() {
               </div>
 
               <div className="mt-3.5">
-                <p className="font-display text-base font-extrabold leading-tight tracking-tight sm:text-lg">
+                <p className="font-sans text-base font-extrabold leading-tight tracking-normal sm:text-lg">
                   {lk("iNeed", lang)}
                 </p>
                 <p className="mt-1 line-clamp-2 font-sans text-[11.5px] font-medium leading-snug text-white/85 sm:text-xs">
@@ -1098,7 +1224,7 @@ function LinkPage() {
               </div>
 
               <div className="mt-3.5">
-                <p className="font-display text-base font-extrabold leading-tight tracking-tight text-foreground sm:text-lg">
+                <p className="font-sans text-base font-extrabold leading-tight tracking-normal text-foreground sm:text-lg">
                   {lk("iHave", lang)}
                 </p>
                 <p className="mt-1 line-clamp-2 font-sans text-[11.5px] font-medium leading-snug text-muted-foreground sm:text-xs">
@@ -1106,42 +1232,6 @@ function LinkPage() {
                 </p>
               </div>
             </button>
-          </div>
-
-          {/* QUICK CATEGORY CHIPS — Horizontal Scrollable Row */}
-          <div
-            className="no-scrollbar -mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5"
-            role="tablist"
-            aria-label="Filter by category"
-          >
-            {QUICK_CATEGORIES.map((chip) => {
-              const Icon = chip.icon;
-              const active = selectedChip === chip.id;
-              return (
-                <button
-                  key={chip.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => {
-                    setSelectedChip(chip.id);
-                    if (activeTab !== "nearby") setActiveTab("nearby");
-                  }}
-                  className={`press inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 font-sans text-xs font-semibold transition-all ${
-                    active
-                      ? "border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-600"
-                      : "border-slate-200/90 bg-white text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-card dark:hover:border-emerald-400/35"
-                  }`}
-                >
-                  <Icon
-                    className={`size-3.5 shrink-0 ${
-                      active ? "text-white" : "text-emerald-600 dark:text-emerald-400"
-                    }`}
-                  />
-                  <span>{chip.label[lang]}</span>
-                </button>
-              );
-            })}
           </div>
 
           {/* SEGMENTED 2-TAB SWITCHER — Nearby | My Activity */}
@@ -1188,6 +1278,41 @@ function LinkPage() {
               )}
             </button>
           </div>
+
+          {/* QUICK CATEGORY CHIPS — Visible ONLY on Nearby Tab */}
+          {activeTab === "nearby" && (
+            <div
+              className="no-scrollbar -mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5"
+              role="tablist"
+              aria-label="Filter by category"
+            >
+              {QUICK_CATEGORIES.map((chip) => {
+                const Icon = chip.icon;
+                const active = selectedChip === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setSelectedChip(chip.id)}
+                    className={`press inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 font-sans text-xs font-semibold transition-all ${
+                      active
+                        ? "border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-600"
+                        : "border-slate-200/90 bg-white text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-card dark:hover:border-emerald-400/35"
+                    }`}
+                  >
+                    <Icon
+                      className={`size-3.5 shrink-0 ${
+                        active ? "text-white" : "text-emerald-600 dark:text-emerald-400"
+                      }`}
+                    />
+                    <span>{chip.label[lang]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* BODY CONTENT */}
           {overview.isPending ? (
@@ -1339,7 +1464,7 @@ function LinkPage() {
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between px-1">
                     <h2 className="flex items-center gap-2 font-display text-sm font-bold text-foreground sm:text-base">
-                      <Sparkles className="size-4 text-emerald-600 dark:text-emerald-400" />
+                      <Handshake className="size-4 text-emerald-600 dark:text-emerald-400" />
                       <span>{lk("matchesTitle", lang)}</span>
                     </h2>
                     <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-xs font-semibold text-emerald-700 tabular-nums dark:bg-emerald-500/20 dark:text-emerald-300">
@@ -1601,11 +1726,14 @@ function NearbyListingCard({
           </p>
         </div>
 
-        {listing.description && (
-          <p className="mt-2 line-clamp-2 font-sans text-xs leading-relaxed text-muted-foreground">
-            {listing.description}
-          </p>
-        )}
+        {(() => {
+          const cleanDesc = unpackSmartText(listing.description).visibleText;
+          return cleanDesc ? (
+            <p className="mt-2 line-clamp-2 font-sans text-xs leading-relaxed text-muted-foreground">
+              {cleanDesc}
+            </p>
+          ) : null;
+        })()}
       </div>
 
       {/* 1-Tap Call/Book + WhatsApp Actions */}
@@ -1701,6 +1829,8 @@ function MyRequestCard({
 }) {
   const { lang } = useLang();
   const Icon = categoryIconFor(request.resource_type, request.category);
+  const parsedNote = unpackSmartText(request.note);
+  const displayTitle = parsedNote.title ?? typeLabel(request.resource_type, lang);
   const older = isRequestOlderThan14Days(request);
   const isFinished = request.status === "completed" || request.status === "cancelled";
 
@@ -1776,7 +1906,7 @@ function MyRequestCard({
         >
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="truncate font-display text-sm font-extrabold text-foreground">
-              {typeLabel(request.resource_type, lang)}
+              {displayTitle}
             </span>
 
             {older && (
@@ -1790,6 +1920,7 @@ function MyRequestCard({
           <p className="mt-0.5 truncate font-sans text-xs text-muted-foreground tabular-nums">
             {formatRequestDate(request.needed_date)}
             {request.district ? ` · ${request.district}` : ""}
+            {parsedNote.visibleText ? ` · ${parsedNote.visibleText}` : ""}
           </p>
         </button>
 
@@ -2176,6 +2307,10 @@ function NeedForm({
 
   const initialItem = resolvePickerItem(initialResourceType);
   const [selectedItem, setSelectedItem] = useState(initialItem);
+  const [customText, setCustomText] = useState("");
+  const [mandiRideMode, setMandiRideMode] = useState(initialResourceType === "mandi_ride");
+  const [targetMandi, setTargetMandi] = useState("");
+  const [mandiQuintals, setMandiQuintals] = useState("");
   const [datePreset, setDatePreset] = useState<DatePreset>("today");
   const [neededDate, setNeededDate] = useState(todayIsoDate());
   const [showOptional, setShowOptional] = useState(false);
@@ -2185,6 +2320,14 @@ function NeedForm({
   const [budgetMin, setBudgetMin] = useState("");
   const [budgetMax, setBudgetMax] = useState("");
 
+  const { listening, toggleListening } = useVoiceDictation(lang, (spoken) => {
+    setCustomText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+  });
+
+  const isOther = selectedItem.id === "other";
+  const isTransport = selectedItem.id === "transport";
+  const isMandiRide = isTransport && mandiRideMode;
+
   const selectDatePreset = (preset: DatePreset) => {
     setDatePreset(preset);
     if (preset === "today") setNeededDate(todayIsoDate());
@@ -2193,16 +2336,29 @@ function NeedForm({
   };
 
   const mutation = useMutation({
-    mutationFn: () =>
-      createLinkRequest({
+    mutationFn: () => {
+      const effectiveResourceType = isMandiRide ? "mandi_ride" : selectedItem.resourceType;
+      const effectiveQty = isMandiRide && mandiQuintals ? Number(mandiQuintals) : quantity ? Number(quantity) : null;
+      const mandiSummary = isMandiRide
+        ? [
+            targetMandi.trim() ? `To ${targetMandi.trim()}` : null,
+            mandiQuintals ? `${mandiQuintals} quintal` : null,
+            note.trim() || null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : note.trim();
+
+      return createLinkRequest({
         data: {
           category: selectedItem.category,
-          resource_type: selectedItem.resourceType,
+          resource_type: effectiveResourceType,
           needed_date: neededDate,
           time_from: null,
           time_to: null,
-          quantity: quantity ? Number(quantity) : null,
-          note: note.trim() || null,
+          quantity: effectiveQty,
+          note: mandiSummary || null,
+          custom_text: isOther ? customText.trim() || null : null,
           state: location?.state ?? null,
           district: location?.district ?? null,
           latitude: location?.latitude ?? null,
@@ -2213,9 +2369,10 @@ function NeedForm({
             (budgetMode === "range" || budgetMode === "max") && budgetMax
               ? Number(budgetMax)
               : null,
-          budget_unit: null,
+          budget_unit: isMandiRide ? "quintal" : null,
         },
-      }),
+      });
+    },
     onSuccess: (result) => {
       toast.success(lk("toastRequestCreated", lang));
       onDone(result.id);
@@ -2229,6 +2386,11 @@ function NeedForm({
         .slice(0, 2)
         .join(", ")
     : lk("setLocationFirst", lang);
+
+  const canSubmit =
+    Boolean(neededDate) &&
+    (!isOther || customText.trim().length >= 2) &&
+    !mutation.isPending;
 
   return (
     <>
@@ -2244,9 +2406,112 @@ function NeedForm({
           </p>
           <ResourceTypeGrid
             selectedId={selectedItem.id}
-            onSelect={setSelectedItem}
+            onSelect={(item) => {
+              setSelectedItem(item);
+              if (item.id !== "transport") setMandiRideMode(false);
+            }}
             lang={lang}
           />
+
+          {/* OTHER FREE-TEXT + MIC INPUT */}
+          {isOther && (
+            <div className="mt-2.5">
+              <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/45 bg-card pl-3.5 pr-1.5 shadow-2xs focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/15">
+                <input
+                  value={customText}
+                  onChange={(e) => setCustomText(e.target.value)}
+                  maxLength={240}
+                  autoFocus
+                  placeholder={
+                    lang === "mr"
+                      ? "काय हवे ते लिहा किंवा बोला (उदा. 5 कांदा मजूर, ठिबक पाईप, मंडी टेम्पो)"
+                      : lang === "hi"
+                        ? "क्या चाहिए लिखें या बोलें (जैसे: 5 प्याज मजदूर, ड्रिप पाइप, मंडी टेम्पो)"
+                        : "Type what you need (e.g., 5 onion labour, drip pipes, mandi tempo)"
+                  }
+                  aria-label="Describe what you need"
+                  className="h-11 w-full bg-transparent font-sans text-xs font-medium text-foreground outline-none placeholder:text-muted-foreground sm:text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={toggleListening}
+                  aria-label={listening ? "Stop voice input" : "Speak what you need"}
+                  title={listening ? "Stop listening" : "Speak"}
+                  className={`press grid size-8.5 shrink-0 place-items-center rounded-xl transition-colors ${
+                    listening
+                      ? "animate-pulse bg-destructive text-white"
+                      : "bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                  }`}
+                >
+                  {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* SHARE MANDI RIDE QUICK OPTION INSIDE TRANSPORT */}
+          {isTransport && (
+            <div className="mt-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-sans text-xs font-bold text-foreground">
+                    {lang === "mr"
+                      ? "मंडी शेअर वाहतूक (खर्च वाटून घ्या)"
+                      : lang === "hi"
+                        ? "मंडी राइड शेयर करें (किराया बाँटें)"
+                        : "Share Mandi Ride (split transport cost)"}
+                  </p>
+                  <p className="font-sans text-[11px] text-muted-foreground">
+                    {lang === "mr"
+                      ? "APMC ला जाणाऱ्या गाडीत क्विंटल जागा शेअर करा"
+                      : lang === "hi"
+                        ? "मंडी जाने वाले वाहन में क्विंटल जगह शेयर करें"
+                        : "Share spare quintal space to an APMC mandi"}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={mandiRideMode}
+                  onClick={() => setMandiRideMode((v) => !v)}
+                  className={`press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    mandiRideMode ? "bg-emerald-600" : "bg-slate-300 dark:bg-white/20"
+                  }`}
+                >
+                  <span
+                    className={`inline-block size-4.5 rounded-full bg-white shadow-xs transition-transform ${
+                      mandiRideMode ? "translate-x-5.5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {mandiRideMode && (
+                <div className="mt-2.5 grid grid-cols-[1fr_108px] gap-2">
+                  <input
+                    value={targetMandi}
+                    onChange={(e) => setTargetMandi(e.target.value)}
+                    placeholder={
+                      lang === "mr"
+                        ? "कोणती मंडी? (उदा. राहाता APMC)"
+                        : lang === "hi"
+                          ? "कौन सी मंडी? (जैसे: राहाता APMC)"
+                          : "Target APMC (e.g. Rahata)"
+                    }
+                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold outline-none focus:border-emerald-500"
+                  />
+                  <input
+                    inputMode="numeric"
+                    value={mandiQuintals}
+                    onChange={(e) => setMandiQuintals(e.target.value.replace(/\D/g, ""))}
+                    placeholder="Quintals"
+                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold tabular-nums outline-none focus:border-emerald-500"
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* 2. WHEN DO YOU NEED IT? — 1-Tap Quick Date Pills */}
@@ -2369,15 +2634,17 @@ function NeedForm({
                 </div>
               )}
 
-              <Field label={lk("qtyOpt", lang)}>
-                <input
-                  inputMode="numeric"
-                  value={quantity}
-                  onChange={(e) => setQuantity(e.target.value.replace(/\D/g, ""))}
-                  placeholder="e.g. 2 acres or 1 unit"
-                  className={inputClass}
-                />
-              </Field>
+              {!isMandiRide && (
+                <Field label={lk("qtyOpt", lang)}>
+                  <input
+                    inputMode="numeric"
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value.replace(/\D/g, ""))}
+                    placeholder="e.g. 2 acres or 1 unit"
+                    className={inputClass}
+                  />
+                </Field>
+              )}
 
               <Field label={lk("noteOpt", lang)}>
                 <textarea
@@ -2398,7 +2665,7 @@ function NeedForm({
         <button
           type="button"
           onClick={() => mutation.mutate()}
-          disabled={!neededDate || mutation.isPending}
+          disabled={!canSubmit}
           className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
         >
           {mutation.isPending ? (
@@ -2454,6 +2721,10 @@ function HaveForm({
   const defaultArea = location?.city || location?.district || "";
 
   const [selectedItem, setSelectedItem] = useState(initialItem);
+  const [customText, setCustomText] = useState("");
+  const [mandiRideMode, setMandiRideMode] = useState(initialResourceType === "mandi_ride");
+  const [targetMandi, setTargetMandi] = useState("");
+  const [spareQuintals, setSpareQuintals] = useState("");
   const [name, setName] = useState("");
   const [pricingModel, setPricingModel] = useState<QuickRateUnit>("per_hour");
   const [price, setPrice] = useState("");
@@ -2471,6 +2742,13 @@ function HaveForm({
   const [photos, setPhotos] = useState<{ path: string; preview: string }[]>([]);
   const [uploading, setUploading] = useState(false);
 
+  const { listening, toggleListening } = useVoiceDictation(lang, (spoken) => {
+    setCustomText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+  });
+
+  const isOther = selectedItem.id === "other";
+  const isTransport = selectedItem.id === "transport";
+  const isMandiRide = isTransport && mandiRideMode;
   const isNegotiable = pricingModel === "negotiable";
   const activeRateUnit =
     RATE_UNIT_OPTIONS.find((opt) => opt.id === pricingModel) ?? DEFAULT_RATE_UNIT;
@@ -2532,19 +2810,36 @@ function HaveForm({
   };
 
   const mutation = useMutation({
-    mutationFn: () =>
-      createLinkListing({
+    mutationFn: () => {
+      const effectiveResourceType = isMandiRide ? "mandi_ride" : selectedItem.resourceType;
+      const effectiveName = isOther
+        ? (name.trim() || customText.trim()).slice(0, 90)
+        : isMandiRide && !name.trim() && targetMandi.trim()
+          ? `Mandi Ride to ${targetMandi.trim()}`.slice(0, 90)
+          : name.trim();
+      const effectiveDesc = isMandiRide
+        ? [
+            targetMandi.trim() ? `Mandi: ${targetMandi.trim()}` : null,
+            spareQuintals ? `Spare space: ${spareQuintals} quintals` : null,
+            description.trim() || null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : description.trim();
+
+      return createLinkListing({
         data: {
           category: selectedItem.category,
-          resource_type: selectedItem.resourceType,
-          name: name.trim(),
-          description: description.trim() || null,
+          resource_type: effectiveResourceType,
+          name: effectiveName,
+          description: effectiveDesc || null,
+          custom_text: isOther ? customText.trim() || null : null,
           condition: condition.trim() || null,
           pricing_model: pricingModel,
           price: isNegotiable ? null : price ? Number(price) : null,
           negotiable: isNegotiable,
-          quantity: quantity ? Number(quantity) : null,
-          unit: unit.trim() || null,
+          quantity: isMandiRide && spareQuintals ? Number(spareQuintals) : quantity ? Number(quantity) : null,
+          unit: isMandiRide && spareQuintals ? "quintals" : unit.trim() || null,
           service_area: serviceArea.trim() || null,
           state: location?.state ?? null,
           district: location?.district ?? null,
@@ -2555,7 +2850,8 @@ function HaveForm({
           photos: photos.map((photo) => photo.path),
           terms: terms.trim() || null,
         },
-      }),
+      });
+    },
     onSuccess: () => {
       toast.success(lk("toastResourceLive", lang));
       onDone();
@@ -2563,9 +2859,15 @@ function HaveForm({
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const resolvedTitleLen = isOther
+    ? (name.trim() || customText.trim()).length
+    : isMandiRide && targetMandi.trim()
+      ? Math.max(name.trim().length, targetMandi.trim().length)
+      : name.trim().length;
+
   const canSubmit =
     verified &&
-    name.trim().length >= 2 &&
+    resolvedTitleLen >= 2 &&
     Boolean(availableFrom) &&
     Boolean(availableTo) &&
     (isNegotiable || Boolean(price)) &&
@@ -2601,20 +2903,131 @@ function HaveForm({
           </p>
           <ResourceTypeGrid
             selectedId={selectedItem.id}
-            onSelect={setSelectedItem}
+            onSelect={(item) => {
+              setSelectedItem(item);
+              if (item.id !== "transport") setMandiRideMode(false);
+            }}
             lang={lang}
           />
+
+          {/* OTHER FREE-TEXT + MIC INPUT */}
+          {isOther && (
+            <div className="mt-2.5">
+              <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/45 bg-card pl-3.5 pr-1.5 shadow-2xs focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/15">
+                <input
+                  value={customText}
+                  onChange={(e) => setCustomText(e.target.value)}
+                  maxLength={240}
+                  autoFocus
+                  placeholder={
+                    lang === "mr"
+                      ? "काय शेअर करताय ते लिहा किंवा बोला (उदा. 5 कांदा मजूर, ठिबक पाईप, मंडी टेम्पो)"
+                      : lang === "hi"
+                        ? "क्या साझा कर रहे हैं लिखें या बोलें (जैसे: 5 प्याज मजदूर, ड्रिप पाइप, मंडी टेम्पो)"
+                        : "Type what you need (e.g., 5 onion labour, drip pipes, mandi tempo)"
+                  }
+                  aria-label="Describe what you are sharing"
+                  className="h-11 w-full bg-transparent font-sans text-xs font-medium text-foreground outline-none placeholder:text-muted-foreground sm:text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={toggleListening}
+                  aria-label={listening ? "Stop voice input" : "Speak what you are sharing"}
+                  title={listening ? "Stop listening" : "Speak"}
+                  className={`press grid size-8.5 shrink-0 place-items-center rounded-xl transition-colors ${
+                    listening
+                      ? "animate-pulse bg-destructive text-white"
+                      : "bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                  }`}
+                >
+                  {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* SHARE MANDI RIDE QUICK OPTION INSIDE TRANSPORT */}
+          {isTransport && (
+            <div className="mt-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-sans text-xs font-bold text-foreground">
+                    {lang === "mr"
+                      ? "मंडी शेअर वाहतूक (जागा शेअर करा)"
+                      : lang === "hi"
+                        ? "मंडी राइड शेयर करें (जगह बाँटें)"
+                        : "Share Mandi Ride (spare APMC space)"}
+                  </p>
+                  <p className="font-sans text-[11px] text-muted-foreground">
+                    {lang === "mr"
+                      ? "APMC ला जाताना रिकामी जागा शेअर करून भाडे वाचवा"
+                      : lang === "hi"
+                        ? "मंडी जाते समय खाली जगह बाँटकर भाड़ा बचाएँ"
+                        : "Split transport cost with farmers heading to the same APMC"}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={mandiRideMode}
+                  onClick={() => setMandiRideMode((v) => !v)}
+                  className={`press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    mandiRideMode ? "bg-emerald-600" : "bg-slate-300 dark:bg-white/20"
+                  }`}
+                >
+                  <span
+                    className={`inline-block size-4.5 rounded-full bg-white shadow-xs transition-transform ${
+                      mandiRideMode ? "translate-x-5.5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {mandiRideMode && (
+                <div className="mt-2.5 grid grid-cols-[1fr_108px] gap-2">
+                  <input
+                    value={targetMandi}
+                    onChange={(e) => setTargetMandi(e.target.value)}
+                    placeholder={
+                      lang === "mr"
+                        ? "कोणती मंडी? (उदा. राहाता APMC)"
+                        : lang === "hi"
+                          ? "कौन सी मंडी? (जैसे: राहाता APMC)"
+                          : "Going to APMC (e.g. Rahata)"
+                    }
+                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold outline-none focus:border-emerald-500"
+                  />
+                  <input
+                    inputMode="numeric"
+                    value={spareQuintals}
+                    onChange={(e) => setSpareQuintals(e.target.value.replace(/\D/g, ""))}
+                    placeholder="Spare qtl"
+                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold tabular-nums outline-none focus:border-emerald-500"
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* 2. MACHINE / RESOURCE NAME */}
-        <Field label={lk("nameLabel", lang)}>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Mahindra 575 Tractor"
-            className={inputClass}
-          />
-        </Field>
+        {/* 2. MACHINE / RESOURCE NAME (hidden when Other already has the dedicated input) */}
+        {!isOther && (
+          <Field label={lk("nameLabel", lang)}>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={
+                isMandiRide
+                  ? "e.g. Bolero Pickup to Rahata APMC"
+                  : selectedItem.id === "labour"
+                    ? "e.g. 5 Farm Workers (Onion / Harvest)"
+                    : "e.g. Mahindra 575 Tractor"
+              }
+              className={inputClass}
+            />
+          </Field>
+        )}
 
         {/* 3. CLEAN RATE SECTION — 4 Simple Unit Pills + Single ₹ Input */}
         <div>
@@ -2869,6 +3282,10 @@ function MatchPanel({
   });
 
   const request = matches.data?.request;
+  const parsedRequestNote = unpackSmartText(request?.note);
+  const requestTitle = request
+    ? parsedRequestNote.title ?? typeLabel(request.resource_type, lang)
+    : "";
 
   const budgetLine = useMemo(() => {
     if (!request) return null;
@@ -2886,11 +3303,32 @@ function MatchPanel({
     return lk("noBudget", lang);
   }, [request, lang]);
 
+  const whatsappGroupMessage = useMemo(() => {
+    if (!request) return "";
+    const dateStr = formatRequestDate(request.needed_date);
+    const areaStr = request.district || request.state || "our area";
+    const extras = [
+      request.quantity ? `Qty: ${request.quantity}${request.budget_unit ? ` ${request.budget_unit}` : ""}` : null,
+      budgetLine && request.budget_mode !== "none" ? `Budget: ${budgetLine}` : null,
+      parsedRequestNote.visibleText ? parsedRequestNote.visibleText : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    if (lang === "mr") {
+      return `नमस्कार! मला ${areaStr} मध्ये ${dateStr} रोजी ${requestTitle} हवे आहे${extras ? ` (${extras})` : ""}. कोणाकडे उपलब्ध असल्यास कृपया कळवा (MarketMitra Mitra Link).`;
+    }
+    if (lang === "hi") {
+      return `नमस्ते! मुझे ${areaStr} में ${dateStr} को ${requestTitle} चाहिए${extras ? ` (${extras})` : ""}। किसी के पास उपलब्ध हो तो कृपया संपर्क करें (MarketMitra Mitra Link)।`;
+    }
+    return `Hi! I need ${requestTitle} in ${areaStr} on ${dateStr}${extras ? ` (${extras})` : ""}. Please reply if available or share with someone nearby — posted on MarketMitra Mitra Link.`;
+  }, [request, requestTitle, budgetLine, parsedRequestNote.visibleText, lang]);
+
   return (
     <div className="space-y-3.5">
       {request && (
         <p className="rounded-xl bg-muted/50 px-3 py-2 font-sans text-xs font-medium text-muted-foreground tabular-nums">
-          {typeLabel(request.resource_type, lang)} · {formatRequestDate(request.needed_date)} ·{" "}
+          {requestTitle} · {formatRequestDate(request.needed_date)} ·{" "}
           {lk("yourBudget", lang)}: {budgetLine}
         </p>
       )}
@@ -2916,9 +3354,43 @@ function MatchPanel({
       ) : matches.isPending ? (
         <MatchCandidatesSkeleton count={2} />
       ) : !matches.data?.candidates.length ? (
-        <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-center font-sans text-xs font-medium text-muted-foreground">
-          {lk("noMatchesFound", lang)}
-        </p>
+        <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.05] p-5 text-center">
+          <div className="mx-auto grid size-11 place-items-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
+            <BellRing className="size-5" />
+          </div>
+
+          <p className="mt-3 font-sans text-sm font-bold leading-snug text-foreground">
+            {lang === "mr"
+              ? "आम्ही जवळच्या गावांमध्ये शोध घेत आहोत — पर्याय येताच तुम्हाला कळवू"
+              : lang === "hi"
+                ? "हम आसपास के गाँवों में नज़र रख रहे हैं — विकल्प मिलते ही आपको सूचित करेंगे"
+                : "We're watching nearby villages — we'll notify you as soon as a match posts"}
+          </p>
+
+          <p className="mt-1.5 font-sans text-xs text-muted-foreground">
+            {lang === "mr"
+              ? "दरम्यान, तुमच्या गावच्या WhatsApp ग्रुपवर विचारून पहा:"
+              : lang === "hi"
+                ? "तब तक अपने गाँव के WhatsApp ग्रुप में पूछें:"
+                : "Need it faster? Share your request directly with your village group:"}
+          </p>
+
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(whatsappGroupMessage)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="press mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 font-sans text-xs font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:text-sm"
+          >
+            <MessageCircle className="size-4" />
+            <span>
+              {lang === "mr"
+                ? "गावच्या WhatsApp ग्रुपवर विचारा"
+                : lang === "hi"
+                  ? "गाँव के WhatsApp ग्रुप में पूछें"
+                  : "Ask Village WhatsApp Group"}
+            </span>
+          </a>
+        </div>
       ) : (
         <div className="space-y-3">
           {matches.data.candidates.map((candidate) => {

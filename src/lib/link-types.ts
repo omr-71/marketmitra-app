@@ -59,6 +59,9 @@ export const MACHINE_TYPES = [
 
 /** V1 safe farm-resource vocabulary. */
 export const RESOURCE_TYPES = [
+  "transport",
+  "mandi_ride",
+  "labour",
   "crates",
   "tarpaulin",
   "hand_tools",
@@ -229,12 +232,15 @@ export const TYPE_LABELS: Record<string, string> = {
   tractor: "Tractor",
   harvester: "Harvester",
   rotavator: "Rotavator",
-  sprayer: "Sprayer (water only)",
+  sprayer: "Sprayer",
   seed_drill: "Seed drill",
   thresher: "Thresher",
   plough: "Plough",
-  water_pump: "Water pump",
-  other_machine: "Other machine",
+  water_pump: "Water Pump",
+  other_machine: "Other",
+  transport: "Transport",
+  mandi_ride: "Mandi Ride",
+  labour: "Labour",
   crates: "Crates",
   tarpaulin: "Tarpaulin",
   hand_tools: "Hand tools",
@@ -242,19 +248,22 @@ export const TYPE_LABELS: Record<string, string> = {
   weighing_equipment: "Weighing equipment",
   irrigation_pipes: "Irrigation pipes",
   storage_bags: "Storage bags",
-  other_resource: "Other resource",
+  other_resource: "Other",
 };
 
 const TYPE_LABELS_I18N: Record<string, Record<Lang, string>> = {
   tractor: { en: "Tractor", mr: "ट्रॅक्टर", hi: "ट्रैक्टर" },
   harvester: { en: "Harvester", mr: "हार्वेस्टर", hi: "हार्वेस्टर" },
   rotavator: { en: "Rotavator", mr: "रोटाव्हेटर", hi: "रोटावेटर" },
-  sprayer: { en: "Sprayer (water only)", mr: "फवारणी पंप (फक्त पाणी)", hi: "स्प्रे पंप (सिर्फ़ पानी)" },
+  sprayer: { en: "Sprayer", mr: "फवारणी पंप", hi: "स्प्रेयर" },
   seed_drill: { en: "Seed drill", mr: "पेरणी यंत्र", hi: "बीज ड्रिल" },
   thresher: { en: "Thresher", mr: "मळणी यंत्र", hi: "थ्रेशर" },
   plough: { en: "Plough", mr: "नांगर", hi: "हल" },
-  water_pump: { en: "Water pump", mr: "पाण्याचा पंप", hi: "पानी का पंप" },
-  other_machine: { en: "Other machine", mr: "इतर यंत्र", hi: "अन्य मशीन" },
+  water_pump: { en: "Water Pump", mr: "पाण्याचा पंप", hi: "पानी का पंप" },
+  other_machine: { en: "Other", mr: "इतर", hi: "अन्य" },
+  transport: { en: "Transport", mr: "वाहतूक", hi: "ट्रांसपोर्ट" },
+  mandi_ride: { en: "Mandi Ride", mr: "मंडी शेअर वाहतूक", hi: "मंडी शेयर वाहन" },
+  labour: { en: "Labour", mr: "मजुरी", hi: "मज़दूरी" },
   crates: { en: "Crates", mr: "क्रेट्स", hi: "क्रेट्स" },
   tarpaulin: { en: "Tarpaulin", mr: "ताडपत्री", hi: "तिरपाल" },
   hand_tools: { en: "Hand tools", mr: "हाताची अवजारे", hi: "खेती के औज़ार" },
@@ -262,7 +271,7 @@ const TYPE_LABELS_I18N: Record<string, Record<Lang, string>> = {
   weighing_equipment: { en: "Weighing equipment", mr: "वजन काटा", hi: "तौल काँटा" },
   irrigation_pipes: { en: "Irrigation pipes", mr: "सिंचन पाईप", hi: "सिंचाई पाइप" },
   storage_bags: { en: "Storage bags", mr: "पोती / पिशव्या", hi: "बोरियाँ / बैग" },
-  other_resource: { en: "Other resource", mr: "इतर साहित्य", hi: "अन्य सामान" },
+  other_resource: { en: "Other", mr: "इतर", hi: "अन्य" },
 };
 
 export const PRICING_LABELS: Record<PricingModel, string> = {
@@ -299,4 +308,86 @@ export function pricingLabel(model: PricingModel, lang: Lang = "en") {
 export function shareCost(price: number | null, farmers: number) {
   if (price == null || farmers < 2) return null;
   return Math.round((price / farmers) * 100) / 100;
+}
+
+const SMART_TITLE_PREFIX = "[title:";
+const SMART_KW_PREFIX = "[kw:";
+
+/**
+ * Packs a standardized display title and hidden bilingual keywords into an existing
+ * text column (note/description) without altering the database schema.
+ */
+export function packSmartText(input: {
+  visibleText?: string | null | undefined;
+  title?: string | null | undefined;
+  keywords?: string[] | undefined;
+  maxLength?: number | undefined;
+}): string | null {
+  const maxLen = input.maxLength ?? 400;
+  const visible = (input.visibleText ?? "").trim();
+  const cleanTitle = (input.title ?? "").replace(/[\[\]\r\n]+/g, " ").trim();
+  const uniqueKw = [
+    ...new Set((input.keywords ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean)),
+  ].slice(0, 8);
+
+  const parts: string[] = [];
+  if (cleanTitle) parts.push(`${SMART_TITLE_PREFIX}${cleanTitle}]`);
+  if (visible) parts.push(visible);
+
+  const base = parts.join("\n");
+  if (!base && !uniqueKw.length) return null;
+
+  if (uniqueKw.length) {
+    const kwTag = `${SMART_KW_PREFIX}${uniqueKw.join(",")}]`;
+    const candidate = base ? `${base}\n${kwTag}` : kwTag;
+    if (candidate.length <= maxLen) {
+      return candidate;
+    }
+    const availableForKw = maxLen - base.length - 1;
+    if (availableForKw > 12) {
+      const trimmed = uniqueKw
+        .join(",")
+        .slice(0, availableForKw - SMART_KW_PREFIX.length - 1)
+        .replace(/,[^,]*$/, "");
+      if (trimmed) {
+        return base
+          ? `${base}\n${SMART_KW_PREFIX}${trimmed}]`
+          : `${SMART_KW_PREFIX}${trimmed}]`;
+      }
+    }
+  }
+
+  return base.slice(0, maxLen) || null;
+}
+
+/**
+ * Extracts standardized display title, clean visible note/description, and hidden
+ * bilingual matching keywords from text stored via `packSmartText`.
+ */
+export function unpackSmartText(raw: string | null | undefined): {
+  title: string | null;
+  visibleText: string | null;
+  keywords: string[];
+} {
+  if (!raw) return { title: null, visibleText: null, keywords: [] };
+
+  let title: string | null = null;
+  let keywords: string[] = [];
+
+  let cleaned = raw.replace(/\[title:([^\]]+)\]\s*/gi, (_match, group: string) => {
+    const candidate = group.trim();
+    if (candidate && !title) title = candidate;
+    return "";
+  });
+
+  cleaned = cleaned.replace(/\[kw:([^\]]+)\]\s*/gi, (_match, group: string) => {
+    keywords = group
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean);
+    return "";
+  });
+
+  const visibleText = cleaned.trim() || null;
+  return { title, visibleText, keywords };
 }

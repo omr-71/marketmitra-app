@@ -3,10 +3,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
-import { buildMatches, ownerPhotoPaths, signPhotos } from "./link.server";
+import {
+  buildMatches,
+  ownerPhotoPaths,
+  signPhotos,
+  understandCustomLinkIntent,
+} from "./link.server";
 import {
   isUnsafeResourceText,
   MACHINE_TYPES,
+  packSmartText,
   RESOURCE_TYPES,
   type LinkCategory,
   type LinkListing,
@@ -28,6 +34,7 @@ const requestSchema = z.object({
   time_to: z.string().max(10).optional().nullable(),
   quantity: z.number().int().positive().max(10_000).optional().nullable(),
   note: z.string().trim().max(400).optional().nullable(),
+  custom_text: z.string().trim().max(260).optional().nullable(),
   state: z.string().trim().max(80).optional().nullable(),
   district: z.string().trim().max(80).optional().nullable(),
   latitude: z.number().min(-90).max(90).optional().nullable(),
@@ -63,6 +70,7 @@ const listingSchema = z.object({
   resource_type: z.enum(resourceTypes),
   name: z.string().trim().min(2).max(90),
   description: z.string().trim().max(600).optional().nullable(),
+  custom_text: z.string().trim().max(260).optional().nullable(),
   condition: z.string().trim().max(40).optional().nullable(),
   pricing_model: z.enum([
     "free",
@@ -401,6 +409,7 @@ export const createLinkRequest = createServerFn({
       isUnsafeResourceText(
         data.resource_type,
         data.note,
+        data.custom_text,
       )
     ) {
       throw new Error(
@@ -408,10 +417,34 @@ export const createLinkRequest = createServerFn({
       );
     }
 
+    const { custom_text, ...requestPayload } = data;
+    let finalCategory: LinkCategory = requestPayload.category;
+    let finalResourceType = requestPayload.resource_type;
+    let finalNote = requestPayload.note ?? null;
+
+    if (custom_text && custom_text.trim().length > 0) {
+      const understood = await understandCustomLinkIntent({
+        rawText: custom_text,
+        fallbackCategory: finalCategory,
+        fallbackResourceType: finalResourceType,
+      });
+      finalCategory = understood.category;
+      finalResourceType = understood.resourceType;
+      finalNote = packSmartText({
+        title: understood.title,
+        visibleText: requestPayload.note,
+        keywords: understood.keywords,
+        maxLength: 400,
+      });
+    }
+
     const { data: row, error } = await context.supabase
       .from("link_requests")
       .insert({
-        ...data,
+        ...requestPayload,
+        category: finalCategory,
+        resource_type: finalResourceType,
+        note: finalNote,
         requester_id: context.userId,
       } as never)
       .select("id")
@@ -441,6 +474,7 @@ export const createLinkListing = createServerFn({
         data.name,
         data.description,
         data.terms,
+        data.custom_text,
       )
     ) {
       throw new Error(
@@ -474,10 +508,41 @@ export const createLinkListing = createServerFn({
     await validateListingPhotos(context.supabase, context.userId, data.photos);
     const window = listingWindow(data.available_from, data.available_to);
 
+    const { custom_text, ...listingPayload } = data;
+    let finalCategory: LinkCategory = listingPayload.category;
+    let finalResourceType = listingPayload.resource_type;
+    let finalName = listingPayload.name;
+    let finalDescription = listingPayload.description ?? null;
+
+    if (custom_text && custom_text.trim().length > 0) {
+      const understood = await understandCustomLinkIntent({
+        rawText: custom_text,
+        fallbackCategory: finalCategory,
+        fallbackResourceType: finalResourceType,
+      });
+      finalCategory = understood.category;
+      finalResourceType = understood.resourceType;
+      if (
+        finalName.trim().toLowerCase() === custom_text.trim().toLowerCase() ||
+        finalName.trim().length < 2
+      ) {
+        finalName = understood.title.slice(0, 90);
+      }
+      finalDescription = packSmartText({
+        visibleText: listingPayload.description,
+        keywords: understood.keywords,
+        maxLength: 600,
+      });
+    }
+
     const { data: row, error } = await context.supabase
       .from("link_listings")
       .insert({
-        ...data,
+        ...listingPayload,
+        category: finalCategory,
+        resource_type: finalResourceType,
+        name: finalName,
+        description: finalDescription,
         ...window,
         owner_id: context.userId,
       } as never)
@@ -560,6 +625,7 @@ export const updateLinkListing = createServerFn({
 
     const {
       listingId,
+      custom_text: _customText,
       ...updateData
     } = data;
     await validateListingPhotos(supabase, userId, data.photos);
