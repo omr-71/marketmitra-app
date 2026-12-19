@@ -17,10 +17,8 @@
 import {
   computeFreshness,
   isCurrentMarketDate,
-  isRecentTradingDate,
   istToday,
   MAX_FRESHNESS_DAYS,
-  RECENT_TRADING_WINDOW_DAYS,
   type Freshness,
 } from "./market-freshness";
 import {
@@ -158,6 +156,7 @@ const CEDA_PROVIDER_TIMEOUT_MS = 11_000;
 const ENAM_PROVIDER_TIMEOUT_MS = 2_500;
 const MERGED_CACHE_TTL_MS = 2 * 60_000;
 const MERGED_CACHE_MAX_ENTRIES = 200;
+const DATA_GOV_CACHE_TTL_MS = 2 * 60_000;
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -406,23 +405,14 @@ export function currentMarketRecords(
   );
 }
 
-/** Validates records within the recent multi-day trading window (default 3 days) for sparse district fallback. */
+/** Validates records strictly within today + yesterday (IST). Records older than yesterday are never returned. */
 export function recentMarketRecords(
   records: PriceRecord[],
   filters: MarketFilters,
   now: Date = new Date(),
-  maxAgeDays: number = RECENT_TRADING_WINDOW_DAYS,
+  _maxAgeDays: number = MAX_FRESHNESS_DAYS,
 ) {
-  return dedupe(
-    sortRecords(
-      records.filter(
-        (record) =>
-          isValid(record) &&
-          matchesMarketFilters(record, filters) &&
-          isRecentTradingDate(record.date, now, maxAgeDays),
-      ),
-    ),
-  );
+  return currentMarketRecords(records, filters, now);
 }
 
 /** Newest reporting date first, then highest modal price. */
@@ -505,7 +495,7 @@ async function getJson(url: URL, deadlineAtMs?: number) {
   const requestDeadlineAtMs = deadlineAtMs ?? startedAt + DATA_GOV_REQUEST_BUDGET_MS;
   const cacheUrl = new URL(url);
   cacheUrl.searchParams.delete("api-key");
-  const cacheKey = cacheUrl.toString();
+  const cacheKey = `${istToday()}|${cacheUrl.toString()}`;
   const cached = dataGovCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { payload: cached.payload, statusCode: cached.statusCode };
@@ -618,15 +608,17 @@ async function getJson(url: URL, deadlineAtMs?: number) {
       );
     }
 
-    if (dataGovCache.size >= 100) {
-      const firstKey = dataGovCache.keys().next().value;
-      if (firstKey) dataGovCache.delete(firstKey);
+    if (payloadRows(payload).length > 0) {
+      if (dataGovCache.size >= 100) {
+        const firstKey = dataGovCache.keys().next().value;
+        if (firstKey) dataGovCache.delete(firstKey);
+      }
+      dataGovCache.set(cacheKey, {
+        payload,
+        statusCode: response.status,
+        expiresAt: Date.now() + DATA_GOV_CACHE_TTL_MS,
+      });
     }
-    dataGovCache.set(cacheKey, {
-      payload,
-      statusCode: response.status,
-      expiresAt: Date.now() + 15 * 60_000,
-    });
     return { payload, statusCode: response.status };
   }
 
@@ -958,7 +950,6 @@ export async function probeAgmarknet() {
   }
 }
 
-const SPARSE_DISTRICT_MIN_MARKETS = 4;
 const CEDA_FAST_PATH_GRACE_MS = 300;
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
@@ -990,10 +981,7 @@ const agmarknetVariety: Provider = {
     const fetchedAt = new Date().toISOString();
     const today = istToday();
     const yesterday = shiftIsoDate(today, -1);
-    const twoDaysAgo = shiftIsoDate(today, -2);
-    const threeDaysAgo = shiftIsoDate(today, -3);
     const primaryDates = [isoToAgmarknetDate(today), isoToAgmarknetDate(yesterday)];
-    const fallbackDates = [isoToAgmarknetDate(twoDaysAgo), isoToAgmarknetDate(threeDaysAgo)];
 
     const request = (
       f: MarketFilters,
@@ -1026,7 +1014,6 @@ const agmarknetVariety: Provider = {
       commodity: string,
       arrivalDates: string[],
       stopBeforeIsoDate: string,
-      maxAgeDays: number,
       overrideDistricts?: (string | undefined)[],
     ): Promise<PriceRecord[]> => {
       // Query every district spelling alias (e.g. Ahilyanagar + Ahmednagar + Ahmadnagar)
@@ -1077,7 +1064,7 @@ const agmarknetVariety: Provider = {
           fetchedAt,
         });
         sawNormalizedRecords ||= normalizedRecords.length > 0;
-        const matched = recentMarketRecords(normalizedRecords, filters, new Date(), maxAgeDays);
+        const matched = currentMarketRecords(normalizedRecords, filters, new Date());
         if (matched.length > 0) {
           batchRecords.push(...matched);
         }
@@ -1105,7 +1092,6 @@ const agmarknetVariety: Provider = {
           commodity,
           primaryDates,
           yesterday,
-          MAX_FRESHNESS_DAYS,
           [undefined],
         );
         if (stateSweepBatch.length > 0) {
@@ -1115,13 +1101,7 @@ const agmarknetVariety: Provider = {
       }
 
       if (!usedStateSweep) {
-        const primaryBatch = await runDateBatch(
-          state,
-          commodity,
-          primaryDates,
-          yesterday,
-          MAX_FRESHNESS_DAYS,
-        );
+        const primaryBatch = await runDateBatch(state, commodity, primaryDates, yesterday);
         if (primaryBatch.length > 0) {
           commodityRecords = primaryBatch;
         }
@@ -1131,9 +1111,6 @@ const agmarknetVariety: Provider = {
     };
 
     for (const state of stateAttempts) {
-      let stateUsedSweep = false;
-      const activeMatchedCommodities: string[] = [];
-
       // Query ALL co-active AGMARKNET commodity names for this crop (e.g. Paddy(Common) +
       // Paddy(Fine/Superfine/Grade A) + Paddy(Basmati) + Rice, Groundnut + Ground Nut Seed,
       // Banana + Banana - Green, Turmeric + Turmeric(raw)) without early-breaking after the first hit.
@@ -1146,8 +1123,6 @@ const agmarknetVariety: Provider = {
         const res = await fetchCommodityForState(state, commodity);
         if (res.records.length > 0) {
           collectedRecords.push(...res.records);
-          stateUsedSweep ||= res.usedStateSweep;
-          activeMatchedCommodities.push(commodity);
         }
       }
 
@@ -1160,40 +1135,7 @@ const agmarknetVariety: Provider = {
           const res = await fetchCommodityForState(state, commodity);
           if (res.records.length > 0) {
             collectedRecords.push(...res.records);
-            stateUsedSweep ||= res.usedStateSweep;
-            activeMatchedCommodities.push(commodity);
             break;
-          }
-        }
-      }
-
-      // Sparse district fallback: when querying a specific district and today/yesterday have
-      // fewer than 4 distinct markets, pull the previous 2-3 trading days (labeled by real date).
-      if (filters.district) {
-        const currentDistinct = new Set(collectedRecords.map((r) => normalizeMarketName(r.market)));
-        if (
-          currentDistinct.size < SPARSE_DISTRICT_MIN_MARKETS &&
-          (!deadlineAtMs || deadlineAtMs - Date.now() >= 1_500)
-        ) {
-          const fallbackCommodities =
-            activeMatchedCommodities.length > 0
-              ? activeMatchedCommodities
-              : commodityPlan.active.slice(0, 2);
-          for (const commodity of fallbackCommodities) {
-            if (deadlineAtMs && deadlineAtMs - Date.now() < 1_200) break;
-            const recentBatch = await runDateBatch(
-              state,
-              commodity,
-              fallbackDates,
-              threeDaysAgo,
-              RECENT_TRADING_WINDOW_DAYS,
-              stateUsedSweep ? [undefined] : undefined,
-            );
-            for (const record of recentBatch) {
-              if (!currentDistinct.has(normalizeMarketName(record.market))) {
-                collectedRecords.push(record);
-              }
-            }
           }
         }
       }
@@ -1205,12 +1147,7 @@ const agmarknetVariety: Provider = {
       throw firstError;
     }
 
-    const records = recentMarketRecords(
-      collectedRecords,
-      filters,
-      new Date(),
-      filters.district ? RECENT_TRADING_WINDOW_DAYS : MAX_FRESHNESS_DAYS,
-    );
+    const records = currentMarketRecords(collectedRecords, filters, new Date());
 
     const sourceUpdatedAt = datasetUpdatedAt((payload ?? {}) as { updated_date?: string });
     if (sawRows && !sawNormalizedRecords) {
@@ -1477,7 +1414,7 @@ const storedArchive: Provider = {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const today = istToday();
-    const minDate = shiftIsoDate(today, -RECENT_TRADING_WINDOW_DAYS);
+    const minDate = shiftIsoDate(today, -MAX_FRESHNESS_DAYS);
     const ARCHIVE_PAGE_SIZE = 1000;
     const ARCHIVE_MAX_PAGES = 25;
     const allRows: Record<string, unknown>[] = [];
@@ -2244,8 +2181,6 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
     skipLog?: boolean;
   };
 
-  const maxAgeDays = filters.district ? RECENT_TRADING_WINDOW_DAYS : MAX_FRESHNESS_DAYS;
-
   const runProvider = async (provider: Provider): Promise<SettledProviderOutcome> => {
     const started = Date.now();
     const timeoutMs = provider.timeoutMs ?? EXTERNAL_PROVIDER_TIMEOUT_MS;
@@ -2261,7 +2196,7 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
       const result = {
         ...rawResult,
 
-        records: recentMarketRecords(rawResult.records, filters, new Date(), maxAgeDays),
+        records: currentMarketRecords(rawResult.records, filters, new Date()),
       };
 
       const attempt: ProviderAttempt = {
@@ -2507,7 +2442,10 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
   const yesterdayRecords = yesterdayMerged.records;
   const todayAvailable = todayRecords.length > 0;
 
-  // Per market: use today's data when available; otherwise fall back strictly to yesterday's data.
+  // Strict today + yesterday live window:
+  // Keep yesterday's markets visible until today's live rates arrive; the moment today's rate
+  // arrives for any market, automatically replace yesterday's entry with today's entry.
+  // Records older than yesterday are NEVER included.
   const coveredMarkets = new Set(todayRecords.map(marketIdentity));
   const eligibleRecords: PriceRecord[] = [...todayRecords];
   for (const record of yesterdayRecords) {
@@ -2516,50 +2454,10 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
       eligibleRecords.push(record);
     }
   }
-  for (const record of eligibleRecords) {
-    coveredMarkets.add(marketIdentity(record));
-  }
-
-  // Sparse-district recent-arrival fallback (last 2-3 trading days):
-  // Only when a district query has fewer than 4 distinct markets in today+yesterday,
-  // supplement uncovered markets from live 2-3 day trading reports (or archive if 0 current markets).
-  let usedRecentFallback = false;
-  if (filters.district && coveredMarkets.size < SPARSE_DISTRICT_MIN_MARKETS) {
-    const hadCurrentMarkets = coveredMarkets.size > 0;
-    const recentFallbackDates = allDates.filter(
-      (date) => date < yesterday && isRecentTradingDate(date, new Date(), RECENT_TRADING_WINDOW_DAYS),
-    );
-    for (const date of recentFallbackDates) {
-      const mergedRecent = mergeSameDate(
-        pool
-          .filter((s) => (!hadCurrentMarkets ? true : !s.provider.archive))
-          .map((s) => ({
-            priority: s.provider.priority,
-            archive: s.provider.archive,
-            records: s.result.records.filter((record) => record.date === date),
-          }))
-          .filter((group) => group.records.length > 0),
-      );
-      const newlyAddedIds = new Set<string>();
-      for (const record of mergedRecent.records) {
-        const id = marketIdentity(record);
-        if (!coveredMarkets.has(id)) {
-          eligibleRecords.push(record);
-          newlyAddedIds.add(id);
-          usedRecentFallback = true;
-        }
-      }
-      for (const id of newlyAddedIds) coveredMarkets.add(id);
-    }
-  }
 
   const records = selectLatestPerMarket(eligibleRecords);
   // Determine latest actual reporting date present in selected records.
-  const latestDate = todayAvailable
-    ? today
-    : yesterdayRecords.length > 0
-      ? yesterday
-      : (records[0]?.date ?? "");
+  const latestDate = todayAvailable ? today : yesterdayRecords.length > 0 ? yesterday : "";
 
   if (records.length === 0 || !latestDate) {
     return buildFallbackResult();
@@ -2585,7 +2483,7 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
   const freshness = computeFreshness({
     dataDate: latestDate,
     sourceUpdatedAt: primary.provider.archive ? null : primary.result.sourceUpdatedAt,
-    maxAgeDays: usedRecentFallback ? RECENT_TRADING_WINDOW_DAYS : MAX_FRESHNESS_DAYS,
+    maxAgeDays: MAX_FRESHNESS_DAYS,
   });
 
   // Structured per-source transparency log for verifying exact records contributed per provider.
@@ -2597,7 +2495,6 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
     distinctMarkets: new Set(records.map(marketIdentity)).size,
     latestDate,
     freshness: freshness.label,
-    usedRecentFallback,
     perSource: attempts.map((a) => {
       const contributed = records.filter((r) => r.providerId === a.providerId);
       return {

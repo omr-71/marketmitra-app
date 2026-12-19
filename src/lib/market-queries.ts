@@ -2,7 +2,7 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import { getDefaultCropPrice } from "./crops";
 import { canonicalDistrictName } from "./market-district";
-import { isRecentTradingDate } from "./market-freshness";
+import { isCurrentMarketDate, istToday } from "./market-freshness";
 import { getMarketPrices, getMarketStatus } from "./market-prices.functions";
 import type {
   AggregateResult,
@@ -12,8 +12,8 @@ import type {
 } from "./market-types";
 import { dedupedFetch, readSwrCache, writeSwrCache } from "./swr-cache";
 
-const MARKET_PRICES_SWR_TTL_MS = 6 * 60 * 60 * 1000;
-const MARKET_PRICES_STALE_FALLBACK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Short fresh TTL for instant intra-session hydration; stale cached lists past fresh TTL are never served. */
+const MARKET_PRICES_FRESH_TTL_MS = 2 * 60 * 1000;
 const MARKET_STATUS_SWR_TTL_MS = 30 * 60 * 1000;
 const MARKET_FETCH_TIMEOUT_MS = 10_000;
 
@@ -119,6 +119,7 @@ function marketPricesCacheKey(filters: Partial<MarketFilters>): string {
   const canonicalDistrict = filters.district ? canonicalDistrictName(filters.district) : "";
   return [
     "market-prices",
+    istToday(),
     filters.commodity ?? "",
     filters.state ?? "",
     canonicalDistrict,
@@ -127,7 +128,10 @@ function marketPricesCacheKey(filters: Partial<MarketFilters>): string {
 }
 
 function hasCurrentMarketRecords(result: AggregateResult): boolean {
-  return result.records.some((record) => isRecentTradingDate(record.date));
+  return (
+    result.records.length > 0 &&
+    result.records.every((record) => isCurrentMarketDate(record.date))
+  );
 }
 
 function isValidatedOfficialResult(result: AggregateResult): boolean {
@@ -229,30 +233,32 @@ function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> 
  * consumer of the same crop/state hit a single in-flight request instead of
  * duplicating calls to the government API.
  *
- * - Hydrates in 0ms from L1 in-memory + L2 localStorage SWR cache
- * - Enforces a strict 2.5s timeout so screens never hang on long skeletons
- * - Falls back to stale cached official data or bundled district benchmarks on timeout
+ * - Always fetches live market data (staleTime: 0) and never serves stale cached lists past fresh TTL
+ * - Hydrates only from a strictly fresh (<= 2 min) today+yesterday official cache entry
  */
 export function marketPricesQuery(filters: Partial<MarketFilters>) {
   const enabled = Boolean(filters.commodity && filters.state && filters.district);
   const cacheKey = marketPricesCacheKey(filters);
   const rawCached = enabled
-    ? readSwrCache<AggregateResult>(cacheKey, MARKET_PRICES_SWR_TTL_MS)
+    ? readSwrCache<AggregateResult>(cacheKey, MARKET_PRICES_FRESH_TTL_MS)
     : null;
-  const cached = rawCached && hasCurrentMarketRecords(rawCached.data) ? rawCached : null;
+  const cached =
+    rawCached && isValidatedOfficialResult(rawCached.data) ? rawCached : null;
 
   return queryOptions({
     queryKey: [
       "market-prices",
+      istToday(),
       filters.commodity ?? "",
       filters.state ?? "",
       filters.district ?? "",
       filters.market ?? "",
     ],
     enabled,
-    // AGMARKNET publishes once a day — refresh silently when stale, render cached data immediately.
-    staleTime: 15 * 60 * 1000,
-    gcTime: 60 * 60 * 1000,
+    // Always fetch live rates on mount/visit so newly published today rates replace yesterday immediately.
+    staleTime: 0,
+    gcTime: 10 * 60 * 1000,
+    refetchOnMount: "always",
     retry: 0,
     ...(cached
       ? {
@@ -273,8 +279,7 @@ export function marketPricesQuery(filters: Partial<MarketFilters>) {
             },
           });
 
-          // Even if the client timeout wins at 2.5s, allow a late valid response
-          // to silently populate our SWR cache for the next instant render.
+          // Allow a late valid response to populate the short fresh cache for immediate reuse.
           void requestPromise
             .then((lateResult) => {
               if (isValidatedOfficialResult(lateResult)) {
@@ -290,12 +295,12 @@ export function marketPricesQuery(filters: Partial<MarketFilters>) {
             }
             return result;
           } catch {
-            const staleCached = readSwrCache<AggregateResult>(
+            const freshCached = readSwrCache<AggregateResult>(
               cacheKey,
-              MARKET_PRICES_STALE_FALLBACK_TTL_MS,
+              MARKET_PRICES_FRESH_TTL_MS,
             );
-            if (staleCached && hasCurrentMarketRecords(staleCached.data)) {
-              return staleCached.data;
+            if (freshCached && isValidatedOfficialResult(freshCached.data)) {
+              return freshCached.data;
             }
             return buildFallbackAggregateResult(filters);
           }
@@ -329,7 +334,7 @@ export function prefetchCommonCrops(
   const commodities = Array.from(
     new Set([...(params.extraCommodities ?? []), ...COMMON_PREWARM_CROPS]),
   );
-  const districtKey = `${state.toLowerCase()}|${district.toLowerCase()}`;
+  const districtKey = `${istToday()}|${state.toLowerCase()}|${district.toLowerCase()}`;
   if (warmedDistrictKeys.has(districtKey)) {
     return () => {};
   }
@@ -399,8 +404,86 @@ export const marketStatusQuery = queryOptions({
     ),
 });
 
-function clientMarketKey(market: string): string {
-  const cleaned = market
+const CLIENT_DISTRICT_TAG_TOKENS: ReadonlySet<string> = new Set([
+  "ahilyanagar",
+  "ahmednagar",
+  "ahmadnagar",
+  "anagar",
+  "nagar",
+  "nager",
+  "akola",
+  "amravati",
+  "amraoti",
+  "chhatrapatisambhajinagar",
+  "chattrapatisambhajinagar",
+  "sambhajinagar",
+  "aurangabad",
+  "csnagar",
+  "beed",
+  "bid",
+  "bhandara",
+  "buldhana",
+  "buldana",
+  "chandrapur",
+  "chanda",
+  "dharashiv",
+  "osmanabad",
+  "dhule",
+  "dhulia",
+  "gadchiroli",
+  "gondia",
+  "gondiya",
+  "hingoli",
+  "jalgaon",
+  "jalna",
+  "kolhapur",
+  "latur",
+  "mumbai",
+  "mumbaicity",
+  "mumbaisuburban",
+  "nagpur",
+  "nanded",
+  "nandurbar",
+  "nashik",
+  "nasik",
+  "palghar",
+  "paghar",
+  "parbhani",
+  "pune",
+  "poona",
+  "raigad",
+  "raigarh",
+  "ratnagiri",
+  "ratnagari",
+  "ratanagari",
+  "sangli",
+  "sangali",
+  "satara",
+  "sindhudurg",
+  "solapur",
+  "sholapur",
+  "thane",
+  "thana",
+  "wardha",
+  "washim",
+  "yavatmal",
+  "yeotmal",
+  "yewatmal",
+]);
+
+function stripClientParentheticalDistrictTags(market: string): string {
+  return market.replace(/\(([^)]+)\)/g, (full, inside: string) => {
+    const trimmed = inside.trim();
+    if (!trimmed) return full;
+    if (/^(?:dist\.?|district)\b/i.test(trimmed)) return " ";
+    if (/^[a-z]\s*[-.]\s*(?:[a-z]\s*[-.]\s*)?nagar$/i.test(trimmed)) return " ";
+    const token = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return CLIENT_DISTRICT_TAG_TOKENS.has(token) ? " " : full;
+  });
+}
+
+export function clientMarketKey(market: string): string {
+  const cleaned = stripClientParentheticalDistrictTags(market)
     .toLowerCase()
     .replace(/\bagricultur(?:e|al)\s+produce\s+market\s+comm?itt?ee\b/gi, " ")
     .replace(/\bkrishi\s+upaj\s+mandi(?:\s+samiti)?\b/gi, " ")
@@ -452,12 +535,15 @@ export function summarizeMarketSources(
     });
 }
 
-/** Latest official record per mandi (today/yesterday, or up to 3 trading days on sparse fallback), newest date first. */
+/** Latest official record per mandi strictly within today + yesterday (IST), newest date first. */
 export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
   const byMarket = new Map<string, PriceRecord>();
   for (const record of records) {
-    if (!isRecentTradingDate(record.date)) continue;
-    const key = clientMarketKey(record.market);
+    if (!isCurrentMarketDate(record.date)) continue;
+    const districtKey = record.district
+      ? canonicalDistrictName(record.district).toLowerCase().replace(/[^a-z0-9]/g, "")
+      : "";
+    const key = `${districtKey}|${clientMarketKey(record.market)}`;
     const existing = byMarket.get(key);
     if (
       !existing ||

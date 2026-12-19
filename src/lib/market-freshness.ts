@@ -30,23 +30,24 @@ function daysBetween(fromIso: string, toIso: string) {
 /** Only today's and yesterday's official mandi reports are strictly current. */
 export const MAX_FRESHNESS_DAYS = 1;
 
-/** Clean recent-arrival fallback window (last 3 trading days) when a district has sparse today/yesterday rows. */
-export const RECENT_TRADING_WINDOW_DAYS = 3;
+/** Strict live trading window (today + yesterday only — 2+ day old reports are never shown). */
+export const RECENT_TRADING_WINDOW_DAYS = MAX_FRESHNESS_DAYS;
 
-/** True for an official report dated within the accepted freshness window in India time. */
+/** True for an official report dated strictly today or yesterday in India time. */
 export function isCurrentMarketDate(dataDate: string, now: Date = new Date()): boolean {
   const ageDays = daysBetween(dataDate, istToday(now));
   return ageDays !== null && ageDays >= 0 && ageDays <= MAX_FRESHNESS_DAYS;
 }
 
-/** True for an official report dated within the recent 3-day trading fallback window in India time. */
+/** True only for an official report dated strictly today or yesterday in India time. */
 export function isRecentTradingDate(
   dataDate: string,
   now: Date = new Date(),
-  maxAgeDays: number = RECENT_TRADING_WINDOW_DAYS,
+  maxAgeDays: number = MAX_FRESHNESS_DAYS,
 ): boolean {
+  const effectiveMaxAge = Math.max(0, Math.min(maxAgeDays, MAX_FRESHNESS_DAYS));
   const ageDays = daysBetween(dataDate, istToday(now));
-  return ageDays !== null && ageDays >= 0 && ageDays <= maxAgeDays;
+  return ageDays !== null && ageDays >= 0 && ageDays <= effectiveMaxAge;
 }
 
 export function computeFreshness(input: {
@@ -55,7 +56,7 @@ export function computeFreshness(input: {
   /** When the upstream dataset was last published (ISO), if known. */
   sourceUpdatedAt?: string | null;
   now?: Date;
-  /** Optional override to allow recent multi-day trading fallback labeling (e.g. 2–3 days). */
+  /** Optional override (capped at MAX_FRESHNESS_DAYS so 2+ day old data is never labelled current). */
   maxAgeDays?: number;
 }): Freshness {
   const today = istToday(input.now);
@@ -65,17 +66,11 @@ export function computeFreshness(input: {
   if (ageDays == null || ageDays < 0)
     return { level: "unavailable", label: "UNAVAILABLE", ageDays: null };
 
-  const allowedMaxAge = input.maxAgeDays ?? MAX_FRESHNESS_DAYS;
+  const allowedMaxAge = Math.max(0, Math.min(input.maxAgeDays ?? MAX_FRESHNESS_DAYS, MAX_FRESHNESS_DAYS));
 
   if (ageDays === 0) return { level: "today", label: "UPDATED TODAY", ageDays: 0 };
-  if (ageDays === 1) return { level: "yesterday", label: "YESTERDAY'S DATA", ageDays: 1 };
-  if (ageDays <= allowedMaxAge) {
-    return {
-      level: "recent",
-      label: `${ageDays} DAYS AGO`,
-      ageDays,
-    };
-  }
+  if (ageDays === 1 && allowedMaxAge >= 1)
+    return { level: "yesterday", label: "YESTERDAY'S DATA", ageDays: 1 };
   return { level: "unavailable", label: "UNAVAILABLE", ageDays };
 }
 

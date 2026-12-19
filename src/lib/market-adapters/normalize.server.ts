@@ -270,14 +270,44 @@ export function canonicalDistrictToken(district: string): string {
 }
 
 /**
+ * Normalized district/abbreviation tokens that frequently appear inside parenthetical
+ * disambiguation suffixes in MSAMB / AGMARKNET market names (e.g. "Karjat (A- Nagar)",
+ * "Karjat (A.Nagar)", "Karjat (Ahmednagar)", "Karjat (Raigad)", "Malegaon (Washim)").
+ */
+const PARENTHETICAL_DISTRICT_TOKENS: ReadonlySet<string> = new Set([
+  ...Object.keys(MAHARASHTRA_CANONICAL_DISTRICT),
+  ...EXTENDED_DISTRICT_ALIAS_GROUPS.flatMap((group) => group.map(normalizeToken)),
+  "nagar",
+  "nager",
+  "anagar",
+  "csnagar",
+]);
+
+function isParentheticalDistrictTag(rawInside: string): boolean {
+  const trimmed = rawInside.trim();
+  if (!trimmed) return false;
+  if (/^(?:dist\.?|district)\b/i.test(trimmed)) return true;
+  if (/^[a-z]\s*[-.]\s*(?:[a-z]\s*[-.]\s*)?nagar$/i.test(trimmed)) return true;
+  const token = normalizeToken(trimmed);
+  return Boolean(token && PARENTHETICAL_DISTRICT_TOKENS.has(token));
+}
+
+function stripParentheticalDistrictTags(market: string): string {
+  return market.replace(/\(([^)]+)\)/g, (full, inside: string) =>
+    isParentheticalDistrictTag(inside) ? " " : full,
+  );
+}
+
+/**
  * Standardizes a market/APMC name for cross-source deduplication so
  * "APMC Lasalgaon", "Lasalgaon APMC", "LASALGAON", and "Lasalgaon Market"
- * all collapse to "lasalgaon", while distinct taluka sub-yards like
- * "Pune-Moshi", "Pune-Manjri", "Junnar (Alephata)", "Indore (F&V)", and "Junnar-Otur"
- * remain completely distinct.
+ * collapse to "lasalgaon", and district-disambiguated names like "APMC Karjat",
+ * "Karjat (A- Nagar)", "Karjat (A.Nagar)", and "Karjat (Ahmednagar)" all collapse
+ * to "karjat", while distinct taluka sub-yards like "Pune-Moshi", "Pune-Manjri",
+ * "Junnar (Alephata)", "Indore (F&V)", and "Junnar-Otur" remain completely distinct.
  */
 export function normalizeMarketName(market: string): string {
-  const cleaned = market
+  const cleaned = stripParentheticalDistrictTags(market)
     .toLowerCase()
     .replace(/\bagricultur(?:e|al)\s+produce\s+market\s+comm?itt?ee\b/gi, " ")
     .replace(/\bkrishi\s+upaj\s+mandi(?:\s+samiti)?\b/gi, " ")
@@ -1059,15 +1089,28 @@ const MAHARASHTRA_APMC_DISTRICT_MAP: Record<string, string> = {
   zarijamni: "Yavatmal",
 };
 
-function lookupDistrictMap(
+function lookupExactDistrictMap(
   candidate: string,
   liveDirectory?: ReadonlyMap<string, string>,
 ): string | null {
   const key = normalizeToken(candidate);
-  const marketKey = normalizeMarketName(candidate);
-  const fromLive = liveDirectory?.get(key) ?? liveDirectory?.get(marketKey);
+  const fromLive = liveDirectory?.get(key);
   if (fromLive) return canonicalizeMaharashtraDistrict(fromLive);
-  const fromStatic = MAHARASHTRA_APMC_DISTRICT_MAP[key] ?? MAHARASHTRA_APMC_DISTRICT_MAP[marketKey];
+  const fromStatic = MAHARASHTRA_APMC_DISTRICT_MAP[key];
+  if (fromStatic) return fromStatic;
+  return null;
+}
+
+function lookupDistrictMap(
+  candidate: string,
+  liveDirectory?: ReadonlyMap<string, string>,
+): string | null {
+  const exact = lookupExactDistrictMap(candidate, liveDirectory);
+  if (exact) return exact;
+  const marketKey = normalizeMarketName(candidate);
+  const fromLive = liveDirectory?.get(marketKey);
+  if (fromLive) return canonicalizeMaharashtraDistrict(fromLive);
+  const fromStatic = MAHARASHTRA_APMC_DISTRICT_MAP[marketKey];
   if (fromStatic) return fromStatic;
   return null;
 }
@@ -1088,12 +1131,12 @@ export function resolveMaharashtraDistrict(
   const trimmed = apmcName.trim();
   if (!trimmed) return null;
 
-  // 1. Exact full-name lookup first (handles "MALEGAON (Washim)", "KARJAT (Raigad)",
+  // 1. Exact full-token lookup first (handles "MALEGAON (Washim)", "KARJAT (Raigad)",
   //    "KARJAT (A- Nagar)", "ASHTI (Wardha)", "ASHTI-KARANJA", "SINDI (SELU)", etc.)
-  const exact = lookupDistrictMap(trimmed, liveDirectory);
+  const exact = lookupExactDistrictMap(trimmed, liveDirectory);
   if (exact) return exact;
 
-  // 2. Explicit parenthetical district hint if the parenthetical itself is a Maharashtra district
+  // 2. Explicit parenthetical district hint BEFORE stripping district tags in normalizeMarketName
   //    (e.g. "Malegaon (Washim)" -> "Washim", "Karjat (Raigad)" -> "Raigad", "Karjat (A- Nagar)" -> "Ahilyanagar")
   for (const match of trimmed.matchAll(/\(([^)]+)\)/g)) {
     const inside = match[1]?.trim();
@@ -1101,6 +1144,10 @@ export function resolveMaharashtraDistrict(
     const canonicalHint = MAHARASHTRA_CANONICAL_DISTRICT[normalizeToken(inside)];
     if (canonicalHint) return canonicalHint;
   }
+
+  // 3. Normalized market name lookup (handles "APMC Lasalgaon", "Lasalgaon Market", etc.)
+  const normalizedHit = lookupDistrictMap(trimmed, liveDirectory);
+  if (normalizedHit) return normalizedHit;
 
   // 3. Sub-yard hyphen prefix (e.g. "LATUR-MURUD" -> "LATUR" -> Latur,
   //    "VARORA-SHEGAON" -> "VARORA" -> Chandrapur, "DOUND-KEDGAON" -> "DOUND" -> Pune,

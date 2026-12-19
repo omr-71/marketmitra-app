@@ -9,12 +9,7 @@
  */
 
 import { cropForCommodity, marketCommodityVariants } from "../market-commodity";
-import {
-  isRecentTradingDate,
-  istToday,
-  MAX_FRESHNESS_DAYS,
-  RECENT_TRADING_WINDOW_DAYS,
-} from "../market-freshness";
+import { isCurrentMarketDate, istToday, MAX_FRESHNESS_DAYS } from "../market-freshness";
 import type { MarketFilters, PriceRecord } from "../market-types";
 import {
   canonicalizeMaharashtraDistrict,
@@ -33,7 +28,7 @@ export const MSAMB_SOURCE_LABEL = "MSAMB · Maharashtra APMC";
 
 const MSAMB_ORIGIN = "https://www.msamb.com";
 const MSAMB_LOOKUPS_TTL_MS = 6 * 3600_000;
-const MSAMB_GRID_CACHE_TTL_MS = 5 * 60_000;
+const MSAMB_GRID_CACHE_TTL_MS = 2 * 60_000;
 const MSAMB_GRID_CACHE_MAX = 50;
 const MSAMB_DEFAULT_TIMEOUT_MS = 6_000;
 
@@ -306,7 +301,7 @@ export function parseMsambGridHtml(
     }
 
     if (cells.length < 7 || !currentDate) continue;
-    if (!isRecentTradingDate(currentDate, now, maxAgeDays)) continue;
+    if (!isCurrentMarketDate(currentDate, now)) continue;
 
     const [apmcRaw, varietyRaw, unitRaw, arrivalRaw, minRaw, maxRaw, modalRaw] = cells;
     if (!apmcRaw) continue;
@@ -472,11 +467,12 @@ async function fetchMsambGridHtml(
   commodityCode: string,
   deadlineAtMs?: number,
 ): Promise<{ html: string; statusCode: number }> {
-  const cached = gridCache.get(commodityCode);
+  const cacheKey = `${istToday()}|${commodityCode}`;
+  const cached = gridCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { html: cached.html, statusCode: cached.statusCode };
   }
-  if (cached) gridCache.delete(commodityCode);
+  if (cached) gridCache.delete(cacheKey);
 
   const url = `${MSAMB_ORIGIN}/ApmcDetail/DataGridBind?commodityCode=${encodeURIComponent(commodityCode)}&apmcCode=null`;
   const response = await msambFetch(url, MSAMB_HEADERS, deadlineAtMs, MSAMB_DEFAULT_TIMEOUT_MS);
@@ -494,7 +490,7 @@ async function fetchMsambGridHtml(
     const oldestKey = gridCache.keys().next().value;
     if (oldestKey) gridCache.delete(oldestKey);
   }
-  gridCache.set(commodityCode, {
+  gridCache.set(cacheKey, {
     html,
     statusCode: response.status,
     expiresAt: Date.now() + MSAMB_GRID_CACHE_TTL_MS,
@@ -502,8 +498,6 @@ async function fetchMsambGridHtml(
 
   return { html, statusCode: response.status };
 }
-
-const MSAMB_SPARSE_DISTRICT_MIN_MARKETS = 4;
 
 function parseAndFilterMsambGrids(
   htmlGrids: string[],
@@ -533,32 +527,7 @@ function parseAndFilterMsambGrids(
     );
   }
 
-  if (!filters.district) return currentRecords;
-
-  const currentMarkets = new Set(currentRecords.map((r) => normalizeMarketName(r.market)));
-  if (currentMarkets.size >= MSAMB_SPARSE_DISTRICT_MIN_MARKETS) {
-    return currentRecords;
-  }
-
-  // Sparse district fallback: re-parse the already-fetched MSAMB HTML across the last 3 trading
-  // days (zero extra HTTP requests) and include markets without today/yesterday rows.
-  const supplemented = [...currentRecords];
-  for (const html of htmlGrids) {
-    const recent = filterRecords(
-      parseMsambGridHtml(html, {
-        commodity: filters.commodity,
-        fetchedAt,
-        apmcToDistrict,
-        maxAgeDays: RECENT_TRADING_WINDOW_DAYS,
-      }),
-    );
-    for (const record of recent) {
-      if (!currentMarkets.has(normalizeMarketName(record.market))) {
-        supplemented.push(record);
-      }
-    }
-  }
-  return supplemented;
+  return currentRecords;
 }
 
 /**

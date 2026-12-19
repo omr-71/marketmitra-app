@@ -26,7 +26,7 @@ import {
   resolveMsambCommodityCodes,
 } from "./market-adapters/msamb.server";
 import { clearEnamCache, fetchEnamPrices, normalizeEnamRows } from "./market-adapters/enam.server";
-import { latestPerMarket, summarizeMarketSources } from "./market-queries";
+import { clientMarketKey, latestPerMarket, summarizeMarketSources } from "./market-queries";
 
 test("normalizes AGMARKNET source fields without changing crop, district, date, or prices", () => {
   const records = normalizeRows(
@@ -1337,7 +1337,7 @@ test("e-NAM and CEDA back off cleanly after upstream failure without repeated ne
   }
 });
 
-test("sparse district queries fall back cleanly to 2-3 trading days and preserve cross-district shared market names", async () => {
+test("strictly enforces today + yesterday window (no 2+ day fallback) and merges duplicate APMC district tags", async () => {
   clearMarketCaches();
   const today = istToday();
   const shift = (days: number) => {
@@ -1345,81 +1345,101 @@ test("sparse district queries fall back cleanly to 2-3 trading days and preserve
     dt.setUTCDate(dt.getUTCDate() + days);
     return dt.toISOString().slice(0, 10);
   };
+  const yesterday = shift(-1);
   const twoDaysAgo = shift(-2);
   const threeDaysAgo = shift(-3);
   const fetchedAt = new Date().toISOString();
 
-  // Deduplication keeps shared market names in distinct districts separate while merging
-  // Ahmadnagar / Ahmednagar / Ahilyanagar spelling variants for the same district.
+  // Parenthetical district tags strip cleanly in both server and client normalizers,
+  // while distinct taluka sub-yards remain distinct.
+  assert.equal(normalizeMarketName("APMC Karjat"), "karjat");
+  assert.equal(normalizeMarketName("Karjat (A- Nagar)"), "karjat");
+  assert.equal(normalizeMarketName("Karjat (A.Nagar)"), "karjat");
+  assert.equal(normalizeMarketName("Karjat (Ahmednagar)"), "karjat");
+  assert.equal(normalizeMarketName("Junnar (Alephata)"), "junnaralephata");
+  assert.equal(normalizeMarketName("Pune (Moshi)"), "punemoshi");
+
+  assert.equal(clientMarketKey("APMC Karjat"), "karjat");
+  assert.equal(clientMarketKey("Karjat (A- Nagar)"), "karjat");
+  assert.equal(clientMarketKey("Karjat (A.Nagar)"), "karjat");
+  assert.equal(clientMarketKey("Karjat (Ahmednagar)"), "karjat");
+  assert.equal(clientMarketKey("Junnar (Alephata)"), "junnaralephata");
+
+  // Deduplication merges "APMC Karjat" (AGMARKNET) + "Karjat (A- Nagar)" (MSAMB) in Ahilyanagar
+  // into 1 row while keeping "Karjat (Raigad)" in Raigad separate.
+  const karjatRecords = [
+    {
+      providerId: "agmarknet_variety",
+      source: "AGMARKNET",
+      commodity: "Onion",
+      variety: "Red",
+      grade: null,
+      state: "Maharashtra",
+      district: "Ahmadnagar",
+      market: "APMC Karjat",
+      date: today,
+      arrival: null,
+      minPrice: 1200,
+      maxPrice: 2400,
+      modalPrice: 1900,
+      currency: "INR" as const,
+      fetchedAt,
+      sourceUpdatedAt: null,
+    },
+    {
+      providerId: "msamb_apmc",
+      source: "MSAMB",
+      commodity: "Onion",
+      variety: "Red",
+      grade: null,
+      state: "Maharashtra",
+      district: "Ahilyanagar",
+      market: "Karjat (A- Nagar)",
+      date: today,
+      arrival: 1200,
+      minPrice: 1250,
+      maxPrice: 2450,
+      modalPrice: 1950,
+      currency: "INR" as const,
+      fetchedAt,
+      sourceUpdatedAt: null,
+    },
+    {
+      providerId: "msamb_apmc",
+      source: "MSAMB",
+      commodity: "Onion",
+      variety: "Red",
+      grade: null,
+      state: "Maharashtra",
+      district: "Raigad",
+      market: "Karjat (Raigad)",
+      date: today,
+      arrival: 800,
+      minPrice: 1400,
+      maxPrice: 2600,
+      modalPrice: 2100,
+      currency: "INR" as const,
+      fetchedAt,
+      sourceUpdatedAt: null,
+    },
+  ];
   const deduped = dedupeMergedRecords([
-    {
-      priority: 2,
-      record: {
-        providerId: "agmarknet_variety",
-        source: "AGMARKNET",
-        commodity: "Onion",
-        variety: "Red",
-        grade: null,
-        state: "Maharashtra",
-        district: "Ahmadnagar",
-        market: "APMC Karjat",
-        date: today,
-        arrival: null,
-        minPrice: 1200,
-        maxPrice: 2400,
-        modalPrice: 1900,
-        currency: "INR",
-        fetchedAt,
-        sourceUpdatedAt: null,
-      },
-    },
-    {
-      priority: 4,
-      record: {
-        providerId: "msamb_apmc",
-        source: "MSAMB",
-        commodity: "Onion",
-        variety: "Red",
-        grade: null,
-        state: "Maharashtra",
-        district: "Ahilyanagar",
-        market: "Karjat",
-        date: today,
-        arrival: 1200,
-        minPrice: 1250,
-        maxPrice: 2450,
-        modalPrice: 1950,
-        currency: "INR",
-        fetchedAt,
-        sourceUpdatedAt: null,
-      },
-    },
-    {
-      priority: 4,
-      record: {
-        providerId: "msamb_apmc",
-        source: "MSAMB",
-        commodity: "Onion",
-        variety: "Red",
-        grade: null,
-        state: "Maharashtra",
-        district: "Raigad",
-        market: "Karjat",
-        date: today,
-        arrival: 800,
-        minPrice: 1400,
-        maxPrice: 2600,
-        modalPrice: 2100,
-        currency: "INR",
-        fetchedAt,
-        sourceUpdatedAt: null,
-      },
-    },
+    { priority: 2, record: karjatRecords[0]! },
+    { priority: 4, record: karjatRecords[1]! },
+    { priority: 4, record: karjatRecords[2]! },
   ]);
   assert.equal(deduped.records.length, 2);
   assert.deepEqual(deduped.records.map((r) => r.district).sort(), ["Ahilyanagar", "Raigad"]);
 
-  // Sparse district (< 4 markets today/yesterday) supplements uncovered markets from live 2-3 day rows.
+  // Client latestPerMarket also merges APMC Karjat + Karjat (A- Nagar) into 1 row and rejects 2+ day old rows.
+  const clientMerged = latestPerMarket([
+    ...karjatRecords,
+    { ...karjatRecords[0]!, market: "APMC Pathardi", date: twoDaysAgo },
+  ]);
+  assert.equal(clientMerged.length, 2);
+  assert.deepEqual(clientMerged.map((r) => r.district).sort(), ["Ahilyanagar", "Raigad"]);
+
+  // Sparse district queries NEVER pull 2-3 day old rows — only today + yesterday are shown.
   const originalProviders = providers.splice(0);
   const originalFetch = globalThis.fetch;
   const originalSupabaseUrl = process.env["SUPABASE_URL"];
@@ -1472,6 +1492,7 @@ test("sparse district queries fall back cleanly to 2-3 trading days and preserve
       fetch: async () => ({
         records: [
           mk("Rahata", today, "Ahilyanagar", "msamb_apmc"),
+          mk("Karjat (A- Nagar)", yesterday, "Ahilyanagar", "msamb_apmc"),
           mk("Sangamner", twoDaysAgo, "Ahilyanagar", "msamb_apmc"),
           mk("Kopargaon", threeDaysAgo, "Ahilyanagar", "msamb_apmc"),
         ],
@@ -1491,8 +1512,7 @@ test("sparse district queries fall back cleanly to 2-3 trading days and preserve
       result.records.map((r) => ({ market: r.market, date: r.date })),
       [
         { market: "APMC Rahata", date: today },
-        { market: "Sangamner", date: twoDaysAgo },
-        { market: "Kopargaon", date: threeDaysAgo },
+        { market: "Karjat (A- Nagar)", date: yesterday },
       ],
     );
   } finally {
