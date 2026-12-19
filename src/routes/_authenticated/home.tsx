@@ -1163,7 +1163,7 @@ const MarketActivity = memo(function MarketActivity({
                       )}
                     </div>
                   <p className="mt-0.5 truncate font-sans text-[11px] font-normal text-muted-foreground">
-                    {record.district} · {record.variety ?? primary.name[lang]} · {record.date}
+                    {record.district} · {record.variety ?? primary.name[lang]}
                   </p>
                 </div>
               </div>

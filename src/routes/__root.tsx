@@ -49,7 +49,7 @@ const LazySystemNotices = lazy(() =>
   })),
 );
 
-const APK_EARLY_DETECT_SCRIPT = `(function(){try{var isApk=Boolean(window.MarketMitraAndroidNotifications||window.MarketMitraAndroidSurface||window.MarketMitraAndroidAuth||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1));if(isApk){document.documentElement.setAttribute("data-apk","true");}var search=window.location.search||"";var hash=window.location.hash||"";if(!isApk){var params=new URLSearchParams(search);var oauthStart=params.get("apk_oauth_start");if(oauthStart){try{var target=new URL(oauthStart);if(target.protocol==="https:"&&target.hostname.endsWith(".supabase.co")&&target.pathname.indexOf("/auth/v1/authorize")===0){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.setItem("mm_apk_oauth_pending",String(Date.now()));}catch(e){}document.cookie="mm_apk_oauth_pending=1; Path=/; Max-Age=300; SameSite=Lax; Secure";window.location.replace(target.toString());return;}}catch(e){}}var hasPending=false;try{var ts=Number(window.sessionStorage.getItem("mm_apk_oauth_pending")||"0");if(ts&&Date.now()-ts<600000){hasPending=true;}}catch(e){}if(!hasPending&&document.cookie&&document.cookie.indexOf("mm_apk_oauth_pending=1")!==-1){hasPending=true;}var hasAuthPayload=hash.indexOf("access_token=")!==-1||search.indexOf("code=")!==-1||hash.indexOf("error=")!==-1||search.indexOf("error=")!==-1;if(hasPending&&hasAuthPayload){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.removeItem("mm_apk_oauth_pending");}catch(e){}document.cookie="mm_apk_oauth_pending=; Path=/; Max-Age=0; SameSite=Lax; Secure";var deepLink="marketmitra://auth-callback"+search+hash;window.__mmApkOAuthReturnUrl=deepLink;window.location.replace(deepLink);return;}}var path=(window.location.pathname||"/").replace(/\\/+$/,"")||"/";var isDarkPath=path==="/"||path==="/reset-password"||path.indexOf("/reset-password/")===0;if(isDarkPath){document.documentElement.setAttribute("data-auth-surface","dark");}else{document.documentElement.removeAttribute("data-auth-surface");}if(window.MarketMitraAndroidSurface&&typeof window.MarketMitraAndroidSurface.setSurface==="function"){window.MarketMitraAndroidSurface.setSurface(isDarkPath?"auth":"app");}}catch(e){}})();`;
+const APK_EARLY_DETECT_SCRIPT = `(function(){try{try{var savedTheme=window.localStorage.getItem("mm.theme");if(savedTheme){document.documentElement.setAttribute("data-theme",savedTheme);if(savedTheme==="midnight"){document.documentElement.classList.add("dark");}}}catch(e){}var isApk=Boolean(window.MarketMitraAndroidNotifications||window.MarketMitraAndroidSurface||window.MarketMitraAndroidAuth||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1));if(isApk){document.documentElement.setAttribute("data-apk","true");}var search=window.location.search||"";var hash=window.location.hash||"";if(!isApk){var params=new URLSearchParams(search);var oauthStart=params.get("apk_oauth_start");if(oauthStart){try{var target=new URL(oauthStart);if(target.protocol==="https:"&&target.hostname.endsWith(".supabase.co")&&target.pathname.indexOf("/auth/v1/authorize")===0){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.setItem("mm_apk_oauth_pending",String(Date.now()));}catch(e){}document.cookie="mm_apk_oauth_pending=1; Path=/; Max-Age=300; SameSite=Lax; Secure";window.location.replace(target.toString());return;}}catch(e){}}var hasPending=false;try{var ts=Number(window.sessionStorage.getItem("mm_apk_oauth_pending")||"0");if(ts&&Date.now()-ts<600000){hasPending=true;}}catch(e){}if(!hasPending&&document.cookie&&document.cookie.indexOf("mm_apk_oauth_pending=1")!==-1){hasPending=true;}var hasAuthPayload=hash.indexOf("access_token=")!==-1||search.indexOf("code=")!==-1||hash.indexOf("error=")!==-1||search.indexOf("error=")!==-1;if(hasPending&&hasAuthPayload){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.removeItem("mm_apk_oauth_pending");}catch(e){}document.cookie="mm_apk_oauth_pending=; Path=/; Max-Age=0; SameSite=Lax; Secure";var deepLink="marketmitra://auth-callback"+search+hash;window.__mmApkOAuthReturnUrl=deepLink;window.location.replace(deepLink);return;}}var path=(window.location.pathname||"/").replace(/\\/+$/,"")||"/";var isDarkPath=path==="/"||path==="/reset-password"||path.indexOf("/reset-password/")===0;if(isDarkPath){document.documentElement.setAttribute("data-auth-surface","dark");}else{document.documentElement.removeAttribute("data-auth-surface");}if(window.MarketMitraAndroidSurface&&typeof window.MarketMitraAndroidSurface.setSurface==="function"){window.MarketMitraAndroidSurface.setSurface(isDarkPath?"auth":"app");}}catch(e){}})();`;
 
 const BOOT_SPLASH_CSS = `
 :root {
@@ -65,9 +65,27 @@ html, body {
   background-color: #ffffff;
   overflow-x: clip;
 }
+html.dark,
+html.dark body {
+  background-color: #0b0f12;
+}
 html[data-auth-surface="dark"],
 html[data-auth-surface="dark"] body {
   background-color: #0a0a0b !important;
+}
+html.dark #mm-launch-splash,
+html.dark .mm-launch-splash-surface {
+  background: #0b0f12;
+  color: #f8fafc;
+}
+html.dark .mm-boot-card {
+  background: rgba(17, 24, 30, 0.88);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.6);
+}
+html.dark #mm-launch-splash .mm-boot-title,
+html.dark .mm-launch-splash-surface .mm-boot-title {
+  color: #f8fafc;
 }
 html[data-apk-oauth-handoff="true"] #mm-launch-splash {
   display: none !important;

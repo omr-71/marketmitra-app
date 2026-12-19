@@ -1,20 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Accessibility,
   Bell,
   BellRing,
   Check,
+  ChevronDown,
   ChevronRight,
   CloudRain,
   Globe,
-  Info,
   Loader2,
   LogOut,
-  MapPin,
+  Moon,
+  Palette,
   RotateCcw,
   Shield,
-  Sprout,
   Sun,
   TrendingUp,
   Volume2,
@@ -32,11 +31,10 @@ import { useSession } from "@/lib/session";
 import { useLocationContext } from "@/lib/location";
 import { useSettings } from "@/lib/settings";
 import { supabase } from "@/integrations/supabase/client";
-import { MITRA_VOICES } from "@/lib/voices";
 import { useMitraSpeech } from "@/lib/mitra-speech";
 import { useTheme } from "@/lib/theme";
 import { langNames, useLang } from "@/lib/i18n";
-import { crops, type Lang } from "@/lib/crops";
+import type { Lang } from "@/lib/crops";
 import { toast } from "sonner";
 import {
   canUseApkNotifications,
@@ -58,27 +56,60 @@ import {
 } from "@/lib/web-push";
 import { sendUserPriceAlertTest } from "@/lib/notification.functions";
 
+const LANGUAGE_ORDER: readonly Lang[] = ["mr", "hi", "en"] as const;
+
+const SPEED_OPTIONS = [
+  { value: 0.85, label: { en: "Slow", mr: "हळू", hi: "धीमा" } },
+  { value: 1, label: { en: "Normal", mr: "सामान्य", hi: "सामान्य" } },
+  { value: 1.2, label: { en: "Fast", mr: "जलद", hi: "तेज़" } },
+] as const;
+
 const previewLine: Record<Lang, string> = {
   en: "Namaste, I am Mitra AI. I can read your answers aloud like this.",
   mr: "नमस्कार, मी Mitra AI बोलतोय. मी तुमची उत्तरे अशी बोलून दाखवू शकतो.",
   hi: "नमस्ते, मैं Mitra AI बोल रहा हूँ। मैं आपके जवाब ऐसे ही बोलकर सुना सकता हूँ।",
 };
 
-const previewCopy = {
-  play: {
-    en: "Hear this voice",
-    mr: "हा आवाज ऐका",
-    hi: "यह आवाज़ सुनें",
+const uiCopy = {
+  displayTheme: {
+    en: "Display & Theme",
+    mr: "डिस्प्ले आणि थीम",
+    hi: "डिस्प्ले और थीम",
   },
-  loading: {
+  lightTheme: {
+    en: "Light",
+    mr: "लाइट",
+    hi: "लाइट",
+  },
+  darkTheme: {
+    en: "Dark",
+    mr: "डार्क",
+    hi: "डार्क",
+  },
+  moreDisplayOptions: {
+    en: "More display options",
+    mr: "अधिक डिस्प्ले पर्याय",
+    hi: "अधिक डिस्प्ले विकल्प",
+  },
+  testVoice: {
+    en: "Test voice",
+    mr: "आवाज तपासा",
+    hi: "आवाज़ सुनें",
+  },
+  preparingVoice: {
     en: "Preparing…",
     mr: "तयार होत आहे…",
     hi: "तैयार हो रहा है…",
   },
-  playing: {
+  speakingVoice: {
     en: "Speaking…",
     mr: "बोलत आहे…",
     hi: "बोल रहा हूँ…",
+  },
+  accountSignOut: {
+    en: "Account & Sign Out",
+    mr: "खाते आणि साइन आउट",
+    hi: "खाता और साइन आउट",
   },
 } as const;
 
@@ -87,49 +118,57 @@ const DAILY_SUMMARY_TIME = "07:00";
 function Section({
   icon: Icon,
   title,
+  badge,
   children,
-  className = "",
 }: {
   icon: typeof Bell;
   title: string;
+  badge?: React.ReactNode;
   children: React.ReactNode;
-  className?: string;
 }) {
   return (
-    <section
-      className={`card-surface hover-lift rounded-2xl border border-slate-200/80 bg-white p-3.5 md:p-6 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] ${className}`}
-    >
-      <div className="mb-3 flex items-center gap-2.5 border-b border-slate-100 pb-2.5 md:mb-4 md:pb-3.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-          <Icon className="size-4" />
-        </span>
-        <h2 className="text-[15px] font-bold tracking-tight text-foreground md:text-base">
-          {title}
-        </h2>
+    <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] sm:p-5 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85">
+      <div className="mb-3.5 flex items-center justify-between gap-2.5 border-b border-border/50 pb-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <Icon className="size-4" />
+          </span>
+          <h2 className="truncate font-display text-[15px] font-bold tracking-tight text-foreground sm:text-base">
+            {title}
+          </h2>
+        </div>
+        {badge}
       </div>
       {children}
     </section>
   );
 }
 
-function Toggle({
+function ToggleRow({
   label,
   hint,
   checked,
+  disabled = false,
   onChange,
 }: {
   label: string;
   hint?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div
+      className={`flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0 ${
+        disabled ? "opacity-55" : ""
+      }`}
+    >
       <div className="min-w-0 space-y-0.5">
-        <Label className="text-sm font-bold">{label}</Label>
-
+        <Label className="block font-sans text-sm font-semibold leading-snug text-foreground">
+          {label}
+        </Label>
         {hint && (
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
+          <p className="font-sans text-xs leading-snug text-muted-foreground">
             {hint}
           </p>
         )}
@@ -137,7 +176,9 @@ function Toggle({
 
       <Switch
         checked={checked}
+        disabled={disabled}
         onCheckedChange={onChange}
+        className="shrink-0"
       />
     </div>
   );
@@ -162,11 +203,11 @@ function AlertToggleRow({
 }) {
   return (
     <div
-      className={`flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 md:gap-4 md:py-3 ${
-        disabled ? "opacity-60" : ""
+      className={`flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 ${
+        disabled ? "opacity-55" : ""
       }`}
     >
-      <div className="flex min-w-0 items-start gap-2.5 md:gap-3">
+      <div className="flex min-w-0 items-start gap-2.5">
         <span
           className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl border ${iconClassName}`}
         >
@@ -174,10 +215,10 @@ function AlertToggleRow({
         </span>
 
         <div className="min-w-0 space-y-0.5">
-          <Label className="block text-[13.5px] font-bold leading-snug text-foreground md:text-sm">
+          <Label className="block font-sans text-sm font-semibold leading-snug text-foreground">
             {label}
           </Label>
-          <p className="text-[11px] leading-snug text-muted-foreground md:text-xs md:leading-relaxed">
+          <p className="font-sans text-xs leading-snug text-muted-foreground">
             {hint}
           </p>
         </div>
@@ -193,14 +234,11 @@ function AlertToggleRow({
   );
 }
 
-export const Route = createFileRoute(
-  "/_authenticated/settings",
-)({
+export const Route = createFileRoute("/_authenticated/settings")({
   head: () =>
     buildPageHead({
       title: "Settings | MarketMitra",
-      description:
-        "Manage your MarketMitra profile, alerts, farming preferences, accessibility, and account settings.",
+      description: "Manage language, alerts, voice, display theme, and account settings.",
       path: "/settings",
       robots: "noindex, nofollow",
     }),
@@ -209,18 +247,10 @@ export const Route = createFileRoute(
 
 function SettingsPage() {
   const { user, session, signOut } = useAuth();
-
   const { t, lang, setLang } = useLang();
-  const { setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
 
-  const {
-    settings,
-    setNotifications,
-    setAppearance,
-    setVoice,
-    reset,
-  } = useSettings();
-
+  const { settings, setNotifications, setAppearance, setVoice, reset } = useSettings();
   const { profile, updateProfile } = useSession();
   const { location } = useLocationContext();
 
@@ -237,12 +267,14 @@ function SettingsPage() {
   const isAuthenticated = Boolean(session && user);
   const isAndroidApk = isNativeAndroidApp();
   const canEnableNotifications = canUseApkNotifications(isAuthenticated);
+  const isDarkTheme = theme === "midnight";
 
   const [permission, setPermission] = useState<
     NotificationPermission | "unsupported" | "global-disabled"
   >(() => (isAndroidApk ? getNativeNotificationPermissionStatus() : "unsupported"));
   const [enablingAlerts, setEnablingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<EssentialAlertPreferences>(DEFAULT_ESSENTIAL_ALERTS);
+  const [showMoreDisplay, setShowMoreDisplay] = useState(false);
   const saved = useMemo(() => profile.saved_crops ?? [], [profile.saved_crops]);
 
   useEffect(() => {
@@ -258,7 +290,8 @@ function SettingsPage() {
     }
 
     const synchronizeNative = async (explicitToken?: string) => {
-      const token = explicitToken?.trim() || window.MarketMitraAndroidNotifications?.getFcmToken()?.trim();
+      const token =
+        explicitToken?.trim() || window.MarketMitraAndroidNotifications?.getFcmToken()?.trim();
       if (!token) {
         await syncNativeFcmToken();
         return;
@@ -325,7 +358,6 @@ function SettingsPage() {
 
   const syncAlertsToBackend = useCallback(
     async (next: EssentialAlertPreferences, cropIds: string[]) => {
-      // Only sync notification preferences for signed-in users inside the Android APK.
       if (!canEnableNotifications) return;
 
       const anyEnabled = next.morningUpdate || next.rateChange || next.weatherAlert;
@@ -352,8 +384,6 @@ function SettingsPage() {
           },
         });
       } catch {
-        // Fallback to direct authenticated Supabase upsert with the complete preference set
-        // so daily_summary_enabled is never left false if the server function is temporarily unreachable.
         await syncNotificationPreference({
           enabled: anyEnabled,
           market_updates: next.rateChange || next.morningUpdate,
@@ -388,8 +418,6 @@ function SettingsPage() {
   const latestSyncRef = useRef({ saved, syncAlertsToBackend });
   latestSyncRef.current = { saved, syncAlertsToBackend };
 
-  // Hydrate alert switches once on mount from Supabase notification_preferences so UI
-  // always matches backend state, and persist defaults if the APK user has no row yet.
   useEffect(() => {
     if (!canEnableNotifications) return;
     let cancelled = false;
@@ -439,9 +467,7 @@ function SettingsPage() {
   const requestNotificationPermission = async () => {
     if (enablingAlerts) return;
     if (!canEnableNotifications) {
-      toast.info(
-        !isAndroidApk ? t("alertsApkOnlyHint") : t("alertsSignInRequiredHint"),
-      );
+      toast.info(!isAndroidApk ? t("alertsApkOnlyHint") : t("alertsSignInRequiredHint"));
       return;
     }
 
@@ -471,16 +497,11 @@ function SettingsPage() {
     value: boolean,
   ) => {
     if (!canEnableNotifications) {
-      toast.info(
-        !isAndroidApk ? t("alertsApkOnlyHint") : t("alertsSignInRequiredHint"),
-      );
+      toast.info(!isAndroidApk ? t("alertsApkOnlyHint") : t("alertsSignInRequiredHint"));
       return;
     }
 
-    const next: EssentialAlertPreferences = {
-      ...alerts,
-      [key]: value,
-    };
+    const next: EssentialAlertPreferences = { ...alerts, [key]: value };
     persistAlerts(next);
 
     if (!value) return;
@@ -497,7 +518,6 @@ function SettingsPage() {
       toast.info(!isAndroidApk ? t("alertsApkOnlyHint") : t("alertsSignInRequiredHint"));
       return;
     }
-
     if (permission !== "granted") {
       await requestNotificationPermission();
       return;
@@ -516,18 +536,11 @@ function SettingsPage() {
       });
       if (result.status === "accepted" && result.accepted > 0) {
         toast.success("Sample alert sent to your MarketMitra app.");
-      } else if (result.status === "no_device") {
-        toast.error("No active Android device token registered for this account yet. Reopen the app or check network.");
-      } else if (result.status === "preferences_blocked") {
-        toast.error("Test alert was blocked by your notification preferences.");
-      } else if (result.status === "delivery_error" || result.status === "diagnostic_error") {
-        const detail = "errorCode" in result && result.errorCode ? ` (${result.errorCode})` : "";
-        toast.error(`Alert delivery failed${detail}.`);
       } else {
-        toast.error("Alert was not dispatched. Check device registration and preferences.");
+        toast.error("Could not send sample alert. Check app notifications.");
       }
     } catch {
-      toast.error("Could not dispatch sample APK alert.");
+      toast.error("Could not send sample alert.");
     } finally {
       setTestPushLoading(false);
     }
@@ -535,44 +548,18 @@ function SettingsPage() {
 
   const changeLanguage = async (next: Lang) => {
     setLang(next);
-
     try {
-      await updateProfile({
-        language: next,
-      });
-
+      await updateProfile({ language: next });
       toast.success(langNames[next]);
     } catch {
       toast.error("Language preference could not be saved.");
     }
   };
 
-  const savedCropNames = useMemo(() => {
-    return crops
-      .filter((crop) => saved.includes(crop.id))
-      .map((crop) => crop.name[lang]);
-  }, [saved, lang]);
-
-  const toggleCrop = (id: string) => {
-    const next = saved.includes(id)
-      ? saved.filter((c) => c !== id)
-      : [...saved, id];
-
-    void updateProfile({
-      saved_crops: next,
-    });
-    void syncAlertsToBackend(alerts, next);
-  };
-
   const handleReset = () => {
-    if (
-      !window.confirm(
-        "Reset MarketMitra settings to their defaults? Your profile data will be kept.",
-      )
-    ) {
+    if (!window.confirm("Reset app settings to defaults? Your profile data will be kept.")) {
       return;
     }
-
     reset();
     setTheme("emerald");
     persistAlerts(DEFAULT_ESSENTIAL_ALERTS);
@@ -584,8 +571,6 @@ function SettingsPage() {
     toast.success("Signed out successfully");
   };
 
-  const anyAlertEnabled = alerts.morningUpdate || alerts.rateChange || alerts.weatherAlert;
-  const alertsActive = canEnableNotifications && permission === "granted" && anyAlertEnabled;
   const alertsBlocked =
     canEnableNotifications && (permission === "denied" || permission === "global-disabled");
 
@@ -599,381 +584,98 @@ function SettingsPage() {
           ? t("notifStatusBlockedPhone")
           : t("notifStatusTapToEnable");
 
-  const permissionHelperText = !isAndroidApk
-    ? t("alertsApkOnlyHint")
-    : !isAuthenticated
-      ? t("alertsSignInRequiredHint")
-      : permission === "granted"
-        ? t("alertsReadyHint")
-        : alertsBlocked
-          ? t("alertsBlockedPhoneHint")
-          : t("alertsTapToEnableHint");
-
-  const heroAlertStatusLabel = !isAndroidApk
-    ? t("alertsHeroApkOnly")
-    : !isAuthenticated
-      ? t("alertsHeroSignInRequired")
-      : alertsActive
-        ? t("alertsHeroEnabled")
-        : alertsBlocked
-          ? t("alertsHeroBlocked")
-          : t("alertsHeroOff");
-
-  const locationSummary = location?.district || location?.place || profile.district || "";
+  const activeSpeedValue = useMemo(() => {
+    let closest: number = SPEED_OPTIONS[1].value;
+    let bestDiff = Infinity;
+    for (const opt of SPEED_OPTIONS) {
+      const diff = Math.abs(settings.voice.speed - opt.value);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        closest = opt.value;
+      }
+    }
+    return closest;
+  }, [settings.voice.speed]);
 
   return (
     <Screen>
-      <TopBar
-        title={t("settings")}
-        back="/profile"
-        settings={false}
-      />
+      <TopBar title={t("settings")} back="/profile" settings={false} />
 
-      <div className="mx-auto w-full max-w-3xl space-y-3.5 px-1 pb-6 pt-2.5 md:space-y-7 md:px-5 md:pb-12 md:pt-5">
-
-        {/* HEADER */}
-
-        <div className="relative overflow-hidden rounded-2xl bg-[#101820] p-4 text-white shadow-[var(--shadow-float)] md:rounded-[2rem] md:p-6">
-          <div className="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full bg-primary/20 blur-[80px]" />
-
-          <div className="relative">
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary-glow">
-              {t("yourAppSettings")}
-            </p>
-
-            <h1 className="mt-1 font-display text-xl font-extrabold text-white md:mt-2 md:text-3xl">
-              {t("settings")}
-            </h1>
-
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-white/65 md:mt-2 md:text-sm">
-              {t("settingsHeroDesc")}
-            </p>
-
-            <div className="mt-3 flex flex-wrap gap-2 md:mt-5">
-              <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white md:px-3 md:py-1.5">
-                {saved.length}{" "}
-                {saved.length === 1 ? t("savedCropSingular") : t("savedCropPlural")}
-              </span>
-
-              <span
-                className={`rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold md:px-3 md:py-1.5 ${
-                  alertsActive ? "text-primary-glow" : "text-white/70"
-                }`}
-              >
-                {heroAlertStatusLabel}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* ACCESSIBILITY */}
-        <Section icon={Accessibility} title={t("accessibility")}>
-          <div className="space-y-3 md:space-y-4">
-            <Toggle
-              label={t("compactMode")}
-              hint={t("compactModeHint")}
-              checked={settings.appearance.density === "compact"}
-              onChange={(v) =>
-                setAppearance({
-                  density: v ? "compact" : "comfortable",
-                })
-              }
-            />
-
-            <Toggle
-              label={t("largerText")}
-              hint={t("largerTextHint")}
-              checked={settings.appearance.textSize === "lg"}
-              onChange={(v) =>
-                setAppearance({
-                  textSize: v ? "lg" : "md",
-                })
-              }
-            />
-
-            <Toggle
-              label={t("reduceMotion")}
-              hint={t("reduceMotionHint")}
-              checked={settings.appearance.reduceMotion}
-              onChange={(v) =>
-                setAppearance({
-                  reduceMotion: v,
-                })
-              }
-            />
-
-            <Toggle
-              label={t("highContrast")}
-              hint={t("highContrastHint")}
-              checked={settings.appearance.highContrast}
-              onChange={(v) =>
-                setAppearance({
-                  highContrast: v,
-                })
-              }
-            />
-          </div>
-        </Section>
-
-        {/* LANGUAGE */}
+      <div className="mx-auto w-full max-w-3xl space-y-4 px-0 pb-28 pt-3 md:space-y-5 md:pb-12 md:pt-5">
+        {/* 1. LANGUAGE (मराठी / हिंदी / English) */}
         <Section icon={Globe} title={t("language")}>
-          <div className="space-y-1 md:space-y-1.5">
-            {(Object.keys(langNames) as Lang[]).map((l) => (
-              <button
-                key={l}
-                onClick={() => void changeLanguage(l)}
-                className={`press flex min-h-[42px] w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-bold transition-all duration-200 md:min-h-0 md:px-3.5 md:py-3 ${
-                  lang === l
-                    ? "border border-primary/25 bg-primary/10 text-primary shadow-xs"
-                    : "border border-transparent hover:border-slate-200/80 hover:bg-slate-50 text-foreground"
-                }`}
-              >
-                {langNames[l]}
-
-                {lang === l && (
-                  <Check className="size-4 text-primary" strokeWidth={3} />
-                )}
-              </button>
-            ))}
+          <div className="grid grid-cols-3 gap-2">
+            {LANGUAGE_ORDER.map((l) => {
+              const active = lang === l;
+              return (
+                <button
+                  key={l}
+                  type="button"
+                  onClick={() => void changeLanguage(l)}
+                  className={`press flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 font-sans text-sm font-semibold transition-all ${
+                    active
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                      : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                  }`}
+                >
+                  <span>{langNames[l]}</span>
+                  {active && <Check className="size-3.5 shrink-0" strokeWidth={2.5} />}
+                </button>
+              );
+            })}
           </div>
         </Section>
 
-        {/* MITRA VOICE */}
-        <Section icon={Volume2} title={t("mitraVoice")}>
-          <div className="space-y-3.5 md:space-y-5">
-            <div className="space-y-2">
-              <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                {t("voicePersonality")}
-              </Label>
-
-              <div className="grid grid-cols-2 gap-2 md:gap-2.5">
-                {MITRA_VOICES.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() =>
-                      setVoice({
-                        voiceId: v.id,
-                      })
-                    }
-                    className={`press flex min-h-[58px] flex-col justify-center rounded-xl border px-3 py-2 text-left transition-all md:min-h-0 md:p-3 ${
-                      settings.voice.voiceId === v.id
-                        ? "border-primary/40 bg-primary/10 text-primary shadow-xs"
-                        : "border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 text-foreground"
-                    }`}
-                  >
-                    <span className="block text-[13px] font-bold leading-snug">
-                      {v.name}
-                    </span>
-
-                    <span className="mt-0.5 block text-[11px] font-semibold leading-snug text-muted-foreground">
-                      {v.style[lang]}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => preview.speak(previewLine[lang])}
-                disabled={preview.loading || preview.speaking}
-                className="press mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2 text-xs font-bold text-foreground transition-all hover:bg-slate-100 disabled:opacity-60 shadow-xs md:mt-3 md:py-2.5"
-              >
-                {preview.loading
-                  ? previewCopy.loading[lang]
-                  : preview.speaking
-                    ? previewCopy.playing[lang]
-                    : previewCopy.play[lang]}
-              </button>
-
-              {preview.error && (
-                <p className="text-[12px] font-semibold text-destructive">
-                  {preview.error}
-                </p>
-              )}
-            </div>
-
-            <label className="flex items-center justify-between gap-3 text-sm font-semibold">
-              <span>{t("speakingSpeed")}</span>
-
-              <input
-                type="range"
-                min={0.7}
-                max={1.4}
-                step={0.1}
-                value={settings.voice.speed}
-                onChange={(e) =>
-                  setVoice({
-                    speed: Number(e.currentTarget.value),
-                  })
-                }
-                className="w-36 accent-[var(--color-primary)]"
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-3 text-sm font-semibold">
-              <span>{t("volumeLabel")}</span>
-
-              <input
-                type="range"
-                min={0.2}
-                max={1}
-                step={0.1}
-                value={settings.voice.volume}
-                onChange={(e) =>
-                  setVoice({
-                    volume: Number(e.currentTarget.value),
-                  })
-                }
-                className="w-36 accent-[var(--color-primary)]"
-              />
-            </label>
-
-            <Toggle
-              label={t("expressiveDelivery")}
-              hint={t("expressiveDeliveryHint")}
-              checked={settings.voice.emotional}
-              onChange={(v) =>
-                setVoice({
-                  emotional: v,
-                })
-              }
-            />
-
-            <Toggle
-              label={t("speakAnswersAloud")}
-              hint={t("speakAnswersAloudHint")}
-              checked={settings.voice.autoPlay}
-              onChange={(v) =>
-                setVoice({
-                  autoPlay: v,
-                })
-              }
-            />
-          </div>
-        </Section>
-
-        {/* NOTIFICATIONS */}
-        <Section icon={Bell} title={t("alertsAndNotifications")}>
-          <div className="space-y-3.5 md:space-y-4">
-            {/* SINGLE UNIFIED DEVICE / APP PERMISSION CARD */}
-            <div
-              className={`rounded-2xl border p-3.5 md:p-4 ${
+        {/* 2. ALERTS & NOTIFICATIONS */}
+        <Section
+          icon={Bell}
+          title={t("alertsAndNotifications")}
+          badge={
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 font-sans text-[11px] font-medium ${
                 permission === "granted"
-                  ? "border-emerald-500/25 bg-emerald-500/[0.05]"
+                  ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
                   : alertsBlocked
-                    ? "border-destructive/25 bg-destructive/[0.04]"
-                    : "border-slate-200/80 bg-slate-50/70 dark:border-border dark:bg-muted/20"
+                    ? "bg-destructive/10 text-destructive"
+                    : "bg-muted text-muted-foreground"
               }`}
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
-                  <span
-                    className={`grid size-9 shrink-0 place-items-center rounded-xl border md:size-10 ${
-                      permission === "granted"
-                        ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                        : alertsBlocked
-                          ? "border-destructive/25 bg-destructive/10 text-destructive"
-                          : "border-primary/20 bg-primary/10 text-primary"
-                    }`}
-                  >
-                    <BellRing className="size-4.5" />
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-extrabold tracking-tight text-foreground">
-                        {t("deviceAlertsTitle")}
-                      </h3>
-
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-bold leading-tight ${
-                          permission === "granted"
-                            ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : alertsBlocked
-                              ? "border-destructive/30 bg-destructive/10 text-destructive"
-                              : "border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                        }`}
-                      >
-                        <span
-                          className={`size-1.5 rounded-full ${
-                            permission === "granted"
-                              ? "bg-emerald-500"
-                              : alertsBlocked
-                                ? "bg-destructive"
-                                : "bg-amber-500"
-                          }`}
-                        />
-                        {permissionBadgeLabel}
-                      </span>
-                    </div>
-
-                    <p className="mt-1 text-xs leading-snug text-muted-foreground md:leading-relaxed">
-                      {permissionHelperText}
-                    </p>
-                  </div>
-                </div>
-
-                {canEnableNotifications && permission === "default" && (
-                  <button
-                    type="button"
-                    disabled={enablingAlerts}
-                    onClick={() => void requestNotificationPermission()}
-                    className="press inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground shadow-xs transition-all hover:opacity-95 disabled:opacity-60 sm:w-auto"
-                  >
-                    {enablingAlerts ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <BellRing className="size-3.5" />
-                    )}
-                    {t("enableAlertsBtn")}
-                  </button>
-                )}
-
-                {canEnableNotifications && alertsBlocked && (
-                  <button
-                    type="button"
-                    onClick={() => void requestNotificationPermission()}
-                    className="press inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-destructive/30 bg-white px-3.5 py-2 text-xs font-bold text-destructive shadow-xs transition-all hover:bg-destructive/5 sm:w-auto"
-                  >
-                    {t("openSettingsBtn")}
-                  </button>
-                )}
+              <span
+                className={`size-1.5 rounded-full ${
+                  permission === "granted"
+                    ? "bg-emerald-500"
+                    : alertsBlocked
+                      ? "bg-destructive"
+                      : "bg-amber-500"
+                }`}
+              />
+              {permissionBadgeLabel}
+            </span>
+          }
+        >
+          <div className="space-y-3">
+            {canEnableNotifications && (permission === "default" || alertsBlocked) && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-muted/35 px-3.5 py-2.5">
+                <p className="font-sans text-xs font-medium text-muted-foreground">
+                  {alertsBlocked ? t("alertsBlockedPhoneHint") : t("alertsTapToEnableHint")}
+                </p>
+                <button
+                  type="button"
+                  disabled={enablingAlerts}
+                  onClick={() => void requestNotificationPermission()}
+                  className="press inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 font-sans text-xs font-semibold text-primary-foreground disabled:opacity-60"
+                >
+                  {enablingAlerts ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <BellRing className="size-3.5" />
+                  )}
+                  {alertsBlocked ? t("openSettingsBtn") : t("enableAlertsBtn")}
+                </button>
               </div>
+            )}
 
-              {/* REAL TRACKED CROPS & FARM LOCATION SUMMARY */}
-              <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5">
-                <span className="text-[11px] font-bold text-muted-foreground">
-                  {t("alertsAppliedTo")}:
-                </span>
-
-                {locationSummary && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-border/70 bg-background/90 px-2 py-0.5 text-[11px] font-semibold text-foreground">
-                    <MapPin className="size-3 text-primary" />
-                    {locationSummary}
-                  </span>
-                )}
-
-                {savedCropNames.length > 0 ? (
-                  savedCropNames.slice(0, 4).map((cropName) => (
-                    <span
-                      key={cropName}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border/70 bg-background/90 px-2 py-0.5 text-[11px] font-semibold text-foreground"
-                    >
-                      <span className="size-1.5 rounded-full bg-emerald-500" />
-                      {cropName}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-[11px] text-muted-foreground">
-                    {t("chooseCropsBelowHint")}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* THREE ESSENTIAL AUTOMATIC ALERTS */}
-            <div className="divide-y divide-slate-100 dark:divide-border/60">
+            <div className="divide-y divide-border/50">
               <AlertToggleRow
                 icon={Sun}
                 iconClassName="border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
@@ -1006,15 +708,15 @@ function SettingsPage() {
             </div>
 
             {showDebugTools && (
-              <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                <span className="text-[11px] font-semibold text-muted-foreground">
+              <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-3">
+                <span className="font-sans text-xs font-medium text-muted-foreground">
                   Diagnostic test
                 </span>
                 <button
                   type="button"
                   disabled={testPushLoading}
                   onClick={() => void handleTestAlert()}
-                  className="press inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-50"
+                  className="press inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-sans text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-50"
                 >
                   {testPushLoading ? (
                     <Loader2 className="size-3.5 animate-spin" />
@@ -1028,122 +730,191 @@ function SettingsPage() {
           </div>
         </Section>
 
-        {/* FARMING PREFERENCES */}
-        <Section icon={Sprout} title={t("farmingPreferences")}>
+        {/* 3. MITRA AI VOICE (Single Active Voice — Clean & Minimal) */}
+        <Section icon={Volume2} title={t("mitraVoice")}>
           <div className="space-y-4">
-            <div>
-              <Label className="text-sm font-bold">{t("savedCrops")}</Label>
+            <ToggleRow
+              label={t("speakAnswersAloud")}
+              hint={t("speakAnswersAloudHint")}
+              checked={settings.voice.autoPlay}
+              onChange={(v) => setVoice({ autoPlay: v })}
+            />
 
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                {t("savedCropsHint")}
-              </p>
-            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3.5">
+              <span className="font-sans text-sm font-semibold text-foreground">
+                {t("speakingSpeed")}
+              </span>
 
-            {savedCropNames.length > 0 && (
-              <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">
-                  {t("currentlyTracking")}
-                </p>
-
-                <p className="mt-1 text-sm font-bold">
-                  {savedCropNames.join(" · ")}
-                </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {SPEED_OPTIONS.map((opt) => {
+                  const active = activeSpeedValue === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setVoice({ speed: opt.value })}
+                      className={`press rounded-xl border px-3 py-1.5 font-sans text-xs font-medium transition-all ${
+                        active
+                          ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                          : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                      }`}
+                    >
+                      {opt.label[lang]}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
 
-            <div className="flex flex-wrap gap-2">
-              {crops.map((c) => {
-                const active = saved.includes(c.id);
+            <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-3">
+              <button
+                type="button"
+                onClick={() => preview.speak(previewLine[lang])}
+                disabled={preview.loading || preview.speaking}
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/70 bg-background/80 px-3.5 py-2 font-sans text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-60 dark:bg-background/40"
+              >
+                <Volume2 className="size-3.5 text-primary" />
+                <span>
+                  {preview.loading
+                    ? uiCopy.preparingVoice[lang]
+                    : preview.speaking
+                      ? uiCopy.speakingVoice[lang]
+                      : uiCopy.testVoice[lang]}
+                </span>
+              </button>
 
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => toggleCrop(c.id)}
-                    className={`press inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-all duration-200 md:gap-2 md:rounded-2xl md:px-3.5 md:py-2.5 ${
-                      active
-                        ? "border-primary/40 bg-primary/10 text-primary shadow-xs"
-                        : "border-slate-200/80 bg-white hover:bg-slate-50 text-foreground"
-                    }`}
-                  >
-                    <span className="text-base">{c.emoji}</span>
-
-                    {c.name[lang]}
-
-                    {active ? (
-                      <Check
-                        className="size-3.5 text-primary"
-                        strokeWidth={3}
-                      />
-                    ) : (
-                      <Sprout className="size-3.5 text-muted-foreground" />
-                    )}
-                  </button>
-                );
-              })}
+              {preview.error && (
+                <p className="font-sans text-xs font-medium text-destructive">{preview.error}</p>
+              )}
             </div>
           </div>
         </Section>
 
-        {/* PRIVACY & ACCOUNT */}
-        <Section icon={Shield} title={t("privacyAndAccount")}>
-          <div className="space-y-2">
-            <button
-              onClick={handleReset}
-              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-3.5 py-2.5 text-sm font-bold transition-all shadow-xs md:px-4 md:py-3"
-            >
-              <span className="flex items-center gap-2.5">
-                <RotateCcw className="size-4 text-primary" />
-                {t("resetAppSettings")}
-              </span>
+        {/* 4. DISPLAY & THEME (Light/Dark + Collapsible Accessibility Options) */}
+        <Section icon={Palette} title={uiCopy.displayTheme[lang]}>
+          <div className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTheme("emerald")}
+                className={`press flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 font-sans text-sm font-semibold transition-all ${
+                  !isDarkTheme
+                    ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                    : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                }`}
+              >
+                <Sun className="size-4" />
+                <span>{uiCopy.lightTheme[lang]}</span>
+              </button>
 
-              <ChevronRight className="size-4 text-muted-foreground" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setTheme("midnight")}
+                className={`press flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 font-sans text-sm font-semibold transition-all ${
+                  isDarkTheme
+                    ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                    : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                }`}
+              >
+                <Moon className="size-4" />
+                <span>{uiCopy.darkTheme[lang]}</span>
+              </button>
+            </div>
 
-            <button
-              onClick={() => {
-                if (!window.confirm("Sign out of MarketMitra?")) {
-                  return;
-                }
+            <div className="border-t border-border/50 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowMoreDisplay((open) => !open)}
+                aria-expanded={showMoreDisplay}
+                className="press flex w-full items-center justify-between gap-2 rounded-xl px-1 py-1 font-sans text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <span>{uiCopy.moreDisplayOptions[lang]}</span>
+                <ChevronDown
+                  className={`size-4 transition-transform duration-200 ${
+                    showMoreDisplay ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
 
-                void handleSignOut();
-              }}
-              className="press flex w-full items-center justify-between rounded-xl border border-red-200 bg-red-50/60 hover:bg-red-100/60 px-3.5 py-2.5 text-sm font-bold text-destructive transition-all shadow-xs md:px-4 md:py-3"
-            >
-              <span className="flex items-center gap-2.5">
-                <LogOut className="size-4" />
-                {t("signOut")}
-              </span>
-
-              <ChevronRight className="size-4" />
-            </button>
+              {showMoreDisplay && (
+                <div className="mt-3 divide-y divide-border/50 border-t border-border/50 pt-2">
+                  <ToggleRow
+                    label={t("largerText")}
+                    checked={settings.appearance.textSize === "lg"}
+                    onChange={(v) => setAppearance({ textSize: v ? "lg" : "md" })}
+                  />
+                  <ToggleRow
+                    label={t("compactMode")}
+                    checked={settings.appearance.density === "compact"}
+                    onChange={(v) => setAppearance({ density: v ? "compact" : "comfortable" })}
+                  />
+                  <ToggleRow
+                    label={t("reduceMotion")}
+                    checked={settings.appearance.reduceMotion}
+                    onChange={(v) => setAppearance({ reduceMotion: v })}
+                  />
+                  <ToggleRow
+                    label={t("highContrast")}
+                    checked={settings.appearance.highContrast}
+                    onChange={(v) => setAppearance({ highContrast: v })}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </Section>
 
-        {/* ABOUT */}
-        <Section icon={Info} title={t("aboutSection")}>
+        {/* 5. ACCOUNT & SIGN OUT */}
+        <Section icon={Shield} title={uiCopy.accountSignOut[lang]}>
           <div className="space-y-2">
             <Link
               to="/about"
-              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-3.5 py-2.5 text-sm font-bold transition-all shadow-xs md:px-4 md:py-3"
+              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:bg-background/35"
             >
               <span>{t("aboutMarketMitra")}</span>
-
               <ChevronRight className="size-4 text-muted-foreground" />
             </Link>
 
             <Link
               to="/terms"
-              className="press flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-slate-100/80 px-3.5 py-2.5 text-sm font-bold transition-all shadow-xs md:px-4 md:py-3"
+              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:bg-background/35"
             >
               <span>{t("termsAndConditions")}</span>
-
               <ChevronRight className="size-4 text-muted-foreground" />
             </Link>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:bg-background/35"
+            >
+              <span className="flex items-center gap-2.5">
+                <RotateCcw className="size-4 text-primary" />
+                {t("resetAppSettings")}
+              </span>
+              <ChevronRight className="size-4 text-muted-foreground" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!window.confirm("Sign out of MarketMitra?")) {
+                  return;
+                }
+                void handleSignOut();
+              }}
+              className="press flex w-full items-center justify-between rounded-xl border border-destructive/25 bg-destructive/[0.06] px-3.5 py-2.5 font-sans text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10"
+            >
+              <span className="flex items-center gap-2.5">
+                <LogOut className="size-4" />
+                {t("signOut")}
+              </span>
+              <ChevronRight className="size-4" />
+            </button>
           </div>
         </Section>
 
         <AndroidAppDownload compact />
-
       </div>
     </Screen>
   );

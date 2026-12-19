@@ -2,14 +2,12 @@ import { Suspense, useEffect, useRef } from "react";
 import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
-import { LogoMark, Wordmark } from "@/components/brand";
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
 import { SideNav, BottomNav, ShellContext } from "@/components/app-shell";
 import { RouteShellSkeleton } from "@/components/skeletons";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
 import {
-  isApkEnvironment,
   notifyNativeReady,
   syncNativeSurface,
 } from "@/lib/native-surface";
@@ -32,46 +30,10 @@ function hasAuthCallbackParams(): boolean {
   );
 }
 
-function ApkLaunchLoadingScreen() {
-  return (
-    <div
-      className="mm-launch-splash-surface"
-      role="status"
-      aria-label="Loading MarketMitra"
-    >
-      <div className="mm-boot-veil" aria-hidden="true" />
-
-      <div className="mm-boot-card">
-        <div className="mm-boot-stage" aria-hidden="true">
-          <span className="mm-boot-glow" />
-          <span className="mm-boot-track-ring" />
-          <span className="mm-boot-orbit-outer" />
-          <span className="mm-boot-orbit" />
-          <span className="mm-boot-ripple" />
-          <div className="mm-boot-emblem">
-            <LogoMark priority className="mm-boot-logo" />
-          </div>
-        </div>
-        <p className="mm-boot-title">
-          <Wordmark className="" />
-        </p>
-        <span className="mm-boot-progress" aria-hidden="true">
-          <span className="mm-boot-progress-bar" />
-          <span className="mm-boot-progress-trail" />
-        </span>
-      </div>
-    </div>
-  );
-}
-
 function AuthenticatedPendingLayout() {
-  if (isApkEnvironment()) {
-    return <ApkLaunchLoadingScreen />;
-  }
-
   return (
     <ShellContext.Provider value={{ hasOuterShell: true }}>
-      <div className="app-canvas min-h-screen overflow-x-clip bg-[#f9fafb]">
+      <div className="app-canvas min-h-screen overflow-x-clip bg-background">
         <SideNav />
 
         <div className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4">
@@ -147,7 +109,6 @@ const SECONDARY_PRELOAD_ROUTES = [
 function AuthenticatedLayout() {
   const router = useRouter();
   const { profile, loading: profileLoading } = useSession();
-  const suppressApkSkeleton = isApkEnvironment();
   const lastApkNotifSyncAt = useRef(0);
   const profileSyncRef = useRef({
     savedCrops: profile.saved_crops,
@@ -285,11 +246,11 @@ function AuthenticatedLayout() {
 
   return (
     <ShellContext.Provider value={{ hasOuterShell: true }}>
-      <div className="app-canvas min-h-screen overflow-x-clip bg-[#f9fafb]">
+      <div className="app-canvas min-h-screen overflow-x-clip bg-background">
         <SideNav />
 
         <div className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4">
-          <Suspense fallback={suppressApkSkeleton ? <ApkLaunchLoadingScreen /> : <RouteShellSkeleton />}>
+          <Suspense fallback={<RouteShellSkeleton />}>
             <Outlet />
           </Suspense>
         </div>
