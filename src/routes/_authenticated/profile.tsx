@@ -1,9 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
-import { CardSkeleton, ProfileSkeleton } from "@/components/skeletons";
+import { ProfileSkeleton } from "@/components/skeletons";
 import { UserAvatar } from "@/components/user-avatar";
 import { buildPageHead } from "@/lib/seo";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,23 +15,20 @@ import { crops } from "@/lib/crops";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
 import { readDeviceAlertPreferences } from "@/lib/web-push";
 import {
+  Bug,
   Camera,
-  Check,
   CheckCircle2,
+  ChevronRight,
   Crosshair,
   Loader2,
   MapPin,
+  MessageSquareHeart,
+  MessageSquareText,
   PenLine,
   Phone,
   Sprout,
   User,
 } from "lucide-react";
-
-const LazyFeedbackCentre = lazy(() =>
-  import("@/components/feedback-centre").then((mod) => ({
-    default: mod.FeedbackCentre,
-  })),
-);
 
 const LazyLocationDialog = lazy(() =>
   import("@/components/location-dialog").then((mod) => ({
@@ -528,8 +525,8 @@ function ProfilePage() {
             )}
           </section>
 
-          {/* SAVED CROPS — Clean Uniform 2-Col Mobile / 3-Col Desktop Grid */}
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] md:bg-white/85 md:p-6 md:backdrop-blur-xl dark:md:bg-card/85">
+          {/* SAVED CROPS — Compact 3-Col Mobile / 4-Col Desktop Grid */}
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] sm:p-5 md:bg-white/85 md:p-6 md:backdrop-blur-xl dark:md:bg-card/85">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
@@ -546,35 +543,84 @@ function ProfilePage() {
               </span>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            <div className="mt-3.5 grid grid-cols-3 gap-2 sm:grid-cols-4">
               {crops.map((c) => {
                 const active = saved.includes(c.id);
                 return (
                   <button
                     key={c.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleCrop(c.id)}
-                    className={`press flex h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 text-left font-sans text-xs font-medium transition-all ${
+                    className={`press flex w-full min-w-0 items-center gap-1.5 rounded-xl border px-2 py-2 text-left font-sans transition-all ${
                       active
-                        ? "border-primary/40 bg-primary/10 text-primary shadow-2xs"
-                        : "border-border/70 bg-background/80 text-foreground hover:border-primary/30 hover:bg-muted/50 dark:bg-background/40"
+                        ? "border-emerald-500/55 bg-emerald-500/10 text-emerald-800 shadow-2xs dark:border-emerald-400/45 dark:bg-emerald-500/15 dark:text-emerald-200"
+                        : "border-border/70 bg-background/80 text-foreground hover:border-emerald-500/30 hover:bg-muted/50 dark:bg-background/40"
                     }`}
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="shrink-0 text-base leading-none">{c.emoji}</span>
-                      <span className="truncate">{c.name[lang]}</span>
+                    <span className="shrink-0 text-sm leading-none">{c.emoji}</span>
+                    <span className="min-w-0 truncate text-xs font-medium leading-tight">
+                      {c.name[lang]}
                     </span>
-                    {active && <Check className="size-3.5 shrink-0 text-primary" strokeWidth={2.5} />}
                   </button>
                 );
               })}
             </div>
           </section>
 
-          {/* FEEDBACK / HELP */}
-          <Suspense fallback={<CardSkeleton lines={3} />}>
-            <LazyFeedbackCentre />
-          </Suspense>
+          {/* HELP & FEEDBACK — Clean, Minimal Card */}
+          <section
+            aria-labelledby="profile-feedback-title"
+            className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] sm:p-5 md:bg-white/85 md:p-6 md:backdrop-blur-xl dark:md:bg-card/85"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                  <MessageSquareText className="size-4.5" aria-hidden="true" />
+                </span>
+                <h2
+                  id="profile-feedback-title"
+                  className="font-display text-base font-bold tracking-tight text-foreground sm:text-lg"
+                >
+                  Help &amp; Feedback
+                </h2>
+              </div>
+
+              <Link
+                to="/feedback"
+                className="press inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1 font-sans text-xs font-medium text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/10"
+              >
+                <span>Replies</span>
+                <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+              <Link
+                to="/feedback"
+                search={{ type: "share_feedback" }}
+                className="press flex h-11 items-center justify-center gap-2 rounded-xl border border-border/70 bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:bg-background/40"
+              >
+                <MessageSquareHeart
+                  className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span className="truncate">{t("shareFeedback")}</span>
+              </Link>
+
+              <Link
+                to="/feedback"
+                search={{ type: "report_problem" }}
+                className="press flex h-11 items-center justify-center gap-2 rounded-xl border border-border/70 bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:bg-background/40"
+              >
+                <Bug
+                  className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span className="truncate">{t("reportProblem")}</span>
+              </Link>
+            </div>
+          </section>
         </div>
 
         {/* CHANGE LOCATION DIALOG */}
