@@ -7548,12 +7548,30 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
 
 /* Native GPU-compositor 5-tab horizontal scroll-snap pager */
 .mm-tab-pager {
+  scroll-behavior: auto !important;
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
 }
 
 .mm-tab-pager::-webkit-scrollbar {
   display: none;
+}
+
+.mm-tab-panel {
+  scroll-snap-stop: always !important;
+  contain: layout style paint;
+}
+
+/* Solid frosted sticky topbar backing on Mitra Link so cards never bleed behind header */
+[data-route="/link"] .app-topbar-wrap {
+  z-index: 30;
+  background: rgba(249, 250, 251, 0.96);
+  padding-bottom: 0.5rem;
+}
+
+.dark [data-route="/link"] .app-topbar-wrap {
+  background: rgba(15, 19, 17, 0.96);
 }

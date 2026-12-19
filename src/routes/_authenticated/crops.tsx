@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Screen, TopBar } from "@/components/app-shell";
 import { LocationCard } from "@/components/location-card";
 import { CropPricePreviewSkeleton } from "@/components/skeletons";
+import { isPagerTabActive } from "@/hooks/useTabSwipeNavigation";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops } from "@/lib/crops";
@@ -54,8 +55,9 @@ export function CropsPage() {
 
   const crop = crops.find((c) => c.id === selected) ?? crops[0]!;
 
-  // Pre-warm common crops and /markets route chunk so tapping any crop or Compare markets is 0ms.
+  // Pre-warm common crops and /markets route chunk ONLY when /crops is the active tab.
   useEffect(() => {
+    if (!isPagerTabActive("/crops")) return;
     void router.preloadRoute({ to: "/markets", search: { crop: crop.id, qty } }).catch(() => {});
     if (!location?.state || !location?.district) return;
     return prefetchCommonCrops(queryClient, {

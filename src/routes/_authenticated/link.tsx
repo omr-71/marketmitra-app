@@ -47,6 +47,7 @@ import {
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
 import { LinkNetworkSkeleton, MatchCandidatesSkeleton } from "@/components/skeletons";
+import { isPagerTabActive } from "@/hooks/useTabSwipeNavigation";
 import { buildPageHead } from "@/lib/seo";
 import { useAuth } from "@/lib/auth";
 import { useLang, type Lang } from "@/lib/i18n";
@@ -1097,8 +1098,8 @@ export function LinkPage() {
     staleTime: 15 * 1000,
     gcTime: 30 * 60 * 1000,
     refetchOnMount: true,
-    refetchOnWindowFocus: true,
-    refetchInterval: 15 * 1000,
+    refetchOnWindowFocus: () => isPagerTabActive("/link"),
+    refetchInterval: () => (isPagerTabActive("/link") ? 15 * 1000 : false),
     ...(cachedOverview
       ? {
           initialData: cachedOverview.data,
@@ -1493,10 +1494,11 @@ export function LinkPage() {
   return (
     <Screen>
       <div className="page-enter">
-        {/* CLEAN HEADER — No Location Clutter, Crisp Notification Bell */}
+        {/* CLEAN HEADER — Solid/Frosted Sticky Backing, Zero Overlap */}
         <TopBar
           title="Mitra Link"
           back="/home"
+          className="bg-white/95 dark:bg-card/95"
           action={
             <button
               type="button"
@@ -1517,7 +1519,7 @@ export function LinkPage() {
           }
         />
 
-        <div className="mx-auto w-full max-w-4xl space-y-4 px-0 pb-28 pt-3 md:space-y-5 md:pb-12 md:pt-5">
+        <div className="mx-auto w-full max-w-4xl space-y-4 px-0 pb-28 pt-3.5 md:space-y-5 md:pb-12 md:pt-5">
           {/* TOP ACTION BAR — Side-by-Side I Need & I Have Cards */}
           <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
             <button

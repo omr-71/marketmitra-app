@@ -21,9 +21,7 @@ import { LiquidGlassBottomNav } from "./liquid-glass-nav";
 
 type ShellContextValue = {
   hasOuterShell: boolean;
-  /** Instant visual active tab index (0..4) while inside the Keep-Alive 5-tab pager. */
-  activePagerTabIndex?: number | null | undefined;
-  /** Smooth-scrolls the Keep-Alive 5-tab pager directly when inside a main tab. */
+  /** Stable callback to smooth-scroll the Keep-Alive 5-tab pager (never changes on swipe). */
   goToTab?: ((index: number) => boolean) | undefined;
 };
 
@@ -32,6 +30,21 @@ export const ShellContext = createContext<ShellContextValue>({
 });
 
 export const useShell = () => useContext(ShellContext);
+
+type TabNavContextValue = {
+  /** Instant visual active tab index (0..4) while inside the Keep-Alive 5-tab pager. */
+  activePagerTabIndex: number | null;
+};
+
+/**
+ * Isolated context read ONLY by BottomNav and SideNav so changing
+ * `activePagerTabIndex` during a swipe NEVER re-renders any of the 5 tab pages or TopBars.
+ */
+export const TabNavContext = createContext<TabNavContextValue>({
+  activePagerTabIndex: null,
+});
+
+export const useTabNav = () => useContext(TabNavContext);
 
 /** Scopes feature-flag & route metadata to each panel inside the Keep-Alive pager. */
 export const TabPanelPathContext = createContext<string | null>(null);
@@ -75,7 +88,8 @@ export const SideNav = memo(function SideNav() {
   const { t } = useLang();
   const isActive = useActive();
   const router = useRouter();
-  const { activePagerTabIndex, goToTab } = useShell();
+  const { goToTab } = useShell();
+  const { activePagerTabIndex } = useTabNav();
 
   const warmRoute = (to: NavItem["to"] | "/about") => {
     void router.preloadRoute({ to }).catch(() => {
@@ -240,8 +254,13 @@ export function TopBar({
 }) {
   const router = useRouter();
   const canGoBack = useCanGoBack();
+  const { goToTab } = useShell();
 
   const handleBack = () => {
+    if (back === "/home" && goToTab?.(0)) {
+      return;
+    }
+
     if (canGoBack) {
       router.history.back();
       return;

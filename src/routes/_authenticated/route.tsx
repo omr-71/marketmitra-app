@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, type ComponentType } from "react";
 import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
@@ -7,10 +7,15 @@ import {
   SideNav,
   BottomNav,
   ShellContext,
+  TabNavContext,
   TabPanelPathContext,
 } from "@/components/app-shell";
 import { RouteShellSkeleton } from "@/components/skeletons";
-import { MAIN_PAGER_TABS, useNativeTabPager } from "@/hooks/useTabSwipeNavigation";
+import {
+  MAIN_PAGER_TABS,
+  useNativeTabPager,
+  type MainPagerRoute,
+} from "@/hooks/useTabSwipeNavigation";
 import { supabase } from "@/integrations/supabase/client";
 import { usePageTracking } from "@/lib/analytics";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
@@ -44,6 +49,34 @@ const PAGER_PANELS = [
   { path: MAIN_PAGER_TABS[3], Component: LazyLinkTab },
   { path: MAIN_PAGER_TABS[4], Component: LazyProfileTab },
 ] as const;
+
+/**
+ * Memoized panel wrapper so updating `activeTabIndex` in AuthenticatedLayout
+ * ONLY re-renders BottomNav/SideNav and NEVER re-renders any of the 5 tab views.
+ */
+const MemoTabPanel = memo(function MemoTabPanel({
+  path,
+  Component,
+  mounted,
+}: {
+  path: MainPagerRoute;
+  Component: ComponentType;
+  mounted: boolean;
+}) {
+  return (
+    <div className="mm-tab-panel box-border h-full w-full min-w-full max-w-full shrink-0 snap-start snap-always overflow-x-hidden overflow-y-auto overscroll-y-contain">
+      {mounted ? (
+        <TabPanelPathContext.Provider value={path}>
+          <Suspense fallback={<RouteShellSkeleton />}>
+            <Component />
+          </Suspense>
+        </TabPanelPathContext.Provider>
+      ) : (
+        <RouteShellSkeleton />
+      )}
+    </div>
+  );
+});
 
 let cachedUser: User | null = null;
 
@@ -146,10 +179,15 @@ function AuthenticatedLayout() {
   const shellValue = useMemo(
     () => ({
       hasOuterShell: true,
-      activePagerTabIndex: activeTabIndex,
       goToTab,
     }),
-    [activeTabIndex, goToTab],
+    [goToTab],
+  );
+  const tabNavValue = useMemo(
+    () => ({
+      activePagerTabIndex: activeTabIndex,
+    }),
+    [activeTabIndex],
   );
   const lastApkNotifSyncAt = useRef(0);
   const profileSyncRef = useRef({
@@ -293,7 +331,9 @@ function AuthenticatedLayout() {
           isMainTabRoute ? "h-[100dvh] overflow-hidden" : "min-h-screen overflow-x-clip"
         }`}
       >
-        <SideNav />
+        <TabNavContext.Provider value={tabNavValue}>
+          <SideNav />
+        </TabNavContext.Provider>
 
         {/* True WhatsApp-style 5-Tab Keep-Alive Native Horizontal Scroll-Snap Pager */}
         <div
@@ -303,23 +343,15 @@ function AuthenticatedLayout() {
         >
           <div
             ref={pagerRef}
-            className="mm-tab-pager flex h-full w-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
+            className="mm-tab-pager m-0 flex h-full w-full gap-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain p-0"
           >
             {PAGER_PANELS.map(({ path, Component }, index) => (
-              <div
+              <MemoTabPanel
                 key={path}
-                className="h-full w-full min-w-full shrink-0 snap-start snap-always overflow-y-auto overflow-x-hidden overscroll-y-contain"
-              >
-                {mountedTabs[index] ? (
-                  <TabPanelPathContext.Provider value={path}>
-                    <Suspense fallback={<RouteShellSkeleton />}>
-                      <Component />
-                    </Suspense>
-                  </TabPanelPathContext.Provider>
-                ) : (
-                  <RouteShellSkeleton />
-                )}
-              </div>
+                path={path}
+                Component={Component}
+                mounted={Boolean(mountedTabs[index])}
+              />
             ))}
           </div>
         </div>
@@ -334,7 +366,9 @@ function AuthenticatedLayout() {
         )}
 
         <div aria-hidden="true" className="bottom-nav-scroll-glass" />
-        <BottomNav />
+        <TabNavContext.Provider value={tabNavValue}>
+          <BottomNav />
+        </TabNavContext.Provider>
       </div>
       <MitraAILauncher />
     </ShellContext.Provider>

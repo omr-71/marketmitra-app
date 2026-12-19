@@ -19,7 +19,7 @@ import {
 } from "react";
 
 import { useLang } from "@/lib/i18n";
-import { useShell } from "@/components/app-shell";
+import { useShell, useTabNav } from "@/components/app-shell";
 
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -65,7 +65,8 @@ function clamp(value: number, min: number, max: number): number {
 
 export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   const { t } = useLang();
-  const { activePagerTabIndex, goToTab } = useShell();
+  const { goToTab } = useShell();
+  const { activePagerTabIndex } = useTabNav();
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const prefersReducedMotion = useReducedMotion();
