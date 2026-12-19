@@ -45,6 +45,8 @@ import { buildPageHead } from "@/lib/seo";
 import { useAuth } from "@/lib/auth";
 import { useLang, type Lang } from "@/lib/i18n";
 import { useLocationContext } from "@/lib/location";
+import { useSession } from "@/lib/session";
+import { validateIndianMobileNumber } from "@/lib/phone-validation";
 import { supabase } from "@/integrations/supabase/client";
 import { inr } from "@/lib/format";
 import { dedupedFetch, readSwrCache, writeSwrCache } from "@/lib/swr-cache";
@@ -259,14 +261,14 @@ const LINK_COPY = {
     hi: "अनुरोध बन गया — आसपास के विकल्प खोज रहे हैं।",
   },
   verifyPhoneWarn: {
-    en: "Verify your mobile number in Profile before listing a machine or resource.",
-    mr: "साधन शेअर करण्याआधी प्रोफाइलमध्ये मोबाइल नंबर पडताळून घ्या.",
-    hi: "संसाधन साझा करने से पहले प्रोफ़ाइल में मोबाइल नंबर वेरिफाई करें।",
+    en: "Add your mobile number in Profile before listing a machine or resource.",
+    mr: "साधन शेअर करण्याआधी प्रोफाइलमध्ये तुमचा मोबाइल नंबर जोडा.",
+    hi: "मशीन या संसाधन साझा करने से पहले प्रोफ़ाइल में अपना मोबाइल नंबर जोड़ें।",
   },
   verifyPhoneLink: {
-    en: "Verify in Profile",
-    mr: "प्रोफाइलमध्ये पडताळा",
-    hi: "प्रोफ़ाइल में वेरिफाई करें",
+    en: "Add in Profile",
+    mr: "प्रोफाइलमध्ये जोडा",
+    hi: "प्रोफ़ाइल में जोड़ें",
   },
   nameLabel: { en: "Title / Machine name", mr: "यंत्राचे नाव", hi: "मशीन का नाम" },
   conditionOpt: { en: "Condition (optional)", mr: "स्थिती (ऐच्छिक)", hi: "हालत (वैकल्पिक)" },
@@ -1044,6 +1046,7 @@ function LinkPage() {
   const { lang } = useLang();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { profile: sessionProfile } = useSession();
   const { location } = useLocationContext();
 
   const [activeTab, setActiveTab] = useState<"nearby" | "activity">("nearby");
@@ -1096,7 +1099,12 @@ function LinkPage() {
     });
 
   const data = overview.data;
-  const verified = Boolean(data?.profile?.phone_verified);
+  const savedPhone = sessionProfile.phone || data?.profile?.phone || null;
+  const verified = Boolean(
+    sessionProfile.phone_verified ||
+      data?.profile?.phone_verified ||
+      (savedPhone && validateIndianMobileNumber(savedPhone).valid),
+  );
 
   const districtLabel =
     location?.district ||

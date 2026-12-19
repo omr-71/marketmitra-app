@@ -5,6 +5,7 @@ import type { User } from "@supabase/supabase-js";
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
 import { SideNav, BottomNav, ShellContext } from "@/components/app-shell";
 import { RouteShellSkeleton } from "@/components/skeletons";
+import { useTabSwipeNavigation } from "@/hooks/useTabSwipeNavigation";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
 import {
@@ -109,6 +110,7 @@ const SECONDARY_PRELOAD_ROUTES = [
 function AuthenticatedLayout() {
   const router = useRouter();
   const { profile, loading: profileLoading } = useSession();
+  useTabSwipeNavigation();
   const lastApkNotifSyncAt = useRef(0);
   const profileSyncRef = useRef({
     savedCrops: profile.saved_crops,

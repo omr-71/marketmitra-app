@@ -20,6 +20,7 @@ import {
   type LinkRequest,
   type MatchStatus,
 } from "./link-types";
+import { validateIndianMobileNumber } from "./phone-validation";
 
 const resourceTypes = [...MACHINE_TYPES, ...RESOURCE_TYPES] as [
   string,
@@ -357,9 +358,18 @@ export const getLinkOverview = createServerFn({ method: "GET" })
         }),
     );
 
+    const rawProfile = (profileRes.data as LinkOverview["profile"]) ?? null;
+    const hasValidSavedPhone = Boolean(
+      rawProfile?.phone && validateIndianMobileNumber(rawProfile.phone).valid,
+    );
+
     return {
-      profile:
-        (profileRes.data as LinkOverview["profile"]) ?? null,
+      profile: rawProfile
+        ? {
+            ...rawProfile,
+            phone_verified: Boolean(rawProfile.phone_verified || hasValidSavedPhone),
+          }
+        : null,
 
       requests:
         (requestsRes.data ?? []) as unknown as LinkRequest[],
@@ -484,15 +494,32 @@ export const createLinkListing = createServerFn({
 
     const { data: profile, error: profileError } = await context.supabase
       .from("profiles")
-      .select("phone_verified")
+      .select("phone, phone_verified")
       .eq("id", context.userId)
       .maybeSingle();
 
     if (profileError) throw new Error(`Could not verify your profile: ${profileError.message}`);
-    if (!profile?.phone_verified) {
+    const validPhoneCheck = profile?.phone
+      ? validateIndianMobileNumber(profile.phone)
+      : { valid: false as const };
+    const hasVerifiedOrValidPhone = Boolean(profile?.phone_verified || validPhoneCheck.valid);
+
+    if (!hasVerifiedOrValidPhone) {
       throw new Error(
-        "Verify your mobile number before listing a machine or resource.",
+        "Add your mobile number in Profile before listing a machine or resource.",
       );
+    }
+
+    // Keep phone_verified synced for farmers who saved a valid mobile number earlier
+    if (!profile?.phone_verified && validPhoneCheck.valid) {
+      await context.supabase
+        .from("profiles")
+        .update({
+          phone: validPhoneCheck.normalized,
+          phone_verified: true,
+          phone_verified_at: new Date().toISOString(),
+        } as never)
+        .eq("id", context.userId);
     }
 
     if (
