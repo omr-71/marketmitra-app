@@ -21,8 +21,10 @@ import { LiquidGlassBottomNav } from "./liquid-glass-nav";
 
 type ShellContextValue = {
   hasOuterShell: boolean;
-  /** Smooth-scrolls the Keep-Alive 5-tab pager when active on a main tab. */
-  scrollToMainTab?: ((index: number) => boolean) | undefined;
+  /** Instant visual active tab index (0..4) while inside the Keep-Alive 5-tab pager. */
+  activePagerTabIndex?: number | null | undefined;
+  /** Smooth-scrolls the Keep-Alive 5-tab pager directly when inside a main tab. */
+  goToTab?: ((index: number) => boolean) | undefined;
 };
 
 export const ShellContext = createContext<ShellContextValue>({
@@ -73,11 +75,29 @@ export const SideNav = memo(function SideNav() {
   const { t } = useLang();
   const isActive = useActive();
   const router = useRouter();
+  const { activePagerTabIndex, goToTab } = useShell();
 
   const warmRoute = (to: NavItem["to"] | "/about") => {
     void router.preloadRoute({ to }).catch(() => {
       // Ignore preload cancellations.
     });
+  };
+
+  const mainTabIndexFor = (to: NavItem["to"]): number => {
+    switch (to) {
+      case "/home":
+        return 0;
+      case "/crops":
+        return 1;
+      case "/diagnose":
+        return 2;
+      case "/link":
+        return 3;
+      case "/profile":
+        return 4;
+      default:
+        return -1;
+    }
   };
 
   return (
@@ -94,7 +114,11 @@ export const SideNav = memo(function SideNav() {
       <nav className="mt-2 space-y-2">
         {sideNav.map((item) => {
           const { to, icon: Icon, key } = item;
-          const active = isActive(item);
+          const pagerIdx = mainTabIndexFor(to);
+          const active =
+            activePagerTabIndex !== null && activePagerTabIndex !== undefined && pagerIdx !== -1
+              ? activePagerTabIndex === pagerIdx
+              : isActive(item);
 
           return (
             <Link
@@ -102,6 +126,11 @@ export const SideNav = memo(function SideNav() {
               to={to}
               onPointerDown={() => warmRoute(to)}
               onTouchStart={() => warmRoute(to)}
+              onClick={(event) => {
+                if (pagerIdx !== -1 && goToTab?.(pagerIdx)) {
+                  event.preventDefault();
+                }
+              }}
               aria-current={active ? "page" : undefined}
               className={`press group relative flex items-center gap-3 rounded-2xl px-3.5 py-3 text-sm font-bold transition-all duration-200 ${
                 active

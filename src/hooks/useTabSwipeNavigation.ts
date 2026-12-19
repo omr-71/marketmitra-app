@@ -15,8 +15,8 @@ export const MAIN_PAGER_TABS = [
 export type MainPagerRoute = (typeof MAIN_PAGER_TABS)[number];
 
 const TAB_COUNT = MAIN_PAGER_TABS.length;
-const SCROLL_FALLBACK_DEBOUNCE_MS = 120;
-const PROGRAMMATIC_SCROLL_LOCK_MS = 580;
+const SCROLL_SETTLE_DEBOUNCE_MS = 120;
+const PROGRAMMATIC_SETTLE_TIMEOUT_MS = 420;
 
 export function getExactMainTabIndex(pathname: string): number {
   return (MAIN_PAGER_TABS as readonly string[]).indexOf(pathname);
@@ -25,6 +25,10 @@ export function getExactMainTabIndex(pathname: string): number {
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function clampTabIndex(index: number): number {
+  return Math.max(0, Math.min(TAB_COUNT - 1, index));
 }
 
 function markTabAndNeighbors(prev: readonly boolean[], centerIndex: number): boolean[] {
@@ -43,11 +47,12 @@ function markTabAndNeighbors(prev: readonly boolean[], centerIndex: number): boo
 /**
  * Native GPU-compositor 5-tab horizontal scroll-snap pager controller.
  *
- * - Zero JS `touchstart` / `touchmove` / `touchend` handlers — native scroll-snap
- *   handles 1:1 finger tracking and momentum physics at 60-120fps.
- * - Keeps active + adjacent/visited tabs mounted (Keep-Alive) so swiping shows
- *   both pages side-by-side with zero blank gaps and preserves each tab's vertical scroll.
- * - Syncs URL & BottomNav ONLY after snap settles (`scrollend` + 120ms debounced fallback).
+ * - Zero JS `touchstart` / `touchmove` / `touchend` drag handlers.
+ * - Updates visual `activeTabIndex` instantaneously during swipe via a lightweight
+ *   `requestAnimationFrame`-throttled scroll listener (at most 1 setState per tab crossed).
+ * - Defers URL router sync until snap settles (`scrollend` + 120ms debounce) so
+ *   navigation never stutters mid-swipe or cancels smooth tap-scrolling.
+ * - Exposes `goToTab(index)` for direct, reliable smooth scroll on BottomNav tap.
  */
 export function useNativeTabPager() {
   const router = useRouter();
@@ -57,7 +62,12 @@ export function useNativeTabPager() {
   const isMainTabRoute = routeTabIndex !== -1;
 
   const pagerRef = useRef<HTMLDivElement | null>(null);
-  const activeIndexRef = useRef<number>(isMainTabRoute ? routeTabIndex : 0);
+  const [activeTabIndex, setActiveTabIndex] = useState<number>(() =>
+    routeTabIndex >= 0 ? routeTabIndex : 0,
+  );
+  const activeTabIndexRef = useRef<number>(activeTabIndex);
+  const pathnameRef = useRef<string>(pathname);
+  pathnameRef.current = pathname;
   const isMainTabRouteRef = useRef<boolean>(isMainTabRoute);
   isMainTabRouteRef.current = isMainTabRoute;
 
@@ -72,13 +82,13 @@ export function useNativeTabPager() {
     return Array.from({ length: TAB_COUNT }, (_, idx) => idx === initial);
   });
 
-  // Immediately mount active tab + its left/right neighbors so swiping never hits a blank screen
+  // Immediately mount active tab + adjacent neighbors so swiping never reveals blank gaps
   useEffect(() => {
     if (routeTabIndex < 0) return;
     setMountedTabs((prev) => markTabAndNeighbors(prev, routeTabIndex));
   }, [routeTabIndex]);
 
-  // Mount any remaining tabs once during idle time so all 5 stay Keep-Alive
+  // Mount remaining tabs once during idle time so all 5 stay Keep-Alive
   useEffect(() => {
     if (typeof window === "undefined") return;
     let cancelled = false;
@@ -110,27 +120,39 @@ export function useNativeTabPager() {
     };
   }, []);
 
-  const clearProgrammaticLock = useCallback(() => {
-    if (programmaticTimerRef.current) {
-      window.clearTimeout(programmaticTimerRef.current);
-      programmaticTimerRef.current = 0;
-    }
-    programmaticTargetRef.current = null;
-  }, []);
-
-  const setProgrammaticLock = useCallback(
-    (targetIndex: number) => {
-      clearProgrammaticLock();
-      programmaticTargetRef.current = targetIndex;
-      programmaticTimerRef.current = window.setTimeout(() => {
-        programmaticTargetRef.current = null;
-        programmaticTimerRef.current = 0;
-      }, PROGRAMMATIC_SCROLL_LOCK_MS);
+  const syncUrlToTab = useCallback(
+    (index: number) => {
+      const targetRoute = MAIN_PAGER_TABS[index];
+      if (!targetRoute || pathnameRef.current === targetRoute) return;
+      void router.navigate({ to: targetRoute, replace: true, resetScroll: false });
     },
-    [clearProgrammaticLock],
+    [router],
   );
 
-  // Sync pager scroll position on initial load, sub-route return, or external route change
+  const finishProgrammaticScroll = useCallback(
+    (targetIndex: number) => {
+      if (programmaticTimerRef.current) {
+        window.clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = 0;
+      }
+      const el = pagerRef.current;
+      if (el) {
+        // Restore snap cleanly and ensure exact alignment at target slot
+        if (el.clientWidth > 0) {
+          const expectedLeft = targetIndex * el.clientWidth;
+          if (Math.abs(el.scrollLeft - expectedLeft) > 2) {
+            el.scrollTo({ left: expectedLeft, behavior: "instant" });
+          }
+        }
+        el.style.scrollSnapType = "";
+      }
+      programmaticTargetRef.current = null;
+      syncUrlToTab(targetIndex);
+    },
+    [syncUrlToTab],
+  );
+
+  // Sync scroll position on initial load, sub-route return, or external route change (browser Back/Forward, deep link)
   useIsomorphicLayoutEffect(() => {
     if (!isMainTabRoute) {
       wasMainTabRouteRef.current = false;
@@ -140,85 +162,131 @@ export function useNativeTabPager() {
     const el = pagerRef.current;
     const returningFromSubRoute = !wasMainTabRouteRef.current;
     wasMainTabRouteRef.current = true;
-    activeIndexRef.current = routeTabIndex;
+
+    if (programmaticTargetRef.current === routeTabIndex) {
+      return;
+    }
+
+    activeTabIndexRef.current = routeTabIndex;
+    setActiveTabIndex(routeTabIndex);
 
     if (!el || el.clientWidth <= 0) return;
 
     const targetLeft = routeTabIndex * el.clientWidth;
-    const currentSnapped = Math.round(el.scrollLeft / el.clientWidth);
+    const currentSnapped = clampTabIndex(Math.round(el.scrollLeft / el.clientWidth));
 
     if (!hasInitializedScrollRef.current || returningFromSubRoute) {
       hasInitializedScrollRef.current = true;
-      clearProgrammaticLock();
+      if (programmaticTimerRef.current) {
+        window.clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = 0;
+      }
+      programmaticTargetRef.current = null;
+      el.style.scrollSnapType = "";
       el.scrollTo({ left: targetLeft, behavior: "instant" });
       return;
     }
 
     if (currentSnapped !== routeTabIndex) {
       const instant = prefersReducedMotion();
-      if (!instant) {
-        setProgrammaticLock(routeTabIndex);
+      if (instant) {
+        el.scrollTo({ left: targetLeft, behavior: "instant" });
       } else {
-        clearProgrammaticLock();
+        programmaticTargetRef.current = routeTabIndex;
+        if (Math.abs(routeTabIndex - currentSnapped) > 1) {
+          el.style.scrollSnapType = "none";
+        }
+        if (programmaticTimerRef.current) {
+          window.clearTimeout(programmaticTimerRef.current);
+        }
+        programmaticTimerRef.current = window.setTimeout(() => {
+          finishProgrammaticScroll(routeTabIndex);
+        }, PROGRAMMATIC_SETTLE_TIMEOUT_MS);
+        el.scrollTo({ left: targetLeft, behavior: "smooth" });
       }
-      el.scrollTo({
-        left: targetLeft,
-        behavior: instant ? "instant" : "smooth",
-      });
     }
-  }, [isMainTabRoute, routeTabIndex, clearProgrammaticLock, setProgrammaticLock]);
+  }, [isMainTabRoute, routeTabIndex, finishProgrammaticScroll]);
 
-  // Listen ONLY for settled snaps (`scrollend` + 120ms debounced `scroll` fallback) — zero per-pixel setState
+  // Instant rAF-throttled visual sync on scroll + settled URL sync on scrollend/120ms debounce
   useEffect(() => {
     const el = pagerRef.current;
     if (!el) return;
 
-    let debounceTimer = 0;
+    let rafId = 0;
+    let settleTimer = 0;
 
     const onSnapSettled = () => {
-      if (debounceTimer) {
-        window.clearTimeout(debounceTimer);
-        debounceTimer = 0;
+      if (settleTimer) {
+        window.clearTimeout(settleTimer);
+        settleTimer = 0;
       }
       if (!isMainTabRouteRef.current) return;
       const width = el.clientWidth;
       if (width <= 0) return;
 
-      const snapped = Math.max(0, Math.min(TAB_COUNT - 1, Math.round(el.scrollLeft / width)));
+      const snapped = clampTabIndex(Math.round(el.scrollLeft / width));
 
       if (programmaticTargetRef.current !== null) {
-        if (snapped === programmaticTargetRef.current) {
-          clearProgrammaticLock();
+        const target = programmaticTargetRef.current;
+        if (snapped === target) {
+          finishProgrammaticScroll(target);
         }
         return;
       }
 
-      if (snapped !== activeIndexRef.current) {
-        activeIndexRef.current = snapped;
+      if (snapped !== activeTabIndexRef.current) {
+        activeTabIndexRef.current = snapped;
+        setActiveTabIndex(snapped);
         setMountedTabs((prev) => markTabAndNeighbors(prev, snapped));
-        const targetRoute = MAIN_PAGER_TABS[snapped];
-        if (targetRoute) {
-          void router.navigate({ to: targetRoute, replace: true });
-        }
       }
+      syncUrlToTab(snapped);
     };
 
     const onScroll = () => {
-      if (debounceTimer) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(onSnapSettled, SCROLL_FALLBACK_DEBOUNCE_MS);
+      if (!isMainTabRouteRef.current) return;
+
+      // 1. Instant visual activeTabIndex update via rAF (at most once per tab crossed)
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          if (!isMainTabRouteRef.current) return;
+          const width = el.clientWidth;
+          if (width <= 0) return;
+
+          const nextIndex = clampTabIndex(Math.round(el.scrollLeft / width));
+
+          // While a programmatic tap scroll is gliding, keep pill locked on target without flickering
+          if (programmaticTargetRef.current !== null) {
+            if (Math.abs(el.scrollLeft - programmaticTargetRef.current * width) <= 2) {
+              finishProgrammaticScroll(programmaticTargetRef.current);
+            }
+            return;
+          }
+
+          if (nextIndex !== activeTabIndexRef.current) {
+            activeTabIndexRef.current = nextIndex;
+            setActiveTabIndex(nextIndex);
+            setMountedTabs((prev) => markTabAndNeighbors(prev, nextIndex));
+          }
+        });
+      }
+
+      // 2. Debounced fallback for WebViews/Safari without native scrollend
+      if (settleTimer) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(onSnapSettled, SCROLL_SETTLE_DEBOUNCE_MS);
     };
 
-    el.addEventListener("scrollend", onSnapSettled, { passive: true });
     el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("scrollend", onSnapSettled, { passive: true });
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver(() => {
-        if (!isMainTabRouteRef.current) return;
+        if (!isMainTabRouteRef.current || programmaticTargetRef.current !== null) return;
         const width = el.clientWidth;
         if (width <= 0) return;
         el.scrollTo({
-          left: activeIndexRef.current * width,
+          left: activeTabIndexRef.current * width,
           behavior: "instant",
         });
       });
@@ -226,55 +294,77 @@ export function useNativeTabPager() {
     }
 
     return () => {
-      if (debounceTimer) window.clearTimeout(debounceTimer);
-      clearProgrammaticLock();
-      el.removeEventListener("scrollend", onSnapSettled);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (settleTimer) window.clearTimeout(settleTimer);
+      if (programmaticTimerRef.current) {
+        window.clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = 0;
+      }
       el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("scrollend", onSnapSettled);
       resizeObserver?.disconnect();
     };
-  }, [router, clearProgrammaticLock]);
+  }, [finishProgrammaticScroll, syncUrlToTab]);
 
   /**
-   * Smoothly scrolls the native pager when a BottomNav tab is tapped.
-   * Returns `true` if handled in-place by the pager, or `false` if on a sub-route.
+   * Shared tap handler for BottomNav / SideNav tabs.
+   * Immediately updates the pill and smoothly scrolls the pager without triggering
+   * a mid-scroll route commit that could cancel the scroll.
    */
-  const scrollToMainTab = useCallback(
+  const goToTab = useCallback(
     (targetIndex: number): boolean => {
       if (!isMainTabRouteRef.current) return false;
       const targetRoute = MAIN_PAGER_TABS[targetIndex];
       const el = pagerRef.current;
       if (!targetRoute || !el || el.clientWidth <= 0) return false;
 
-      if (targetIndex === activeIndexRef.current) {
+      const currentSnapped = clampTabIndex(Math.round(el.scrollLeft / el.clientWidth));
+      setMountedTabs((prev) => markTabAndNeighbors(prev, targetIndex));
+      activeTabIndexRef.current = targetIndex;
+      setActiveTabIndex(targetIndex);
+
+      const targetLeft = targetIndex * el.clientWidth;
+      if (Math.abs(el.scrollLeft - targetLeft) <= 2) {
+        finishProgrammaticScroll(targetIndex);
         return true;
       }
 
-      setMountedTabs((prev) => markTabAndNeighbors(prev, targetIndex));
-      activeIndexRef.current = targetIndex;
-
       const instant = prefersReducedMotion();
-      if (!instant) {
-        setProgrammaticLock(targetIndex);
-      } else {
-        clearProgrammaticLock();
+      if (instant) {
+        el.scrollTo({ left: targetLeft, behavior: "instant" });
+        finishProgrammaticScroll(targetIndex);
+        return true;
+      }
+
+      if (programmaticTimerRef.current) {
+        window.clearTimeout(programmaticTimerRef.current);
+      }
+      programmaticTargetRef.current = targetIndex;
+
+      // Temporarily relax snap during multi-tab programmatic glides so snap-always never traps scrollTo
+      if (Math.abs(targetIndex - currentSnapped) > 1) {
+        el.style.scrollSnapType = "none";
       }
 
       el.scrollTo({
-        left: targetIndex * el.clientWidth,
-        behavior: instant ? "instant" : "smooth",
+        left: targetLeft,
+        behavior: "smooth",
       });
 
-      void router.navigate({ to: targetRoute });
+      programmaticTimerRef.current = window.setTimeout(() => {
+        finishProgrammaticScroll(targetIndex);
+      }, PROGRAMMATIC_SETTLE_TIMEOUT_MS);
+
       return true;
     },
-    [router, setProgrammaticLock, clearProgrammaticLock],
+    [finishProgrammaticScroll],
   );
 
   return {
     pagerRef,
     isMainTabRoute,
-    routeTabIndex,
+    activeTabIndex: isMainTabRoute ? activeTabIndex : null,
     mountedTabs,
-    scrollToMainTab,
+    goToTab,
   };
 }

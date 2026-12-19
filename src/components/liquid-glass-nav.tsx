@@ -65,12 +65,15 @@ function clamp(value: number, min: number, max: number): number {
 
 export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   const { t } = useLang();
-  const { scrollToMainTab } = useShell();
+  const { activePagerTabIndex, goToTab } = useShell();
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const prefersReducedMotion = useReducedMotion();
 
-  const activeIndex = getActiveIndex(pathname);
+  const activeIndex =
+    activePagerTabIndex !== null && activePagerTabIndex !== undefined
+      ? activePagerTabIndex
+      : getActiveIndex(pathname);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const capsuleRef = useRef<HTMLDivElement | null>(null);
@@ -260,11 +263,11 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     (index: number) => {
       const item = MOBILE_NAV_ITEMS[index];
       if (!item) return;
+      if (goToTab?.(index)) return;
       if (index === activeIndex && pathname === item.to) return;
-      if (scrollToMainTab?.(index)) return;
       void router.navigate({ to: item.to });
     },
-    [activeIndex, pathname, router, scrollToMainTab],
+    [activeIndex, goToTab, pathname, router],
   );
 
   const getIndexFromClientX = useCallback((clientX: number, rectLeft: number, rectWidth: number) => {
@@ -501,7 +504,7 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
                     event.preventDefault();
                     return;
                   }
-                  if (scrollToMainTab?.(index)) {
+                  if (goToTab?.(index)) {
                     event.preventDefault();
                   }
                 }}

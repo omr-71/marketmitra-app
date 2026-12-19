@@ -141,10 +141,15 @@ function AuthenticatedLayout() {
   const router = useRouter();
   const { profile, loading: profileLoading } = useSession();
   usePageTracking();
-  const { pagerRef, isMainTabRoute, mountedTabs, scrollToMainTab } = useNativeTabPager();
+  const { pagerRef, isMainTabRoute, activeTabIndex, mountedTabs, goToTab } =
+    useNativeTabPager();
   const shellValue = useMemo(
-    () => ({ hasOuterShell: true, scrollToMainTab }),
-    [scrollToMainTab],
+    () => ({
+      hasOuterShell: true,
+      activePagerTabIndex: activeTabIndex,
+      goToTab,
+    }),
+    [activeTabIndex, goToTab],
   );
   const lastApkNotifSyncAt = useRef(0);
   const profileSyncRef = useRef({
