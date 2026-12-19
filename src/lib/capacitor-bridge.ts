@@ -45,7 +45,9 @@ const REMOTE_API_ORIGIN = (
 ).replace(/\/+$/, "");
 
 const OTA_VERSION_URL = `${REMOTE_API_ORIGIN}/ota/version.json`;
-const OTA_VERSION_STORAGE_KEY = "mm-ota-applied-version";
+const LEGACY_OTA_VERSION_STORAGE_KEY = "mm-ota-applied-version";
+const OTA_RESUME_CHECK_INTERVAL_MS = 60_000;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 
 const LOCAL_STATIC_PREFIXES = [
   "/assets/",
@@ -70,7 +72,10 @@ export type CapacitorPushDiagnostics = {
 
 let fetchBridgeInstalled = false;
 let splashHidden = false;
-let otaStarted = false;
+let appReadyNotified = false;
+let appReadyPromise: Promise<void> | null = null;
+let otaCheckInFlight = false;
+let lastOtaCheckAt = 0;
 let pushListenersInstalled = false;
 let pushListenersPromise: Promise<void> | null = null;
 let latestCapacitorFcmToken: string | null = null;
@@ -291,9 +296,38 @@ export function installCapacitorApiFetchBridge(): void {
   };
 }
 
-// Install fetch bridge SYNCHRONOUSLY at module load before any route or query runs!
+/**
+ * Notifies `@capgo/capacitor-updater` immediately that the active bundle booted cleanly.
+ * Must run as early as possible on native startup (well inside `appReadyTimeout`) so Capgo
+ * never rolls a newly applied OTA bundle back to `builtin`.
+ */
+export function notifyCapacitorAppReady(): Promise<void> {
+  if (!isCapacitorNative() || appReadyNotified) return Promise.resolve();
+  if (appReadyPromise) return appReadyPromise;
+
+  appReadyPromise = CapacitorUpdater.notifyAppReady()
+    .then((result) => {
+      appReadyNotified = true;
+      console.info("[MarketMitra OTA] notifyAppReady() ok", {
+        bundleId: result?.bundle?.id ?? "unknown",
+        bundleVersion: result?.bundle?.version ?? "unknown",
+      });
+    })
+    .catch((error) => {
+      console.error("[MarketMitra OTA] notifyAppReady() failed", error);
+    })
+    .finally(() => {
+      appReadyPromise = null;
+    });
+
+  return appReadyPromise;
+}
+
+// Install fetch bridge + signal Capgo app readiness SYNCHRONOUSLY at module load
+// before any route, query, or delayed timer runs!
 if (typeof window !== "undefined") {
   installCapacitorApiFetchBridge();
+  void notifyCapacitorAppReady();
 }
 
 /**
@@ -840,30 +874,82 @@ export function hideCapacitorSplashScreen(): void {
   });
 }
 
-/**
- * 100% free self-hosted OTA auto-updater (`@capgo/capacitor-updater` manual mode).
- * Runs silently in the background after initial UI paint:
- *   1. Notifies native runtime that current bundle booted cleanly (`notifyAppReady`).
- *   2. Fetches `https://www.marketmitra.app/ota/version.json`.
- *   3. Downloads & applies newer `bundle.zip` silently when available.
- */
-export async function runSelfHostedOtaCheck(): Promise<void> {
-  if (otaStarted || !isCapacitorNative()) return;
-  otaStarted = true;
-
+function withVersionQuery(rawUrl: string, version: string): string {
   try {
-    await CapacitorUpdater.notifyAppReady();
+    const parsed = new URL(rawUrl);
+    if (!parsed.searchParams.has("v")) {
+      parsed.searchParams.set("v", version);
+    }
+    return parsed.toString();
   } catch {
-    // Non-fatal if plugin isn't synced yet
+    return rawUrl;
+  }
+}
+
+/**
+ * 100% free self-hosted OTA auto-updater (`@capgo/capacitor-updater` v9 manual mode).
+ * Runs silently in the background on startup and on app foreground resume:
+ *   1. Ensures `notifyAppReady()` has run (already triggered at module boot).
+ *   2. Fetches `https://www.marketmitra.app/ota/version.json?t=...` with `no-store`.
+ *   3. Compares against authoritative `CapacitorUpdater.current()` (never a poisoned localStorage lock).
+ *   4. Downloads with the mandatory SHA-256 `checksum` (required by Capgo v9), queues `next()`,
+ *      and applies via `set()`.
+ *   5. Logs full diagnostic state cleanly via `console.info` / `console.error` for `chrome://inspect`.
+ */
+export async function runSelfHostedOtaCheck(options?: {
+  force?: boolean;
+  reason?: string;
+}): Promise<void> {
+  if (!isCapacitorNative()) return;
+  if (otaCheckInFlight) return;
+
+  const reason = options?.reason ?? "manual";
+  const now = Date.now();
+  if (
+    !options?.force &&
+    lastOtaCheckAt > 0 &&
+    now - lastOtaCheckAt < OTA_RESUME_CHECK_INTERVAL_MS
+  ) {
+    return;
   }
 
+  otaCheckInFlight = true;
+  lastOtaCheckAt = now;
+
   try {
-    const res = await fetch(`${OTA_VERSION_URL}?t=${Date.now()}`, {
+    await notifyCapacitorAppReady();
+
+    // Clear legacy poisoned localStorage lock from earlier builds if present
+    try {
+      window.localStorage.removeItem(LEGACY_OTA_VERSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+
+    const versionRequestUrl = `${OTA_VERSION_URL}?t=${Date.now()}`;
+    console.info("[MarketMitra OTA] Checking for update", {
+      reason,
+      url: versionRequestUrl,
+    });
+
+    const res = await fetch(versionRequestUrl, {
       cache: "no-store",
     });
-    if (!res.ok) return;
+    if (!res.ok) {
+      console.error("[MarketMitra OTA] Failed to fetch version.json", {
+        status: res.status,
+        statusText: res.statusText,
+        url: versionRequestUrl,
+      });
+      return;
+    }
 
-    const remote = (await res.json()) as { version?: unknown; url?: unknown } | null;
+    const remote = (await res.json()) as {
+      version?: unknown;
+      url?: unknown;
+      checksum?: unknown;
+    } | null;
+
     if (
       !remote ||
       typeof remote.version !== "string" ||
@@ -871,44 +957,128 @@ export async function runSelfHostedOtaCheck(): Promise<void> {
       typeof remote.url !== "string" ||
       !remote.url.startsWith("https://")
     ) {
+      console.error("[MarketMitra OTA] Invalid version.json payload", remote);
       return;
     }
 
     const remoteVersion = remote.version.trim();
-    let currentVersion = "";
-    try {
-      const current = await CapacitorUpdater.current();
-      currentVersion = current?.bundle?.version ?? "";
-    } catch {
-      // Fall back to localStorage tracking
-    }
+    const remoteChecksum =
+      typeof remote.checksum === "string" ? remote.checksum.trim().toLowerCase() : "";
 
-    let lastAppliedVersion = "";
-    try {
-      lastAppliedVersion = window.localStorage.getItem(OTA_VERSION_STORAGE_KEY) ?? "";
-    } catch {
-      // Ignore storage errors
-    }
-
-    if (remoteVersion === currentVersion || remoteVersion === lastAppliedVersion) {
+    if (!SHA256_HEX_RE.test(remoteChecksum)) {
+      console.error("[MarketMitra OTA] Missing or invalid SHA-256 checksum in version.json", {
+        remoteVersion,
+        checksumLength: remoteChecksum.length,
+      });
       return;
     }
 
-    const bundle = await CapacitorUpdater.download({
-      url: remote.url,
-      version: remoteVersion,
+    const downloadUrl = withVersionQuery(remote.url.trim(), remoteVersion);
+
+    let currentBundleId = "builtin";
+    let currentVersion = "";
+    let nativeVersion = "";
+    try {
+      const current = await CapacitorUpdater.current();
+      currentBundleId = current?.bundle?.id ?? "builtin";
+      currentVersion = current?.bundle?.version ?? "";
+      nativeVersion = current?.native ?? "";
+    } catch (error) {
+      console.error("[MarketMitra OTA] CapacitorUpdater.current() failed", error);
+      return;
+    }
+
+    console.info("[MarketMitra OTA] Version state", {
+      currentBundleId,
+      currentVersion: currentVersion || "(builtin)",
+      nativeVersion,
+      remoteVersion,
+      downloadUrl,
+      checksumPrefix: remoteChecksum.slice(0, 12),
     });
 
-    if (bundle?.id) {
-      try {
-        window.localStorage.setItem(OTA_VERSION_STORAGE_KEY, remoteVersion);
-      } catch {
-        // Ignore storage errors
-      }
-      await CapacitorUpdater.set(bundle);
+    if (currentBundleId !== "builtin" && currentVersion === remoteVersion) {
+      console.info("[MarketMitra OTA] Already running latest bundle", {
+        currentBundleId,
+        currentVersion,
+      });
+      return;
     }
-  } catch {
-    // Silent fallback — never disrupt farmer experience if offline or OTA unavailable
+
+    // Reuse an already-downloaded matching bundle if it is sitting ready on disk
+    let bundle: { id: string; version: string; status?: string } | null = null;
+    try {
+      const listed = await CapacitorUpdater.list();
+      const existing = listed?.bundles?.find(
+        (item) =>
+          item.id !== "builtin" &&
+          item.version === remoteVersion &&
+          item.status !== "error" &&
+          typeof item.checksum === "string" &&
+          item.checksum.toLowerCase() === remoteChecksum,
+      );
+      if (existing) {
+        console.info("[MarketMitra OTA] Reusing already-downloaded bundle", {
+          id: existing.id,
+          version: existing.version,
+          status: existing.status,
+        });
+        bundle = existing;
+      }
+    } catch (error) {
+      console.warn("[MarketMitra OTA] CapacitorUpdater.list() failed, downloading fresh", error);
+    }
+
+    if (!bundle) {
+      console.info("[MarketMitra OTA] Downloading bundle", {
+        version: remoteVersion,
+        url: downloadUrl,
+      });
+      bundle = await CapacitorUpdater.download({
+        url: downloadUrl,
+        version: remoteVersion,
+        checksum: remoteChecksum,
+      });
+      console.info("[MarketMitra OTA] Download finished", {
+        id: bundle?.id,
+        version: bundle?.version,
+        status: bundle?.status,
+      });
+    }
+
+    if (!bundle?.id || bundle.status === "error") {
+      console.error("[MarketMitra OTA] Downloaded bundle unusable", bundle);
+      return;
+    }
+
+    // Always queue `next()` first so the update still activates on next background/relaunch
+    // even if immediate `set()` is interrupted.
+    try {
+      await CapacitorUpdater.next({ id: bundle.id });
+      console.info("[MarketMitra OTA] Queued bundle with next()", {
+        id: bundle.id,
+        version: remoteVersion,
+      });
+    } catch (error) {
+      console.error("[MarketMitra OTA] CapacitorUpdater.next() failed", error);
+    }
+
+    try {
+      console.info("[MarketMitra OTA] Applying bundle immediately with set()", {
+        id: bundle.id,
+        version: remoteVersion,
+      });
+      await CapacitorUpdater.set({ id: bundle.id });
+    } catch (error) {
+      console.error(
+        "[MarketMitra OTA] CapacitorUpdater.set() failed (bundle remains queued via next())",
+        error,
+      );
+    }
+  } catch (error) {
+    console.error("[MarketMitra OTA] Update check/download failed", error);
+  } finally {
+    otaCheckInFlight = false;
   }
 }
 
@@ -924,11 +1094,12 @@ export function installCapacitorNativeRuntime(
 
   activeRouterRef = router;
   installCapacitorApiFetchBridge();
+  void notifyCapacitorAppReady();
   void syncCapacitorStatusBar(window.location.pathname);
   hideCapacitorSplashScreen();
   const cleanupPush = installCapacitorPushNotifications();
 
-  // Defer self-hosted OTA version check ~4.5s + idle after first paint so cold start stays snappy
+  // Check for OTA updates shortly after first paint (notifyAppReady already fired at boot)
   let otaIdleId = 0;
   const win = window as Window & {
     requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
@@ -937,12 +1108,19 @@ export function installCapacitorNativeRuntime(
   const otaTimer = window.setTimeout(() => {
     if (typeof win.requestIdleCallback === "function") {
       otaIdleId = win.requestIdleCallback(() => {
-        void runSelfHostedOtaCheck();
-      }, { timeout: 2000 });
+        void runSelfHostedOtaCheck({ force: true, reason: "startup" });
+      }, { timeout: 1500 });
     } else {
-      void runSelfHostedOtaCheck();
+      void runSelfHostedOtaCheck({ force: true, reason: "startup" });
     }
-  }, 4500);
+  }, 2500);
+
+  // Also re-check when the farmer brings the app back to the foreground (throttled to 60s)
+  const appStateHandlePromise = App.addListener("appStateChange", ({ isActive }) => {
+    if (isActive) {
+      void runSelfHostedOtaCheck({ reason: "resume" });
+    }
+  });
 
   // Keep StatusBar synced automatically whenever Light/Dark theme class changes on <html>
   const themeObserver = new MutationObserver(() => {
@@ -1014,5 +1192,6 @@ export function installCapacitorNativeRuntime(
     themeObserver.disconnect();
     unsubRouter();
     void backHandlePromise.then((handle) => handle.remove()).catch(() => {});
+    void appStateHandlePromise.then((handle) => handle.remove()).catch(() => {});
   };
 }

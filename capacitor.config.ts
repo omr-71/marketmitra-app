@@ -40,6 +40,8 @@ const config: CapacitorConfig = {
     CapacitorUpdater: {
       // 100% free self-hosted manual OTA mode — checks https://www.marketmitra.app/ota/version.json
       autoUpdate: false,
+      appReadyTimeout: 20000,
+      statsUrl: "",
     },
   },
 };

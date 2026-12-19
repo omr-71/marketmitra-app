@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -243,10 +244,13 @@ const zipBuffer = createZipBuffer(outDir);
 const bundleZipPath = path.join(otaDir, "bundle.zip");
 fs.writeFileSync(bundleZipPath, zipBuffer);
 
+// @capgo/capacitor-updater v9 mandates a 64-char SHA-256 hex checksum for every zip download.
+const checksum = crypto.createHash("sha256").update(zipBuffer).digest("hex");
 const version = buildOtaVersionTag();
 const versionJson = {
   version,
-  url: "https://www.marketmitra.app/ota/bundle.zip",
+  url: `https://www.marketmitra.app/ota/bundle.zip?v=${encodeURIComponent(version)}`,
+  checksum,
 };
 fs.writeFileSync(
   path.join(otaDir, "version.json"),
@@ -260,5 +264,5 @@ const assetCount = fs.existsSync(path.join(outDir, "assets"))
 const zipMb = (zipBuffer.length / (1024 * 1024)).toFixed(2);
 
 console.log(
-  `[build:mobile] Ready -> dist-mobile/ (index.html + ${assetCount} assets) & public/ota/bundle.zip (${zipMb} MB, v${version})`,
+  `[build:mobile] Ready -> dist-mobile/ (index.html + ${assetCount} assets) & public/ota/bundle.zip (${zipMb} MB, v${version}, sha256:${checksum.slice(0, 12)}...)`,
 );
