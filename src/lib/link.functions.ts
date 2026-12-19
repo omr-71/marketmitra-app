@@ -207,11 +207,18 @@ export type LinkOverview = {
 
   matches: {
     id: string;
+    request_id: string;
+    listing_id: string;
     status: MatchStatus;
     role: "requester" | "provider";
     listing_name: string | null;
+    category: LinkCategory;
     resource_type: string;
     needed_date: string | null;
+    request_note: string | null;
+    counterpart_name: string | null;
+    counterpart_location: string | null;
+    counterpart_phone: string | null;
     created_at: string;
   }[];
 
@@ -268,14 +275,12 @@ export const getLinkOverview = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false })
         .limit(50),
 
-      supabase
+      supabaseAdmin
         .from("link_matches")
-        .select(
-          "id, status, requester_id, provider_id, created_at, link_listings(name, resource_type), link_requests(needed_date)",
-        )
+        .select("id, request_id, listing_id, status, requester_id, provider_id, created_at")
         .or(`requester_id.eq.${userId},provider_id.eq.${userId}`)
         .order("created_at", { ascending: false })
-        .limit(20),
+        .limit(30),
 
       supabase.rpc("link_cluster_opportunities", {}),
     ]);
@@ -363,6 +368,136 @@ export const getLinkOverview = createServerFn({ method: "GET" })
       rawProfile?.phone && validateIndianMobileNumber(rawProfile.phone).valid,
     );
 
+    // Enrich matches for BOTH requester and provider with listing, request, and counterpart profile
+    type RawMatchRow = {
+      id: string;
+      request_id: string;
+      listing_id: string;
+      status: string;
+      requester_id: string;
+      provider_id: string;
+      created_at: string;
+    };
+
+    const rawMatches = (matchesRes.data ?? []) as unknown as RawMatchRow[];
+    const ownedListingIds = listings.map((l) => l.id);
+
+    // Also pick up any match referencing a listing owned by this user (safety net)
+    let allMatches = rawMatches;
+    if (ownedListingIds.length > 0) {
+      const { data: ownerListingMatches } = await supabaseAdmin
+        .from("link_matches")
+        .select("id, request_id, listing_id, status, requester_id, provider_id, created_at")
+        .in("listing_id", ownedListingIds)
+        .order("created_at", { ascending: false })
+        .limit(30);
+
+      if (ownerListingMatches?.length) {
+        const seen = new Set(rawMatches.map((m) => m.id));
+        const extra = (ownerListingMatches as unknown as RawMatchRow[]).filter(
+          (m) => !seen.has(m.id),
+        );
+        if (extra.length) {
+          allMatches = [...rawMatches, ...extra].sort(
+            (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+          );
+        }
+      }
+    }
+
+    const matchListingIds = [...new Set(allMatches.map((m) => m.listing_id))];
+    const matchRequestIds = [...new Set(allMatches.map((m) => m.request_id))];
+    const counterpartIds = [
+      ...new Set(
+        allMatches.map((m) => (m.requester_id === userId ? m.provider_id : m.requester_id)),
+      ),
+    ];
+
+    const [matchListingsRes, matchRequestsRes, counterpartProfilesRes] = await Promise.all([
+      matchListingIds.length > 0
+        ? supabaseAdmin
+            .from("link_listings")
+            .select("id, name, category, resource_type")
+            .in("id", matchListingIds)
+        : Promise.resolve({ data: [] as { id: string; name: string; category: string; resource_type: string }[] }),
+      matchRequestIds.length > 0
+        ? supabaseAdmin
+            .from("link_requests")
+            .select("id, needed_date, district, state, note, category, resource_type")
+            .in("id", matchRequestIds)
+        : Promise.resolve({
+            data: [] as {
+              id: string;
+              needed_date: string;
+              district: string | null;
+              state: string | null;
+              note: string | null;
+              category: string;
+              resource_type: string;
+            }[],
+          }),
+      counterpartIds.length > 0
+        ? supabaseAdmin
+            .from("profiles")
+            .select("id, full_name, village, district, state, phone")
+            .in("id", counterpartIds)
+        : Promise.resolve({
+            data: [] as {
+              id: string;
+              full_name: string | null;
+              village: string | null;
+              district: string | null;
+              state: string | null;
+              phone: string | null;
+            }[],
+          }),
+    ]);
+
+    const matchListingMap = new Map(
+      (matchListingsRes.data ?? []).map((item) => [item.id, item]),
+    );
+    const matchRequestMap = new Map(
+      (matchRequestsRes.data ?? []).map((item) => [item.id, item]),
+    );
+    const counterpartMap = new Map(
+      (counterpartProfilesRes.data ?? []).map((item) => [item.id, item]),
+    );
+
+    const enrichedMatches: LinkOverview["matches"] = allMatches.map((row) => {
+      const role = row.requester_id === userId ? ("requester" as const) : ("provider" as const);
+      const counterpartId = role === "requester" ? row.provider_id : row.requester_id;
+      const listingInfo = matchListingMap.get(row.listing_id);
+      const requestInfo = matchRequestMap.get(row.request_id);
+      const counterpart = counterpartMap.get(counterpartId);
+
+      const locationParts = [
+        counterpart?.village,
+        counterpart?.district || requestInfo?.district,
+        counterpart?.state || requestInfo?.state,
+      ].filter((p, idx, arr): p is string => Boolean(p && p.trim()) && arr.indexOf(p) === idx);
+
+      const contactUnlocked = ["accepted", "scheduled", "in_progress", "completed"].includes(
+        row.status,
+      );
+
+      return {
+        id: row.id,
+        request_id: row.request_id,
+        listing_id: row.listing_id,
+        status: row.status as MatchStatus,
+        role,
+        listing_name: listingInfo?.name ?? null,
+        category: ((listingInfo?.category ?? requestInfo?.category ?? "machine") as LinkCategory),
+        resource_type: listingInfo?.resource_type ?? requestInfo?.resource_type ?? "",
+        needed_date: requestInfo?.needed_date ?? null,
+        request_note: requestInfo?.note ?? null,
+        counterpart_name: counterpart?.full_name?.trim() || null,
+        counterpart_location: locationParts.slice(0, 2).join(", ") || null,
+        counterpart_phone: contactUnlocked ? counterpart?.phone ?? null : null,
+        created_at: row.created_at,
+      };
+    });
+
     return {
       profile: rawProfile
         ? {
@@ -378,28 +513,7 @@ export const getLinkOverview = createServerFn({ method: "GET" })
 
       discoverListings: sharedListings,
 
-      matches: ((matchesRes.data ?? []) as unknown as {
-        id: string;
-        status: string;
-        requester_id: string;
-        created_at: string;
-        link_listings: { name: string; resource_type: string } | null;
-        link_requests: { needed_date: string } | null;
-      }[]).map((row) => ({
-        id: row.id,
-        status: row.status as MatchStatus,
-        role:
-          row.requester_id === userId
-            ? ("requester" as const)
-            : ("provider" as const),
-        listing_name:
-          row.link_listings?.name ?? null,
-        resource_type:
-          row.link_listings?.resource_type ?? "",
-        needed_date:
-          row.link_requests?.needed_date ?? null,
-        created_at: row.created_at,
-      })),
+      matches: enrichedMatches,
 
       clusters:
         (clustersRes.data ?? []) as LinkOverview["clusters"],
@@ -1055,7 +1169,19 @@ export const createMatchRequest = createServerFn({
       );
     }
 
-    const { data: row, error } = await supabase
+    // Idempotent check: return existing match if already requested for this listing
+    const { data: existingMatch } = await supabaseAdmin
+      .from("link_matches")
+      .select("id")
+      .eq("request_id", data.requestId)
+      .eq("listing_id", data.listingId)
+      .maybeSingle();
+
+    if (existingMatch) {
+      return { id: (existingMatch as { id: string }).id };
+    }
+
+    const { data: row, error } = await supabaseAdmin
       .from("link_matches")
       .insert({
         request_id: data.requestId,
@@ -1071,7 +1197,7 @@ export const createMatchRequest = createServerFn({
       throw new Error(error.message);
     }
 
-    const { error: requestUpdateError } = await supabase
+    const { error: requestUpdateError } = await supabaseAdmin
       .from("link_requests")
       .update({
         status: "provider_contacted",
@@ -1095,6 +1221,7 @@ export const updateMatchStatus = createServerFn({
         status: z.enum([
           "accepted",
           "rejected",
+          "declined",
           "scheduled",
           "in_progress",
           "completed",
@@ -1104,62 +1231,81 @@ export const updateMatchStatus = createServerFn({
       .parse(data),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const { data: match, error: lookupError } =
-      await supabase
-        .from("link_matches")
-        .select(
-          "id, requester_id, provider_id, status",
-        )
-        .eq("id", data.matchId)
-        .maybeSingle();
+    const { data: match, error: lookupError } = await supabaseAdmin
+      .from("link_matches")
+      .select("id, request_id, requester_id, provider_id, status")
+      .eq("id", data.matchId)
+      .maybeSingle();
 
     if (lookupError) {
       throw new Error(lookupError.message);
     }
 
     if (!match) {
-      throw new Error(
-        "This match no longer exists.",
-      );
+      throw new Error("This match no longer exists.");
     }
 
     const matchData = match as {
+      request_id: string;
       requester_id: string;
       provider_id: string;
+      status: string;
     };
 
-    if (
-      matchData.requester_id !== userId &&
-      matchData.provider_id !== userId
-    ) {
-      throw new Error(
-        "You are not allowed to update this match.",
-      );
+    if (matchData.requester_id !== userId && matchData.provider_id !== userId) {
+      throw new Error("You are not allowed to update this match.");
     }
 
-    const { error } = await supabase
+    // DB CHECK constraint uses 'rejected' for declined matches
+    const dbStatus = data.status === "declined" ? "rejected" : data.status;
+
+    if (
+      (dbStatus === "accepted" || dbStatus === "rejected") &&
+      matchData.provider_id !== userId
+    ) {
+      throw new Error("Only the resource owner can accept or decline this request.");
+    }
+
+    const { error } = await supabaseAdmin
       .from("link_matches")
-      .update({
-        status: data.status,
-      } as never)
+      .update({ status: dbStatus } as never)
       .eq("id", data.matchId);
 
     if (error) {
       throw new Error(error.message);
     }
 
+    // Keep linked request status cleanly synchronized
+    if (dbStatus === "accepted") {
+      await supabaseAdmin
+        .from("link_requests")
+        .update({ status: "confirmed" } as never)
+        .eq("id", matchData.request_id);
+    } else if (dbStatus === "rejected") {
+      await supabaseAdmin
+        .from("link_requests")
+        .update({ status: "searching" } as never)
+        .eq("id", matchData.request_id);
+    } else if (dbStatus === "completed") {
+      await supabaseAdmin
+        .from("link_requests")
+        .update({ status: "completed" } as never)
+        .eq("id", matchData.request_id);
+    }
+
     return {
       ok: true,
       id: data.matchId,
-      status: data.status,
+      status: dbStatus,
     };
   });
 
 /**
- * Reveals the provider's verified mobile number only
- * inside an accepted match.
+ * Reveals the other party's mobile number inside an accepted match
+ * (requester gets provider's phone; provider gets requester's phone).
  */
 export const getMatchContact = createServerFn({
   method: "POST",
@@ -1173,29 +1319,47 @@ export const getMatchContact = createServerFn({
       .parse(data),
   )
   .handler(async ({ data, context }) => {
-    const { data: rows, error } =
-      await context.supabase.rpc(
-        "link_provider_contact",
-        {
-          _match_id: data.matchId,
-        },
-      );
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    if (error) {
-      throw new Error(error.message);
+    const { data: match, error: matchError } = await supabaseAdmin
+      .from("link_matches")
+      .select("id, requester_id, provider_id, status")
+      .eq("id", data.matchId)
+      .maybeSingle();
+
+    if (matchError) throw new Error(matchError.message);
+    if (!match) return null;
+
+    const matchRow = match as {
+      requester_id: string;
+      provider_id: string;
+      status: string;
+    };
+
+    if (matchRow.requester_id !== userId && matchRow.provider_id !== userId) {
+      throw new Error("You are not allowed to view this contact.");
     }
 
-    const row = (rows ?? [])[0] as
-      | {
-          full_name: string | null;
-          phone: string | null;
-          phone_verified: boolean;
-        }
-      | undefined;
-
-    if (!row) {
+    if (!["accepted", "scheduled", "in_progress", "completed"].includes(matchRow.status)) {
       return null;
     }
 
-    return row;
+    const counterpartId =
+      matchRow.requester_id === userId ? matchRow.provider_id : matchRow.requester_id;
+
+    const { data: profile, error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name, phone, phone_verified")
+      .eq("id", counterpartId)
+      .maybeSingle();
+
+    if (profileError) throw new Error(profileError.message);
+    if (!profile) return null;
+
+    return {
+      full_name: profile.full_name ?? null,
+      phone: profile.phone ?? null,
+      phone_verified: Boolean(profile.phone_verified || profile.phone),
+    };
   });
