@@ -110,7 +110,7 @@ const SECONDARY_PRELOAD_ROUTES = [
 function AuthenticatedLayout() {
   const router = useRouter();
   const { profile, loading: profileLoading } = useSession();
-  useTabSwipeNavigation();
+  const { pageRef } = useTabSwipeNavigation();
   const lastApkNotifSyncAt = useRef(0);
   const profileSyncRef = useRef({
     savedCrops: profile.saved_crops,
@@ -251,7 +251,10 @@ function AuthenticatedLayout() {
       <div className="app-canvas min-h-screen overflow-x-clip bg-background">
         <SideNav />
 
-        <div className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4">
+        <div
+          ref={pageRef}
+          className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4"
+        >
           <Suspense fallback={<RouteShellSkeleton />}>
             <Outlet />
           </Suspense>
