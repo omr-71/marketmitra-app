@@ -33,6 +33,8 @@ if (!browserSupabasePublishableKey) {
   );
 }
 
+const isMobileBuild = process.env["MOBILE_BUILD"] === "true";
+
 export default defineConfig({
   // Vercel supplies server environment variables to the Node runtime. The
   // default Cloudflare output cannot read them through process.env.
@@ -44,6 +46,18 @@ export default defineConfig({
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
+    ...(isMobileBuild
+      ? {
+          spa: {
+            enabled: true,
+            prerender: {
+              enabled: true,
+              outputPath: "/index.html",
+              crawlLinks: false,
+            },
+          },
+        }
+      : {}),
   },
 
   vite: {

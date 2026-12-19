@@ -27,6 +27,11 @@ import { GlobalMaintenanceGate } from "../lib/features";
 import { isNativeAndroidApp } from "../lib/native-notifications";
 import { installApkBackHandler } from "../lib/apk-back-navigation";
 import {
+  installCapacitorApiFetchBridge,
+  installCapacitorNativeRuntime,
+} from "../lib/capacitor-bridge";
+import { triggerPagerGoHome } from "../hooks/useTabSwipeNavigation";
+import {
   isDarkSurfacePath,
   notifyNativeReady,
   syncNativeSurface,
@@ -645,7 +650,13 @@ function RootComponent() {
 
   // Connect Android system back gestures / hardware back key to SPA overlays & router history.
   useEffect(() => {
-    return installApkBackHandler(router);
+    installCapacitorApiFetchBridge();
+    const cleanupApkBack = installApkBackHandler(router);
+    const cleanupCap = installCapacitorNativeRuntime(router, triggerPagerGoHome);
+    return () => {
+      cleanupApkBack();
+      cleanupCap();
+    };
   }, [router]);
 
   // Keep native Android surface matched on public routes without revealing early during /_authenticated auth redirects.

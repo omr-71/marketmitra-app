@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 .vercel/
 dist
+dist-mobile
 dist-ssr
 .output
 .vinxi

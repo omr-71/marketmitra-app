@@ -24,9 +24,14 @@ const ADJACENT_PREMOUNT_DELAY_MS = 1500;
  * background polling/prefetching without subscribing to activeTabIndex state.
  */
 let activePagerPath: MainPagerRoute | null = null;
+let activeGoToTabHandler: ((index: number) => boolean) | null = null;
 
 export function isPagerTabActive(path: MainPagerRoute): boolean {
   return activePagerPath === null || activePagerPath === path;
+}
+
+export function triggerPagerGoHome(): boolean {
+  return activeGoToTabHandler ? activeGoToTabHandler(0) : false;
 }
 
 export function getExactMainTabIndex(pathname: string): number {
@@ -299,6 +304,15 @@ export function useNativeTabPager() {
     },
     [syncUrlToTab],
   );
+
+  useEffect(() => {
+    activeGoToTabHandler = goToTab;
+    return () => {
+      if (activeGoToTabHandler === goToTab) {
+        activeGoToTabHandler = null;
+      }
+    };
+  }, [goToTab]);
 
   return {
     pagerRef,

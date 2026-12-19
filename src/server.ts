@@ -44,18 +44,59 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+const CAPACITOR_ALLOWED_ORIGINS = new Set([
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
+]);
+
+function isCapacitorApiRequest(request: Request): string | null {
+  const origin = request.headers.get("origin");
+  if (!origin || !CAPACITOR_ALLOWED_ORIGINS.has(origin)) return null;
+  const pathname = new URL(request.url).pathname;
+  if (pathname.startsWith("/_serverFn") || pathname.startsWith("/api/")) {
+    return origin;
+  }
+  return null;
+}
+
+function withCorsHeaders(response: Response, origin: string): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Access-Control-Allow-Credentials", "true");
+  headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  headers.set(
+    "Access-Control-Allow-Headers",
+    "Authorization, Content-Type, X-Requested-With, Accept, x-tsr-redirect",
+  );
+  headers.set("Vary", "Origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const corsOrigin = isCapacitorApiRequest(request);
+
+    if (corsOrigin && request.method === "OPTIONS") {
+      return withCorsHeaders(new Response(null, { status: 204 }), corsOrigin);
+    }
+
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const normalized = await normalizeCatastrophicSsrResponse(response);
+      return corsOrigin ? withCorsHeaders(normalized, corsOrigin) : normalized;
     } catch (error) {
       console.error(error);
-      return new Response(renderErrorPage(), {
+      const errResp = new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8" },
       });
+      return corsOrigin ? withCorsHeaders(errResp, corsOrigin) : errResp;
     }
   },
 };
