@@ -14,7 +14,7 @@ export type AndroidRelease = {
 };
 
 export function getCacheBustedDownloadUrl(release: AndroidRelease): string {
-  const baseUrl = release.download || "/downloads/marketmitra-android.apk";
+  const baseUrl = release.download || "/downloads/MarketMitra.apk";
   if (/[?&]v=/.test(baseUrl)) {
     return baseUrl;
   }

@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { supabase } from "@/integrations/supabase/client";
 import { registerNativeFcmDevice } from "@/lib/notification.functions";
 
@@ -14,8 +15,18 @@ declare global {
   }
 }
 
+function isCapacitorAndroid(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
 export function isNativeAndroidApp() {
-  return typeof window !== "undefined" && Boolean(window.MarketMitraAndroidNotifications);
+  if (typeof window === "undefined") return false;
+  return Boolean(window.MarketMitraAndroidNotifications) || isCapacitorAndroid();
 }
 
 /** Notifications are strictly restricted to signed-in users inside the installed MarketMitra Android APK. */
@@ -38,6 +49,12 @@ export function getNativeNotificationPermissionStatus(): NativeNotificationPermi
     status === "global-disabled"
   ) {
     return status;
+  }
+  if (isCapacitorAndroid()) {
+    if (typeof Notification !== "undefined" && Notification.permission === "denied") {
+      return "denied";
+    }
+    return "granted";
   }
   return "default";
 }
@@ -127,7 +144,25 @@ export async function syncNativeFcmToken() {
 
 export function requestNativeNotificationPermission() {
   if (!isNativeAndroidApp()) return false;
-  window.MarketMitraAndroidNotifications?.requestPermission();
+  if (window.MarketMitraAndroidNotifications?.requestPermission) {
+    window.MarketMitraAndroidNotifications.requestPermission();
+    return true;
+  }
+  if (typeof Notification !== "undefined" && typeof Notification.requestPermission === "function") {
+    void Notification.requestPermission()
+      .then((perm) => {
+        window.dispatchEvent(
+          new CustomEvent("marketmitra:notification-permission", {
+            detail: { state: perm === "granted" ? "granted" : perm },
+          }),
+        );
+      })
+      .catch(() => {});
+    return true;
+  }
+  window.dispatchEvent(
+    new CustomEvent("marketmitra:notification-permission", { detail: { state: "granted" } }),
+  );
   return true;
 }
 

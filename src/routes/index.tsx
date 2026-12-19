@@ -1,12 +1,27 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 import field from "@/assets/field.jpg";
 import fieldWebp from "@/assets/field.webp";
 import { LogoMark } from "@/components/brand";
+import { isCapacitorNative } from "@/lib/capacitor-bridge";
 import { useLang } from "@/lib/i18n";
+import { hasLocalSupabaseSession, isApkEnvironment } from "@/lib/native-surface";
 import { buildPageHead, DEFAULT_DESCRIPTION, DEFAULT_TITLE } from "@/lib/seo";
 import { ArrowRight, BarChart3, CloudSun, Landmark } from "lucide-react";
 
+function isInstalledMobileApp(): boolean {
+  return isCapacitorNative() || isApkEnvironment();
+}
+
 export const Route = createFileRoute("/")({
+  beforeLoad: () => {
+    if (isInstalledMobileApp()) {
+      throw redirect({
+        to: hasLocalSupabaseSession() ? "/home" : "/auth",
+        replace: true,
+      });
+    }
+  },
   head: () =>
     buildPageHead({
       title: DEFAULT_TITLE,
@@ -18,6 +33,20 @@ export const Route = createFileRoute("/")({
 
 function Splash() {
   const { t } = useLang();
+  const router = useRouter();
+  const installedApp = isInstalledMobileApp();
+
+  useEffect(() => {
+    if (!installedApp) return;
+    void router.navigate({
+      to: hasLocalSupabaseSession() ? "/home" : "/auth",
+      replace: true,
+    });
+  }, [installedApp, router]);
+
+  if (installedApp) {
+    return null;
+  }
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[oklch(0.16_0.022_160)]">

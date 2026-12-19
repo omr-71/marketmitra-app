@@ -50,26 +50,25 @@ const CAPACITOR_ALLOWED_ORIGINS = new Set([
   "capacitor://localhost",
 ]);
 
-function isCapacitorApiRequest(request: Request): string | null {
+function getCapacitorCorsOrigin(request: Request): string | null {
   const origin = request.headers.get("origin");
   if (!origin || !CAPACITOR_ALLOWED_ORIGINS.has(origin)) return null;
-  const pathname = new URL(request.url).pathname;
-  if (pathname.startsWith("/_serverFn") || pathname.startsWith("/api/")) {
-    return origin;
-  }
-  return null;
+  return origin;
 }
 
-function withCorsHeaders(response: Response, origin: string): Response {
+function withCorsHeaders(response: Response, origin: string, request: Request): Response {
   const headers = new Headers(response.headers);
+  const requestedHeaders = request.headers.get("access-control-request-headers")?.trim();
   headers.set("Access-Control-Allow-Origin", origin);
   headers.set("Access-Control-Allow-Credentials", "true");
   headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   headers.set(
     "Access-Control-Allow-Headers",
-    "Authorization, Content-Type, X-Requested-With, Accept, x-tsr-redirect",
+    requestedHeaders ||
+      "Authorization, Content-Type, X-Requested-With, Accept, x-tsr-redirect, x-tsr-serverfn, x-server-fn-id",
   );
-  headers.set("Vary", "Origin");
+  headers.set("Access-Control-Max-Age", "86400");
+  headers.set("Vary", "Origin, Access-Control-Request-Headers");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -79,24 +78,24 @@ function withCorsHeaders(response: Response, origin: string): Response {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    const corsOrigin = isCapacitorApiRequest(request);
+    const corsOrigin = getCapacitorCorsOrigin(request);
 
     if (corsOrigin && request.method === "OPTIONS") {
-      return withCorsHeaders(new Response(null, { status: 204 }), corsOrigin);
+      return withCorsHeaders(new Response(null, { status: 204 }), corsOrigin, request);
     }
 
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       const normalized = await normalizeCatastrophicSsrResponse(response);
-      return corsOrigin ? withCorsHeaders(normalized, corsOrigin) : normalized;
+      return corsOrigin ? withCorsHeaders(normalized, corsOrigin, request) : normalized;
     } catch (error) {
       console.error(error);
       const errResp = new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8" },
       });
-      return corsOrigin ? withCorsHeaders(errResp, corsOrigin) : errResp;
+      return corsOrigin ? withCorsHeaders(errResp, corsOrigin, request) : errResp;
     }
   },
 };

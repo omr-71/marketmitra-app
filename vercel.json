@@ -43,6 +43,32 @@
       ]
     },
     {
+      "source": "/ota/version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0, must-revalidate"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    },
+    {
+      "source": "/ota/bundle.zip",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=60, must-revalidate"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    },
+    {
       "source": "/android-release.json",
       "headers": [
         {
@@ -52,7 +78,7 @@
       ]
     },
     {
-      "source": "/downloads/marketmitra-android.apk",
+      "source": "/downloads/(MarketMitra|marketmitra-android)\\.apk",
       "headers": [
         {
           "key": "Cache-Control",

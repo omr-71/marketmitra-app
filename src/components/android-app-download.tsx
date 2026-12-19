@@ -3,6 +3,7 @@ import { Download, Smartphone, X } from "lucide-react";
 
 import { getCacheBustedDownloadUrl, useAndroidRelease } from "@/lib/android-release";
 import { shouldShowAndroidAppDownload } from "@/lib/android-app-download-policy";
+import { isCapacitorNative } from "@/lib/capacitor-bridge";
 
 type NativeAndroidWindow = Window & { MarketMitraAndroidNotifications?: object };
 type StandaloneNavigator = Navigator & { standalone?: boolean };
@@ -39,7 +40,9 @@ export function AndroidAppDownload({
       setShowPrompt(
         shouldShowAndroidAppDownload({
           isMobileViewport: media.matches,
-          hasNativeBridge: Boolean((window as NativeAndroidWindow).MarketMitraAndroidNotifications),
+          hasNativeBridge:
+            Boolean((window as NativeAndroidWindow).MarketMitraAndroidNotifications) ||
+            isCapacitorNative(),
           referrer: document.referrer,
           isStandalone: isRunningInstalledApp(),
         }),
@@ -54,9 +57,11 @@ export function AndroidAppDownload({
     };
   }, []);
 
-  if (dismissed || !showPrompt || !release?.available) return null;
+  if (dismissed || !showPrompt) return null;
 
-  const downloadHref = getCacheBustedDownloadUrl(release);
+  const downloadHref = release?.available
+    ? getCacheBustedDownloadUrl(release)
+    : "/downloads/MarketMitra.apk";
 
   return (
     <section
@@ -88,21 +93,23 @@ export function AndroidAppDownload({
               Get the MarketMitra App
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-              Android app · Version {release.versionName}
+              {release?.versionName
+                ? `Android app · Version ${release.versionName}`
+                : "Fast native Android app · Direct APK download"}
             </p>
           </div>
         </div>
         <div className="border-t border-primary/10 px-3.5 py-2.5">
           <a
             href={downloadHref}
-            download="marketmitra-android.apk"
+            download="MarketMitra.apk"
             onClick={() => setStarted(true)}
             className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground press"
           >
             <Download className="size-4" aria-hidden="true" />
-            {started ? "Download started" : "Download APK"}
+            {started ? "Download started" : "Install App (APK)"}
           </a>
-          {release.fileSize && (
+          {release?.fileSize && (
             <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
               APK · {release.fileSize}
             </p>

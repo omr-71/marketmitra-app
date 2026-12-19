@@ -41,6 +41,8 @@ function isExcludedRoute(pathname: string): boolean {
     normalized.startsWith("/admin/") ||
     normalized === "/auth" ||
     normalized.startsWith("/auth/") ||
+    normalized === "/settings" ||
+    normalized.startsWith("/settings/") ||
     normalized === "/reset-password" ||
     normalized.startsWith("/reset-password/")
   );

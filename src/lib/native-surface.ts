@@ -1,3 +1,5 @@
+import { Capacitor } from "@capacitor/core";
+
 export type NativeSurfaceMode = "auth" | "app";
 
 export type NativeOAuthCallbackPayload = {
@@ -25,11 +27,17 @@ declare global {
 
 export function isApkEnvironment(): boolean {
   if (typeof window === "undefined") return false;
+  try {
+    if (Capacitor.isNativePlatform()) return true;
+  } catch {
+    // Ignore outside Capacitor runtime
+  }
   return Boolean(
     window.MarketMitraAndroidNotifications ||
       window.MarketMitraAndroidSurface ||
       window.MarketMitraAndroidAuth ||
       document.documentElement.getAttribute("data-apk") === "true" ||
+      document.documentElement.getAttribute("data-capacitor") === "true" ||
       (typeof navigator !== "undefined" && navigator.userAgent.includes("MarketMitraAPK")),
   );
 }
