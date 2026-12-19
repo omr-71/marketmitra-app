@@ -5,15 +5,20 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import {
   buildMatches,
+  isSameTalukaListing,
+  normalizeAreaName,
   ownerPhotoPaths,
+  resolveProfileTaluka,
   signPhotos,
   understandCustomLinkIntent,
+  type ProfileAreaRow,
 } from "./link.server";
 import {
   isUnsafeResourceText,
   MACHINE_TYPES,
   packSmartText,
   RESOURCE_TYPES,
+  typeLabel,
   type LinkCategory,
   type LinkListing,
   type LinkMatchCandidate,
@@ -21,6 +26,39 @@ import {
   type MatchStatus,
 } from "./link-types";
 import { validateIndianMobileNumber } from "./phone-validation";
+
+function formatShortDateForNotif(isoDate: string | null | undefined): string {
+  if (!isoDate) return "upcoming date";
+  const parsed = new Date(isoDate.length === 10 ? `${isoDate}T00:00:00` : isoDate);
+  if (!Number.isFinite(parsed.getTime())) return isoDate;
+  return parsed.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+async function insertLinkNotification(
+  supabaseAdmin: SupabaseClient<Database>,
+  input: {
+    user_id: string;
+    type: "new_request" | "request_accepted" | "request_declined";
+    title: string;
+    body: string;
+    request_id: string | null;
+  },
+) {
+  try {
+    await supabaseAdmin
+      .from("link_notifications" as never)
+      .insert({
+        user_id: input.user_id,
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        request_id: input.request_id,
+        is_read: false,
+      } as never);
+  } catch {
+    // Gracefully skip if link_notifications migration has not been applied yet
+  }
+}
 
 const resourceTypes = [...MACHINE_TYPES, ...RESOURCE_TYPES] as [
   string,
@@ -188,6 +226,18 @@ type LinkDiscoveryListing = Omit<
   providerName: string | null;
   providerVerified: true;
   photoUrls: string[];
+  existingRequestStatus: MatchStatus | null;
+};
+
+export type LinkNotification = {
+  id: string;
+  user_id: string;
+  type: "new_request" | "request_accepted" | "request_declined";
+  title: string;
+  body: string;
+  request_id: string | null;
+  is_read: boolean;
+  created_at: string;
 };
 
 export type LinkOverview = {
@@ -195,6 +245,8 @@ export type LinkOverview = {
     full_name: string | null;
     phone: string | null;
     phone_verified: boolean;
+    taluka: string | null;
+    village: string | null;
     state: string | null;
     district: string | null;
   } | null;
@@ -222,6 +274,8 @@ export type LinkOverview = {
     created_at: string;
   }[];
 
+  notifications: LinkNotification[];
+
   clusters: {
     resource_type: string;
     district: string | null;
@@ -244,10 +298,11 @@ export const getLinkOverview = createServerFn({ method: "GET" })
       discoverListingsRes,
       matchesRes,
       clustersRes,
+      notificationsRes,
     ] = await Promise.all([
-      supabase
+      supabaseAdmin
         .from("profiles")
-        .select("full_name, phone, phone_verified, state, district")
+        .select("*")
         .eq("id", userId)
         .maybeSingle(),
 
@@ -273,7 +328,7 @@ export const getLinkOverview = createServerFn({ method: "GET" })
         .neq("owner_id", userId)
         .in("status", ["available", "reserved", "needs_confirmation"])
         .order("created_at", { ascending: false })
-        .limit(50),
+        .limit(80),
 
       supabaseAdmin
         .from("link_matches")
@@ -283,6 +338,13 @@ export const getLinkOverview = createServerFn({ method: "GET" })
         .limit(30),
 
       supabase.rpc("link_cluster_opportunities", {}),
+
+      supabaseAdmin
+        .from("link_notifications" as never)
+        .select("id, user_id, type, title, body, request_id, is_read, created_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(25),
     ]);
 
     if (profileRes.error) {
@@ -309,20 +371,24 @@ export const getLinkOverview = createServerFn({ method: "GET" })
       throw new Error(`Could not load Mitra Link opportunities: ${clustersRes.error.message}`);
     }
 
+    const viewerProfileRow = (profileRes.data as unknown as ProfileAreaRow | null) ?? null;
     const listings = (listingsRes.data ?? []) as unknown as LinkListing[];
     const discoverListings = (discoverListingsRes.data ?? []) as unknown as LinkListing[];
     const providerIds = [...new Set(discoverListings.map((listing) => listing.owner_id))];
-    const { data: providerRows, error: providerError } =
-      providerIds.length > 0
-        ? await supabase.rpc("link_verified_provider_profiles", { _user_ids: providerIds })
-        : { data: [], error: null };
-    if (providerError) {
-      throw new Error(`Could not load verified provider details: ${providerError.message}`);
-    }
 
-    const providers = new Map(
-      (providerRows ?? []).map((provider) => [provider.id, provider.full_name]),
-    );
+    const ownerProfilesMap = new Map<string, ProfileAreaRow>();
+    if (providerIds.length > 0) {
+      const { data: ownerRows, error: ownerErr } = await supabaseAdmin
+        .from("profiles")
+        .select("*")
+        .in("id", providerIds);
+      if (ownerErr) {
+        throw new Error(`Could not load provider profiles: ${ownerErr.message}`);
+      }
+      for (const row of (ownerRows ?? []) as unknown as ProfileAreaRow[]) {
+        ownerProfilesMap.set(row.id, row);
+      }
+    }
 
     const withPhotos: OwnerListing[] = await Promise.all(
       listings.map(async (listing) => {
@@ -336,39 +402,8 @@ export const getLinkOverview = createServerFn({ method: "GET" })
         };
       }),
     );
-    const sharedListings = await Promise.all(
-      discoverListings
-        .filter((listing) => providers.has(listing.owner_id))
-        .map(async (listing) => {
-          const {
-            owner_id,
-            latitude: _latitude,
-            longitude: _longitude,
-            terms: _terms,
-            photos,
-            last_confirmed_at: _lastConfirmedAt,
-            created_at: _createdAt,
-            updated_at: _updatedAt,
-            ...safeListing
-          } = listing;
-          return {
-            ...safeListing,
-            providerName: providers.get(owner_id) ?? null,
-            providerVerified: true as const,
-            photoUrls: await signPhotos(
-              supabaseAdmin,
-              ownerPhotoPaths(owner_id, photos ?? []),
-            ),
-          };
-        }),
-    );
 
-    const rawProfile = (profileRes.data as LinkOverview["profile"]) ?? null;
-    const hasValidSavedPhone = Boolean(
-      rawProfile?.phone && validateIndianMobileNumber(rawProfile.phone).valid,
-    );
-
-    // Enrich matches for BOTH requester and provider with listing, request, and counterpart profile
+    // Track current user's active request status per listing (to prevent duplicate requests)
     type RawMatchRow = {
       id: string;
       request_id: string;
@@ -380,9 +415,68 @@ export const getLinkOverview = createServerFn({ method: "GET" })
     };
 
     const rawMatches = (matchesRes.data ?? []) as unknown as RawMatchRow[];
+    const myRequestStatusByListing = new Map<string, MatchStatus>();
+    for (const m of rawMatches) {
+      if (m.requester_id !== userId) continue;
+      if (["requested", "accepted", "scheduled", "in_progress"].includes(m.status)) {
+        if (!myRequestStatusByListing.has(m.listing_id)) {
+          myRequestStatusByListing.set(m.listing_id, m.status as MatchStatus);
+        }
+      }
+    }
+
+    // Silently filter Nearby listings strictly to the viewer's exact same taluka, excluding own listings
+    const sameTalukaDiscover = discoverListings.filter((listing) => {
+      if (listing.owner_id === userId) return false;
+      const owner = ownerProfilesMap.get(listing.owner_id);
+      const ownerEligible = Boolean(
+        owner?.phone_verified ||
+          (owner?.phone && validateIndianMobileNumber(owner.phone).valid),
+      );
+      if (!ownerEligible) return false;
+
+      return isSameTalukaListing({
+        viewerProfile: viewerProfileRow,
+        ownerProfile: owner,
+        listingServiceArea: listing.service_area,
+        listingDistrict: listing.district,
+      });
+    });
+
+    const sharedListings: LinkDiscoveryListing[] = await Promise.all(
+      sameTalukaDiscover.map(async (listing) => {
+        const owner = ownerProfilesMap.get(listing.owner_id);
+        const {
+          owner_id,
+          latitude: _latitude,
+          longitude: _longitude,
+          terms: _terms,
+          photos,
+          last_confirmed_at: _lastConfirmedAt,
+          created_at: _createdAt,
+          updated_at: _updatedAt,
+          ...safeListing
+        } = listing;
+        return {
+          ...safeListing,
+          providerName: owner?.full_name?.trim() || null,
+          providerVerified: true as const,
+          photoUrls: await signPhotos(
+            supabaseAdmin,
+            ownerPhotoPaths(owner_id, photos ?? []),
+          ),
+          existingRequestStatus: myRequestStatusByListing.get(listing.id) ?? null,
+        };
+      }),
+    );
+
+    const hasValidSavedPhone = Boolean(
+      viewerProfileRow?.phone && validateIndianMobileNumber(viewerProfileRow.phone).valid,
+    );
+
+    // Enrich matches for BOTH requester and provider with listing, request, and counterpart profile
     const ownedListingIds = listings.map((l) => l.id);
 
-    // Also pick up any match referencing a listing owned by this user (safety net)
     let allMatches = rawMatches;
     if (ownedListingIds.length > 0) {
       const { data: ownerListingMatches } = await supabaseAdmin
@@ -419,7 +513,9 @@ export const getLinkOverview = createServerFn({ method: "GET" })
             .from("link_listings")
             .select("id, name, category, resource_type")
             .in("id", matchListingIds)
-        : Promise.resolve({ data: [] as { id: string; name: string; category: string; resource_type: string }[] }),
+        : Promise.resolve({
+            data: [] as { id: string; name: string; category: string; resource_type: string }[],
+          }),
       matchRequestIds.length > 0
         ? supabaseAdmin
             .from("link_requests")
@@ -476,9 +572,19 @@ export const getLinkOverview = createServerFn({ method: "GET" })
         counterpart?.state || requestInfo?.state,
       ].filter((p, idx, arr): p is string => Boolean(p && p.trim()) && arr.indexOf(p) === idx);
 
-      const contactUnlocked = ["accepted", "scheduled", "in_progress", "completed"].includes(
-        row.status,
-      );
+      // Privacy handshake:
+      // - Provider (owner) sees the requester's phone on Incoming / Accepted requests.
+      // - Requester sees the owner's phone ONLY when status is accepted / scheduled / in_progress / completed.
+      const ownerPhoneUnlockedForRequester = [
+        "accepted",
+        "scheduled",
+        "in_progress",
+        "completed",
+      ].includes(row.status);
+      const revealPhone =
+        role === "provider"
+          ? row.status !== "rejected" && row.status !== "cancelled"
+          : ownerPhoneUnlockedForRequester;
 
       return {
         id: row.id,
@@ -493,21 +599,85 @@ export const getLinkOverview = createServerFn({ method: "GET" })
         request_note: requestInfo?.note ?? null,
         counterpart_name: counterpart?.full_name?.trim() || null,
         counterpart_location: locationParts.slice(0, 2).join(", ") || null,
-        counterpart_phone: contactUnlocked ? counterpart?.phone ?? null : null,
+        counterpart_phone: revealPhone ? counterpart?.phone ?? null : null,
         created_at: row.created_at,
       };
     });
 
+    // Silently filter clusters strictly to the viewer's district/taluka
+    const viewerDistrictNorm = normalizeAreaName(viewerProfileRow?.district);
+    const viewerTalukaNorm = resolveProfileTaluka(viewerProfileRow);
+    const filteredClusters = ((clustersRes.data ?? []) as LinkOverview["clusters"]).filter(
+      (cluster) => {
+        if (!viewerDistrictNorm && !viewerTalukaNorm) return false;
+        const cDist = normalizeAreaName(cluster.district);
+        if (viewerDistrictNorm && cDist) return cDist === viewerDistrictNorm;
+        return false;
+      },
+    );
+
+    // Read real persisted notifications (fallback cleanly to [] if table not migrated yet)
+    const persistedNotifications: LinkNotification[] = !notificationsRes.error
+      ? ((notificationsRes.data ?? []) as unknown as LinkNotification[])
+      : enrichedMatches
+          .filter(
+            (m) =>
+              (m.role === "provider" && m.status === "requested") ||
+              (m.role === "requester" && (m.status === "accepted" || m.status === "rejected")),
+          )
+          .slice(0, 12)
+          .map((m) => {
+            const itemTitle = m.listing_name ?? typeLabel(m.resource_type, "en");
+            if (m.role === "provider" && m.status === "requested") {
+              return {
+                id: `synth-${m.id}`,
+                user_id: userId,
+                type: "new_request" as const,
+                title: `New Request for your ${itemTitle}`,
+                body: `${m.counterpart_name || "A nearby farmer"} requested your ${itemTitle} for ${formatShortDateForNotif(m.needed_date)}. Tap to Accept or Decline.`,
+                request_id: m.id,
+                is_read: false,
+                created_at: m.created_at,
+              };
+            }
+            if (m.status === "accepted") {
+              return {
+                id: `synth-${m.id}`,
+                user_id: userId,
+                type: "request_accepted" as const,
+                title: "Request Accepted!",
+                body: `${m.counterpart_name || "The owner"} accepted your ${itemTitle} request. Tap to Call or WhatsApp.`,
+                request_id: m.id,
+                is_read: false,
+                created_at: m.created_at,
+              };
+            }
+            return {
+              id: `synth-${m.id}`,
+              user_id: userId,
+              type: "request_declined" as const,
+              title: "Request Declined",
+              body: `Your ${itemTitle} request wasn't accepted. Check other nearby options.`,
+              request_id: m.id,
+              is_read: true,
+              created_at: m.created_at,
+            };
+          });
+
     return {
-      profile: rawProfile
+      profile: viewerProfileRow
         ? {
-            ...rawProfile,
-            phone_verified: Boolean(rawProfile.phone_verified || hasValidSavedPhone),
+            full_name: viewerProfileRow.full_name ?? null,
+            phone: viewerProfileRow.phone ?? null,
+            phone_verified: Boolean(viewerProfileRow.phone_verified || hasValidSavedPhone),
+            taluka: viewerProfileRow.taluka ?? null,
+            village: viewerProfileRow.village ?? null,
+            state: viewerProfileRow.state ?? null,
+            district: viewerProfileRow.district ?? null,
           }
         : null,
 
-      requests:
-        (requestsRes.data ?? []) as unknown as LinkRequest[],
+      requests: (requestsRes.data ?? []) as unknown as LinkRequest[],
 
       listings: withPhotos,
 
@@ -515,8 +685,9 @@ export const getLinkOverview = createServerFn({ method: "GET" })
 
       matches: enrichedMatches,
 
-      clusters:
-        (clustersRes.data ?? []) as LinkOverview["clusters"],
+      notifications: persistedNotifications,
+
+      clusters: filteredClusters,
     };
   });
 
@@ -578,8 +749,12 @@ export const createLinkRequest = createServerFn({
       throw new Error(error.message);
     }
 
+    const createdId = (row as { id: string }).id;
+    const instantMatches = await buildMatches(context.supabase, createdId).catch(() => null);
+
     return {
-      id: (row as { id: string }).id,
+      id: createdId,
+      matches: instantMatches,
     };
   });
 
@@ -1130,7 +1305,7 @@ export const createMatchRequest = createServerFn({
 
     const { data: request, error: requestError } = await supabase
       .from("link_requests")
-      .select("id, requester_id, status")
+      .select("id, requester_id, status, needed_date")
       .eq("id", data.requestId)
       .maybeSingle();
     if (requestError) throw new Error(requestError.message);
@@ -1143,42 +1318,41 @@ export const createMatchRequest = createServerFn({
 
     const { data: listing, error: listingError } = await supabaseAdmin
       .from("link_listings")
-      .select("owner_id, status")
+      .select("owner_id, status, name, resource_type")
       .eq("id", data.listingId)
       .maybeSingle();
 
     if (listingError) throw new Error(listingError.message);
     if (!listing) {
-      throw new Error(
-        "This listing is no longer available.",
-      );
+      throw new Error("This listing is no longer available.");
     }
 
     const listingData = listing as {
       owner_id: string;
       status: string;
+      name: string;
+      resource_type: string;
     };
 
     if (listingData.owner_id === userId) {
-      throw new Error("You cannot request a match for your own resource.");
+      throw new Error("You cannot request your own listing.");
     }
 
     if (!["available", "reserved", "needs_confirmation"].includes(listingData.status)) {
-      throw new Error(
-        "This listing is not currently available.",
-      );
+      throw new Error("This listing is not currently available.");
     }
 
-    // Idempotent check: return existing match if already requested for this listing
-    const { data: existingMatch } = await supabaseAdmin
+    // Prevent duplicate pending requests to the same listing by the same user
+    const { data: existingPending } = await supabaseAdmin
       .from("link_matches")
       .select("id")
-      .eq("request_id", data.requestId)
+      .eq("requester_id", userId)
       .eq("listing_id", data.listingId)
+      .eq("status", "requested")
       .maybeSingle();
 
-    if (existingMatch) {
-      return { id: (existingMatch as { id: string }).id };
+    if (existingPending) {
+      return { id: (existingPending as { id: string }).id, alreadyRequested: true };
     }
 
     const { data: row, error } = await supabaseAdmin
@@ -1197,16 +1371,164 @@ export const createMatchRequest = createServerFn({
       throw new Error(error.message);
     }
 
-    const { error: requestUpdateError } = await supabaseAdmin
+    const matchId = (row as { id: string }).id;
+
+    await supabaseAdmin
       .from("link_requests")
-      .update({
-        status: "provider_contacted",
-      } as never)
+      .update({ status: "provider_contacted" } as never)
       .eq("id", data.requestId);
-    if (requestUpdateError) throw new Error(requestUpdateError.message);
+
+    // Notify the listing owner in real time
+    const { data: requesterProfile } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name")
+      .eq("id", userId)
+      .maybeSingle();
+
+    const itemName = listingData.name || typeLabel(listingData.resource_type, "en");
+    const requesterName = requesterProfile?.full_name?.trim() || "A nearby farmer";
+    const dateText = formatShortDateForNotif(request.needed_date);
+
+    await insertLinkNotification(supabaseAdmin, {
+      user_id: listingData.owner_id,
+      type: "new_request",
+      title: `New Request for your ${itemName}`,
+      body: `${requesterName} requested your ${itemName} for ${dateText}. Tap to Accept or Decline.`,
+      request_id: matchId,
+    });
 
     return {
-      id: (row as { id: string }).id,
+      id: matchId,
+      alreadyRequested: false,
+    };
+  });
+
+/**
+ * Atomic 1-step "Send Request" from a Nearby listing card:
+ * creates the link_requests row + pending link_matches handshake + notifies the owner.
+ */
+export const sendDirectListingRequest = createServerFn({
+  method: "POST",
+})
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        listingId: z.string().uuid(),
+        neededDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        note: z.string().trim().max(400).optional().nullable(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    if (isUnsafeResourceText(data.note)) {
+      throw new Error("Mitra Link cannot coordinate chemicals, fuel or medicines.");
+    }
+
+    const { data: listing, error: listingErr } = await supabaseAdmin
+      .from("link_listings")
+      .select("id, owner_id, category, resource_type, name, status, state, district")
+      .eq("id", data.listingId)
+      .maybeSingle();
+
+    if (listingErr) throw new Error(listingErr.message);
+    if (!listing) throw new Error("This listing is no longer available.");
+
+    const listingData = listing as {
+      id: string;
+      owner_id: string;
+      category: LinkCategory;
+      resource_type: string;
+      name: string;
+      status: string;
+      state: string | null;
+      district: string | null;
+    };
+
+    if (listingData.owner_id === userId) {
+      throw new Error("You cannot request your own listing.");
+    }
+
+    if (!["available", "reserved", "needs_confirmation"].includes(listingData.status)) {
+      throw new Error("This listing is not currently available.");
+    }
+
+    // Prevent duplicate pending requests to the same listing by the same user
+    const { data: existingPending } = await supabaseAdmin
+      .from("link_matches")
+      .select("id, request_id")
+      .eq("requester_id", userId)
+      .eq("listing_id", listingData.id)
+      .eq("status", "requested")
+      .maybeSingle();
+
+    if (existingPending) {
+      return {
+        matchId: (existingPending as { id: string }).id,
+        requestId: (existingPending as { request_id: string }).request_id,
+        alreadyRequested: true,
+      };
+    }
+
+    const { data: requesterProfile } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name, state, district")
+      .eq("id", userId)
+      .maybeSingle();
+
+    const { data: reqRow, error: reqErr } = await supabaseAdmin
+      .from("link_requests")
+      .insert({
+        requester_id: userId,
+        category: listingData.category,
+        resource_type: listingData.resource_type,
+        needed_date: data.neededDate,
+        note: data.note?.trim() || null,
+        state: requesterProfile?.state ?? listingData.state ?? null,
+        district: requesterProfile?.district ?? listingData.district ?? null,
+        budget_mode: "none",
+        status: "provider_contacted",
+      } as never)
+      .select("id")
+      .single();
+
+    if (reqErr) throw new Error(reqErr.message);
+    const requestId = (reqRow as { id: string }).id;
+
+    const { data: matchRow, error: matchErr } = await supabaseAdmin
+      .from("link_matches")
+      .insert({
+        request_id: requestId,
+        listing_id: listingData.id,
+        requester_id: userId,
+        provider_id: listingData.owner_id,
+        status: "requested",
+      } as never)
+      .select("id")
+      .single();
+
+    if (matchErr) throw new Error(matchErr.message);
+    const matchId = (matchRow as { id: string }).id;
+
+    const itemName = listingData.name || typeLabel(listingData.resource_type, "en");
+    const requesterName = requesterProfile?.full_name?.trim() || "A nearby farmer";
+    const dateText = formatShortDateForNotif(data.neededDate);
+
+    await insertLinkNotification(supabaseAdmin, {
+      user_id: listingData.owner_id,
+      type: "new_request",
+      title: `New Request for your ${itemName}`,
+      body: `${requesterName} requested your ${itemName} for ${dateText}. Tap to Accept or Decline.`,
+      request_id: matchId,
+    });
+
+    return {
+      matchId,
+      requestId,
+      alreadyRequested: false,
     };
   });
 
@@ -1236,7 +1558,7 @@ export const updateMatchStatus = createServerFn({
 
     const { data: match, error: lookupError } = await supabaseAdmin
       .from("link_matches")
-      .select("id, request_id, requester_id, provider_id, status")
+      .select("id, request_id, listing_id, requester_id, provider_id, status")
       .eq("id", data.matchId)
       .maybeSingle();
 
@@ -1250,6 +1572,7 @@ export const updateMatchStatus = createServerFn({
 
     const matchData = match as {
       request_id: string;
+      listing_id: string;
       requester_id: string;
       provider_id: string;
       status: string;
@@ -1259,7 +1582,6 @@ export const updateMatchStatus = createServerFn({
       throw new Error("You are not allowed to update this match.");
     }
 
-    // DB CHECK constraint uses 'rejected' for declined matches
     const dbStatus = data.status === "declined" ? "rejected" : data.status;
 
     if (
@@ -1296,11 +1618,90 @@ export const updateMatchStatus = createServerFn({
         .eq("id", matchData.request_id);
     }
 
+    // Send real-time in-app notification to the requester on Accept or Decline
+    if (dbStatus === "accepted" || dbStatus === "rejected") {
+      const [{ data: listingRow }, { data: ownerProfile }] = await Promise.all([
+        supabaseAdmin
+          .from("link_listings")
+          .select("name, resource_type")
+          .eq("id", matchData.listing_id)
+          .maybeSingle(),
+        supabaseAdmin
+          .from("profiles")
+          .select("full_name")
+          .eq("id", matchData.provider_id)
+          .maybeSingle(),
+      ]);
+
+      const itemName =
+        listingRow?.name ||
+        (listingRow?.resource_type ? typeLabel(listingRow.resource_type, "en") : "machine");
+      const ownerName = ownerProfile?.full_name?.trim() || "The owner";
+
+      if (dbStatus === "accepted") {
+        await insertLinkNotification(supabaseAdmin, {
+          user_id: matchData.requester_id,
+          type: "request_accepted",
+          title: "Request Accepted!",
+          body: `${ownerName} accepted your ${itemName} request. Tap to Call or WhatsApp.`,
+          request_id: data.matchId,
+        });
+      } else {
+        await insertLinkNotification(supabaseAdmin, {
+          user_id: matchData.requester_id,
+          type: "request_declined",
+          title: "Request Declined",
+          body: `Your ${itemName} request wasn't accepted. Check other nearby options.`,
+          request_id: data.matchId,
+        });
+      }
+    }
+
     return {
       ok: true,
       id: data.matchId,
       status: dbStatus,
     };
+  });
+
+export const markLinkNotificationRead = createServerFn({
+  method: "POST",
+})
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z.object({ notificationId: z.string().min(1) }).parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    if (data.notificationId.startsWith("synth-")) return { ok: true };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    try {
+      await supabaseAdmin
+        .from("link_notifications" as never)
+        .update({ is_read: true } as never)
+        .eq("id", data.notificationId)
+        .eq("user_id", context.userId);
+    } catch {
+      // Ignore if table not yet migrated
+    }
+    return { ok: true };
+  });
+
+export const markAllLinkNotificationsRead = createServerFn({
+  method: "POST",
+})
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    try {
+      await supabaseAdmin
+        .from("link_notifications" as never)
+        .update({ is_read: true } as never)
+        .eq("user_id", context.userId)
+        .eq("is_read", false);
+    } catch {
+      // Ignore if table not yet migrated
+    }
+    return { ok: true };
   });
 
 /**

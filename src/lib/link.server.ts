@@ -15,11 +15,85 @@ import {
   type LinkRequest,
   type MatchStatus,
 } from "./link-types";
+import { validateIndianMobileNumber } from "./phone-validation";
 
 type Client = SupabaseClient<Database>;
 
 const PHOTO_BUCKET = "link-photos";
 const LINK_GROQ_MODELS = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"] as const;
+
+/** Normalizes a taluka / village / district name for case-insensitive exact comparison. */
+export function normalizeAreaName(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw
+    .toLowerCase()
+    .replace(/\b(taluka|tal\.?|tahsil|tehsil|block|district|dist\.?)\b/g, " ")
+    .replace(/[^a-z0-9\u0900-\u097f]+/g, " ")
+    .trim();
+}
+
+export type ProfileAreaRow = {
+  id: string;
+  full_name?: string | null;
+  phone?: string | null;
+  phone_verified?: boolean;
+  taluka?: string | null;
+  village?: string | null;
+  district?: string | null;
+  state?: string | null;
+};
+
+/** Extracts the farmer's primary taluka key (preferring `taluka`, then `village`). */
+export function resolveProfileTaluka(profile: ProfileAreaRow | null | undefined): string {
+  if (!profile) return "";
+  return normalizeAreaName(profile.taluka) || normalizeAreaName(profile.village);
+}
+
+/**
+ * Checks whether a listing belongs strictly to the viewer's same taluka.
+ * Never returns listings from other talukas or across all of India.
+ */
+export function isSameTalukaListing(input: {
+  viewerProfile: ProfileAreaRow | null | undefined;
+  ownerProfile: ProfileAreaRow | null | undefined;
+  listingServiceArea?: string | null;
+  listingDistrict?: string | null;
+}): boolean {
+  const viewerTaluka = resolveProfileTaluka(input.viewerProfile);
+  const viewerDistrict = normalizeAreaName(input.viewerProfile?.district);
+
+  const ownerTaluka = resolveProfileTaluka(input.ownerProfile);
+  const ownerDistrict =
+    normalizeAreaName(input.ownerProfile?.district) || normalizeAreaName(input.listingDistrict);
+
+  // If districts are both known and different, never match across districts
+  if (viewerDistrict && ownerDistrict && viewerDistrict !== ownerDistrict) {
+    return false;
+  }
+
+  // Primary rule: exact normalized taluka match
+  if (viewerTaluka) {
+    if (ownerTaluka && ownerTaluka === viewerTaluka) return true;
+
+    // Also allow exact segment match in comma-separated service_area (e.g. "Rahata, Shirdi")
+    if (input.listingServiceArea) {
+      const segments = input.listingServiceArea
+        .split(/[,/|]+/)
+        .map((seg) => normalizeAreaName(seg))
+        .filter(Boolean);
+      if (segments.includes(viewerTaluka)) return true;
+    }
+
+    return false;
+  }
+
+  // Fallback only when viewer has no taluka/village saved yet: require exact same district
+  if (viewerDistrict && ownerDistrict) {
+    return viewerDistrict === ownerDistrict;
+  }
+
+  return false;
+}
 
 function readServerGroqKey(): string | null {
   const sanitize = (v: unknown) =>
@@ -291,6 +365,14 @@ export async function buildMatches(
 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
+  // Read requester's profile so we silently enforce exact same-taluka filtering
+  const { data: requesterProfileRow } = await supabaseAdmin
+    .from("profiles")
+    .select("*")
+    .eq("id", request.requester_id)
+    .maybeSingle();
+  const requesterProfile = (requesterProfileRow as unknown as ProfileAreaRow | null) ?? null;
+
   const reqMeta = unpackSmartText(request.note);
   const requestTokens = new Set<string>([
     ...reqMeta.keywords,
@@ -312,6 +394,7 @@ export async function buildMatches(
   const listingQuery = supabaseAdmin
     .from("link_listings")
     .select("*")
+    .neq("owner_id", request.requester_id)
     .in("status", ["available", "needs_confirmation", "reserved"]);
 
   const { data: listingRows, error: listingsError } = useBroadKeywordQuery
@@ -319,10 +402,11 @@ export async function buildMatches(
     : await listingQuery.in("resource_type", [...compatibleTypes]);
   if (listingsError) throw new Error(`Could not load matching resources: ${listingsError.message}`);
 
-  const { data: matchRows, error: matchesError } = await supabase
+  const { data: matchRows, error: matchesError } = await supabaseAdmin
     .from("link_matches")
     .select("id, listing_id, status")
-    .eq("request_id", requestId);
+    .eq("requester_id", request.requester_id)
+    .in("status", ["requested", "accepted", "scheduled", "in_progress"]);
   if (matchesError) throw new Error(`Could not load existing matches: ${matchesError.message}`);
 
   const existing = new Map<string, { id: string; status: MatchStatus }>();
@@ -330,7 +414,7 @@ export async function buildMatches(
     existing.set(row.listing_id, { id: row.id, status: row.status as MatchStatus });
   }
 
-  const listings = ((listingRows ?? []) as unknown as LinkListing[]).filter((listing) => {
+  const candidateListings = ((listingRows ?? []) as unknown as LinkListing[]).filter((listing) => {
     if (listing.owner_id === request.requester_id) return false;
     if (!overlapsWindow(listing, request.needed_date)) return false;
 
@@ -354,25 +438,40 @@ export async function buildMatches(
     return false;
   });
 
-  const ownerIds = [...new Set(listings.map((listing) => listing.owner_id))];
-  const providers = new Map<string, { name: string | null; verified: boolean }>();
+  const ownerIds = [...new Set(candidateListings.map((listing) => listing.owner_id))];
+  const ownerProfiles = new Map<string, ProfileAreaRow>();
   if (ownerIds.length) {
-    const { data: profileRows, error: profilesError } = await supabase.rpc(
-      "link_verified_provider_profiles",
-      { _user_ids: ownerIds },
-    );
+    const { data: profileRows, error: profilesError } = await supabaseAdmin
+      .from("profiles")
+      .select("*")
+      .in("id", ownerIds);
     if (profilesError) {
-      throw new Error(`Could not load verified provider details: ${profilesError.message}`);
+      throw new Error(`Could not load provider profiles: ${profilesError.message}`);
     }
-    for (const row of profileRows ?? []) {
-      providers.set(row.id, { name: row.full_name, verified: Boolean(row.phone_verified) });
+    for (const row of (profileRows ?? []) as unknown as ProfileAreaRow[]) {
+      ownerProfiles.set(row.id, row);
     }
   }
 
+  // Strictly enforce same-taluka filtering & exclude own listings
+  const listings = candidateListings.filter((listing) =>
+    isSameTalukaListing({
+      viewerProfile: requesterProfile,
+      ownerProfile: ownerProfiles.get(listing.owner_id),
+      listingServiceArea: listing.service_area,
+      listingDistrict: listing.district,
+    }),
+  );
+
   const candidates: LinkMatchCandidate[] = [];
   for (const listing of listings) {
-    const provider = providers.get(listing.owner_id) ?? { name: null, verified: false };
-    if (!provider.verified) continue;
+    const ownerProfile = ownerProfiles.get(listing.owner_id);
+    const isVerified = Boolean(
+      ownerProfile?.phone_verified ||
+        (ownerProfile?.phone && validateIndianMobileNumber(ownerProfile.phone).valid),
+    );
+    if (!isVerified) continue;
+
     const distanceKm = haversineKm(request, listing);
     const fit = priceFit(listing, request);
     const reasons: string[] = [];
@@ -383,35 +482,24 @@ export async function buildMatches(
       else if (distanceKm <= 25) score += 28;
       else if (distanceKm <= 60) score += 16;
       reasons.push(`${distanceKm} km away`);
-    } else if (
-      listing.district &&
-      request.district &&
-      listing.district.toLowerCase() === request.district.toLowerCase()
-    ) {
-      score += 20;
-      reasons.push(`Same district (${listing.district})`);
+    } else {
+      score += 25;
+      reasons.push("Same taluka");
     }
 
     if (listing.status === "available") {
       score += 25;
-      reasons.push("Marked available for your date");
+      reasons.push("Available for your date");
     } else if (listing.status === "needs_confirmation") {
       score += 10;
-      reasons.push("Availability needs owner confirmation");
-    }
-
-    if (provider.verified) {
-      score += 20;
-      reasons.push("Owner's mobile number is verified");
+      reasons.push("Needs owner confirmation");
     }
 
     if (fit === "within_budget") {
       score += 15;
-      reasons.push(listing.pricing_model === "free" ? "Shared free of cost" : "Within your budget");
+      reasons.push(listing.pricing_model === "free" ? "Free" : "Within your budget");
     } else if (fit === "above_budget") {
       reasons.push("Above your stated budget");
-    } else if (fit === "unpriced") {
-      reasons.push("Owner has not stated a price");
     }
 
     if (request.quantity && listing.quantity && listing.quantity >= request.quantity) {
@@ -426,8 +514,8 @@ export async function buildMatches(
         ...safeListing,
         photoUrls: await signPhotos(supabaseAdmin, ownerPhotoPaths(listing.owner_id, photos ?? [])),
       },
-      providerVerified: provider.verified,
-      providerName: provider.name,
+      providerVerified: true,
+      providerName: ownerProfile?.full_name?.trim() || null,
       distanceKm,
       priceFit: fit,
       availability: listing.status === "available" ? "available" : "needs_confirmation",
