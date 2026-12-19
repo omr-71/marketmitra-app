@@ -58,6 +58,24 @@ async function insertLinkNotification(
   } catch {
     // Gracefully skip if link_notifications migration has not been applied yet
   }
+
+  // Reuse MarketMitra's existing FCM + Web Push notification dispatcher
+  try {
+    const { dispatchNotificationUnchecked } = await import("./notification.server");
+    const targetUrl = input.request_id
+      ? `/link?tab=activity&matchId=${encodeURIComponent(input.request_id)}`
+      : "/link?tab=activity";
+    await dispatchNotificationUnchecked({
+      category: "general",
+      title: input.title.slice(0, 120),
+      body: input.body.slice(0, 500),
+      url: targetUrl,
+      userId: input.user_id,
+      dedupeKey: `mitra-link:${input.type}:${input.request_id ?? "none"}:${Date.now()}`,
+    });
+  } catch {
+    // Never fail Mitra Link actions if push credentials or device tokens are absent
+  }
 }
 
 const resourceTypes = [...MACHINE_TYPES, ...RESOURCE_TYPES] as [
@@ -1200,11 +1218,12 @@ export const extendLinkListing = createServerFn({
   });
 
 /**
- * Remove a listing from Mitra Link.
+ * Permanently delete a listing from Mitra Link with full cascade privacy wipe.
  *
- * This is intentionally implemented as a soft removal instead
- * of physically deleting the row. That protects match/request
- * history and avoids breaking foreign-key relationships.
+ * Deletes all associated `link_matches` (connection requests), related
+ * `link_notifications`, orphaned direct `link_requests`, and the listing itself
+ * so the owner's name and phone number are immediately wiped from every
+ * requester's view.
  */
 export const removeLinkListing = createServerFn({
   method: "POST",
@@ -1216,13 +1235,13 @@ export const removeLinkListing = createServerFn({
     }).parse(data),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
+    const { userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const { data: listing, error: lookupError } =
       await supabaseAdmin
         .from("link_listings")
-        .select("id, owner_id")
+        .select("id, owner_id, photos")
         .eq("id", data.listingId)
         .maybeSingle();
 
@@ -1236,25 +1255,95 @@ export const removeLinkListing = createServerFn({
       );
     }
 
-    if (
-      (listing as { owner_id: string }).owner_id !==
-      userId
-    ) {
+    const listingRow = listing as {
+      id: string;
+      owner_id: string;
+      photos?: string[] | null;
+    };
+
+    if (listingRow.owner_id !== userId) {
       throw new Error(
         "You can only remove your own listings.",
       );
     }
 
+    // 1. Find all connection requests (link_matches) attached to this listing
+    const { data: attachedMatches } = await supabaseAdmin
+      .from("link_matches")
+      .select("id, request_id")
+      .eq("listing_id", data.listingId);
+
+    const matchIds = (attachedMatches ?? [])
+      .map((m) => (m as { id: string }).id)
+      .filter(Boolean);
+    const linkedRequestIds = Array.from(
+      new Set(
+        (attachedMatches ?? [])
+          .map((m) => (m as { request_id: string | null }).request_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+
+    // 2. Delete all notifications tied to those matches
+    if (matchIds.length > 0) {
+      try {
+        await supabaseAdmin
+          .from("link_notifications" as never)
+          .delete()
+          .in("request_id", matchIds);
+      } catch {
+        // Ignore if link_notifications table is not migrated yet
+      }
+
+      // 3. Hard-delete all matches for this listing (fires Realtime DELETE for all requesters)
+      await supabaseAdmin
+        .from("link_matches")
+        .delete()
+        .eq("listing_id", data.listingId);
+    }
+
+    // 4. Clean up orphaned direct/confirmed link_requests so zero ghost cards reappear
+    if (linkedRequestIds.length > 0) {
+      const { data: remainingMatches } = await supabaseAdmin
+        .from("link_matches")
+        .select("request_id")
+        .in("request_id", linkedRequestIds);
+
+      const stillMatchedRequestIds = new Set(
+        (remainingMatches ?? []).map((m) => (m as { request_id: string }).request_id),
+      );
+      const orphanedRequestIds = linkedRequestIds.filter(
+        (reqId) => !stillMatchedRequestIds.has(reqId),
+      );
+
+      if (orphanedRequestIds.length > 0) {
+        await supabaseAdmin
+          .from("link_requests")
+          .delete()
+          .in("id", orphanedRequestIds)
+          .in("status", ["provider_contacted", "confirmed", "completed"]);
+      }
+    }
+
+    // 5. Hard-delete the listing itself (fires Realtime DELETE for all Nearby viewers)
     const { error } = await supabaseAdmin
       .from("link_listings")
-      .update({
-        status: "removed",
-      } as never)
+      .delete()
       .eq("id", data.listingId)
       .eq("owner_id", userId);
 
     if (error) {
       throw new Error(error.message);
+    }
+
+    // 6. Best-effort cleanup of listing photos in Storage
+    const paths = ownerPhotoPaths(userId, listingRow.photos ?? []);
+    if (paths.length > 0) {
+      try {
+        await supabaseAdmin.storage.from("link-photos").remove(paths);
+      } catch {
+        // Non-fatal storage cleanup
+      }
     }
 
     return {
@@ -1392,7 +1481,7 @@ export const createMatchRequest = createServerFn({
     await insertLinkNotification(supabaseAdmin, {
       user_id: listingData.owner_id,
       type: "new_request",
-      title: `New Request for your ${itemName}`,
+      title: "New Mitra Link Request",
       body: `${requesterName} requested your ${itemName} for ${dateText}. Tap to Accept or Decline.`,
       request_id: matchId,
     });
@@ -1520,7 +1609,7 @@ export const sendDirectListingRequest = createServerFn({
     await insertLinkNotification(supabaseAdmin, {
       user_id: listingData.owner_id,
       type: "new_request",
-      title: `New Request for your ${itemName}`,
+      title: "New Mitra Link Request",
       body: `${requesterName} requested your ${itemName} for ${dateText}. Tap to Accept or Decline.`,
       request_id: matchId,
     });
@@ -1642,7 +1731,7 @@ export const updateMatchStatus = createServerFn({
         await insertLinkNotification(supabaseAdmin, {
           user_id: matchData.requester_id,
           type: "request_accepted",
-          title: "Request Accepted!",
+          title: "Request Accepted! 🎉",
           body: `${ownerName} accepted your ${itemName} request. Tap to Call or WhatsApp.`,
           request_id: data.matchId,
         });
@@ -1651,7 +1740,7 @@ export const updateMatchStatus = createServerFn({
           user_id: matchData.requester_id,
           type: "request_declined",
           title: "Request Declined",
-          body: `Your ${itemName} request wasn't accepted. Check other nearby options.`,
+          body: `Your ${itemName} request was declined. Check other nearby options.`,
           request_id: data.matchId,
         });
       }
@@ -1763,4 +1852,150 @@ export const getMatchContact = createServerFn({
       phone: profile.phone ?? null,
       phone_verified: Boolean(profile.phone_verified || profile.phone),
     };
+  });
+
+/**
+ * Permanently deletes a Mitra Link connection request (`link_matches` row)
+ * and its associated notifications from BOTH sides (`My Requests` and `Incoming Requests`),
+ * immediately revoking shared phone visibility.
+ */
+export const deleteLinkMatch = createServerFn({
+  method: "POST",
+})
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        matchId: z.string().uuid(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: match, error: lookupError } = await supabaseAdmin
+      .from("link_matches")
+      .select("id, request_id, requester_id, provider_id")
+      .eq("id", data.matchId)
+      .maybeSingle();
+
+    if (lookupError) throw new Error(lookupError.message);
+    if (!match) {
+      return { ok: true, id: data.matchId };
+    }
+
+    const matchRow = match as {
+      id: string;
+      request_id: string | null;
+      requester_id: string;
+      provider_id: string;
+    };
+
+    if (matchRow.requester_id !== userId && matchRow.provider_id !== userId) {
+      throw new Error("You are not allowed to remove this request.");
+    }
+
+    // 1. Delete notifications linked to this connection request
+    try {
+      await supabaseAdmin
+        .from("link_notifications" as never)
+        .delete()
+        .eq("request_id", matchRow.id);
+    } catch {
+      // Ignore if link_notifications table is not migrated yet
+    }
+
+    // 2. Hard-delete the match (fires Realtime DELETE for both requester and owner)
+    const { error: deleteErr } = await supabaseAdmin
+      .from("link_matches")
+      .delete()
+      .eq("id", matchRow.id);
+
+    if (deleteErr) throw new Error(deleteErr.message);
+
+    // 3. Remove the backing link_requests row if no other matches reference it
+    if (matchRow.request_id) {
+      const { data: siblingMatches } = await supabaseAdmin
+        .from("link_matches")
+        .select("id")
+        .eq("request_id", matchRow.request_id)
+        .limit(1);
+
+      if (!siblingMatches || siblingMatches.length === 0) {
+        await supabaseAdmin
+          .from("link_requests")
+          .delete()
+          .eq("id", matchRow.request_id);
+      }
+    }
+
+    return { ok: true, id: matchRow.id };
+  });
+
+/**
+ * Permanently deletes an open `I Need` request along with any linked matches
+ * and notifications.
+ */
+export const deleteLinkRequest = createServerFn({
+  method: "POST",
+})
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        requestId: z.string().uuid(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: reqRow, error: lookupError } = await supabaseAdmin
+      .from("link_requests")
+      .select("id, requester_id")
+      .eq("id", data.requestId)
+      .maybeSingle();
+
+    if (lookupError) throw new Error(lookupError.message);
+    if (!reqRow) {
+      return { ok: true, id: data.requestId };
+    }
+
+    if ((reqRow as { requester_id: string }).requester_id !== userId) {
+      throw new Error("You can only delete your own requests.");
+    }
+
+    const { data: matches } = await supabaseAdmin
+      .from("link_matches")
+      .select("id")
+      .eq("request_id", data.requestId);
+
+    const matchIds = (matches ?? []).map((m) => (m as { id: string }).id).filter(Boolean);
+    if (matchIds.length > 0) {
+      try {
+        await supabaseAdmin
+          .from("link_notifications" as never)
+          .delete()
+          .in("request_id", matchIds);
+      } catch {
+        // Ignore if link_notifications table is not migrated yet
+      }
+
+      await supabaseAdmin
+        .from("link_matches")
+        .delete()
+        .eq("request_id", data.requestId);
+    }
+
+    const { error: deleteErr } = await supabaseAdmin
+      .from("link_requests")
+      .delete()
+      .eq("id", data.requestId)
+      .eq("requester_id", userId);
+
+    if (deleteErr) throw new Error(deleteErr.message);
+
+    return { ok: true, id: data.requestId };
   });

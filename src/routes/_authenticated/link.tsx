@@ -63,6 +63,8 @@ import {
   createLinkListing,
   createLinkRequest,
   createMatchRequest,
+  deleteLinkMatch,
+  deleteLinkRequest,
   getLinkOverview,
   getRequestMatches,
   markAllLinkNotificationsRead,
@@ -953,6 +955,33 @@ function LinkPage() {
   const [matchSheet, setMatchSheet] = useState<MatchSheetState | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const shownToastIdsRef = useRef<Set<string>>(new Set());
+
+  const focusMatchCard = (matchId: string) => {
+    setActiveTab("activity");
+    setHighlightedId(matchId);
+    window.setTimeout(() => {
+      const el = document.querySelector(`[data-match-id="${matchId}"]`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 180);
+    window.setTimeout(() => {
+      setHighlightedId((curr) => (curr === matchId ? null : curr));
+    }, 3200);
+  };
+
+  // Honor deep-links from push notifications (e.g. /link?tab=activity&matchId=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    const matchId = params.get("matchId");
+    if (tab === "activity" || matchId) {
+      setActiveTab("activity");
+    }
+    if (matchId) {
+      focusMatchCard(matchId);
+    }
+  }, []);
 
   const overviewCacheKey = user?.id ? `link-overview-v2:${user.id}` : null;
   const cachedOverview = useMemo(
@@ -995,22 +1024,24 @@ function LinkPage() {
       queryKey: ["link-overview", user?.id],
     });
 
-  // Real-time subscriptions for incoming requests, status changes, and notifications
+  // Real-time subscriptions: live match updates, DELETE wipes, and instant notification toast banners
   useEffect(() => {
     if (!user?.id) return;
+    const uid = user.id;
+    const invalidate = () =>
+      void queryClient.invalidateQueries({ queryKey: ["link-overview", uid] });
+
     const channel = supabase
-      .channel(`link-live-${user.id}`)
+      .channel(`link-live-${uid}`)
       .on(
         "postgres_changes",
         {
           event: "*",
           schema: "public",
           table: "link_matches",
-          filter: `provider_id=eq.${user.id}`,
+          filter: `provider_id=eq.${uid}`,
         },
-        () => {
-          void queryClient.invalidateQueries({ queryKey: ["link-overview", user.id] });
-        },
+        invalidate,
       )
       .on(
         "postgres_changes",
@@ -1018,23 +1049,81 @@ function LinkPage() {
           event: "*",
           schema: "public",
           table: "link_matches",
-          filter: `requester_id=eq.${user.id}`,
+          filter: `requester_id=eq.${uid}`,
         },
-        () => {
-          void queryClient.invalidateQueries({ queryKey: ["link-overview", user.id] });
-        },
+        invalidate,
       )
       .on(
         "postgres_changes",
         {
-          event: "*",
+          event: "DELETE",
+          schema: "public",
+          table: "link_matches",
+        },
+        invalidate,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "link_listings",
+        },
+        invalidate,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "link_requests",
+        },
+        invalidate,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
           schema: "public",
           table: "link_notifications",
-          filter: `user_id=eq.${user.id}`,
+          filter: `user_id=eq.${uid}`,
         },
-        () => {
-          void queryClient.invalidateQueries({ queryKey: ["link-overview", user.id] });
+        (payload) => {
+          invalidate();
+          const row = payload.new as Partial<LinkNotification> | null;
+          if (!row?.id || !row.title || shownToastIdsRef.current.has(row.id)) {
+            return;
+          }
+          shownToastIdsRef.current.add(row.id);
+          const matchId = row.request_id ?? null;
+          toast(row.title, {
+            ...(row.body ? { description: row.body } : {}),
+            duration: 6000,
+            action: {
+              label: "View",
+              onClick: () => {
+                if (row.id) {
+                  void markLinkNotificationRead({ data: { notificationId: row.id } }).then(invalidate);
+                }
+                if (matchId) {
+                  focusMatchCard(matchId);
+                } else {
+                  setActiveTab("activity");
+                }
+                invalidate();
+              },
+            },
+          });
         },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "link_notifications",
+        },
+        invalidate,
       )
       .subscribe();
 
@@ -1059,19 +1148,25 @@ function LinkPage() {
     );
   }, [data?.discoverListings, selectedChip]);
 
-  // 1. Incoming Requests (for I Have owners: pending first, then accepted/active)
+  // 1. Incoming Requests (for I Have owners: pending first, then accepted/active, then completed)
   const incomingRequests = useMemo(() => {
+    const rank = (status: string) => {
+      if (status === "requested") return 0;
+      if (status === "accepted" || status === "scheduled" || status === "in_progress") return 1;
+      return 2;
+    };
     const ownerMatches = (data?.matches ?? []).filter(
       (m) =>
         m.role === "provider" &&
         (m.status === "requested" ||
           m.status === "accepted" ||
           m.status === "scheduled" ||
-          m.status === "in_progress"),
+          m.status === "in_progress" ||
+          m.status === "completed"),
     );
     return [...ownerMatches].sort((a, b) => {
-      if (a.status === "requested" && b.status !== "requested") return -1;
-      if (a.status !== "requested" && b.status === "requested") return 1;
+      const diff = rank(a.status) - rank(b.status);
+      if (diff !== 0) return diff;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
   }, [data?.matches]);
@@ -1525,6 +1620,7 @@ function LinkPage() {
                         match={match}
                         highlighted={highlightedId === match.id}
                         onBrowseNearby={() => setActiveTab("nearby")}
+                        onChanged={refresh}
                       />
                     ))}
 
@@ -1782,6 +1878,7 @@ function IncomingRequestCard({
   onChanged: () => void;
 }) {
   const { lang } = useLang();
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const Icon = categoryIconFor(match.resource_type, match.category);
   const title = match.listing_name ?? typeLabel(match.resource_type, lang);
   const requesterName = match.counterpart_name || "Farmer";
@@ -1793,6 +1890,7 @@ function IncomingRequestCard({
     match.status === "accepted" ||
     match.status === "scheduled" ||
     match.status === "in_progress";
+  const isCompleted = match.status === "completed";
 
   const update = useMutation({
     mutationFn: (status: "accepted" | "declined" | "completed") =>
@@ -1810,6 +1908,17 @@ function IncomingRequestCard({
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const remove = useMutation({
+    mutationFn: () => deleteLinkMatch({ data: { matchId: match.id } }),
+    onSuccess: () => {
+      toast.success("Request removed from both sides.");
+      onChanged();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const busy = update.isPending || remove.isPending;
+
   const waText = `Hi ${requesterName}, I accepted your ${title} request${match.needed_date ? ` for ${formatShortDate(match.needed_date)}` : ""} on MarketMitra Mitra Link.`;
 
   return (
@@ -1818,7 +1927,9 @@ function IncomingRequestCard({
       className={`${CARD_SURFACE} border-l-4 p-4 transition-shadow ${
         isPending
           ? "border-l-amber-500 bg-amber-500/[0.03] dark:bg-amber-500/[0.05]"
-          : "border-l-emerald-500"
+          : isCompleted
+            ? "border-l-border"
+            : "border-l-emerald-500"
       } ${highlighted ? "ring-2 ring-emerald-500 ring-offset-2 ring-offset-background" : ""}`}
     >
       <div className="flex items-start gap-3">
@@ -1826,7 +1937,9 @@ function IncomingRequestCard({
           className={`grid size-10 shrink-0 place-items-center rounded-2xl ${
             isPending
               ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-              : "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+              : isCompleted
+                ? "bg-muted text-muted-foreground"
+                : "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
           }`}
         >
           <Icon className="size-5" />
@@ -1842,10 +1955,12 @@ function IncomingRequestCard({
               className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 font-sans text-[11px] font-bold ${
                 isPending
                   ? "bg-amber-500/15 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
-                  : "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                  : isCompleted
+                    ? "bg-muted text-muted-foreground"
+                    : "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
               }`}
             >
-              {isPending ? "Pending" : "Accepted"}
+              {isPending ? "Pending" : isCompleted ? "Completed" : "Accepted"}
             </span>
           </div>
 
@@ -1878,7 +1993,7 @@ function IncomingRequestCard({
         <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-3">
           <button
             type="button"
-            disabled={update.isPending}
+            disabled={busy}
             onClick={() => update.mutate("accepted")}
             className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-bold text-white shadow-2xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
           >
@@ -1892,7 +2007,7 @@ function IncomingRequestCard({
 
           <button
             type="button"
-            disabled={update.isPending}
+            disabled={busy}
             onClick={() => update.mutate("declined")}
             className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-destructive/40 hover:text-destructive disabled:opacity-60"
           >
@@ -1902,7 +2017,7 @@ function IncomingRequestCard({
         </div>
       )}
 
-      {/* Accepted: Call + WhatsApp + Mark Completed */}
+      {/* Accepted: Call + WhatsApp + Mark Completed + Remove */}
       {isAccepted && (
         <div className="mt-3.5 space-y-2 border-t border-border/60 pt-3">
           {requesterPhone && (
@@ -1927,15 +2042,65 @@ function IncomingRequestCard({
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={update.isPending}
-            onClick={() => update.mutate("completed")}
-            className="press inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-background/70 px-3 font-sans text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-55"
-          >
-            <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>{lk("markCompleted", lang)}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => update.mutate("completed")}
+              className="press inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/70 px-3 font-sans text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-55"
+            >
+              <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>{lk("markCompleted", lang)}</span>
+            </button>
+
+            {!confirmRemove ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmRemove(true)}
+                aria-label={lk("delete", lang)}
+                className="press inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-destructive/25 bg-destructive/5 px-3 font-sans text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-55"
+              >
+                <Trash2 className="size-3.5" />
+                <span>{lk("delete", lang)}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => remove.mutate()}
+                className="press inline-flex h-9 items-center justify-center gap-1 rounded-xl bg-destructive px-3 font-sans text-xs font-bold text-destructive-foreground disabled:opacity-55"
+              >
+                {remove.isPending ? <Loader2 className="size-3.5 animate-spin" /> : "Confirm"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Completed: Clean Remove button (revokes contact visibility from both sides) */}
+      {isCompleted && (
+        <div className="mt-3 flex justify-end border-t border-border/60 pt-2.5">
+          {!confirmRemove ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmRemove(true)}
+              className="press inline-flex h-8.5 items-center justify-center gap-1.5 rounded-xl border border-destructive/25 bg-destructive/5 px-3 font-sans text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-55"
+            >
+              <Trash2 className="size-3.5" />
+              <span>{lk("delete", lang)}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => remove.mutate()}
+              className="press inline-flex h-8.5 items-center justify-center gap-1 rounded-xl bg-destructive px-3 font-sans text-xs font-bold text-destructive-foreground disabled:opacity-55"
+            >
+              {remove.isPending ? <Loader2 className="size-3.5 animate-spin" /> : "Confirm"}
+            </button>
+          )}
         </div>
       )}
     </article>
@@ -1948,12 +2113,15 @@ function SentRequestCard({
   match,
   highlighted,
   onBrowseNearby,
+  onChanged,
 }: {
   match: LinkOverview["matches"][number];
   highlighted: boolean;
   onBrowseNearby: () => void;
+  onChanged: () => void;
 }) {
   const { lang } = useLang();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const Icon = categoryIconFor(match.resource_type, match.category);
   const title = match.listing_name ?? typeLabel(match.resource_type, lang);
   const isPending = match.status === "requested";
@@ -1962,7 +2130,15 @@ function SentRequestCard({
     match.status === "scheduled" ||
     match.status === "in_progress";
   const isDeclined = match.status === "rejected" || match.status === "cancelled";
-  const isCompleted = match.status === "completed";
+
+  const remove = useMutation({
+    mutationFn: () => deleteLinkMatch({ data: { matchId: match.id } }),
+    onSuccess: () => {
+      toast.success(lk("toastReqDeleted", lang));
+      onChanged();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
 
   const ownerPhone = isAccepted ? match.counterpart_phone : null;
   const formattedOwnerPhone = ownerPhone ? formatIndianPhoneDisplay(ownerPhone) : null;
@@ -2006,11 +2182,36 @@ function SentRequestCard({
             <h3 className="truncate font-display text-sm font-extrabold text-foreground">
               {title}
             </h3>
-            <span
-              className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 font-sans text-[11px] font-semibold ${pill.cls}`}
-            >
-              {pill.label}
-            </span>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-sans text-[11px] font-semibold ${pill.cls}`}
+              >
+                {pill.label}
+              </span>
+
+              {!confirmDelete ? (
+                <button
+                  type="button"
+                  disabled={remove.isPending}
+                  onClick={() => setConfirmDelete(true)}
+                  aria-label={lk("delete", lang)}
+                  title={lk("delete", lang)}
+                  className="press grid size-7 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-55"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate()}
+                  className="press inline-flex h-7 items-center rounded-lg bg-destructive px-2 font-sans text-[11px] font-bold text-destructive-foreground disabled:opacity-55"
+                >
+                  {remove.isPending ? <Loader2 className="size-3 animate-spin" /> : "Remove"}
+                </button>
+              )}
+            </div>
           </div>
 
           {match.needed_date && (
@@ -2082,8 +2283,6 @@ function SentRequestCard({
           </button>
         </div>
       )}
-
-      {isCompleted && null}
     </article>
   );
 }
@@ -2124,14 +2323,7 @@ function OpenNeedRequestCard({
   });
 
   const remove = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase
-        .from("link_requests")
-        .delete()
-        .eq("id", request.id)
-        .eq("requester_id", userId);
-      if (error) throw new Error(error.message);
-    },
+    mutationFn: () => deleteLinkRequest({ data: { requestId: request.id } }),
     onSuccess: () => {
       toast.success(lk("toastReqDeleted", lang));
       onChanged();

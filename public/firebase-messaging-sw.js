@@ -56,11 +56,13 @@ self.addEventListener('push', (event) => {
     customData.notification_id ||
     'marketmitra-alert';
 
-  const actionLabel = url.includes('/weather')
-    ? 'View Weather'
-    : url.includes('/markets') || url.includes('/market/')
-      ? 'View Mandi Rates'
-      : 'Open MarketMitra';
+  const actionLabel = url.includes('/link')
+    ? 'Open Mitra Link'
+    : url.includes('/weather')
+      ? 'View Weather'
+      : url.includes('/markets') || url.includes('/market/')
+        ? 'View Mandi Rates'
+        : 'Open MarketMitra';
 
   const options = {
     body,
@@ -110,7 +112,8 @@ self.addEventListener('notificationclick', (event) => {
             client.url.includes(self.location.origin) ||
             client.url.includes('/home') ||
             client.url.includes('/markets') ||
-            client.url.includes('/weather')
+            client.url.includes('/weather') ||
+            client.url.includes('/link')
           ) {
             client.focus();
             if ('navigate' in client && targetUrl) {
