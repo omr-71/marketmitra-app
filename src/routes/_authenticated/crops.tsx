@@ -30,7 +30,7 @@ export const Route = createFileRoute("/_authenticated/crops")({
 
 const cachedCropState = { selected: "onion", qty: 20 };
 
-function CropsPage() {
+export function CropsPage() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
   const router = useRouter();

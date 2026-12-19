@@ -19,6 +19,7 @@ import {
 } from "react";
 
 import { useLang } from "@/lib/i18n";
+import { useShell } from "@/components/app-shell";
 
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -64,6 +65,7 @@ function clamp(value: number, min: number, max: number): number {
 
 export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   const { t } = useLang();
+  const { scrollToMainTab } = useShell();
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const prefersReducedMotion = useReducedMotion();
@@ -258,10 +260,11 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     (index: number) => {
       const item = MOBILE_NAV_ITEMS[index];
       if (!item) return;
-      if (index === activeIndex) return;
+      if (index === activeIndex && pathname === item.to) return;
+      if (scrollToMainTab?.(index)) return;
       void router.navigate({ to: item.to });
     },
-    [activeIndex, router],
+    [activeIndex, pathname, router, scrollToMainTab],
   );
 
   const getIndexFromClientX = useCallback((clientX: number, rectLeft: number, rectWidth: number) => {
@@ -495,6 +498,10 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
                 aria-current={isCurrentRoute ? "page" : undefined}
                 onClick={(event) => {
                   if (suppressNextClickRef.current) {
+                    event.preventDefault();
+                    return;
+                  }
+                  if (scrollToMainTab?.(index)) {
                     event.preventDefault();
                   }
                 }}

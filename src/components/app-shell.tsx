@@ -21,6 +21,8 @@ import { LiquidGlassBottomNav } from "./liquid-glass-nav";
 
 type ShellContextValue = {
   hasOuterShell: boolean;
+  /** Smooth-scrolls the Keep-Alive 5-tab pager when active on a main tab. */
+  scrollToMainTab?: ((index: number) => boolean) | undefined;
 };
 
 export const ShellContext = createContext<ShellContextValue>({
@@ -28,6 +30,9 @@ export const ShellContext = createContext<ShellContextValue>({
 });
 
 export const useShell = () => useContext(ShellContext);
+
+/** Scopes feature-flag & route metadata to each panel inside the Keep-Alive pager. */
+export const TabPanelPathContext = createContext<string | null>(null);
 
 type NavItem = {
   to: "/home" | "/crops" | "/diagnose" | "/link" | "/weather" | "/schemes" | "/profile";
@@ -133,6 +138,11 @@ export const SideNav = memo(function SideNav() {
   );
 });
 
+function StandalonePageTracker() {
+  usePageTracking();
+  return null;
+}
+
 export function Screen({
   children,
   nav: withNav = true,
@@ -143,18 +153,20 @@ export function Screen({
   className?: string;
 }) {
   const { hasOuterShell } = useShell();
+  const panelPath = useContext(TabPanelPathContext);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  usePageTracking();
-  const flag = useFeature(featureKeyForPath(pathname));
+  const effectivePath = panelPath ?? pathname;
+  const flag = useFeature(featureKeyForPath(effectivePath));
   const disabled = flag && !flag.enabled ? flag : null;
 
   const content = (
     <div
-      data-route={pathname}
+      data-route={effectivePath}
       className={`app-page mx-auto w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-6xl xl:max-w-7xl px-3.5 sm:px-6 lg:px-4 ${
         withNav ? "pb-28 md:pb-8 lg:pb-24" : ""
       } ${className}`}
     >
+      {!hasOuterShell && <StandalonePageTracker />}
       <div>{disabled ? <MaintenanceNotice flag={disabled} /> : children}</div>
     </div>
   );

@@ -664,7 +664,7 @@ const cachedDiagnoseState = {
   treatmentCategory: "organic" as "organic" | "inorganic",
 };
 
-function DiagnosePage() {
+export function DiagnosePage() {
   const { lang } = useLang();
   const s = <K extends keyof typeof L>(k: K) => L[k][lang];
 

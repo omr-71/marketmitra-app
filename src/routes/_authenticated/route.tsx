@@ -1,12 +1,18 @@
-import { Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
-import { SideNav, BottomNav, ShellContext } from "@/components/app-shell";
+import {
+  SideNav,
+  BottomNav,
+  ShellContext,
+  TabPanelPathContext,
+} from "@/components/app-shell";
 import { RouteShellSkeleton } from "@/components/skeletons";
-import { useTabSwipeNavigation } from "@/hooks/useTabSwipeNavigation";
+import { MAIN_PAGER_TABS, useNativeTabPager } from "@/hooks/useTabSwipeNavigation";
 import { supabase } from "@/integrations/supabase/client";
+import { usePageTracking } from "@/lib/analytics";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
 import {
   notifyNativeReady,
@@ -14,6 +20,30 @@ import {
 } from "@/lib/native-surface";
 import { useSession } from "@/lib/session";
 import { readDeviceAlertPreferences } from "@/lib/web-push";
+
+const LazyHomeTab = lazy(() =>
+  import("./home").then((m) => ({ default: m.HomePage })),
+);
+const LazyMarketsTab = lazy(() =>
+  import("./crops").then((m) => ({ default: m.CropsPage })),
+);
+const LazyDiagnoseTab = lazy(() =>
+  import("./diagnose").then((m) => ({ default: m.DiagnosePage })),
+);
+const LazyLinkTab = lazy(() =>
+  import("./link").then((m) => ({ default: m.LinkPage })),
+);
+const LazyProfileTab = lazy(() =>
+  import("./profile").then((m) => ({ default: m.ProfilePage })),
+);
+
+const PAGER_PANELS = [
+  { path: MAIN_PAGER_TABS[0], Component: LazyHomeTab },
+  { path: MAIN_PAGER_TABS[1], Component: LazyMarketsTab },
+  { path: MAIN_PAGER_TABS[2], Component: LazyDiagnoseTab },
+  { path: MAIN_PAGER_TABS[3], Component: LazyLinkTab },
+  { path: MAIN_PAGER_TABS[4], Component: LazyProfileTab },
+] as const;
 
 let cachedUser: User | null = null;
 
@@ -110,7 +140,12 @@ const SECONDARY_PRELOAD_ROUTES = [
 function AuthenticatedLayout() {
   const router = useRouter();
   const { profile, loading: profileLoading } = useSession();
-  const { pageRef } = useTabSwipeNavigation();
+  usePageTracking();
+  const { pagerRef, isMainTabRoute, mountedTabs, scrollToMainTab } = useNativeTabPager();
+  const shellValue = useMemo(
+    () => ({ hasOuterShell: true, scrollToMainTab }),
+    [scrollToMainTab],
+  );
   const lastApkNotifSyncAt = useRef(0);
   const profileSyncRef = useRef({
     savedCrops: profile.saved_crops,
@@ -247,18 +282,51 @@ function AuthenticatedLayout() {
   }, [router]);
 
   return (
-    <ShellContext.Provider value={{ hasOuterShell: true }}>
-      <div className="app-canvas min-h-screen overflow-x-clip bg-background">
+    <ShellContext.Provider value={shellValue}>
+      <div
+        className={`app-canvas bg-background ${
+          isMainTabRoute ? "h-[100dvh] overflow-hidden" : "min-h-screen overflow-x-clip"
+        }`}
+      >
         <SideNav />
 
+        {/* True WhatsApp-style 5-Tab Keep-Alive Native Horizontal Scroll-Snap Pager */}
         <div
-          ref={pageRef}
-          className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4"
+          className={`min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4 ${
+            isMainTabRoute ? "h-full" : "hidden"
+          }`}
         >
-          <Suspense fallback={<RouteShellSkeleton />}>
-            <Outlet />
-          </Suspense>
+          <div
+            ref={pagerRef}
+            className="mm-tab-pager flex h-full w-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
+          >
+            {PAGER_PANELS.map(({ path, Component }, index) => (
+              <div
+                key={path}
+                className="h-full w-full min-w-full shrink-0 snap-start snap-always overflow-y-auto overflow-x-hidden overscroll-y-contain"
+              >
+                {mountedTabs[index] ? (
+                  <TabPanelPathContext.Provider value={path}>
+                    <Suspense fallback={<RouteShellSkeleton />}>
+                      <Component />
+                    </Suspense>
+                  </TabPanelPathContext.Provider>
+                ) : (
+                  <RouteShellSkeleton />
+                )}
+              </div>
+            ))}
+          </div>
         </div>
+
+        {/* Sub-routes outside the 5 main tabs render normally via Outlet */}
+        {!isMainTabRoute && (
+          <div className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4">
+            <Suspense fallback={<RouteShellSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </div>
+        )}
 
         <div aria-hidden="true" className="bottom-nav-scroll-glass" />
         <BottomNav />

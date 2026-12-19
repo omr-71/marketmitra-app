@@ -115,7 +115,7 @@ export const Route = createFileRoute("/_authenticated/profile")({
   component: ProfilePage,
 });
 
-function ProfilePage() {
+export function ProfilePage() {
   const { t, lang } = useLang();
   const { user } = useAuth();
   const { profile, loading, updateProfile, applyPersistedProfile } = useSession();

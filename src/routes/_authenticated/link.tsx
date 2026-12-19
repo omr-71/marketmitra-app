@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type TouchEvent as ReactTouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1020,30 +1019,11 @@ function restoreLinkOverview(
   if (ck) writeSwrCache(ck, previous);
 }
 
-function isNestedHorizontalScroller(target: EventTarget | null): boolean {
-  let el = target instanceof HTMLElement ? target : null;
-  while (el && el !== document.body && el !== document.documentElement) {
-    if (el.hasAttribute("data-link-swipe-root")) return false;
-    const style = window.getComputedStyle(el);
-    if (
-      (style.overflowX === "auto" || style.overflowX === "scroll") &&
-      el.scrollWidth > el.clientWidth + 2
-    ) {
-      return true;
-    }
-    el = el.parentElement;
-  }
-  return false;
-}
-
-function LinkPage() {
+export function LinkPage() {
   const { lang } = useLang();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { profile: sessionProfile } = useSession();
-  const reducedMotion =
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const [activeTab, setActiveTab] = useState<"nearby" | "activity">("nearby");
   const [selectedChip, setSelectedChip] = useState<QuickCategoryId>("all");
@@ -1060,148 +1040,21 @@ function LinkPage() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const shownToastIdsRef = useRef<Set<string>>(new Set());
 
-  // WhatsApp-style horizontal swipe state between Nearby (0) & My Activity (1)
-  const swipeContainerRef = useRef<HTMLDivElement | null>(null);
-  const swipeGestureRef = useRef<{
-    active: boolean;
-    axis: "pending" | "x" | "y";
-    startX: number;
-    startY: number;
-    startTime: number;
-    width: number;
-    lastDx: number;
-  }>({
-    active: false,
-    axis: "pending",
-    startX: 0,
-    startY: 0,
-    startTime: 0,
-    width: 360,
-    lastDx: 0,
-  });
-  const [dragOffsetPx, setDragOffsetPx] = useState(0);
-  const [isDraggingTab, setIsDraggingTab] = useState(false);
-  const [isSlidingTab, setIsSlidingTab] = useState(false);
-  const slideTimerRef = useRef<number | null>(null);
-
-  const triggerTabTransition = useCallback(
-    (nextTab: "nearby" | "activity") => {
-      setActiveTab(nextTab);
-      if (!reducedMotion) {
-        setIsSlidingTab(true);
-        if (slideTimerRef.current) window.clearTimeout(slideTimerRef.current);
-        slideTimerRef.current = window.setTimeout(() => {
-          setIsSlidingTab(false);
-        }, 260);
-      }
-    },
-    [reducedMotion],
-  );
-
-  useEffect(() => {
-    return () => {
-      if (slideTimerRef.current) window.clearTimeout(slideTimerRef.current);
-    };
+  const triggerTabTransition = useCallback((nextTab: "nearby" | "activity") => {
+    setActiveTab(nextTab);
   }, []);
 
-  const handleSwipeTouchStart = (e: ReactTouchEvent<HTMLDivElement>) => {
-    if (e.touches.length !== 1) return;
-    const touch = e.touches[0];
-    if (!touch) return;
-    const target = e.target instanceof HTMLElement ? e.target : null;
-    if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
-    if (isNestedHorizontalScroller(e.target)) return;
-
-    const width = swipeContainerRef.current?.clientWidth || window.innerWidth || 360;
-    swipeGestureRef.current = {
-      active: true,
-      axis: "pending",
-      startX: touch.clientX,
-      startY: touch.clientY,
-      startTime: performance.now(),
-      width,
-      lastDx: 0,
-    };
-  };
-
-  const handleSwipeTouchMove = (e: ReactTouchEvent<HTMLDivElement>) => {
-    const g = swipeGestureRef.current;
-    if (!g.active || g.axis === "y" || e.touches.length !== 1) return;
-    const touch = e.touches[0];
-    if (!touch) return;
-
-    const dx = touch.clientX - g.startX;
-    const dy = touch.clientY - g.startY;
-    const absDx = Math.abs(dx);
-    const absDy = Math.abs(dy);
-
-    if (g.axis === "pending") {
-      if (absDx <= 12 && absDy <= 12) return;
-      if (absDx > absDy && absDx > 12) {
-        g.axis = "x";
-        setIsDraggingTab(true);
-      } else {
-        g.axis = "y";
-        return;
-      }
-    }
-
-    g.lastDx = dx;
-    const pullingPastEdge =
-      (activeTab === "nearby" && dx > 0) || (activeTab === "activity" && dx < 0);
-    const damped = pullingPastEdge
-      ? dx * 0.22
-      : Math.max(-g.width, Math.min(g.width, dx));
-    setDragOffsetPx(damped);
-  };
-
-  const finishSwipeGesture = () => {
-    const g = swipeGestureRef.current;
-    if (!g.active) return;
-    const wasHorizontal = g.axis === "x";
-    const dx = g.lastDx;
-    const width = g.width;
-    const elapsed = Math.max(performance.now() - g.startTime, 1);
-
-    g.active = false;
-    g.axis = "pending";
-    g.lastDx = 0;
-    setIsDraggingTab(false);
-    setDragOffsetPx(0);
-
-    if (!wasHorizontal) return;
-
-    const velocity = dx / elapsed; // px/ms
-    const threshold = width * 0.25;
-    const fastFlickLeft = velocity < -0.35 && dx < -28;
-    const fastFlickRight = velocity > 0.35 && dx > 28;
-
-    if (activeTab === "nearby" && (dx < -threshold || fastFlickLeft)) {
-      triggerTabTransition("activity");
-      void overview.refetch();
-    } else if (activeTab === "activity" && (dx > threshold || fastFlickRight)) {
-      triggerTabTransition("nearby");
-    } else if (!reducedMotion) {
-      setIsSlidingTab(true);
-      if (slideTimerRef.current) window.clearTimeout(slideTimerRef.current);
-      slideTimerRef.current = window.setTimeout(() => setIsSlidingTab(false), 260);
-    }
-  };
-
-  const focusMatchCard = useCallback(
-    (matchId: string) => {
-      triggerTabTransition("activity");
-      setHighlightedId(matchId);
-      window.setTimeout(() => {
-        const el = document.querySelector(`[data-match-id="${matchId}"]`);
-        el?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 240);
-      window.setTimeout(() => {
-        setHighlightedId((curr) => (curr === matchId ? null : curr));
-      }, 3200);
-    },
-    [triggerTabTransition],
-  );
+  const focusMatchCard = useCallback((matchId: string) => {
+    setActiveTab("activity");
+    setHighlightedId(matchId);
+    window.setTimeout(() => {
+      const el = document.querySelector(`[data-match-id="${matchId}"]`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 180);
+    window.setTimeout(() => {
+      setHighlightedId((curr) => (curr === matchId ? null : curr));
+    }, 3200);
+  }, []);
 
   // Honor deep-links from push notifications (e.g. /link?tab=activity&matchId=...)
   useEffect(() => {
@@ -1635,17 +1488,7 @@ function LinkPage() {
   const selectedChipLabel =
     QUICK_CATEGORIES.find((c) => c.id === selectedChip)?.label[lang] ?? "";
 
-  const activeTabIndex = activeTab === "activity" ? 1 : 0;
-  const swipeWidth = swipeContainerRef.current?.clientWidth || 360;
-  const pillShiftPct = Math.max(
-    0,
-    Math.min(100, activeTabIndex * 100 - (dragOffsetPx / Math.max(swipeWidth, 1)) * 100),
-  );
-  const trackTransition =
-    isDraggingTab || reducedMotion
-      ? "none"
-      : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
-  const showBothPanels = isDraggingTab || isSlidingTab;
+  const pillShiftPct = activeTab === "activity" ? 100 : 0;
 
   return (
     <Screen>
@@ -1728,14 +1571,12 @@ function LinkPage() {
             role="tablist"
             aria-label="Mitra Link sections"
           >
-            {/* GPU-accelerated sliding indicator pill synced to swipe drag */}
+            {/* Smooth tap-to-switch indicator pill */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-white shadow-xs dark:bg-card"
+              className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-white shadow-xs transition-transform duration-200 ease-out dark:bg-card"
               style={{
                 transform: `translate3d(${pillShiftPct}%, 0, 0)`,
-                transition: trackTransition,
-                willChange: "transform",
               }}
             />
 
@@ -1812,42 +1653,14 @@ function LinkPage() {
                 {lk("tryAgain", lang)}
               </button>
             </div>
-          ) : (
-            /* WHATSAPP-STYLE HORIZONTAL SWIPEABLE TABS (Nearby <-> My Activity) */
-            <div
-              ref={swipeContainerRef}
-              data-no-tab-swipe
-              data-link-swipe-root
-              onTouchStart={handleSwipeTouchStart}
-              onTouchMove={handleSwipeTouchMove}
-              onTouchEnd={finishSwipeGesture}
-              onTouchCancel={finishSwipeGesture}
-              className="overflow-hidden touch-pan-y"
-            >
+          ) : activeTab === "nearby" ? (
+            <div role="tabpanel" className="space-y-4">
+              {/* QUICK CATEGORY CHIPS — Visible ONLY on Nearby Tab */}
               <div
-                className="flex w-[200%] items-start"
-                style={{
-                  transform: `translate3d(calc(${activeTabIndex * -50}% + ${dragOffsetPx}px), 0, 0)`,
-                  transition: trackTransition,
-                  willChange: "transform",
-                }}
+                className="no-scrollbar -mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5"
+                role="tablist"
+                aria-label="Filter by category"
               >
-                {/* PANEL 0: NEARBY (Includes Quick Category Chips) */}
-                <div
-                  role="tabpanel"
-                  aria-hidden={activeTab !== "nearby"}
-                  className={`w-1/2 shrink-0 space-y-4 ${
-                    activeTab !== "nearby" && !showBothPanels
-                      ? "pointer-events-none max-h-0 overflow-hidden"
-                      : ""
-                  }`}
-                >
-                  {/* QUICK CATEGORY CHIPS — Slides cleanly with Nearby */}
-                  <div
-                    className="no-scrollbar -mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5"
-                    role="tablist"
-                    aria-label="Filter by category"
-                  >
                     {QUICK_CATEGORIES.map((chip) => {
                       const Icon = chip.icon;
                       const active = selectedChip === chip.id;
@@ -1953,19 +1766,10 @@ function LinkPage() {
                       </div>
                     </section>
                   )}
-                </div>
-
-                {/* PANEL 1: MY ACTIVITY */}
-                <div
-                  role="tabpanel"
-                  aria-hidden={activeTab !== "activity"}
-                  className={`w-1/2 shrink-0 ${
-                    activeTab !== "activity" && !showBothPanels
-                      ? "pointer-events-none max-h-0 overflow-hidden"
-                      : ""
-                  }`}
-                >
-                  {!myActivityHasAnything ? (
+            </div>
+          ) : (
+            <div role="tabpanel">
+              {!myActivityHasAnything ? (
                     /* CLEAN EMPTY STATE FOR MY ACTIVITY */
                     <div className={`${CARD_SURFACE} p-6 text-center sm:p-8`}>
                       <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
@@ -2099,8 +1903,6 @@ function LinkPage() {
                       )}
                     </div>
                   )}
-                </div>
-              </div>
             </div>
           )}
         </div>

@@ -63,7 +63,7 @@ export const Route = createFileRoute("/_authenticated/home")({
    HOME PAGE
 ========================================================= */
 
-function HomePage() {
+export function HomePage() {
   const { t, lang } = useLang();
   const queryClient = useQueryClient();
   const { profile, loading: profileLoading } = useSession();
