@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
 import { CardSkeleton, ProfileSkeleton } from "@/components/skeletons";
@@ -16,10 +17,12 @@ import { readDeviceAlertPreferences } from "@/lib/web-push";
 import {
   Camera,
   Check,
+  CheckCircle2,
   Crosshair,
   Loader2,
   MapPin,
   PenLine,
+  Phone,
   Sprout,
   User,
 } from "lucide-react";
@@ -38,6 +41,7 @@ const LazyLocationDialog = lazy(() =>
 
 const AVATAR_SIZE_PX = 256;
 const AVATAR_CACHE_PREFIX = "mm-avatar:";
+const OTP_RESEND_SECONDS = 45;
 
 function readCachedAvatar(userId?: string | null): string | null {
   if (!userId || typeof window === "undefined") return null;
@@ -59,6 +63,49 @@ function writeCachedAvatar(userId: string | null | undefined, url: string | null
   } catch {
     // Ignore storage quota issues in private browsing
   }
+}
+
+/** Extracts the trailing 10-digit Indian mobile number from any stored format (e.g. "+919876543210"). */
+function extractIndianTenDigits(raw: string | null | undefined): string {
+  const digits = (raw ?? "").replace(/\D/g, "");
+  if (digits.length >= 12 && digits.startsWith("91")) {
+    return digits.slice(2, 12);
+  }
+  return digits.slice(0, 10);
+}
+
+function isValidIndianMobile(digits: string): boolean {
+  return /^[6-9]\d{9}$/.test(digits);
+}
+
+function formatIndianPhoneDisplay(raw: string | null | undefined): string {
+  const digits = extractIndianTenDigits(raw);
+  if (digits.length !== 10) return raw?.trim() || "";
+  return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+}
+
+function friendlyOtpErrorMessage(rawMessage: string | undefined, stage: "send" | "verify"): string {
+  const lower = (rawMessage ?? "").toLowerCase();
+  if (
+    lower.includes("provider") ||
+    lower.includes("sms") ||
+    lower.includes("twilio") ||
+    lower.includes("not enabled") ||
+    lower.includes("unsupported phone") ||
+    lower.includes("not configured")
+  ) {
+    return "SMS OTP service is not enabled yet. Please try again later.";
+  }
+  if (lower.includes("rate limit") || lower.includes("too many") || lower.includes("60 seconds")) {
+    return "Please wait a moment before requesting another OTP.";
+  }
+  if (stage === "verify") {
+    if (lower.includes("expired")) {
+      return "This OTP has expired. Tap Resend OTP to get a new code.";
+    }
+    return "Invalid OTP. Please check the 6-digit code and try again.";
+  }
+  return "Could not send OTP right now. Please check the number and try again.";
 }
 
 /** Center-crops and compresses a chosen image to a lightweight 256×256 JPEG. */
@@ -119,9 +166,17 @@ function ProfilePage() {
   const [editing, setEditing] = useState(false);
   const [locationDialogOpen, setLocationDialogOpen] = useState(false);
   const [name, setName] = useState("");
-  const [village, setVillage] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  // Mobile number + OTP verification state
+  const [phoneDigits, setPhoneDigits] = useState("");
+  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   const metaAvatar =
     (typeof user?.user_metadata?.["avatar_url"] === "string"
@@ -147,6 +202,9 @@ function ProfilePage() {
 
   const displayName = profile.full_name?.trim() || "";
   const saved = useMemo(() => profile.saved_crops ?? [], [profile.saved_crops]);
+  const storedPhoneDigits = extractIndianTenDigits(profile.phone || user?.phone);
+  const formattedStoredPhone = formatIndianPhoneDisplay(profile.phone || user?.phone);
+  const isStoredPhoneVerified = Boolean(profile.phone_verified && storedPhoneDigits.length === 10);
 
   const locationText =
     [profile.village, profile.district, profile.state]
@@ -160,12 +218,92 @@ function ProfilePage() {
 
   const incomplete = !displayName || !locationText;
 
+  // Hydrate modal form state when opening
   useEffect(() => {
     if (!editing) return;
-
     setName(profile.full_name ?? "");
-    setVillage(profile.village ?? "");
-  }, [editing, profile.full_name, profile.village]);
+    setPhoneDigits(extractIndianTenDigits(profile.phone || user?.phone));
+    setOtpSentTo(null);
+    setOtpCode("");
+    setOtpError(null);
+    setResendCooldown(0);
+  }, [editing, profile.full_name, profile.phone, user?.phone]);
+
+  // Resend OTP cooldown countdown
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
+  const isCurrentInputVerified =
+    isStoredPhoneVerified && phoneDigits === storedPhoneDigits;
+  const phoneValid = isValidIndianMobile(phoneDigits);
+  const showOtpInput = otpSentTo === phoneDigits && !isCurrentInputVerified;
+
+  const handleSendOtp = async () => {
+    if (!phoneValid || sendingOtp || resendCooldown > 0) return;
+    setOtpError(null);
+    setSendingOtp(true);
+
+    const e164Phone = `+91${phoneDigits}`;
+    try {
+      const { error } = await supabase.auth.updateUser({ phone: e164Phone });
+      if (error) {
+        setOtpError(friendlyOtpErrorMessage(error.message, "send"));
+        return;
+      }
+
+      setOtpSentTo(phoneDigits);
+      setOtpCode("");
+      setResendCooldown(OTP_RESEND_SECONDS);
+      toast.success(`OTP sent to ${formatIndianPhoneDisplay(e164Phone)}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : undefined;
+      setOtpError(friendlyOtpErrorMessage(msg, "send"));
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    const cleanToken = otpCode.replace(/\D/g, "");
+    if (!phoneValid || cleanToken.length !== 6 || verifyingOtp) return;
+
+    setOtpError(null);
+    setVerifyingOtp(true);
+    const e164Phone = `+91${phoneDigits}`;
+
+    try {
+      const { error } = await supabase.auth.verifyOtp({
+        phone: e164Phone,
+        token: cleanToken,
+        type: "phone_change",
+      });
+      if (error) {
+        setOtpError(friendlyOtpErrorMessage(error.message, "verify"));
+        return;
+      }
+
+      await updateProfile({
+        phone: e164Phone,
+        phone_verified: true,
+        phone_verified_at: new Date().toISOString(),
+      });
+
+      setOtpSentTo(null);
+      setOtpCode("");
+      setResendCooldown(0);
+      toast.success("Mobile number verified");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : undefined;
+      setOtpError(friendlyOtpErrorMessage(msg, "verify"));
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
 
   const handlePhotoSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -182,7 +320,6 @@ function ProfilePage() {
       const { blob, dataUrl } = await compressAvatarImage(file);
       let nextUrl = dataUrl;
 
-      // Upload to Supabase Storage `avatars` bucket when available; fall back cleanly to compressed data URL.
       if (user?.id) {
         const storagePath = `${user.id}/avatar.jpg`;
         const { error: uploadError } = await supabase.storage
@@ -223,13 +360,10 @@ function ProfilePage() {
 
   const saveDetails = async () => {
     setSaving(true);
-
     try {
       await updateProfile({
         full_name: name.trim(),
-        village: village.trim() || null,
       });
-
       toast.success(t("save"));
       setEditing(false);
     } catch {
@@ -273,7 +407,6 @@ function ProfilePage() {
         <div className="mx-auto w-full max-w-4xl space-y-4 px-0 pb-28 pt-3 md:space-y-6 md:pb-12 md:pt-5">
           {/* CLEAN APPLE-MINIMALIST PROFILE HERO CARD */}
           <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_12px_34px_rgba(0,0,0,0.34)] sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85">
-            {/* Subtle top emerald accent hairline */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-emerald-500/40 to-transparent" />
 
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -312,7 +445,7 @@ function ProfilePage() {
                   </button>
                 </div>
 
-                {/* Bold Farmer Name + Concise Location */}
+                {/* Bold Farmer Name + Concise Location + Verified Phone */}
                 <div className="min-w-0 flex-1">
                   <h1 className="line-clamp-2 break-words font-display text-xl font-extrabold leading-tight tracking-tight text-foreground sm:text-2xl">
                     {displayName || t("welcomeToMarketMitra")}
@@ -324,6 +457,19 @@ function ProfilePage() {
                       {locationText || t("addFarmingLocation")}
                     </span>
                   </p>
+
+                  {formattedStoredPhone && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                      <Phone className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span>{formattedStoredPhone}</span>
+                      {isStoredPhoneVerified && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                          <CheckCircle2 className="size-3" />
+                          Verified
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -382,7 +528,7 @@ function ProfilePage() {
             )}
           </section>
 
-          {/* SAVED CROPS */}
+          {/* SAVED CROPS — Clean Uniform 2-Col Mobile / 3-Col Desktop Grid */}
           <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] md:bg-white/85 md:p-6 md:backdrop-blur-xl dark:md:bg-card/85">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -400,7 +546,7 @@ function ProfilePage() {
               </span>
             </div>
 
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {crops.map((c) => {
                 const active = saved.includes(c.id);
                 return (
@@ -408,15 +554,17 @@ function ProfilePage() {
                     key={c.id}
                     type="button"
                     onClick={() => toggleCrop(c.id)}
-                    className={`press inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 font-sans text-xs font-medium transition-all ${
+                    className={`press flex h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 text-left font-sans text-xs font-medium transition-all ${
                       active
                         ? "border-primary/40 bg-primary/10 text-primary shadow-2xs"
                         : "border-border/70 bg-background/80 text-foreground hover:border-primary/30 hover:bg-muted/50 dark:bg-background/40"
                     }`}
                   >
-                    <span className="text-sm leading-none">{c.emoji}</span>
-                    <span>{c.name[lang]}</span>
-                    {active && <Check className="size-3.5 text-primary" strokeWidth={2.5} />}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 text-base leading-none">{c.emoji}</span>
+                      <span className="truncate">{c.name[lang]}</span>
+                    </span>
+                    {active && <Check className="size-3.5 shrink-0 text-primary" strokeWidth={2.5} />}
                   </button>
                 );
               })}
@@ -466,95 +614,202 @@ function ProfilePage() {
           </Suspense>
         )}
 
-        {/* EDIT PROFILE SHEET */}
-        {editing && (
-          <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center"
-            onClick={() => !saving && setEditing(false)}
-          >
+        {/* EDIT PROFILE SHEET — Portaled above floating bottom nav bar */}
+        {editing &&
+          typeof document !== "undefined" &&
+          createPortal(
             <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Edit profile"
-              className="w-full max-w-md rounded-t-[2rem] border border-border bg-background p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[2rem]"
-              onClick={(event) => event.stopPropagation()}
+              className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4"
+              onClick={() => !saving && !sendingOtp && !verifyingOtp && setEditing(false)}
             >
-              <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border sm:hidden" />
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Edit profile"
+                className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-[2rem] border border-border bg-background p-6 pb-[max(2rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[2rem] sm:pb-6"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border sm:hidden" />
 
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-extrabold text-foreground">
-                  {t("editYourDetails")}
-                </h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-lg font-extrabold text-foreground">
+                    {t("editYourDetails")}
+                  </h2>
 
-                <button
-                  type="button"
-                  onClick={() => !saving && setEditing(false)}
-                  disabled={saving}
-                  className="grid size-9 place-items-center rounded-xl border border-border bg-card text-muted-foreground"
-                  aria-label="Close"
-                >
-                  ×
-                </button>
-              </div>
-
-              <label className="mt-5 block">
-                <span className="font-sans text-xs font-medium text-muted-foreground">
-                  {t("fullName")}
-                </span>
-
-                <div className="mt-1.5 flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-primary/20">
-                  <User className="size-4 text-muted-foreground" />
-
-                  <input
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    autoFocus
-                    placeholder={t("addYourName")}
-                    className="h-11 w-full bg-transparent font-sans text-sm font-semibold outline-none"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => !saving && setEditing(false)}
+                    disabled={saving}
+                    className="grid size-9 place-items-center rounded-xl border border-border bg-card text-muted-foreground"
+                    aria-label="Close"
+                  >
+                    ×
+                  </button>
                 </div>
-              </label>
 
-              <label className="mt-4 block">
-                <span className="font-sans text-xs font-medium text-muted-foreground">
-                  {t("village")}
-                </span>
+                {/* FULL NAME */}
+                <label className="mt-5 block">
+                  <span className="font-sans text-xs font-medium text-muted-foreground">
+                    {t("fullName")}
+                  </span>
 
-                <div className="mt-1.5 flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-primary/20">
-                  <MapPin className="size-4 text-muted-foreground" />
+                  <div className="mt-1.5 flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-primary/20">
+                    <User className="size-4 text-muted-foreground" />
 
-                  <input
-                    value={village}
-                    onChange={(event) => setVillage(event.target.value)}
-                    placeholder={t("villageOrTown")}
-                    className="h-11 w-full bg-transparent font-sans text-sm font-semibold outline-none"
-                  />
+                    <input
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      autoFocus
+                      placeholder={t("addYourName")}
+                      className="h-11 w-full bg-transparent font-sans text-sm font-semibold outline-none"
+                    />
+                  </div>
+                </label>
+
+                {/* MOBILE NUMBER + OTP VERIFICATION */}
+                <div className="mt-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-sans text-xs font-medium text-muted-foreground">
+                      Mobile number
+                    </span>
+                    {isCurrentInputVerified && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                        <CheckCircle2 className="size-3" />
+                        Verified
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-primary/20">
+                      <span className="shrink-0 font-sans text-sm font-semibold text-muted-foreground tabular-nums">
+                        +91
+                      </span>
+                      <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={phoneDigits}
+                        onChange={(event) => {
+                          const next = event.target.value.replace(/\D/g, "").slice(0, 10);
+                          setPhoneDigits(next);
+                          setOtpError(null);
+                          if (otpSentTo && otpSentTo !== next) {
+                            setOtpSentTo(null);
+                            setOtpCode("");
+                          }
+                        }}
+                        placeholder="9876543210"
+                        aria-label="10-digit Indian mobile number"
+                        className="h-11 w-full bg-transparent font-sans text-sm font-semibold tabular-nums outline-none"
+                      />
+                    </div>
+
+                    {!isCurrentInputVerified && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSendOtp()}
+                        disabled={!phoneValid || sendingOtp || resendCooldown > 0}
+                        className="press inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-primary/30 bg-primary/10 px-3.5 font-sans text-xs font-semibold text-primary transition-colors hover:bg-primary/15 disabled:opacity-45"
+                      >
+                        {sendingOtp && <Loader2 className="size-3.5 animate-spin" />}
+                        <span>
+                          {otpSentTo === phoneDigits
+                            ? resendCooldown > 0
+                              ? `${resendCooldown}s`
+                              : "Resend OTP"
+                            : "Send OTP"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 6-DIGIT OTP INPUT + VERIFY BUTTON */}
+                  {showOtpInput && (
+                    <div className="mt-3 rounded-2xl border border-border/80 bg-muted/35 p-3">
+                      <p className="font-sans text-xs font-medium text-muted-foreground">
+                        Enter the 6-digit OTP sent to{" "}
+                        <strong className="font-semibold text-foreground tabular-nums">
+                          +91 {phoneDigits}
+                        </strong>
+                      </p>
+
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          value={otpCode}
+                          onChange={(event) => {
+                            setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6));
+                            setOtpError(null);
+                          }}
+                          placeholder="••••••"
+                          aria-label="6-digit OTP code"
+                          className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-center font-sans text-base font-bold tracking-[0.35em] tabular-nums outline-none focus:border-primary"
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() => void handleVerifyOtp()}
+                          disabled={otpCode.length !== 6 || verifyingOtp}
+                          className="press inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 font-sans text-xs font-semibold text-white shadow-2xs transition-opacity hover:opacity-95 disabled:opacity-45"
+                        >
+                          {verifyingOtp && <Loader2 className="size-3.5 animate-spin" />}
+                          <span>Verify OTP</span>
+                        </button>
+                      </div>
+
+                      <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+                        <span>Didn&apos;t receive it?</span>
+                        <button
+                          type="button"
+                          disabled={resendCooldown > 0 || sendingOtp}
+                          onClick={() => void handleSendOtp()}
+                          className="font-semibold text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
+                        >
+                          {resendCooldown > 0
+                            ? `Resend OTP in ${resendCooldown}s`
+                            : "Resend OTP"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {otpError && (
+                    <p className="mt-2 font-sans text-xs font-medium text-destructive">
+                      {otpError}
+                    </p>
+                  )}
                 </div>
-              </label>
 
-              <div className="mt-6 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditing(false)}
-                  disabled={saving}
-                  className="press h-11 flex-1 rounded-2xl border border-border bg-card font-sans text-sm font-semibold disabled:opacity-50"
-                >
-                  {t("cancel")}
-                </button>
+                {/* ACTION FOOTER — Always visible above bottom nav */}
+                <div className="mt-6 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(false)}
+                    disabled={saving}
+                    className="press h-11 flex-1 rounded-2xl border border-border bg-card font-sans text-sm font-semibold text-foreground disabled:opacity-50"
+                  >
+                    {t("cancel")}
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={saveDetails}
-                  disabled={saving}
-                  className="press grad-primary flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl font-sans text-sm font-semibold text-primary-foreground disabled:opacity-50"
-                >
-                  {saving && <Loader2 className="size-4 animate-spin" />}
-                  {t("save")}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void saveDetails()}
+                    disabled={saving}
+                    className="press grad-primary flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl font-sans text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                  >
+                    {saving && <Loader2 className="size-4 animate-spin" />}
+                    <span>Save changes</span>
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body,
+          )}
       </div>
     </Screen>
   );
