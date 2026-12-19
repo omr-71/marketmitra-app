@@ -1,34 +1,44 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Activity,
   BadgeCheck,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Clock3,
+  Cog,
+  Droplets,
   Handshake,
-  ImageOff,
   Loader2,
   MapPin,
+  MessageCircle,
   Package,
   Pause,
   Phone,
   Play,
   Plus,
+  RotateCcw,
   Search,
+  Share2,
+  SlidersHorizontal,
   Sparkles,
   Tractor,
   Trash2,
+  Truck,
   Upload,
   Users,
+  Waves,
+  Wheat,
+  Wind,
+  Wrench,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
 import { LinkNetworkSkeleton, MatchCandidatesSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
-import { Reveal } from "@/components/reveal";
 import { useAuth } from "@/lib/auth";
 import { useLang, type Lang } from "@/lib/i18n";
 import { useLocationContext } from "@/lib/location";
@@ -38,13 +48,11 @@ import { dedupedFetch, readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import {
   approxDistance,
   MACHINE_TYPES,
-  PRICING_MODELS,
-  pricingLabel,
-  RESOURCE_TYPES,
   shareCost,
   typeLabel,
   type BudgetMode,
   type LinkCategory,
+  type LinkRequest,
   type PricingModel,
 } from "@/lib/link-types";
 import {
@@ -59,6 +67,7 @@ import {
   removeLinkListing,
   resumeLinkListing,
   updateMatchStatus,
+  type LinkOverview,
 } from "@/lib/link.functions";
 
 export const Route = createFileRoute("/_authenticated/link")({
@@ -72,37 +81,23 @@ export const Route = createFileRoute("/_authenticated/link")({
   component: LinkPage,
 });
 
-/* ------------------------------- link copy -------------------------------- */
+/* ------------------------------- copy & labels ---------------------------- */
 
 const LINK_COPY = {
-  subtitle: {
-    en: "Your local farm resource network",
-    mr: "जवळच्या शेतकऱ्यांशी यंत्रे व साधने शेअर करा",
-    hi: "पास के किसानों से मशीनें और संसाधन साझा करें",
+  iNeed: { en: "I Need", mr: "मला हवे आहे", hi: "मुझे चाहिए" },
+  iNeedSub: {
+    en: "Book tractor, sprayer or transport",
+    mr: "ट्रॅक्टर, फवारणी किंवा वाहतूक बुक करा",
+    hi: "ट्रैक्टर, स्प्रेयर या ट्रांसपोर्ट बुक करें",
   },
-  heroTitle: {
-    en: "Share machines and farm resources with verified neighbours",
-    mr: "जवळच्या शेतकऱ्यांसोबत यंत्रे आणि शेती साधने शेअर करा",
-    hi: "पास के किसानों के साथ मशीनें और खेती के साधन साझा करें",
+  iHave: { en: "I Have", mr: "माझ्याकडे आहे", hi: "मेरे पास है" },
+  iHaveSub: {
+    en: "Rent out your machine & earn",
+    mr: "तुमचे यंत्र भाड्याने द्या आणि कमवा",
+    hi: "अपनी मशीन किराए पर दें और कमाएँ",
   },
-  heroBody: {
-    en: "Every listing, price and availability window here is entered by a real farmer. Nothing is estimated on your behalf.",
-    mr: "येथील प्रत्येक साधनाची माहिती, भाडे आणि वेळ प्रत्यक्ष शेतकऱ्याने टाकली आहे. कोणताही अंदाज स्वतःहून लावलेला नाही.",
-    hi: "यहाँ हर मशीन की जानकारी, भाड़ा और समय असली किसान ने खुद भरा है। कोई अंदाज़ा अपने आप नहीं जोड़ा गया।",
-  },
-  networkPulse: { en: "Network pulse", mr: "नेटवर्क स्थिती", hi: "नेटवर्क स्थिति" },
-  yourActivity: { en: "Your Mitra Link activity", mr: "तुमचे Mitra Link अपडेट्स", hi: "आपकी Mitra Link गतिविधि" },
-  liveBadge: { en: "Live", mr: "सुरू", hi: "चालू" },
-  activeResources: { en: "Active resources", mr: "उपलब्ध साधने", hi: "उपलब्ध संसाधन" },
-  opportunities: { en: "Opportunities", mr: "एकत्रित संधी", hi: "अवसर" },
-  myRequests: { en: "My requests", mr: "माझ्या विनंत्या", hi: "मेरे अनुरोध" },
-  myMatches: { en: "My matches", mr: "जुळलेले व्यवहार", hi: "मेरी मैचिंग" },
-  providerMatches: { en: "Provider matches", mr: "मालक जुळणी", hi: "मालिक मिलान" },
-  pausedResources: { en: "Paused resources", mr: "थांबवलेली साधने", hi: "रुके संसाधन" },
-  iNeed: { en: "I NEED", mr: "मला हवे आहे", hi: "मुझे चाहिए" },
-  iNeedSub: { en: "Find what you need nearby", mr: "जवळ यंत्र किंवा साहित्य शोधा", hi: "पास में मशीन या सामान खोजें" },
-  iHave: { en: "I HAVE", mr: "माझ्याकडे आहे", hi: "मेरे पास है" },
-  iHaveSub: { en: "Share a resource", mr: "तुमचे यंत्र किंवा साहित्य शेअर करा", hi: "अपनी मशीन या सामान साझा करें" },
+  tabNearby: { en: "Nearby", mr: "जवळचे", hi: "आसपास" },
+  tabActivity: { en: "My Activity", mr: "माझे अपडेट्स", hi: "मेरी गतिविधि" },
   loadErrorTitle: {
     en: "Mitra Link could not load right now.",
     mr: "Mitra Link आत्ता उघडू शकले नाही.",
@@ -114,62 +109,90 @@ const LINK_COPY = {
     hi: "कृपया इंटरनेट जाँचकर फिर कोशिश करें।",
   },
   tryAgain: { en: "Try again", mr: "पुन्हा प्रयत्न करा", hi: "फिर कोशिश करें" },
-  liveOpportunities: { en: "Live opportunities", mr: "जवळच्या एकत्रित संधी", hi: "पास के साझा अवसर" },
-  noOpportunities: {
-    en: "No verified opportunities nearby right now.",
-    mr: "सध्या जवळ कोणतीही एकत्रित संधी उपलब्ध नाही.",
-    hi: "अभी आसपास कोई साझा अवसर नहीं है।",
+  nearbyListingsTitle: {
+    en: "Available nearby",
+    mr: "जवळ उपलब्ध साधने",
+    hi: "आसपास उपलब्ध",
   },
-  resourcesNearby: { en: "Resources shared nearby", mr: "जवळ उपलब्ध साधने", hi: "पास में उपलब्ध संसाधन" },
-  noResourcesNearby: {
-    en: "No resources shared nearby yet.",
-    mr: "अजून जवळ कोणीही साधन शेअर केलेले नाही.",
-    hi: "अभी आसपास किसी ने संसाधन साझा नहीं किया है।",
+  nearbyRequestsTitle: {
+    en: "Farmers looking nearby",
+    mr: "जवळच्या शेतकऱ्यांच्या मागण्या",
+    hi: "आसपास किसानों की माँग",
   },
-  locationNotSet: { en: "Location not set", mr: "ठिकाण निवडलेले नाही", hi: "लोकेशन नहीं चुनी है" },
+  emptyNearbyTitle: {
+    en: "No listings nearby yet",
+    mr: "सध्या जवळ कोणतेही साधन नाही",
+    hi: "अभी आसपास कोई लिस्टिंग नहीं है",
+  },
+  emptyNearbySub: {
+    en: "Post what you need or invite nearby tractor & machine owners to join.",
+    mr: "तुम्हाला काय हवे ते पोस्ट करा किंवा जवळच्या यंत्रमालकांना आमंत्रित करा.",
+    hi: "अपनी ज़रूरत पोस्ट करें या पास के मशीन मालिकों को जोड़ें।",
+  },
+  postRequestCta: {
+    en: "Post a Request",
+    mr: "विनंती पोस्ट करा",
+    hi: "अनुरोध पोस्ट करें",
+  },
+  shareWhatsappCta: {
+    en: "Share on WhatsApp",
+    mr: "WhatsApp वर शेअर करा",
+    hi: "WhatsApp पर शेयर करें",
+  },
+  showAll: { en: "Show All", mr: "सर्व दाखवा", hi: "सभी दिखाएँ" },
+  matchesTitle: { en: "Matches", mr: "जुळलेले व्यवहार", hi: "मिलान" },
+  myRequests: { en: "My Requests", mr: "माझ्या विनंत्या", hi: "मेरे अनुरोध" },
+  mySharedResources: {
+    en: "My Shared Resources",
+    mr: "माझी शेअर केलेली साधने",
+    hi: "मेरे साझा संसाधन",
+  },
   noRequestsYet: {
-    en: "You have not created a request yet.",
-    mr: "तुम्ही अजून कोणतीही विनंती केलेली नाही.",
-    hi: "आपने अभी तक कोई अनुरोध नहीं किया है।",
+    en: "No active requests yet.",
+    mr: "अजून कोणतीही विनंती नाही.",
+    hi: "अभी कोई अनुरोध नहीं है।",
   },
-  myResources: { en: "My resources", mr: "माझी साधने", hi: "मेरे संसाधन" },
   noResourcesYet: {
-    en: "You have not shared a machine or resource yet.",
-    mr: "तुम्ही अजून कोणतेही यंत्र किंवा साहित्य शेअर केलेले नाही.",
-    hi: "आपने अभी तक कोई मशीन या सामान साझा नहीं किया है।",
+    en: "You haven't listed a machine or resource yet.",
+    mr: "तुम्ही अजून कोणतेही यंत्र किंवा साधन शेअर केलेले नाही.",
+    hi: "आपने अभी कोई मशीन या संसाधन साझा नहीं किया है।",
   },
-  noMatchesYet: {
-    en: "No matches yet. Create a request to start.",
-    mr: "अजून कोणतीही जुळणी झालेली नाही. सुरू करण्यासाठी विनंती करा.",
-    hi: "अभी कोई मिलान नहीं हुआ है। शुरू करने के लिए अनुरोध करें।",
-  },
-  photoMissing: { en: "No photo", mr: "फोटो नाही", hi: "फ़ोटो नहीं" },
+  olderRequest: { en: "Older request", mr: "जुनी विनंती", hi: "पुराना अनुरोध" },
+  markDone: { en: "Mark Done", mr: "पूर्ण झाले", hi: "पूरा हुआ" },
+  delete: { en: "Delete", mr: "काढा", hi: "हटाएँ" },
+  renew: { en: "Renew", mr: "पुन्हा सुरू करा", hi: "नवीनीकरण" },
+  remove: { en: "Remove", mr: "काढा", hi: "हटाएँ" },
+  viewMatches: { en: "Matches", mr: "पर्याय पहा", hi: "विकल्प देखें" },
+  call: { en: "Call", mr: "कॉल करा", hi: "कॉल करें" },
+  bookNow: { en: "Request", mr: "बुक करा", hi: "बुक करें" },
+  whatsapp: { en: "WhatsApp", mr: "WhatsApp", hi: "WhatsApp" },
+  locationNotSet: { en: "Location not set", mr: "ठिकाण निवडलेले नाही", hi: "लोकेशन नहीं चुनी" },
   free: { en: "Free", mr: "मोफत", hi: "मुफ़्त" },
   negotiable: { en: "Negotiable", mr: "बोलणी करून", hi: "बातचीत से" },
-  priceNotStated: { en: "Price not set", mr: "दर दिलेला नाही", hi: "भाड़ा नहीं दिया" },
+  priceNotStated: { en: "Rate on call", mr: "दर कॉलवर", hi: "भाड़ा कॉल पर" },
   manage: { en: "Manage", mr: "व्यवस्थापन", hi: "मैनेज करें" },
   machine: { en: "Machine", mr: "यंत्र", hi: "मशीन" },
   farmResource: { en: "Farm resource", mr: "शेती साहित्य", hi: "खेती सामान" },
   verified: { en: "Verified", mr: "पडताळलेले", hi: "वेरिफाइड" },
   verifiedFarmer: { en: "Verified farmer", mr: "पडताळलेले शेतकरी", hi: "वेरिफाइड किसान" },
-  verifiedProvider: { en: "Verified provider", mr: "पडताळलेले मालक", hi: "वेरिफाइड मालिक" },
+  verifiedProvider: { en: "Verified owner", mr: "पडताळलेले मालक", hi: "वेरिफाइड मालिक" },
   conditionLabel: { en: "Condition", mr: "स्थिती", hi: "हालत" },
-  resourceManagement: { en: "Resource management", mr: "साधन व्यवस्थापन", hi: "संसाधन प्रबंधन" },
+  resourceManagement: { en: "Manage resource", mr: "साधन व्यवस्थापन", hi: "संसाधन प्रबंधन" },
   availability: { en: "Availability", mr: "उपलब्धता", hi: "उपलब्धता" },
   description: { en: "Description", mr: "माहिती", hi: "विवरण" },
   serviceArea: { en: "Service area", mr: "सेवा भाग", hi: "सेवा क्षेत्र" },
   quickActions: { en: "Quick actions", mr: "झटपट पर्याय", hi: "झटपट विकल्प" },
   pauseListing: { en: "Pause listing", mr: "साधन थांबवा", hi: "लिस्टिंग रोकें" },
   pauseHint: {
-    en: "Temporarily stop new matches without deleting your resource",
-    mr: "साधन न काढता तात्पुरत्या नवीन विनंत्या थांबवा",
-    hi: "संसाधन हटाए बिना नए अनुरोध कुछ समय के लिए रोकें",
+    en: "Temporarily stop new requests without deleting",
+    mr: "साधन न काढता नवीन विनंत्या थांबवा",
+    hi: "संसाधन हटाए बिना नए अनुरोध रोकें",
   },
   resumeListing: { en: "Resume listing", mr: "पुन्हा सुरू करा", hi: "फिर से चालू करें" },
   resumeHint: {
-    en: "Make this resource available for matching again",
-    mr: "हे साधन पुन्हा शेतकऱ्यांना उपलब्ध करा",
-    hi: "यह संसाधन फिर से किसानों के लिए उपलब्ध करें",
+    en: "Make this resource visible to nearby farmers again",
+    mr: "हे साधन पुन्हा जवळच्या शेतकऱ्यांना दिसेल",
+    hi: "यह संसाधन फिर से आसपास के किसानों को दिखेगा",
   },
   extendAvailability: { en: "Extend availability", mr: "तारीख वाढवा", hi: "तारीख बढ़ाएँ" },
   extendHint: { en: "Choose a new end date", mr: "नवीन शेवटची तारीख निवडा", hi: "नई आखिरी तारीख चुनें" },
@@ -177,53 +200,46 @@ const LINK_COPY = {
   removeListing: { en: "Remove listing", mr: "साधन काढा", hi: "लिस्टिंग हटाएँ" },
   removeHint: {
     en: "Hide this resource from Mitra Link permanently",
-    mr: "हे साधन Mitra Link वरून कायमचे काढून टाका",
+    mr: "हे साधन Mitra Link वरून कायमचे काढा",
     hi: "यह संसाधन Mitra Link से हमेशा के लिए हटाएँ",
   },
   removeConfirmTitle: { en: "Remove this resource?", mr: "हे साधन काढायचे का?", hi: "यह संसाधन हटाएँ?" },
   removeConfirmBody: {
-    en: "The listing will no longer appear as available. Past match history stays saved.",
-    mr: "हे साधन पुढे उपलब्ध दिसणार नाही. जुन्या व्यवहारांची नोंद सुरक्षित राहील.",
+    en: "It will no longer appear nearby. Past match records remain saved.",
+    mr: "हे साधन पुढे उपलब्ध दिसणार नाही. जुन्या नोंदी सुरक्षित राहतील.",
     hi: "यह आगे उपलब्ध नहीं दिखेगा। पुराने रिकॉर्ड सुरक्षित रहेंगे।",
   },
-  keepListing: { en: "Keep listing", mr: "राहू द्या", hi: "रहने दें" },
+  keepListing: { en: "Keep", mr: "राहू द्या", hi: "रहने दें" },
   removeCta: { en: "Remove", mr: "काढा", hi: "हटाएँ" },
   updatingResource: { en: "Updating…", mr: "अपडेट होत आहे…", hi: "अपडेट हो रहा है…" },
-  toastPaused: {
-    en: "Listing paused.",
-    mr: "साधन तात्पुरते थांबवले आहे.",
-    hi: "लिस्टिंग रोक दी गई है।",
+  toastPaused: { en: "Listing paused.", mr: "साधन थांबवले आहे.", hi: "लिस्टिंग रोक दी गई।" },
+  toastResumed: { en: "Listing is live again.", mr: "साधन पुन्हा सुरू झाले.", hi: "लिस्टिंग फिर से चालू हो गई।" },
+  toastExtended: { en: "Availability extended.", mr: "तारीख वाढवली आहे.", hi: "तारीख बढ़ा दी गई।" },
+  toastRemoved: { en: "Listing removed.", mr: "साधन काढले.", hi: "लिस्टिंग हटा दी गई।" },
+  toastReqDone: { en: "Request marked done.", mr: "विनंती पूर्ण झाली.", hi: "अनुरोध पूरा हुआ।" },
+  toastReqDeleted: { en: "Request deleted.", mr: "विनंती काढली.", hi: "अनुरोध हटा दिया गया।" },
+  toastReqRenewed: {
+    en: "Request renewed for today.",
+    mr: "विनंती आजसाठी पुन्हा सुरू केली.",
+    hi: "अनुरोध आज के लिए नवीनीकृत किया गया।",
   },
-  toastResumed: {
-    en: "Listing is live again.",
-    mr: "साधन पुन्हा सुरू झाले आहे.",
-    hi: "लिस्टिंग फिर से चालू हो गई है।",
+  needSubtitle: {
+    en: "Tell nearby owners what you need and when.",
+    mr: "काय आणि कधी हवे ते जवळच्या मालकांना कळवा.",
+    hi: "आसपास के मालिकों को बताएँ क्या और कब चाहिए।",
   },
-  toastExtended: {
-    en: "Availability extended.",
-    mr: "उपलब्धतेची तारीख वाढवली आहे.",
-    hi: "उपलब्धता की तारीख बढ़ा दी गई है।",
+  haveSubtitle: {
+    en: "Set your own rate and availability window.",
+    mr: "भाडे आणि तारीख तुम्हीच ठरवा.",
+    hi: "भाड़ा और तारीख आप खुद तय करें।",
   },
-  toastRemoved: {
-    en: "Resource removed from Mitra Link.",
-    mr: "साधन Mitra Link वरून काढले.",
-    hi: "संसाधन Mitra Link से हटा दिया गया।",
-  },
-  clusterFound: { en: "Shared opportunity", mr: "एकत्रित संधी", hi: "साझा अवसर" },
-  clusterNote: {
-    en: "If a provider states a price, the cost can be split equally between farmers who confirm.",
-    mr: "मालकाने दर सांगितल्यास, एकत्र येणाऱ्या शेतकऱ्यांमध्ये खर्च समसमान वाटता येतो.",
-    hi: "मालिक द्वारा बताए गए भाड़े को साथ आने वाले किसान आपस में बराबर बाँट सकते हैं।",
-  },
-  needSubtitle: { en: "Tell us what you need and when.", mr: "काय आणि कधी हवे ते सांगा.", hi: "बताएँ क्या और कब चाहिए।" },
-  haveSubtitle: { en: "You decide the price and availability.", mr: "भाडे आणि तारीख तुम्हीच ठरवा.", hi: "भाड़ा और तारीख आप खुद तय करें।" },
   category: { en: "Category", mr: "प्रकार", hi: "श्रेणी" },
-  type: { en: "Type", mr: "साधन निवडा", hi: "क्या चाहिए / है" },
+  type: { en: "Type", mr: "साधन निवडा", hi: "साधन चुनें" },
   requiredDate: { en: "Required date", mr: "कधी हवे (तारीख)", hi: "कब चाहिए (तारीख)" },
   fromOpt: { en: "From (optional)", mr: "पासून (ऐच्छिक)", hi: "से (वैकल्पिक)" },
   toOpt: { en: "To (optional)", mr: "पर्यंत (ऐच्छिक)", hi: "तक (वैकल्पिक)" },
   qtyOpt: { en: "Quantity (optional)", mr: "संख्या (ऐच्छिक)", hi: "मात्रा (वैकल्पिक)" },
-  approxLocation: { en: "Approximate location", mr: "तुमचा भाग", hi: "आपका इलाका" },
+  approxLocation: { en: "Your location", mr: "तुमचा भाग", hi: "आपका इलाका" },
   setLocationFirst: { en: "Set your location first", mr: "आधी तुमचे ठिकाण निवडा", hi: "पहले लोकेशन चुनें" },
   budget: { en: "Budget", mr: "बजेट", hi: "बजट" },
   noBudget: { en: "No fixed budget", mr: "ठरलेले बजेट नाही", hi: "कोई तय बजट नहीं" },
@@ -232,69 +248,77 @@ const LINK_COPY = {
   minRs: { en: "Minimum ₹", mr: "किमान ₹", hi: "कम से कम ₹" },
   maxRs: { en: "Maximum ₹", mr: "कमाल ₹", hi: "ज़्यादा से ज़्यादा ₹" },
   noteOpt: { en: "Note (optional)", mr: "टीप (ऐच्छिक)", hi: "नोट (वैकल्पिक)" },
-  createRequest: { en: "Create request", mr: "विनंती पाठवा", hi: "अनुरोध भेजें" },
+  createRequest: { en: "Post request", mr: "विनंती पाठवा", hi: "अनुरोध भेजें" },
   toastRequestCreated: {
-    en: "Request created — looking for nearby matches.",
+    en: "Request posted — checking nearby matches.",
     mr: "विनंती तयार झाली — जवळचे पर्याय शोधत आहोत.",
     hi: "अनुरोध बन गया — आसपास के विकल्प खोज रहे हैं।",
   },
   verifyPhoneWarn: {
-    en: "Verify your mobile number in Settings before sharing a machine or resource.",
-    mr: "साधन शेअर करण्याआधी सेटिंग्जमध्ये मोबाइल नंबर पडताळून घ्या.",
-    hi: "साधन साझा करने से पहले सेटिंग्स में मोबाइल नंबर वेरिफाई करें।",
+    en: "Verify your mobile number in Profile before listing a machine or resource.",
+    mr: "साधन शेअर करण्याआधी प्रोफाइलमध्ये मोबाइल नंबर पडताळून घ्या.",
+    hi: "संसाधन साझा करने से पहले प्रोफ़ाइल में मोबाइल नंबर वेरिफाई करें।",
   },
-  nameLabel: { en: "Name", mr: "नाव", hi: "नाम" },
+  verifyPhoneLink: {
+    en: "Verify in Profile",
+    mr: "प्रोफाइलमध्ये पडताळा",
+    hi: "प्रोफ़ाइल में वेरिफाई करें",
+  },
+  nameLabel: { en: "Title / Machine name", mr: "यंत्राचे नाव", hi: "मशीन का नाम" },
   conditionOpt: { en: "Condition (optional)", mr: "स्थिती (ऐच्छिक)", hi: "हालत (वैकल्पिक)" },
-  descriptionOpt: { en: "Description (optional)", mr: "अधिक माहिती (ऐच्छिक)", hi: "विवरण (वैकल्पिक)" },
+  descriptionOpt: { en: "Details (optional)", mr: "अधिक माहिती (ऐच्छिक)", hi: "विवरण (वैकल्पिक)" },
   availableFrom: { en: "Available from", mr: "कधीपासून उपलब्ध", hi: "कब से उपलब्ध" },
   availableTo: { en: "Available to", mr: "कधीपर्यंत उपलब्ध", hi: "कब तक उपलब्ध" },
-  serviceAreaOpt: { en: "Service area (optional)", mr: "कोणत्या भागात उपलब्ध (ऐच्छिक)", hi: "सेवा क्षेत्र (वैकल्पिक)" },
+  serviceAreaOpt: { en: "Village / Service area", mr: "गाव / सेवा भाग", hi: "गाँव / सेवा क्षेत्र" },
   serviceAreaPlaceholder: {
-    en: "Villages or talukas you can reach",
+    en: "Villages or talukas you serve",
     mr: "कोणत्या गावात किंवा तालुक्यात येऊ शकता",
     hi: "किन गाँव या तालुका तक जा सकते हैं",
   },
-  pricingModel: { en: "Pricing model", mr: "भाड्याचा प्रकार", hi: "भाड़े का तरीका" },
-  priceRs: { en: "Price ₹", mr: "दर ₹", hi: "भाड़ा ₹" },
-  openToNegotiation: { en: "Open to negotiation", mr: "भाडे बोलणी करून ठरवता येईल", hi: "भाड़े में बातचीत हो सकती है" },
-  fixedAsStated: { en: "Fixed as stated", mr: "ठरलेला दर", hi: "तय भाड़ा" },
+  pricingModel: { en: "Rate type", mr: "भाड्याचा प्रकार", hi: "भाड़े का तरीका" },
+  priceRs: { en: "Rate ₹", mr: "दर ₹", hi: "भाड़ा ₹" },
+  openToNegotiation: { en: "Negotiable", mr: "बोलणी करता येईल", hi: "बातचीत संभव" },
+  fixedAsStated: { en: "Fixed rate", mr: "ठरलेला दर", hi: "तय भाड़ा" },
   unitOpt: { en: "Unit (optional)", mr: "एकक (ऐच्छिक)", hi: "इकाई (वैकल्पिक)" },
   unitPlaceholder: { en: "crates, pipes…", mr: "क्रेट्स, पाईप…", hi: "क्रेट्स, पाइप…" },
   photosLabel: { en: "Photos (up to 5)", mr: "फोटो (जास्तीत जास्त 5)", hi: "फ़ोटो (अधिकतम 5)" },
-  uploading: { en: "Uploading", mr: "अपलोड होत आहे", hi: "अपलोड हो रहा है" },
+  uploading: { en: "Uploading", mr: "अपलोड…", hi: "अपलोड…" },
   addPhoto: { en: "Add photo", mr: "फोटो जोडा", hi: "फ़ोटो जोड़ें" },
   termsOpt: { en: "Terms (optional)", mr: "अटी (ऐच्छिक)", hi: "शर्तें (वैकल्पिक)" },
-  shareResourceCta: { en: "Share this resource", mr: "साधन शेअर करा", hi: "संसाधन साझा करें" },
+  shareResourceCta: { en: "List resource", mr: "साधन शेअर करा", hi: "संसाधन लिस्ट करें" },
   toastResourceLive: {
-    en: "Your resource is live for nearby farmers.",
+    en: "Your listing is now live for nearby farmers.",
     mr: "तुमचे साधन जवळच्या शेतकऱ्यांना दिसू लागले आहे.",
-    hi: "आपका संसाधन आसपास के किसानों के लिए लाइव हो गया है।",
+    hi: "आपकी लिस्टिंग आसपास के किसानों के लिए लाइव हो गई।",
   },
-  matchSuggestions: { en: "Match suggestions", mr: "जुळणारे पर्याय", hi: "मिलते-जुलते विकल्प" },
+  matchSuggestions: { en: "Nearby matches", mr: "जुळणारे पर्याय", hi: "मिलते-जुलते विकल्प" },
   yourBudget: { en: "Budget", mr: "बजेट", hi: "बजट" },
-  matchFound: { en: "Match found", mr: "योग्य पर्याय सापडला", hi: "विकल्प मिल गया" },
-  distanceUnknown: { en: "Distance unknown", mr: "अंतर माहिती नाही", hi: "दूरी उपलब्ध नहीं" },
+  distanceUnknown: { en: "Nearby", mr: "जवळ", hi: "पास में" },
   availableForDate: { en: "Available for your date", mr: "तुमच्या तारखेला उपलब्ध", hi: "आपकी तारीख पर उपलब्ध" },
-  needsConfirmation: { en: "Needs owner confirmation", mr: "मालकाची होकार गरजेचा", hi: "मालिक की पुष्टि ज़रूरी" },
-  priceMatch: { en: "Price details", mr: "भाड्याची माहिती", hi: "भाड़े की जानकारी" },
-  withinBudget: { en: "Within your budget", mr: "तुमच्या बजेटमध्ये आहे", hi: "आपके बजट में है" },
-  aboveBudget: { en: "Above your budget", mr: "बजेटपेक्षा जास्त आहे", hi: "बजट से ज़्यादा है" },
-  unpriced: { en: "Price not stated", mr: "मालकाने दर दिलेला नाही", hi: "मालिक ने भाड़ा नहीं बताया" },
-  noBudgetSet: { en: "No budget set", mr: "बजेट ठरवलेले नाही", hi: "बजट नहीं डाला है" },
+  needsConfirmation: { en: "Needs owner confirmation", mr: "मालकाचा होकार गरजेचा", hi: "मालिक की पुष्टि ज़रूरी" },
+  withinBudget: { en: "Within your budget", mr: "तुमच्या बजेटमध्ये", hi: "आपके बजट में" },
+  aboveBudget: { en: "Above budget", mr: "बजेटपेक्षा जास्त", hi: "बजट से ज़्यादा" },
+  unpriced: { en: "Rate on call", mr: "दर कॉलवर", hi: "भाड़ा कॉल पर" },
+  noBudgetSet: { en: "No budget set", mr: "बजेट ठरवलेले नाही", hi: "बजट नहीं डाला" },
   whyThisMatch: { en: "Why this fits", mr: "हा पर्याय का जुळतो", hi: "यह क्यों सही है" },
-  requestMatch: { en: "Request match", mr: "विनंती पाठवा", hi: "अनुरोध भेजें" },
-  toastMatchSent: { en: "Match request sent.", mr: "मालकाला विनंती पाठवली.", hi: "मालिक को अनुरोध भेज दिया।" },
-  youAreProvider: { en: "You are sharing this", mr: "तुम्ही हे साधन देत आहात", hi: "आप यह साझा कर रहे हैं" },
-  youRequestedThis: { en: "You requested this", mr: "तुम्ही ही विनंती केली आहे", hi: "आपने यह माँगा है" },
+  requestMatch: { en: "Send booking request", mr: "विनंती पाठवा", hi: "बुकिंग अनुरोध भेजें" },
+  toastMatchSent: { en: "Booking request sent.", mr: "मालकाला विनंती पाठवली.", hi: "मालिक को अनुरोध भेज दिया।" },
+  noMatchesFound: {
+    en: "No verified machines match this request yet.",
+    mr: "या विनंतीसाठी सध्या कोणतेही साधन जुळलेले नाही.",
+    hi: "इस अनुरोध के लिए अभी कोई वेरिफाइड मशीन नहीं मिली।",
+  },
+  youAreProvider: { en: "Your listing", mr: "तुमचे साधन", hi: "आपकी लिस्टिंग" },
+  youRequestedThis: { en: "You requested", mr: "तुमची विनंती", hi: "आपका अनुरोध" },
   accept: { en: "Accept", mr: "मान्य करा", hi: "मंज़ूर करें" },
   decline: { en: "Decline", mr: "नकार द्या", hi: "मना करें" },
-  contactProvider: { en: "Contact provider", mr: "मालकाशी संपर्क करा", hi: "मालिक से संपर्क करें" },
-  markCompleted: { en: "Mark completed", mr: "काम पूर्ण झाले", hi: "काम पूरा हुआ" },
-  toastMatchUpdated: { en: "Match updated", mr: "स्थिती अपडेट झाली", hi: "स्थिति अपडेट हो गई" },
+  contactProvider: { en: "Show Phone", mr: "नंबर पहा", hi: "नंबर देखें" },
+  markCompleted: { en: "Mark Done", mr: "पूर्ण झाले", hi: "पूरा हुआ" },
+  toastMatchUpdated: { en: "Match updated", mr: "स्थिती अपडेट झाली", hi: "स्थिति अपडेट हुई" },
   noPhoneYet: {
-    en: "The provider's verified number is not available yet.",
-    mr: "मालकाचा पडताळलेला नंबर अजून उपलब्ध नाही.",
-    hi: "मालिक का वेरिफाइड नंबर अभी उपलब्ध नहीं है।",
+    en: "Verified phone number is not available yet.",
+    mr: "पडताळलेला नंबर अजून उपलब्ध नाही.",
+    hi: "वेरिफाइड नंबर अभी उपलब्ध नहीं है।",
   },
 } as const;
 
@@ -308,18 +332,18 @@ const STATUS_LABELS = {
   provider_contacted: { en: "Contacted", mr: "संपर्क केला", hi: "संपर्क किया" },
   confirmed: { en: "Confirmed", mr: "पक्के झाले", hi: "पक्का हुआ" },
   in_progress: { en: "In progress", mr: "सुरू आहे", hi: "चल रहा है" },
-  completed: { en: "Completed", mr: "पूर्ण झाले", hi: "पूरा हुआ" },
+  completed: { en: "Done", mr: "पूर्ण", hi: "पूरा" },
   cancelled: { en: "Cancelled", mr: "रद्द", hi: "रद्द" },
   expired: { en: "Expired", mr: "मुदत संपली", hi: "समय खत्म" },
   available: { en: "Available", mr: "उपलब्ध", hi: "उपलब्ध" },
   active: { en: "Active", mr: "सुरू", hi: "सक्रिय" },
-  reserved: { en: "Reserved", mr: "बुक झालेले", hi: "बुक किया हुआ" },
+  reserved: { en: "Reserved", mr: "बुक", hi: "बुक" },
   unavailable: { en: "Paused", mr: "थांबवलेले", hi: "रुका हुआ" },
   paused: { en: "Paused", mr: "थांबवलेले", hi: "रुका हुआ" },
-  needs_confirmation: { en: "Confirm needed", mr: "होकार बाकी", hi: "पुष्टि बाकी" },
+  needs_confirmation: { en: "Confirm", mr: "होकार बाकी", hi: "पुष्टि बाकी" },
   under_review: { en: "In review", mr: "तपासणीत", hi: "जाँच में" },
   removed: { en: "Removed", mr: "काढलेले", hi: "हटाया गया" },
-  requested: { en: "Requested", mr: "विनंती केली", hi: "अनुरोध किया" },
+  requested: { en: "Requested", mr: "विनंती", hi: "अनुरोध" },
   accepted: { en: "Accepted", mr: "मान्य", hi: "मंज़ूर" },
   rejected: { en: "Declined", mr: "नाकारले", hi: "अस्वीकृत" },
   scheduled: { en: "Scheduled", mr: "ठरलेले", hi: "तय हुआ" },
@@ -333,111 +357,357 @@ function statusLabel(status: string, lang: Lang) {
   return status.replace(/_/g, " ");
 }
 
-/* ------------------------------- small parts ------------------------------ */
+/* ----------------------------- quick categories --------------------------- */
 
-function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="block">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {label}
-      </span>
-      <div className="mt-1.5">{children}</div>
-    </label>
-  );
+type QuickCategoryId =
+  | "all"
+  | "tractor"
+  | "rotavator"
+  | "sprayer"
+  | "harvester"
+  | "transport"
+  | "labour";
+
+const QUICK_CATEGORIES: readonly {
+  id: QuickCategoryId;
+  label: Record<Lang, string>;
+  icon: typeof Tractor;
+  defaultCategory: LinkCategory;
+  defaultResourceType: string;
+}[] = [
+  {
+    id: "all",
+    label: { en: "All", mr: "सर्व", hi: "सभी" },
+    icon: Sparkles,
+    defaultCategory: "machine",
+    defaultResourceType: "tractor",
+  },
+  {
+    id: "tractor",
+    label: { en: "Tractor", mr: "ट्रॅक्टर", hi: "ट्रैक्टर" },
+    icon: Tractor,
+    defaultCategory: "machine",
+    defaultResourceType: "tractor",
+  },
+  {
+    id: "rotavator",
+    label: { en: "Rotavator", mr: "रोटाव्हेटर", hi: "रोटावेटर" },
+    icon: Cog,
+    defaultCategory: "machine",
+    defaultResourceType: "rotavator",
+  },
+  {
+    id: "sprayer",
+    label: { en: "Sprayer", mr: "फवारणी", hi: "स्प्रेयर" },
+    icon: Droplets,
+    defaultCategory: "machine",
+    defaultResourceType: "sprayer",
+  },
+  {
+    id: "harvester",
+    label: { en: "Harvester", mr: "हार्वेस्टर", hi: "हार्वेस्टर" },
+    icon: Wheat,
+    defaultCategory: "machine",
+    defaultResourceType: "harvester",
+  },
+  {
+    id: "transport",
+    label: { en: "Transport", mr: "वाहतूक", hi: "ट्रांसपोर्ट" },
+    icon: Truck,
+    defaultCategory: "resource",
+    defaultResourceType: "crates",
+  },
+  {
+    id: "labour",
+    label: { en: "Labour", mr: "मजुरी", hi: "मज़दूरी" },
+    icon: Users,
+    defaultCategory: "resource",
+    defaultResourceType: "hand_tools",
+  },
+];
+
+function matchesQuickCategory(
+  chip: QuickCategoryId,
+  resourceType: string,
+  textParts: (string | null | undefined)[] = [],
+): boolean {
+  if (chip === "all") return true;
+  const rt = resourceType.toLowerCase();
+  const text = textParts.filter(Boolean).join(" ").toLowerCase();
+
+  switch (chip) {
+    case "tractor":
+      return rt === "tractor" || text.includes("tractor") || text.includes("ट्रॅक्टर");
+    case "rotavator":
+      return rt === "rotavator" || text.includes("rotavator") || text.includes("plough");
+    case "sprayer":
+      return (
+        rt === "sprayer" ||
+        rt === "water_pump" ||
+        text.includes("spray") ||
+        text.includes("pump")
+      );
+    case "harvester":
+      return (
+        rt === "harvester" ||
+        rt === "thresher" ||
+        text.includes("harvest") ||
+        text.includes("thresh")
+      );
+    case "transport":
+      return (
+        rt === "crates" ||
+        rt === "tarpaulin" ||
+        text.includes("transport") ||
+        text.includes("pickup") ||
+        text.includes("tempo") ||
+        text.includes("trolley") ||
+        text.includes("truck")
+      );
+    case "labour":
+      return (
+        rt === "hand_tools" ||
+        rt === "other_resource" ||
+        text.includes("labour") ||
+        text.includes("labor") ||
+        text.includes("worker") ||
+        text.includes("team")
+      );
+    default:
+      return true;
+  }
 }
 
-const inputClass =
-  "h-12 w-full rounded-2xl border border-border bg-card px-3 text-sm font-semibold outline-none focus:border-primary";
+function categoryIconFor(resourceType: string, category?: LinkCategory) {
+  switch (resourceType) {
+    case "tractor":
+      return Tractor;
+    case "rotavator":
+    case "plough":
+    case "seed_drill":
+      return Cog;
+    case "sprayer":
+    case "water_pump":
+      return Droplets;
+    case "harvester":
+    case "thresher":
+      return Wheat;
+    case "crates":
+    case "tarpaulin":
+    case "storage_bags":
+      return Truck;
+    case "hand_tools":
+    case "implements":
+      return Wrench;
+    default:
+      return category === "machine" ? Tractor : Package;
+  }
+}
 
-function Chips<T extends string>({
-  options,
-  value,
-  onChange,
-  labelFor,
+/* ------------------------------- helpers ---------------------------------- */
+
+function todayIsoDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysIsoDate(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+type PickerItemId =
+  | "tractor"
+  | "rotavator"
+  | "sprayer"
+  | "harvester"
+  | "thresher"
+  | "transport"
+  | "water_pump"
+  | "labour"
+  | "other";
+
+type FormTypeItem = {
+  id: PickerItemId;
+  label: Record<Lang, string>;
+  icon: typeof Tractor;
+  category: LinkCategory;
+  resourceType: string;
+};
+
+const DEFAULT_FORM_TYPE_ITEM: FormTypeItem = {
+  id: "tractor",
+  label: { en: "Tractor", mr: "ट्रॅक्टर", hi: "ट्रैक्टर" },
+  icon: Tractor,
+  category: "machine",
+  resourceType: "tractor",
+};
+
+const FORM_TYPE_GRID: readonly FormTypeItem[] = [
+  DEFAULT_FORM_TYPE_ITEM,
+  {
+    id: "rotavator",
+    label: { en: "Rotavator", mr: "रोटाव्हेटर", hi: "रोटावेटर" },
+    icon: Cog,
+    category: "machine",
+    resourceType: "rotavator",
+  },
+  {
+    id: "sprayer",
+    label: { en: "Sprayer", mr: "फवारणी", hi: "स्प्रेयर" },
+    icon: Droplets,
+    category: "machine",
+    resourceType: "sprayer",
+  },
+  {
+    id: "harvester",
+    label: { en: "Harvester", mr: "हार्वेस्टर", hi: "हार्वेस्टर" },
+    icon: Wheat,
+    category: "machine",
+    resourceType: "harvester",
+  },
+  {
+    id: "thresher",
+    label: { en: "Thresher", mr: "मळणी यंत्र", hi: "थ्रेशर" },
+    icon: Wind,
+    category: "machine",
+    resourceType: "thresher",
+  },
+  {
+    id: "transport",
+    label: { en: "Transport", mr: "वाहतूक", hi: "ट्रांसपोर्ट" },
+    icon: Truck,
+    category: "resource",
+    resourceType: "crates",
+  },
+  {
+    id: "water_pump",
+    label: { en: "Water Pump", mr: "पाण्याचा पंप", hi: "पानी का पंप" },
+    icon: Waves,
+    category: "machine",
+    resourceType: "water_pump",
+  },
+  {
+    id: "labour",
+    label: { en: "Labour", mr: "मजुरी", hi: "मज़दूरी" },
+    icon: Users,
+    category: "resource",
+    resourceType: "hand_tools",
+  },
+  {
+    id: "other",
+    label: { en: "Other", mr: "इतर", hi: "अन्य" },
+    icon: Wrench,
+    category: "machine",
+    resourceType: "other_machine",
+  },
+];
+
+function resolvePickerItem(resourceType?: string): FormTypeItem {
+  if (!resourceType) return DEFAULT_FORM_TYPE_ITEM;
+  const exact = FORM_TYPE_GRID.find(
+    (item) => item.resourceType === resourceType || item.id === resourceType,
+  );
+  if (exact) return exact;
+  if (resourceType === "tarpaulin" || resourceType === "storage_bags") {
+    return FORM_TYPE_GRID.find((item) => item.id === "transport") ?? DEFAULT_FORM_TYPE_ITEM;
+  }
+  if (resourceType === "other_resource" || resourceType === "implements") {
+    return FORM_TYPE_GRID.find((item) => item.id === "other") ?? DEFAULT_FORM_TYPE_ITEM;
+  }
+  return DEFAULT_FORM_TYPE_ITEM;
+}
+
+function ResourceTypeGrid({
+  selectedId,
+  onSelect,
+  lang,
 }: {
-  options: readonly T[];
-  value: T;
-  onChange: (next: T) => void;
-  labelFor?: (v: T) => string;
+  selectedId: PickerItemId;
+  onSelect: (item: FormTypeItem) => void;
+  lang: Lang;
 }) {
-  const { lang } = useLang();
   return (
-    <div className="flex flex-wrap gap-2">
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          onClick={() => onChange(option)}
-          className={`press rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition-colors ${
-            value === option
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border bg-card"
-          }`}
-        >
-          {labelFor ? labelFor(option) : typeLabel(option, lang)}
-        </button>
-      ))}
+    <div className="grid grid-cols-3 gap-2">
+      {FORM_TYPE_GRID.map((item) => {
+        const Icon = item.icon;
+        const active = item.id === selectedId;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onSelect(item)}
+            className={`press flex flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-2.5 text-center transition-all ${
+              active
+                ? "border-emerald-500/60 bg-emerald-500/12 text-emerald-800 shadow-2xs dark:border-emerald-400/55 dark:bg-emerald-500/18 dark:text-emerald-200"
+                : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/35 hover:bg-emerald-500/[0.04] dark:border-white/10 dark:bg-white/[0.04]"
+            }`}
+          >
+            <Icon
+              className={`size-4.5 shrink-0 ${
+                active ? "text-emerald-600 dark:text-emerald-300" : "text-muted-foreground"
+              }`}
+            />
+            <span className="w-full truncate font-sans text-[11px] font-semibold leading-tight">
+              {item.label[lang]}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-function Empty({ text }: { text: string }) {
-  return (
-    <p className="rounded-2xl border border-dashed border-border px-3.5 py-4 text-center text-xs font-semibold text-muted-foreground md:px-4 md:py-6">
-      {text}
-    </p>
-  );
+function isRequestOlderThan14Days(request: Pick<LinkRequest, "needed_date" | "created_at" | "status">) {
+  if (request.status === "completed" || request.status === "cancelled") {
+    return false;
+  }
+  const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const neededMs = request.needed_date ? new Date(`${request.needed_date}T00:00:00`).getTime() : NaN;
+  const createdMs = request.created_at ? new Date(request.created_at).getTime() : NaN;
+
+  if (Number.isFinite(neededMs) && now - neededMs > FOURTEEN_DAYS_MS) return true;
+  if (Number.isFinite(createdMs) && now - createdMs > FOURTEEN_DAYS_MS) return true;
+  return false;
 }
 
-function Photo({
-  url,
-  className = "",
-}: {
-  url?: string | undefined;
-  className?: string;
-}) {
-  const { lang } = useLang();
-  if (!url) {
-    return (
-      <div
-        className={`grid place-items-center rounded-2xl bg-muted text-[10px] font-bold text-muted-foreground ${className}`}
-      >
-        <ImageOff className="size-4" />
-        {lk("photoMissing", lang)}
-      </div>
-    );
-  }
+function formatShortDate(value: string) {
+  const parsed = new Date(value.length === 10 ? `${value}T00:00:00` : value);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  return parsed.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
 
-  return (
-    <img
-      src={url}
-      alt="Listed farm resource"
-      loading="lazy"
-      className={`rounded-2xl object-cover ${className}`}
-    />
-  );
+function formatRequestDate(value: string) {
+  const parsed = new Date(value.length === 10 ? `${value}T00:00:00` : value);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  return parsed.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 function priceLine(pricing: PricingModel, price: number | null, lang: Lang = "en") {
   if (pricing === "free") return lk("free", lang);
-
   if (price == null) {
     return pricing === "negotiable" ? lk("negotiable", lang) : lk("priceNotStated", lang);
   }
-
   const suffix =
     pricing === "per_hour"
       ? lang === "mr"
         ? "/तास"
         : lang === "hi"
           ? "/घंटा"
-          : "/hour"
+          : "/hr"
       : pricing === "per_day"
         ? lang === "mr"
           ? "/दिवस"
@@ -461,14 +731,202 @@ function priceLine(pricing: PricingModel, price: number | null, lang: Lang = "en
   return `${inr(price)}${suffix}`;
 }
 
+function whatsappInviteUrl(district: string | null, lang: Lang) {
+  const area = district || (lang === "mr" ? "आपल्या भागात" : lang === "hi" ? "हमारे इलाके में" : "our area");
+  const text =
+    lang === "mr"
+      ? `नमस्कार! ${area} मध्ये ट्रॅक्टर, रोटाव्हेटर, फवारणी पंप किंवा शेतीची यंत्रे भाड्याने देण्यासाठी किंवा बुक करण्यासाठी MarketMitra च्या Mitra Link वर जोडा.`
+      : lang === "hi"
+        ? `नमस्ते! ${area} में ट्रैक्टर, रोटावेटर, स्प्रेयर या खेती की मशीनें किराए पर देने या बुक करने के लिए MarketMitra के Mitra Link से जुड़ें।`
+        : `Hi! Looking to rent or share a tractor, rotavator, sprayer, or farm transport in ${area}? Connect with nearby farmers on MarketMitra Mitra Link.`;
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+function whatsappDirectUrl(phone: string, text: string) {
+  const digits = phone.replace(/\D/g, "");
+  const normalized = digits.length === 10 ? `91${digits}` : digits;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+}
+
+/* ----------------------------- shared primitives -------------------------- */
+
+const CARD_SURFACE =
+  "rounded-3xl border border-slate-200/80 bg-white shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85";
+
+const inputClass =
+  "h-11 w-full rounded-2xl border border-border bg-card px-3 font-sans text-sm font-semibold outline-none transition-colors focus:border-emerald-500";
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="font-sans text-xs font-medium text-muted-foreground">{label}</span>
+      <div className="mt-1.5">{children}</div>
+    </label>
+  );
+}
+
+function Chips<T extends string>({
+  options,
+  value,
+  onChange,
+  labelFor,
+}: {
+  options: readonly T[];
+  value: T;
+  onChange: (next: T) => void;
+  labelFor?: (v: T) => string;
+}) {
+  const { lang } = useLang();
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((option) => (
+        <button
+          key={option}
+          type="button"
+          onClick={() => onChange(option)}
+          className={`press rounded-xl border px-3 py-2 font-sans text-xs font-semibold transition-colors ${
+            value === option
+              ? "border-emerald-500/50 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/45 dark:bg-emerald-500/20 dark:text-emerald-200"
+              : "border-border bg-card text-foreground hover:border-emerald-500/30"
+          }`}
+        >
+          {labelFor ? labelFor(option) : typeLabel(option, lang)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  const { lang } = useLang();
+  const normalized = status.toLowerCase();
+
+  const tone =
+    normalized === "active" ||
+    normalized === "available" ||
+    normalized === "accepted" ||
+    normalized === "confirmed" ||
+    normalized === "completed"
+      ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+      : normalized === "paused" ||
+          normalized === "unavailable" ||
+          normalized === "needs_confirmation" ||
+          normalized === "requested"
+        ? "bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+        : normalized === "removed" ||
+            normalized === "rejected" ||
+            normalized === "cancelled" ||
+            normalized === "expired"
+          ? "bg-destructive/12 text-destructive"
+          : "bg-muted text-muted-foreground";
+
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 font-sans text-[11px] font-semibold ${tone}`}
+    >
+      {statusLabel(normalized, lang)}
+    </span>
+  );
+}
+
+/** Portaled bottom sheet / modal rendered cleanly above the floating bottom nav (`z-[90]`). */
+function ModalSheet({
+  open,
+  onClose,
+  title,
+  subtitle,
+  paddedBody = true,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  paddedBody?: boolean;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose]);
+
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[2rem] border border-slate-200/80 bg-white shadow-2xl dark:border-white/10 dark:bg-card sm:rounded-[2rem] md:bg-white/95 md:backdrop-blur-xl dark:md:bg-card/95"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* Sticky Header */}
+        <div className="shrink-0 border-b border-border/60 px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border sm:hidden" />
+
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-extrabold tracking-tight text-foreground">
+                {title}
+              </h2>
+              {subtitle && (
+                <p className="mt-0.5 font-sans text-xs text-muted-foreground">{subtitle}</p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="press grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-muted-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        {paddedBody ? (
+          <div className="flex-1 overflow-y-auto px-5 py-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-6">
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /* --------------------------------- page ---------------------------------- */
 
 function LinkPage() {
   const { lang } = useLang();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { location } = useLocationContext();
 
-  const [sheet, setSheet] = useState<null | "need" | "have">(null);
+  const [activeTab, setActiveTab] = useState<"nearby" | "activity">("nearby");
+  const [selectedChip, setSelectedChip] = useState<QuickCategoryId>("all");
+  const [sheet, setSheet] = useState<
+    | null
+    | { mode: "need"; category?: LinkCategory; resourceType?: string }
+    | { mode: "have"; category?: LinkCategory; resourceType?: string }
+  >(null);
   const [openRequest, setOpenRequest] = useState<string | null>(null);
   const [manageListing, setManageListing] = useState<string | null>(null);
 
@@ -476,10 +934,7 @@ function LinkPage() {
   const cachedOverview = useMemo(
     () =>
       overviewCacheKey
-        ? readSwrCache<Awaited<ReturnType<typeof getLinkOverview>>>(
-            overviewCacheKey,
-            30 * 60 * 1000,
-          )
+        ? readSwrCache<LinkOverview>(overviewCacheKey, 30 * 60 * 1000)
         : null,
     [overviewCacheKey],
   );
@@ -517,663 +972,957 @@ function LinkPage() {
   const data = overview.data;
   const verified = Boolean(data?.profile?.phone_verified);
 
-  const activeListings =
-    data?.listings.filter((listing) => listing.status === "available").length ?? 0;
+  const districtLabel =
+    location?.district ||
+    location?.city ||
+    data?.profile?.district ||
+    location?.state ||
+    data?.profile?.state ||
+    null;
 
-  const pausedListings =
-    data?.listings.filter((listing) => listing.status === "unavailable").length ?? 0;
+  const filteredDiscoverListings = useMemo(() => {
+    const items = data?.discoverListings ?? [];
+    return items.filter((item) =>
+      matchesQuickCategory(selectedChip, item.resource_type, [
+        item.name,
+        item.description,
+      ]),
+    );
+  }, [data?.discoverListings, selectedChip]);
 
-  const providerMatches =
-    data?.matches.filter((match) => match.role === "provider").length ?? 0;
+  const filteredClusters = useMemo(() => {
+    const items = data?.clusters ?? [];
+    return items.filter((cluster) =>
+      matchesQuickCategory(selectedChip, cluster.resource_type, [cluster.district]),
+    );
+  }, [data?.clusters, selectedChip]);
 
-  const activeClusters = data?.clusters?.length ?? 0;
+  const myVisibleListings = useMemo(
+    () => (data?.listings ?? []).filter((l) => l.status !== "removed"),
+    [data?.listings],
+  );
+
+  const activeActivityCount = useMemo(() => {
+    const activeRequests = (data?.requests ?? []).filter(
+      (r) => r.status !== "completed" && r.status !== "cancelled",
+    ).length;
+    const activeMatches = (data?.matches ?? []).filter(
+      (m) => m.status !== "completed" && m.status !== "rejected" && m.status !== "cancelled",
+    ).length;
+    return activeRequests + activeMatches;
+  }, [data?.requests, data?.matches]);
+
+  const nearbyCount = filteredDiscoverListings.length + filteredClusters.length;
+
+  const openNeedForChip = (override?: { category?: LinkCategory; resourceType?: string }) => {
+    if (override) {
+      setSheet({ mode: "need", ...override });
+      return;
+    }
+    const chipConfig = QUICK_CATEGORIES.find((c) => c.id === selectedChip);
+    setSheet({
+      mode: "need",
+      category: chipConfig?.defaultCategory ?? "machine",
+      resourceType: chipConfig?.defaultResourceType ?? MACHINE_TYPES[0],
+    });
+  };
+
+  const openHaveForChip = (override?: { category?: LinkCategory; resourceType?: string }) => {
+    if (override) {
+      setSheet({ mode: "have", ...override });
+      return;
+    }
+    const chipConfig = QUICK_CATEGORIES.find((c) => c.id === selectedChip);
+    setSheet({
+      mode: "have",
+      category: chipConfig?.defaultCategory ?? "machine",
+      resourceType: chipConfig?.defaultResourceType ?? MACHINE_TYPES[0],
+    });
+  };
+
+  const selectedChipLabel =
+    QUICK_CATEGORIES.find((c) => c.id === selectedChip)?.label[lang] ?? "";
 
   return (
     <Screen>
-      <TopBar
-        title="Mitra Link"
-        subtitle={lk("subtitle", lang)}
-        back="/home"
-      />
-
-      <div className="space-y-3.5 px-0 pb-6 pt-2.5 md:space-y-7 md:px-5 md:pb-12 md:pt-5 lg:mx-auto lg:max-w-4xl">
-        {/* HERO */}
-        <Reveal>
-          <div className="card-surface relative overflow-hidden p-3.5 md:p-5">
-            <span className="absolute -right-10 -top-10 size-32 rounded-full bg-primary/10 blur-2xl" />
-
-            <div className="relative">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-primary md:text-[11px]">
-                    Mitra Link
-                  </p>
-
-                  <h2 className="mt-1 font-display text-lg font-extrabold leading-tight md:text-xl lg:text-2xl">
-                    {lk("heroTitle", lang)}
-                  </h2>
-                </div>
-
-                <div className="hidden size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary sm:flex">
-                  <Activity className="size-6" />
-                </div>
-              </div>
-
-              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground md:mt-2">
-                {lk("heroBody", lang)}
-              </p>
-            </div>
-          </div>
-        </Reveal>
-
-        {/* LIVE NETWORK */}
-        {!overview.isPending && !overview.isError && data && (
-          <Reveal>
-            <LiveNetwork
-              activeClusters={activeClusters}
-              activeListings={activeListings}
-              pausedListings={pausedListings}
-              myRequests={data.requests.length}
-              myMatches={data.matches.length}
-              providerMatches={providerMatches}
-              farmerCount={data.clusters.reduce(
-                (sum, cluster) => sum + cluster.farmer_count,
-                0,
-              )}
-            />
-          </Reveal>
-        )}
-
-        {/* PRIMARY ACTIONS */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <button
-            onClick={() => setSheet(sheet === "need" ? null : "need")}
-            className="press card-surface hover-lift flex items-center gap-3 p-4 text-left"
-          >
-            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary">
-              <Search className="size-5" />
-            </span>
-
-            <span className="min-w-0">
-              <span className="block text-sm font-extrabold">{lk("iNeed", lang)}</span>
-              <span className="block text-[11px] text-muted-foreground">
-                {lk("iNeedSub", lang)}
+      <div className="page-enter">
+        {/* CRISP HEADER WITH DISTRICT PILL */}
+        <TopBar
+          title="Mitra Link"
+          back="/home"
+          action={
+            districtLabel ? (
+              <span className="inline-flex max-w-[148px] items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-sans text-[11px] font-semibold text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-200 sm:max-w-[210px]">
+                <MapPin className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="truncate">{districtLabel}</span>
               </span>
-            </span>
-          </button>
+            ) : null
+          }
+        />
 
-          <button
-            onClick={() => setSheet(sheet === "have" ? null : "have")}
-            className="press card-surface hover-lift flex items-center gap-3 p-4 text-left"
-          >
-            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary">
-              <Handshake className="size-5" />
-            </span>
-
-            <span className="min-w-0">
-              <span className="block text-sm font-extrabold">{lk("iHave", lang)}</span>
-              <span className="block text-[11px] text-muted-foreground">
-                {lk("iHaveSub", lang)}
-              </span>
-            </span>
-          </button>
-        </div>
-
-        {/* FORMS */}
-        {sheet === "need" && (
-          <NeedForm
-            onDone={(requestId) => {
-              setSheet(null);
-              setOpenRequest(requestId);
-              refresh();
-            }}
-            onClose={() => setSheet(null)}
-          />
-        )}
-
-        {sheet === "have" && (
-          <HaveForm
-            verified={verified}
-            onDone={() => {
-              setSheet(null);
-              refresh();
-            }}
-            onClose={() => setSheet(null)}
-          />
-        )}
-
-        {/* MATCH PANEL */}
-        {openRequest && (
-          <MatchPanel
-            requestId={openRequest}
-            onClose={() => setOpenRequest(null)}
-            onChanged={refresh}
-          />
-        )}
-
-        {/* MANAGEMENT PANEL */}
-        {manageListing && data && (
-          <ListingManager
-            listing={
-              data.listings.find(
-                (listing) => listing.id === manageListing,
-              ) ?? null
-            }
-            onClose={() => setManageListing(null)}
-            onChanged={refresh}
-          />
-        )}
-
-        {overview.isPending ? (
-          <LinkNetworkSkeleton />
-        ) : overview.isError ? (
-          <div
-            role="alert"
-            className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4"
-          >
-            <p className="text-sm font-bold text-destructive">
-              {lk("loadErrorTitle", lang)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {overview.error instanceof Error
-                ? overview.error.message
-                : lk("loadErrorBody", lang)}
-            </p>
+        <div className="mx-auto w-full max-w-4xl space-y-4 px-0 pb-28 pt-3 md:space-y-5 md:pb-12 md:pt-5">
+          {/* TOP ACTION BAR — Side-by-Side I Need & I Have Cards */}
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
             <button
               type="button"
-              onClick={() => void overview.refetch()}
-              className="press mt-3 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold"
+              onClick={() => openNeedForChip()}
+              className="press group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-emerald-500/30 bg-emerald-600 p-4 text-left text-white shadow-[0_10px_24px_rgba(5,150,105,0.22)] transition-all hover:bg-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-600 dark:shadow-[0_10px_26px_rgba(5,150,105,0.28)] sm:p-5"
             >
-              {lk("tryAgain", lang)}
+              <div className="flex items-center justify-between gap-2">
+                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-white/15 text-white">
+                  <Search className="size-5" />
+                </span>
+                <Plus className="size-4 text-white/80 transition-transform group-hover:scale-110" />
+              </div>
+
+              <div className="mt-3.5">
+                <p className="font-display text-base font-extrabold leading-tight tracking-tight sm:text-lg">
+                  {lk("iNeed", lang)}
+                </p>
+                <p className="mt-1 line-clamp-2 font-sans text-[11.5px] font-medium leading-snug text-white/85 sm:text-xs">
+                  {lk("iNeedSub", lang)}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openHaveForChip()}
+              className={`press group relative flex flex-col justify-between overflow-hidden p-4 text-left transition-all hover:border-emerald-500/40 sm:p-5 ${CARD_SURFACE}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+                  <Handshake className="size-5" />
+                </span>
+                <Plus className="size-4 text-muted-foreground transition-transform group-hover:scale-110 group-hover:text-emerald-600" />
+              </div>
+
+              <div className="mt-3.5">
+                <p className="font-display text-base font-extrabold leading-tight tracking-tight text-foreground sm:text-lg">
+                  {lk("iHave", lang)}
+                </p>
+                <p className="mt-1 line-clamp-2 font-sans text-[11.5px] font-medium leading-snug text-muted-foreground sm:text-xs">
+                  {lk("iHaveSub", lang)}
+                </p>
+              </div>
             </button>
           </div>
-        ) : (
-          <>
-            {/* LIVE OPPORTUNITIES */}
-            <Section title={lk("liveOpportunities", lang)} icon={Users}>
-              {data?.clusters?.length ? (
-                <div className="space-y-3">
-                  {data.clusters.map((cluster) => (
-                    <ClusterCard
-                      key={`${cluster.resource_type}-${cluster.window_date}-${cluster.district}`}
-                      cluster={cluster}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <Empty text={lk("noOpportunities", lang)} />
-              )}
-            </Section>
 
-            <Section title={lk("resourcesNearby", lang)} icon={Handshake}>
-              {data?.discoverListings.length ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {data.discoverListings.map((listing) => (
-                    <SharedResourceCard key={listing.id} listing={listing} />
-                  ))}
-                </div>
-              ) : (
-                <Empty text={lk("noResourcesNearby", lang)} />
-              )}
-            </Section>
+          {/* QUICK CATEGORY CHIPS — Horizontal Scrollable Row */}
+          <div
+            className="no-scrollbar -mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5"
+            role="tablist"
+            aria-label="Filter by category"
+          >
+            {QUICK_CATEGORIES.map((chip) => {
+              const Icon = chip.icon;
+              const active = selectedChip === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setSelectedChip(chip.id);
+                    if (activeTab !== "nearby") setActiveTab("nearby");
+                  }}
+                  className={`press inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 font-sans text-xs font-semibold transition-all ${
+                    active
+                      ? "border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-600"
+                      : "border-slate-200/90 bg-white text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-card dark:hover:border-emerald-400/35"
+                  }`}
+                >
+                  <Icon
+                    className={`size-3.5 shrink-0 ${
+                      active ? "text-white" : "text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  />
+                  <span>{chip.label[lang]}</span>
+                </button>
+              );
+            })}
+          </div>
 
-            {/* MY REQUESTS */}
-            <Section title={lk("myRequests", lang)} icon={Search}>
-              {data?.requests.length ? (
-                <div className="space-y-2.5">
-                  {data.requests.map((request) => (
+          {/* SEGMENTED 2-TAB SWITCHER — Nearby | My Activity */}
+          <div
+            className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-200/80 bg-slate-100/85 p-1 dark:border-white/10 dark:bg-white/[0.05]"
+            role="tablist"
+            aria-label="Mitra Link sections"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "nearby"}
+              onClick={() => setActiveTab("nearby")}
+              className={`press flex h-10 items-center justify-center gap-2 rounded-xl font-sans text-xs font-bold transition-all sm:text-sm ${
+                activeTab === "nearby"
+                  ? "bg-white text-foreground shadow-xs dark:bg-card dark:text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <span>{lk("tabNearby", lang)}</span>
+              {nearbyCount > 0 && (
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-500/12 px-1.5 py-0.5 font-sans text-[10px] font-bold text-emerald-700 tabular-nums dark:bg-emerald-500/20 dark:text-emerald-300">
+                  {nearbyCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "activity"}
+              onClick={() => setActiveTab("activity")}
+              className={`press flex h-10 items-center justify-center gap-2 rounded-xl font-sans text-xs font-bold transition-all sm:text-sm ${
+                activeTab === "activity"
+                  ? "bg-white text-foreground shadow-xs dark:bg-card dark:text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <span>{lk("tabActivity", lang)}</span>
+              {activeActivityCount > 0 && (
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 py-0.5 font-sans text-[10px] font-bold text-white tabular-nums">
+                  {activeActivityCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* BODY CONTENT */}
+          {overview.isPending ? (
+            <LinkNetworkSkeleton />
+          ) : overview.isError ? (
+            <div
+              role="alert"
+              className="rounded-3xl border border-destructive/30 bg-destructive/5 p-5"
+            >
+              <p className="font-display text-sm font-bold text-destructive">
+                {lk("loadErrorTitle", lang)}
+              </p>
+              <p className="mt-1 font-sans text-xs text-muted-foreground">
+                {overview.error instanceof Error
+                  ? overview.error.message
+                  : lk("loadErrorBody", lang)}
+              </p>
+              <button
+                type="button"
+                onClick={() => void overview.refetch()}
+                className="press mt-3 rounded-xl border border-border bg-card px-3.5 py-2 font-sans text-xs font-semibold"
+              >
+                {lk("tryAgain", lang)}
+              </button>
+            </div>
+          ) : activeTab === "nearby" ? (
+            <div className="space-y-4">
+              {filteredDiscoverListings.length === 0 && filteredClusters.length === 0 ? (
+                /* SMART EMPTY STATE */
+                <div className={`${CARD_SURFACE} p-6 text-center sm:p-8`}>
+                  <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+                    <Tractor className="size-6" />
+                  </div>
+
+                  <h2 className="mt-3.5 font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
+                    {selectedChip === "all"
+                      ? lk("emptyNearbyTitle", lang)
+                      : lang === "mr"
+                        ? `सध्या जवळ ${selectedChipLabel} उपलब्ध नाही`
+                        : lang === "hi"
+                          ? `अभी आसपास ${selectedChipLabel} उपलब्ध नहीं है`
+                          : `No ${selectedChipLabel} nearby yet`}
+                  </h2>
+
+                  <p className="mx-auto mt-1.5 max-w-sm font-sans text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                    {lk("emptyNearbySub", lang)}
+                  </p>
+
+                  <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
                     <button
-                      key={request.id}
-                      onClick={() => setOpenRequest(request.id)}
-                      className="press card-surface hover-lift flex w-full items-center gap-3 p-4 text-left"
+                      type="button"
+                      onClick={() => openNeedForChip()}
+                      className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 font-sans text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:text-sm"
                     >
-                      <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-muted text-primary">
-                        {request.category === "machine" ? (
-                          <Tractor className="size-5" />
-                        ) : (
-                          <Package className="size-5" />
-                        )}
-                      </span>
-
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-bold">
-                          {typeLabel(request.resource_type, lang)}
-                        </span>
-
-                        <span className="block truncate text-[11px] text-muted-foreground">
-                          {request.needed_date} ·{" "}
-                          {request.district ?? lk("locationNotSet", lang)}
-                        </span>
-                      </span>
-
-                      <StatusPill status={request.status} />
+                      <Plus className="size-4" />
+                      <span>{lk("postRequestCta", lang)}</span>
                     </button>
-                  ))}
-                </div>
-              ) : (
-                <Empty text={lk("noRequestsYet", lang)} />
-              )}
-            </Section>
 
-            {/* MY RESOURCES */}
-            <Section title={lk("myResources", lang)} icon={Handshake}>
-              {data?.listings.length ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {data.listings.map((listing) => (
-                    <ResourceCard
-                      key={listing.id}
-                      listing={listing}
-                      onManage={() => setManageListing(listing.id)}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <Empty text={lk("noResourcesYet", lang)} />
-              )}
-            </Section>
+                    <a
+                      href={whatsappInviteUrl(districtLabel, lang)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-5 font-sans text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300 sm:text-sm"
+                    >
+                      <Share2 className="size-4" />
+                      <span>{lk("shareWhatsappCta", lang)}</span>
+                    </a>
+                  </div>
 
-            {/* MY MATCHES */}
-            <Section title={lk("myMatches", lang)} icon={Sparkles}>
-              {data?.matches.length ? (
-                <div className="space-y-2.5">
-                  {data.matches.map((match) => (
-                    <MatchRow
-                      key={match.id}
-                      match={match}
-                      onChanged={refresh}
-                    />
-                  ))}
+                  {selectedChip !== "all" &&
+                    ((data?.discoverListings.length ?? 0) > 0 ||
+                      (data?.clusters.length ?? 0) > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedChip("all")}
+                        className="press mt-3 inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                      >
+                        {lk("showAll", lang)}
+                      </button>
+                    )}
                 </div>
               ) : (
-                <Empty text={lk("noMatchesYet", lang)} />
+                <>
+                  {/* AVAILABLE NEARBY MACHINES & RESOURCES */}
+                  {filteredDiscoverListings.length > 0 && (
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
+                          {lk("nearbyListingsTitle", lang)}
+                        </h2>
+                        <span className="font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                          {filteredDiscoverListings.length}
+                        </span>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {filteredDiscoverListings.map((listing) => (
+                          <NearbyListingCard
+                            key={listing.id}
+                            listing={listing}
+                            onRequestBook={() =>
+                              openNeedForChip({
+                                category: listing.category,
+                                resourceType: listing.resource_type,
+                              })
+                            }
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* LIVE FARMER REQUESTS NEARBY */}
+                  {filteredClusters.length > 0 && (
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
+                          {lk("nearbyRequestsTitle", lang)}
+                        </h2>
+                        <span className="font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                          {filteredClusters.length}
+                        </span>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {filteredClusters.map((cluster) => (
+                          <ClusterOpportunityCard
+                            key={`${cluster.resource_type}-${cluster.window_date}-${cluster.district}`}
+                            cluster={cluster}
+                            onOfferMachine={() =>
+                              openHaveForChip({
+                                category: "machine",
+                                resourceType: cluster.resource_type,
+                              })
+                            }
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </>
               )}
-            </Section>
-          </>
-        )}
+            </div>
+          ) : (
+            /* MY ACTIVITY TAB */
+            <div className="space-y-5">
+              {/* 1. MATCHES (Highlighted at top if any) */}
+              {(data?.matches.length ?? 0) > 0 && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className="flex items-center gap-2 font-display text-sm font-bold text-foreground sm:text-base">
+                      <Sparkles className="size-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>{lk("matchesTitle", lang)}</span>
+                    </h2>
+                    <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-xs font-semibold text-emerald-700 tabular-nums dark:bg-emerald-500/20 dark:text-emerald-300">
+                      {data?.matches.length}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {data?.matches.map((match) => (
+                      <MatchRow key={match.id} match={match} onChanged={refresh} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* 2. MY REQUESTS (With Mark Done, Delete, and >14d Older Request Renew/Remove) */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
+                    {lk("myRequests", lang)}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => openNeedForChip()}
+                    className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>{lk("iNeed", lang)}</span>
+                  </button>
+                </div>
+
+                {data?.requests.length ? (
+                  <div className="space-y-2.5">
+                    {data.requests.map((request) => (
+                      <MyRequestCard
+                        key={request.id}
+                        request={request}
+                        userId={user?.id ?? ""}
+                        onOpenMatches={() => setOpenRequest(request.id)}
+                        onChanged={refresh}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className={`${CARD_SURFACE} flex items-center justify-between gap-3 p-4`}>
+                    <p className="font-sans text-xs font-medium text-muted-foreground">
+                      {lk("noRequestsYet", lang)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => openNeedForChip()}
+                      className="press shrink-0 rounded-xl bg-emerald-600 px-3 py-1.5 font-sans text-xs font-semibold text-white"
+                    >
+                      {lk("postRequestCta", lang)}
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              {/* 3. MY SHARED RESOURCES */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
+                    {lk("mySharedResources", lang)}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => openHaveForChip()}
+                    className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>{lk("iHave", lang)}</span>
+                  </button>
+                </div>
+
+                {myVisibleListings.length > 0 ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {myVisibleListings.map((listing) => (
+                      <MyResourceCard
+                        key={listing.id}
+                        listing={listing}
+                        onManage={() => setManageListing(listing.id)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className={`${CARD_SURFACE} flex items-center justify-between gap-3 p-4`}>
+                    <p className="font-sans text-xs font-medium text-muted-foreground">
+                      {lk("noResourcesYet", lang)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => openHaveForChip()}
+                      className="press shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                    >
+                      {lk("iHave", lang)}
+                    </button>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+        </div>
+
+        {/* PORTALED SHEETS — Always above floating bottom nav (`z-[90]`) */}
+        <ModalSheet
+          open={sheet?.mode === "need"}
+          onClose={() => setSheet(null)}
+          title={lk("iNeed", lang)}
+          subtitle={lk("needSubtitle", lang)}
+          paddedBody={false}
+        >
+          {sheet?.mode === "need" && (
+            <NeedForm
+              initialCategory={sheet.category}
+              initialResourceType={sheet.resourceType}
+              onDone={(requestId) => {
+                setSheet(null);
+                setActiveTab("activity");
+                setOpenRequest(requestId);
+                refresh();
+              }}
+            />
+          )}
+        </ModalSheet>
+
+        <ModalSheet
+          open={sheet?.mode === "have"}
+          onClose={() => setSheet(null)}
+          title={lk("iHave", lang)}
+          subtitle={lk("haveSubtitle", lang)}
+          paddedBody={false}
+        >
+          {sheet?.mode === "have" && (
+            <HaveForm
+              verified={verified}
+              initialCategory={sheet.category}
+              initialResourceType={sheet.resourceType}
+              onDone={() => {
+                setSheet(null);
+                setActiveTab("activity");
+                refresh();
+              }}
+            />
+          )}
+        </ModalSheet>
+
+        <ModalSheet
+          open={Boolean(openRequest)}
+          onClose={() => setOpenRequest(null)}
+          title={lk("matchSuggestions", lang)}
+        >
+          {openRequest && (
+            <MatchPanel requestId={openRequest} onChanged={refresh} />
+          )}
+        </ModalSheet>
+
+        <ModalSheet
+          open={Boolean(manageListing && data)}
+          onClose={() => setManageListing(null)}
+          title={lk("resourceManagement", lang)}
+        >
+          {manageListing && data && (
+            <ListingManager
+              listing={data.listings.find((l) => l.id === manageListing) ?? null}
+              onClose={() => setManageListing(null)}
+              onChanged={refresh}
+            />
+          )}
+        </ModalSheet>
       </div>
     </Screen>
   );
 }
 
-/* --------------------------- live network panel --------------------------- */
+/* -------------------------- nearby listing card --------------------------- */
 
-function LiveNetwork({
-  activeClusters,
-  activeListings,
-  pausedListings,
-  myRequests,
-  myMatches,
-  providerMatches,
-  farmerCount,
-}: {
-  activeClusters: number;
-  activeListings: number;
-  pausedListings: number;
-  myRequests: number;
-  myMatches: number;
-  providerMatches: number;
-  farmerCount: number;
-}) {
-  const { lang } = useLang();
-  return (
-    <div className="card-surface relative overflow-hidden p-3.5 md:p-5">
-      <div className="absolute -right-12 -top-12 size-40 rounded-full bg-primary/10 blur-3xl" />
-
-      <div className="relative">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">
-              {lk("networkPulse", lang)}
-            </p>
-
-            <h3 className="mt-0.5 text-sm font-extrabold md:mt-1">
-              {lk("yourActivity", lang)}
-            </h3>
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary">
-            <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-            {lk("liveBadge", lang)}
-          </span>
-        </div>
-
-        <div className="mt-3 grid gap-3 sm:grid-cols-[150px_1fr] md:mt-5 md:gap-4">
-          <div className="relative hidden min-h-36 place-items-center overflow-hidden rounded-3xl border border-border bg-muted/30 sm:grid">
-            <span className="absolute size-28 animate-pulse rounded-full border border-primary/10" />
-            <span className="absolute size-20 rounded-full border border-primary/20" />
-            <span className="absolute size-12 rounded-full border border-primary/30" />
-
-            <span className="relative grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
-              <Activity className="size-5" />
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 md:gap-2.5">
-            <NetworkStat label={lk("activeResources", lang)} value={activeListings} />
-
-            <NetworkStat label={lk("opportunities", lang)} value={activeClusters} />
-
-            <NetworkStat label={lk("myRequests", lang)} value={myRequests} />
-
-            <NetworkStat label={lk("myMatches", lang)} value={myMatches} />
-
-            <NetworkStat label={lk("providerMatches", lang)} value={providerMatches} />
-
-            <NetworkStat label={lk("pausedResources", lang)} value={pausedListings} />
-          </div>
-        </div>
-
-        {farmerCount > 0 && (
-          <div className="mt-2.5 flex items-center gap-2 rounded-xl bg-muted/40 px-3 py-2 md:mt-3 md:rounded-2xl md:py-2.5">
-            <Users className="size-4 shrink-0 text-primary" />
-
-            <p className="text-[11px] font-semibold text-muted-foreground">
-              {lang === "mr" ? (
-                <>
-                  सध्याच्या संधींमध्ये{" "}
-                  <span className="font-extrabold text-foreground">{farmerCount}</span> शेतकऱ्यांच्या
-                  विनंत्या आहेत.
-                </>
-              ) : lang === "hi" ? (
-                <>
-                  मौजूदा अवसरों में{" "}
-                  <span className="font-extrabold text-foreground">{farmerCount}</span> किसानों के
-                  अनुरोध शामिल हैं।
-                </>
-              ) : (
-                <>
-                  Current opportunity clusters represent{" "}
-                  <span className="font-extrabold text-foreground">{farmerCount}</span> farmer
-                  requests.
-                </>
-              )}
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function NetworkStat({
-  label,
-  value,
-}: {
-  label: string;
-  value: number;
-}) {
-  return (
-    <div className="rounded-xl border border-border bg-card p-2.5 md:rounded-2xl md:p-3">
-      <p className="text-base font-extrabold leading-none md:text-lg">{value}</p>
-      <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
-        {label}
-      </p>
-    </div>
-  );
-}
-
-/* ----------------------------- resource card ------------------------------ */
-
-function ResourceCard({
+function NearbyListingCard({
   listing,
-  onManage,
+  onRequestBook,
 }: {
-  listing: {
-    id: string;
-    name: string;
-    resource_type: string;
-    pricing_model: PricingModel;
-    price: number | null;
-    status: string;
-    available_from: string;
-    available_to: string;
-    photoUrls: string[];
-  };
-  onManage: () => void;
+  listing: LinkOverview["discoverListings"][number];
+  onRequestBook: () => void;
 }) {
   const { lang } = useLang();
-  const availability = getAvailabilityState(
-    listing.available_from,
-    listing.available_to,
-    listing.status,
-    lang,
-  );
+  const Icon = categoryIconFor(listing.resource_type, listing.category);
+  const rateText = priceLine(listing.pricing_model, listing.price, lang);
+  const areaText = listing.service_area || listing.district || lk("locationNotSet", lang);
+  const availText = `${formatShortDate(listing.available_from)} – ${formatShortDate(listing.available_to)}`;
+
+  const waShareMessage =
+    lang === "mr"
+      ? `MarketMitra Mitra Link वर ${listing.name} (${typeLabel(listing.resource_type, lang)}) उपलब्ध आहे · दर: ${rateText} · भाग: ${areaText} · उपलब्धता: ${availText}`
+      : lang === "hi"
+        ? `MarketMitra Mitra Link पर ${listing.name} (${typeLabel(listing.resource_type, lang)}) उपलब्ध है · दर: ${rateText} · क्षेत्र: ${areaText} · उपलब्धता: ${availText}`
+        : `Available on MarketMitra Mitra Link: ${listing.name} (${typeLabel(listing.resource_type, lang)}) · Rate: ${rateText} · Area: ${areaText} · Dates: ${availText}`;
 
   return (
-    <div className="card-surface hover-lift overflow-hidden p-4">
-      <div className="relative">
-        <Photo
-          url={listing.photoUrls[0]}
-          className="h-36 w-full"
-        />
+    <article className={`${CARD_SURFACE} flex flex-col justify-between overflow-hidden p-4`}>
+      <div>
+        {listing.photoUrls[0] && (
+          <img
+            src={listing.photoUrls[0]}
+            alt={listing.name}
+            loading="lazy"
+            className="mb-3 h-36 w-full rounded-2xl object-cover"
+          />
+        )}
 
-        <div className="absolute left-2.5 top-2.5">
+        {/* Header: Icon + Title + Verified */}
+        <div className="flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+            <Icon className="size-5" />
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="line-clamp-2 break-words font-display text-sm font-extrabold leading-snug text-foreground">
+                {listing.name}
+              </h3>
+
+              {listing.providerVerified && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                  <BadgeCheck className="size-3" />
+                  {lk("verified", lang)}
+                </span>
+              )}
+            </div>
+
+            <p className="mt-0.5 truncate font-sans text-xs text-muted-foreground">
+              {typeLabel(listing.resource_type, lang)}
+              {listing.providerName ? ` · ${listing.providerName}` : ""}
+            </p>
+          </div>
+        </div>
+
+        {/* Rate + Meta */}
+        <div className="mt-3.5 flex items-baseline justify-between gap-2 border-t border-border/60 pt-3">
+          <p className="font-display text-base font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">
+            {rateText}
+            {listing.negotiable && listing.pricing_model !== "negotiable" && (
+              <span className="ml-1.5 font-sans text-[11px] font-medium text-muted-foreground">
+                · {lk("negotiable", lang)}
+              </span>
+            )}
+          </p>
+
           <StatusPill status={listing.status} />
         </div>
-      </div>
 
-      <div className="mt-3">
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug">
-              {listing.name}
-            </p>
-
-            <p className="text-[11px] text-muted-foreground">
-              {typeLabel(listing.resource_type, lang)}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onManage}
-            className="press grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-primary"
-            aria-label={`${lk("manage", lang)} ${listing.name}`}
-          >
-            <Activity className="size-4" />
-          </button>
-        </div>
-
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <p className="text-sm font-extrabold text-primary">
-            {priceLine(listing.pricing_model, listing.price, lang)}
+        <div className="mt-2 space-y-1 font-sans text-xs text-muted-foreground">
+          <p className="flex items-center gap-1.5">
+            <MapPin className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span className="truncate">{areaText}</span>
           </p>
-
-          <span className="text-[10px] font-bold text-muted-foreground">
-            {availability.label}
-          </span>
-        </div>
-
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-          <div
-            className={`h-full rounded-full transition-all ${
-              availability.progress === 100
-                ? "bg-muted-foreground"
-                : "bg-primary"
-            }`}
-            style={{ width: `${availability.progress}%` }}
-          />
-        </div>
-
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <p className="text-[10px] text-muted-foreground">
-            {new Date(listing.available_from).toLocaleDateString("en-IN")} –{" "}
-            {new Date(listing.available_to).toLocaleDateString("en-IN")}
+          <p className="flex items-center gap-1.5 tabular-nums">
+            <CalendarDays className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{availText}</span>
           </p>
-
-          <button
-            type="button"
-            onClick={onManage}
-            className="press text-[10px] font-extrabold text-primary"
-          >
-            {lk("manage", lang)}
-          </button>
         </div>
-      </div>
-    </div>
-  );
-}
 
-function SharedResourceCard({
-  listing,
-}: {
-  listing: {
-    id: string;
-    name: string;
-    category: LinkCategory;
-    resource_type: string;
-    description: string | null;
-    condition: string | null;
-    pricing_model: PricingModel;
-    price: number | null;
-    negotiable: boolean;
-    service_area: string | null;
-    district: string | null;
-    available_from: string;
-    available_to: string;
-    status: string;
-    providerName: string | null;
-    providerVerified: true;
-    photoUrls: string[];
-  };
-}) {
-  const { lang } = useLang();
-  return (
-    <article className="card-surface hover-lift overflow-hidden p-4">
-      <Photo url={listing.photoUrls[0]} className="h-36 w-full" />
-      <div className="mt-3 space-y-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h4 className="line-clamp-2 break-words text-sm font-extrabold leading-snug">
-              {listing.name}
-            </h4>
-            <p className="text-[11px] text-muted-foreground">
-              {listing.category === "machine" ? lk("machine", lang) : lk("farmResource", lang)} ·{" "}
-              {typeLabel(listing.resource_type, lang)}
-            </p>
-          </div>
-          {listing.providerVerified && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">
-              <BadgeCheck className="size-3" />
-              {lk("verified", lang)}
-            </span>
-          )}
-        </div>
-        <p className="text-xs font-semibold">
-          {listing.providerName || lk("verifiedFarmer", lang)}
-        </p>
-        {listing.condition && (
-          <p className="text-[11px] text-muted-foreground">
-            {lk("conditionLabel", lang)}: {listing.condition}
-          </p>
-        )}
-        {(listing.service_area || listing.district) && (
-          <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
-            <MapPin className="size-3.5" />
-            {listing.service_area || listing.district}
-          </p>
-        )}
-        <p className="text-sm font-extrabold text-primary">
-          {priceLine(listing.pricing_model, listing.price, lang)}
-          {listing.negotiable ? ` · ${lk("negotiable", lang)}` : ""}
-        </p>
-        <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
-          <CalendarDays className="size-3.5" />
-          {new Date(listing.available_from).toLocaleDateString("en-IN")} –{" "}
-          {new Date(listing.available_to).toLocaleDateString("en-IN")}
-        </p>
         {listing.description && (
-          <p className="line-clamp-3 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mt-2 line-clamp-2 font-sans text-xs leading-relaxed text-muted-foreground">
             {listing.description}
           </p>
         )}
+      </div>
+
+      {/* 1-Tap Call/Book + WhatsApp Actions */}
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={onRequestBook}
+          className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+        >
+          <Phone className="size-3.5" />
+          <span>{lk("call", lang)} / {lk("bookNow", lang)}</span>
+        </button>
+
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(waShareMessage)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 font-sans text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300"
+        >
+          <MessageCircle className="size-3.5" />
+          <span>{lk("whatsapp", lang)}</span>
+        </a>
       </div>
     </article>
   );
 }
 
-function getAvailabilityState(
-  from: string,
-  to: string,
-  status: string,
-  lang: Lang = "en",
-) {
-  const now = Date.now();
-  const start = new Date(from).getTime();
-  const end = new Date(to).getTime();
+/* ------------------------- cluster opportunity card ----------------------- */
 
-  if (status === "removed") {
-    return {
-      label: STATUS_LABELS.removed[lang],
-      progress: 100,
-    };
-  }
+function ClusterOpportunityCard({
+  cluster,
+  onOfferMachine,
+}: {
+  cluster: LinkOverview["clusters"][number];
+  onOfferMachine: () => void;
+}) {
+  const { lang } = useLang();
+  const Icon = categoryIconFor(cluster.resource_type, "machine");
+  const dateLabel = formatShortDate(cluster.window_date);
 
-  if (status === "unavailable" || status === "paused") {
-    return {
-      label: STATUS_LABELS.paused[lang],
-      progress: 50,
-    };
-  }
+  return (
+    <article className={`${CARD_SURFACE} p-4`}>
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+          <Icon className="size-5" />
+        </span>
 
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-    return {
-      label: lang === "mr" ? "तारीख ठरलेली" : lang === "hi" ? "तारीख तय" : "Availability set",
-      progress: 0,
-    };
-  }
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="truncate font-display text-sm font-extrabold text-foreground">
+              {typeLabel(cluster.resource_type, lang)}
+            </h3>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-[11px] font-semibold text-emerald-700 tabular-nums dark:bg-emerald-500/20 dark:text-emerald-300">
+              <Users className="size-3" />
+              {cluster.farmer_count}
+            </span>
+          </div>
 
-  if (now < start) {
-    const days = Math.ceil(
-      (start - now) / (1000 * 60 * 60 * 24),
-    );
+          <p className="mt-1 flex items-center gap-1.5 font-sans text-xs text-muted-foreground">
+            <CalendarDays className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              {dateLabel}
+              {cluster.district ? ` · ${cluster.district}` : ""}
+            </span>
+          </p>
+        </div>
+      </div>
 
-    return {
-      label:
-        days <= 1
-          ? lang === "mr"
-            ? "उद्यापासून सुरू"
-            : lang === "hi"
-              ? "कल से शुरू"
-              : "Starts tomorrow"
-          : lang === "mr"
-            ? `${days} दिवसांनी सुरू`
-            : lang === "hi"
-              ? `${days} दिन में शुरू`
-              : `Starts in ${days}d`,
-      progress: 0,
-    };
-  }
-
-  if (now >= end) {
-    return {
-      label: STATUS_LABELS.expired[lang],
-      progress: 100,
-    };
-  }
-
-  const progress = Math.min(
-    100,
-    Math.max(
-      0,
-      ((now - start) / (end - start)) * 100,
-    ),
+      <button
+        type="button"
+        onClick={onOfferMachine}
+        className="press mt-3.5 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 font-sans text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300"
+      >
+        <Handshake className="size-3.5" />
+        <span>{lk("iHave", lang)}</span>
+      </button>
+    </article>
   );
+}
 
-  const daysLeft = Math.max(
-    1,
-    Math.ceil((end - now) / (1000 * 60 * 60 * 24)),
+/* ----------------------------- my request card ---------------------------- */
+
+function MyRequestCard({
+  request,
+  userId,
+  onOpenMatches,
+  onChanged,
+}: {
+  request: LinkRequest;
+  userId: string;
+  onOpenMatches: () => void;
+  onChanged: () => void;
+}) {
+  const { lang } = useLang();
+  const Icon = categoryIconFor(request.resource_type, request.category);
+  const older = isRequestOlderThan14Days(request);
+  const isFinished = request.status === "completed" || request.status === "cancelled";
+
+  const markDone = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase
+        .from("link_requests")
+        .update({ status: "completed" } as never)
+        .eq("id", request.id)
+        .eq("requester_id", userId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      toast.success(lk("toastReqDone", lang));
+      onChanged();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const renew = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase
+        .from("link_requests")
+        .update({
+          needed_date: todayIsoDate(),
+          status: "searching",
+        } as never)
+        .eq("id", request.id)
+        .eq("requester_id", userId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      toast.success(lk("toastReqRenewed", lang));
+      onChanged();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const remove = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase
+        .from("link_requests")
+        .delete()
+        .eq("id", request.id)
+        .eq("requester_id", userId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      toast.success(lk("toastReqDeleted", lang));
+      onChanged();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const busy = markDone.isPending || renew.isPending || remove.isPending;
+
+  return (
+    <article className={`${CARD_SURFACE} p-4`}>
+      <div className="flex items-start gap-3">
+        <button
+          type="button"
+          onClick={onOpenMatches}
+          className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400"
+          aria-label={lk("viewMatches", lang)}
+        >
+          <Icon className="size-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenMatches}
+          className="min-w-0 flex-1 text-left"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="truncate font-display text-sm font-extrabold text-foreground">
+              {typeLabel(request.resource_type, lang)}
+            </span>
+
+            {older && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 font-sans text-[10px] font-semibold text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                <Clock3 className="size-2.5" />
+                {lk("olderRequest", lang)}
+              </span>
+            )}
+          </div>
+
+          <p className="mt-0.5 truncate font-sans text-xs text-muted-foreground tabular-nums">
+            {formatRequestDate(request.needed_date)}
+            {request.district ? ` · ${request.district}` : ""}
+          </p>
+        </button>
+
+        <StatusPill status={request.status} />
+      </div>
+
+      {/* Quick Action Strip */}
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+        {!isFinished && (
+          <button
+            type="button"
+            onClick={onOpenMatches}
+            className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+          >
+            <Search className="size-3.5" />
+            <span>{lk("viewMatches", lang)}</span>
+          </button>
+        )}
+
+        {older && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => renew.mutate()}
+            className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-semibold text-white disabled:opacity-55"
+          >
+            {renew.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <RotateCcw className="size-3.5" />
+            )}
+            <span>{lk("renew", lang)}</span>
+          </button>
+        )}
+
+        {!isFinished && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => markDone.mutate()}
+            className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-border bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 disabled:opacity-55"
+          >
+            {markDone.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <span>{lk("markDone", lang)}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => remove.mutate()}
+          className="press ml-auto inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-destructive/25 bg-destructive/5 px-3 font-sans text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-55"
+        >
+          {remove.isPending ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Trash2 className="size-3.5" />
+          )}
+          <span>{older ? lk("remove", lang) : lk("delete", lang)}</span>
+        </button>
+      </div>
+    </article>
   );
+}
 
-  return {
-    label:
-      lang === "mr"
-        ? `${daysLeft} दिवस बाकी`
-        : lang === "hi"
-          ? `${daysLeft} दिन बाकी`
-          : `${daysLeft}d remaining`,
-    progress,
-  };
+/* ----------------------------- my resource card --------------------------- */
+
+function MyResourceCard({
+  listing,
+  onManage,
+}: {
+  listing: LinkOverview["listings"][number];
+  onManage: () => void;
+}) {
+  const { lang } = useLang();
+  const Icon = categoryIconFor(listing.resource_type, listing.category);
+  const availText = `${formatShortDate(listing.available_from)} – ${formatShortDate(listing.available_to)}`;
+
+  return (
+    <article className={`${CARD_SURFACE} flex flex-col justify-between overflow-hidden p-4`}>
+      <div>
+        {listing.photoUrls[0] && (
+          <img
+            src={listing.photoUrls[0]}
+            alt={listing.name}
+            loading="lazy"
+            className="mb-3 h-32 w-full rounded-2xl object-cover"
+          />
+        )}
+
+        <div className="flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+            <Icon className="size-5" />
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="line-clamp-2 break-words font-display text-sm font-extrabold leading-snug text-foreground">
+                {listing.name}
+              </h3>
+              <StatusPill status={listing.status} />
+            </div>
+
+            <p className="mt-0.5 font-sans text-xs text-muted-foreground">
+              {typeLabel(listing.resource_type, lang)}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+          <p className="font-display text-sm font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">
+            {priceLine(listing.pricing_model, listing.price, lang)}
+          </p>
+          <span className="font-sans text-[11px] font-medium text-muted-foreground tabular-nums">
+            {availText}
+          </span>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onManage}
+        className="press mt-3 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35"
+      >
+        <SlidersHorizontal className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+        <span>{lk("manage", lang)}</span>
+      </button>
+    </article>
+  );
 }
 
 /* --------------------------- listing management -------------------------- */
@@ -1183,20 +1932,7 @@ function ListingManager({
   onClose,
   onChanged,
 }: {
-  listing: {
-    id: string;
-    name: string;
-    resource_type: string;
-    pricing_model: PricingModel;
-    price: number | null;
-    status: string;
-    available_from: string;
-    available_to: string;
-    photoUrls: string[];
-    description?: string | null;
-    condition?: string | null;
-    service_area?: string | null;
-  } | null;
+  listing: LinkOverview["listings"][number] | null;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -1206,11 +1942,7 @@ function ListingManager({
 
   const pause = useMutation({
     mutationFn: () =>
-      pauseLinkListing({
-        data: {
-          listingId: listing?.id ?? "",
-        },
-      }),
+      pauseLinkListing({ data: { listingId: listing?.id ?? "" } }),
     onSuccess: () => {
       toast.success(lk("toastPaused", lang));
       onChanged();
@@ -1221,11 +1953,7 @@ function ListingManager({
 
   const resume = useMutation({
     mutationFn: () =>
-      resumeLinkListing({
-        data: {
-          listingId: listing?.id ?? "",
-        },
-      }),
+      resumeLinkListing({ data: { listingId: listing?.id ?? "" } }),
     onSuccess: () => {
       toast.success(lk("toastResumed", lang));
       onChanged();
@@ -1237,10 +1965,7 @@ function ListingManager({
   const extend = useMutation({
     mutationFn: () =>
       extendLinkListing({
-        data: {
-          listingId: listing?.id ?? "",
-          availableTo: newDate,
-        },
+        data: { listingId: listing?.id ?? "", availableTo: newDate },
       }),
     onSuccess: () => {
       toast.success(lk("toastExtended", lang));
@@ -1252,11 +1977,7 @@ function ListingManager({
 
   const remove = useMutation({
     mutationFn: () =>
-      removeLinkListing({
-        data: {
-          listingId: listing?.id ?? "",
-        },
-      }),
+      removeLinkListing({ data: { listingId: listing?.id ?? "" } }),
     onSuccess: () => {
       toast.success(lk("toastRemoved", lang));
       onChanged();
@@ -1265,277 +1986,161 @@ function ListingManager({
     onError: (error: Error) => toast.error(error.message),
   });
 
-  if (!listing) {
-    return null;
-  }
-
-  const availability = getAvailabilityState(
-    listing.available_from,
-    listing.available_to,
-    listing.status,
-    lang,
-  );
+  if (!listing) return null;
 
   const isBusy =
-    pause.isPending ||
-    resume.isPending ||
-    extend.isPending ||
-    remove.isPending;
+    pause.isPending || resume.isPending || extend.isPending || remove.isPending;
 
   return (
-    <div className="card-surface animate-page space-y-3.5 border-t-4 border-t-primary p-3.5 md:space-y-5 md:p-5">
-      <div className="flex items-start justify-between gap-3">
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-muted/35 p-3.5">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-primary">
-            {lk("resourceManagement", lang)}
-          </p>
-
-          <h3 className="mt-1 truncate text-lg font-extrabold">
+          <p className="truncate font-display text-sm font-extrabold text-foreground">
             {listing.name}
-          </h3>
-
-          <p className="text-[11px] text-muted-foreground">
-            {typeLabel(listing.resource_type, lang)}
           </p>
-        </div>
-
-        <button
-          onClick={onClose}
-          aria-label="Close"
-          className="press grid size-8 shrink-0 place-items-center rounded-full bg-muted"
-        >
-          <X className="size-4" />
-        </button>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
-        <Photo
-          url={listing.photoUrls[0]}
-          className="h-28 w-full sm:h-28"
-        />
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold">
+          <p className="mt-0.5 font-sans text-xs text-muted-foreground">
+            {typeLabel(listing.resource_type, lang)} ·{" "}
+            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
               {priceLine(listing.pricing_model, listing.price, lang)}
             </span>
+          </p>
+          <p className="mt-1 font-sans text-[11px] text-muted-foreground tabular-nums">
+            {formatShortDate(listing.available_from)} – {formatShortDate(listing.available_to)}
+          </p>
+        </div>
 
-            <StatusPill status={listing.status} />
-          </div>
+        <StatusPill status={listing.status} />
+      </div>
 
-          <div className="rounded-2xl bg-muted/50 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
-                <CalendarDays className="size-3.5 text-primary" />
-                {lk("availability", lang)}
-              </span>
+      {listing.status === "available" && (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => pause.mutate()}
+          className="press flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3.5 text-left disabled:opacity-60"
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-foreground">
+            <Pause className="size-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-sans text-xs font-bold text-foreground">
+              {lk("pauseListing", lang)}
+            </span>
+            <span className="block font-sans text-[11px] text-muted-foreground">
+              {lk("pauseHint", lang)}
+            </span>
+          </span>
+        </button>
+      )}
 
-              <span className="text-[10px] font-extrabold text-primary">
-                {availability.label}
-              </span>
-            </div>
+      {listing.status === "unavailable" && (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => resume.mutate()}
+          className="press flex w-full items-center gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/8 p-3.5 text-left disabled:opacity-60"
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+            <Play className="size-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-sans text-xs font-bold text-foreground">
+              {lk("resumeListing", lang)}
+            </span>
+            <span className="block font-sans text-[11px] text-muted-foreground">
+              {lk("resumeHint", lang)}
+            </span>
+          </span>
+        </button>
+      )}
 
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-background">
-              <div
-                className="h-full rounded-full bg-primary transition-all"
-                style={{
-                  width: `${availability.progress}%`,
-                }}
-              />
-            </div>
-
-            <p className="mt-2 text-[10px] text-muted-foreground">
-              {new Date(listing.available_from).toLocaleDateString("en-IN")}{" "}
-              →{" "}
-              {new Date(listing.available_to).toLocaleDateString("en-IN")}
+      <div className="rounded-2xl border border-border bg-card p-3.5">
+        <div className="flex items-center gap-2.5">
+          <Clock3 className="size-4 text-emerald-600 dark:text-emerald-400" />
+          <div>
+            <p className="font-sans text-xs font-bold text-foreground">
+              {lk("extendAvailability", lang)}
+            </p>
+            <p className="font-sans text-[11px] text-muted-foreground">
+              {lk("extendHint", lang)}
             </p>
           </div>
+        </div>
+
+        <div className="mt-3 flex gap-2">
+          <input
+            type="date"
+            value={newDate}
+            min={listing.available_to.slice(0, 10)}
+            onChange={(event) => setNewDate(event.target.value)}
+            className={`${inputClass} flex-1`}
+          />
+
+          <button
+            type="button"
+            disabled={!newDate || isBusy || listing.status === "removed"}
+            onClick={() => extend.mutate()}
+            className="press rounded-2xl bg-emerald-600 px-4 font-sans text-xs font-semibold text-white disabled:opacity-50"
+          >
+            {lk("extendCta", lang)}
+          </button>
         </div>
       </div>
 
-      {listing.description && (
-        <div className="rounded-2xl border border-border bg-card p-3">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-            {lk("description", lang)}
+      {!confirmRemove ? (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => setConfirmRemove(true)}
+          className="press flex w-full items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-3.5 text-left disabled:opacity-60"
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-destructive/10 text-destructive">
+            <Trash2 className="size-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-sans text-xs font-bold text-destructive">
+              {lk("removeListing", lang)}
+            </span>
+            <span className="block font-sans text-[11px] text-muted-foreground">
+              {lk("removeHint", lang)}
+            </span>
+          </span>
+        </button>
+      ) : (
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
+          <p className="font-sans text-xs font-bold text-destructive">
+            {lk("removeConfirmTitle", lang)}
           </p>
-
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            {listing.description}
+          <p className="mt-1 font-sans text-xs text-muted-foreground">
+            {lk("removeConfirmBody", lang)}
           </p>
-        </div>
-      )}
-
-      {listing.service_area && (
-        <div className="flex items-center gap-2 rounded-2xl bg-muted/40 p-3">
-          <MapPin className="size-4 text-primary" />
-
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-              {lk("serviceArea", lang)}
-            </p>
-
-            <p className="text-xs font-semibold">
-              {listing.service_area}
-            </p>
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-2">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-          {lk("quickActions", lang)}
-        </p>
-
-        {listing.status === "available" && (
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => pause.mutate()}
-            className="press flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3 text-left disabled:opacity-60"
-          >
-            <span className="grid size-9 place-items-center rounded-xl bg-muted text-primary">
-              <Pause className="size-4" />
-            </span>
-
-            <span>
-              <span className="block text-xs font-extrabold">
-                {lk("pauseListing", lang)}
-              </span>
-
-              <span className="block text-[10px] text-muted-foreground">
-                {lk("pauseHint", lang)}
-              </span>
-            </span>
-          </button>
-        )}
-
-        {listing.status === "unavailable" && (
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => resume.mutate()}
-            className="press flex w-full items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-3 text-left disabled:opacity-60"
-          >
-            <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
-              <Play className="size-4" />
-            </span>
-
-            <span>
-              <span className="block text-xs font-extrabold">
-                {lk("resumeListing", lang)}
-              </span>
-
-              <span className="block text-[10px] text-muted-foreground">
-                {lk("resumeHint", lang)}
-              </span>
-            </span>
-          </button>
-        )}
-
-        <div className="rounded-2xl border border-border bg-card p-3">
-          <div className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-xl bg-muted text-primary">
-              <Clock3 className="size-4" />
-            </span>
-
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-extrabold">
-                {lk("extendAvailability", lang)}
-              </p>
-
-              <p className="text-[10px] text-muted-foreground">
-                {lk("extendHint", lang)}
-              </p>
-            </div>
-          </div>
 
           <div className="mt-3 flex gap-2">
-            <input
-              type="date"
-              value={newDate}
-              min={listing.available_to.slice(0, 10)}
-              onChange={(event) => setNewDate(event.target.value)}
-              className={`${inputClass} flex-1`}
-            />
-
             <button
               type="button"
-              disabled={!newDate || isBusy || listing.status === "removed"}
-              onClick={() => extend.mutate()}
-              className="press rounded-2xl bg-primary px-4 text-xs font-bold text-primary-foreground disabled:opacity-50"
+              onClick={() => setConfirmRemove(false)}
+              className="press flex-1 rounded-xl border border-border bg-background py-2.5 font-sans text-xs font-semibold"
             >
-              {lk("extendCta", lang)}
+              {lk("keepListing", lang)}
+            </button>
+            <button
+              type="button"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate()}
+              className="press flex-1 rounded-xl bg-destructive py-2.5 font-sans text-xs font-semibold text-destructive-foreground disabled:opacity-60"
+            >
+              {remove.isPending ? (
+                <Loader2 className="mx-auto size-4 animate-spin" />
+              ) : (
+                lk("removeCta", lang)
+              )}
             </button>
           </div>
         </div>
-
-        {!confirmRemove ? (
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => setConfirmRemove(true)}
-            className="press flex w-full items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-3 text-left disabled:opacity-60"
-          >
-            <span className="grid size-9 place-items-center rounded-xl bg-destructive/10 text-destructive">
-              <Trash2 className="size-4" />
-            </span>
-
-            <span>
-              <span className="block text-xs font-extrabold text-destructive">
-                {lk("removeListing", lang)}
-              </span>
-
-              <span className="block text-[10px] text-muted-foreground">
-                {lk("removeHint", lang)}
-              </span>
-            </span>
-          </button>
-        ) : (
-          <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
-            <div className="flex items-start gap-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-destructive/10 text-destructive">
-                <Trash2 className="size-4" />
-              </span>
-
-              <div className="min-w-0">
-                <p className="text-xs font-extrabold text-destructive">
-                  {lk("removeConfirmTitle", lang)}
-                </p>
-
-                <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-                  {lk("removeConfirmBody", lang)}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmRemove(false)}
-                className="press flex-1 rounded-2xl border border-border py-2.5 text-xs font-bold"
-              >
-                {lk("keepListing", lang)}
-              </button>
-
-              <button
-                type="button"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate()}
-                className="press flex-1 rounded-2xl bg-destructive py-2.5 text-xs font-bold text-destructive-foreground disabled:opacity-60"
-              >
-                {remove.isPending ? (
-                  <Loader2 className="mx-auto size-4 animate-spin" />
-                ) : (
-                  lk("removeCta", lang)
-                )}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      )}
 
       {isBusy && (
-        <p className="flex items-center justify-center gap-2 text-[10px] font-semibold text-muted-foreground">
+        <p className="flex items-center justify-center gap-2 font-sans text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
           {lk("updatingResource", lang)}
         </p>
@@ -1544,150 +2149,58 @@ function ListingManager({
   );
 }
 
-/* -------------------------------- sections -------------------------------- */
-
-function Section({
-  title,
-  icon: Icon,
-  children,
-}: {
-  title: string;
-  icon: typeof Users;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-3">
-      <h3 className="flex items-center gap-2 text-sm font-bold">
-        <Icon className="size-4 text-primary" />
-        {title}
-      </h3>
-
-      {children}
-    </section>
-  );
-}
-
-function StatusPill({ status }: { status: string }) {
-  const { lang } = useLang();
-  const normalized = status.toLowerCase();
-
-  const tone =
-    normalized === "active" || normalized === "available" || normalized === "accepted"
-      ? "bg-primary/10 text-primary"
-      : normalized === "paused" || normalized === "unavailable"
-        ? "bg-earthy/10 text-earthy"
-        : normalized === "removed" ||
-            normalized === "rejected" ||
-            normalized === "cancelled"
-          ? "bg-destructive/10 text-destructive"
-          : "bg-muted text-muted-foreground";
-
-  const label = statusLabel(normalized, lang);
-
-  return (
-    <span
-      className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${tone}`}
-    >
-      {label}
-    </span>
-  );
-}
-
-/* ------------------------------ cluster card ----------------------------- */
-
-function ClusterCard({
-  cluster,
-}: {
-  cluster: {
-    resource_type: string;
-    district: string | null;
-    window_date: string;
-    farmer_count: number;
-  };
-}) {
-  const { lang } = useLang();
-  return (
-    <div className="card-surface hover-lift relative overflow-hidden p-4">
-      <span className="absolute -right-6 -top-6 size-20 rounded-full bg-primary/5 blur-xl" />
-
-      <div className="relative">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-primary">
-              {lk("clusterFound", lang)}
-            </p>
-
-            <p className="mt-1 text-sm font-extrabold">
-              {typeLabel(cluster.resource_type, lang)}
-            </p>
-          </div>
-
-          <span className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
-            <Users className="size-4" />
-          </span>
-        </div>
-
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          {lang === "mr"
-            ? `${cluster.window_date} रोजी ${cluster.farmer_count} शेतकऱ्यांना हे हवे आहे${cluster.district ? ` · ${cluster.district}` : ""}`
-            : lang === "hi"
-              ? `${cluster.window_date} को ${cluster.farmer_count} किसानों को यह चाहिए${cluster.district ? ` · ${cluster.district}` : ""}`
-              : `${cluster.farmer_count} farmers need this on ${cluster.window_date}${cluster.district ? ` · ${cluster.district}` : ""}`}
-        </p>
-
-        <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-          {lk("clusterNote", lang)}
-        </p>
-      </div>
-    </div>
-  );
-}
-
 /* -------------------------------- I NEED --------------------------------- */
 
+type DatePreset = "today" | "tomorrow" | "this_week" | "pick";
+
+const DATE_PRESETS: readonly {
+  id: DatePreset;
+  label: Record<Lang, string>;
+}[] = [
+  { id: "today", label: { en: "Today", mr: "आज", hi: "आज" } },
+  { id: "tomorrow", label: { en: "Tomorrow", mr: "उद्या", hi: "कल" } },
+  { id: "this_week", label: { en: "This Week", mr: "या आठवड्यात", hi: "इस हफ़्ते" } },
+  { id: "pick", label: { en: "Pick Date", mr: "तारीख निवडा", hi: "तारीख चुनें" } },
+];
+
 function NeedForm({
+  initialResourceType,
   onDone,
-  onClose,
 }: {
+  initialCategory?: LinkCategory | undefined;
+  initialResourceType?: string | undefined;
   onDone: (requestId: string) => void;
-  onClose: () => void;
 }) {
   const { lang } = useLang();
   const { location } = useLocationContext();
 
-  const [category, setCategory] =
-    useState<LinkCategory>("machine");
-
-  const [resourceType, setResourceType] = useState<string>(
-    MACHINE_TYPES[0],
-  );
-
-  const [neededDate, setNeededDate] = useState("");
-  const [timeFrom, setTimeFrom] = useState("");
-  const [timeTo, setTimeTo] = useState("");
+  const initialItem = resolvePickerItem(initialResourceType);
+  const [selectedItem, setSelectedItem] = useState(initialItem);
+  const [datePreset, setDatePreset] = useState<DatePreset>("today");
+  const [neededDate, setNeededDate] = useState(todayIsoDate());
+  const [showOptional, setShowOptional] = useState(false);
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
-
-  const [budgetMode, setBudgetMode] =
-    useState<BudgetMode>("none");
-
+  const [budgetMode, setBudgetMode] = useState<BudgetMode>("none");
   const [budgetMin, setBudgetMin] = useState("");
   const [budgetMax, setBudgetMax] = useState("");
 
-  const types =
-    category === "machine"
-      ? MACHINE_TYPES
-      : RESOURCE_TYPES;
+  const selectDatePreset = (preset: DatePreset) => {
+    setDatePreset(preset);
+    if (preset === "today") setNeededDate(todayIsoDate());
+    else if (preset === "tomorrow") setNeededDate(addDaysIsoDate(1));
+    else if (preset === "this_week") setNeededDate(addDaysIsoDate(3));
+  };
 
   const mutation = useMutation({
     mutationFn: () =>
       createLinkRequest({
         data: {
-          category,
-          resource_type: resourceType,
+          category: selectedItem.category,
+          resource_type: selectedItem.resourceType,
           needed_date: neededDate,
-          time_from: timeFrom || null,
-          time_to: timeTo || null,
+          time_from: null,
+          time_to: null,
           quantity: quantity ? Number(quantity) : null,
           note: note.trim() || null,
           state: location?.state ?? null,
@@ -1695,297 +2208,275 @@ function NeedForm({
           latitude: location?.latitude ?? null,
           longitude: location?.longitude ?? null,
           budget_mode: budgetMode,
-          budget_min:
-            budgetMode === "range" && budgetMin
-              ? Number(budgetMin)
-              : null,
+          budget_min: budgetMode === "range" && budgetMin ? Number(budgetMin) : null,
           budget_max:
-            (budgetMode === "range" ||
-              budgetMode === "max") &&
-            budgetMax
+            (budgetMode === "range" || budgetMode === "max") && budgetMax
               ? Number(budgetMax)
               : null,
           budget_unit: null,
         },
       }),
-
     onSuccess: (result) => {
       toast.success(lk("toastRequestCreated", lang));
-
       onDone(result.id);
     },
-
-    onError: (error: Error) =>
-      toast.error(error.message),
+    onError: (error: Error) => toast.error(error.message),
   });
 
-  return (
-    <div className="card-surface animate-page space-y-3 border-t-4 border-t-earthy p-3.5 md:space-y-4 md:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-extrabold">{lk("iNeed", lang)}</p>
+  const locationSummary = location
+    ? [location.city, location.district, location.state]
+        .filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx)
+        .slice(0, 2)
+        .join(", ")
+    : lk("setLocationFirst", lang);
 
-          <p className="text-[11px] text-muted-foreground">
-            {lk("needSubtitle", lang)}
+  return (
+    <>
+      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+        {/* 1. WHAT DO YOU NEED? — Clean 3-Column Icon Grid */}
+        <div>
+          <p className="mb-2 font-sans text-xs font-semibold text-foreground">
+            {lang === "mr"
+              ? "तुम्हाला काय हवे आहे?"
+              : lang === "hi"
+                ? "आपको क्या चाहिए?"
+                : "What do you need?"}
           </p>
+          <ResourceTypeGrid
+            selectedId={selectedItem.id}
+            onSelect={setSelectedItem}
+            lang={lang}
+          />
         </div>
 
+        {/* 2. WHEN DO YOU NEED IT? — 1-Tap Quick Date Pills */}
+        <div>
+          <p className="mb-2 font-sans text-xs font-semibold text-foreground">
+            {lang === "mr"
+              ? "कधी हवे आहे?"
+              : lang === "hi"
+                ? "कब चाहिए?"
+                : "When do you need it?"}
+          </p>
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {DATE_PRESETS.map((preset) => {
+              const active = datePreset === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => selectDatePreset(preset.id)}
+                  className={`press flex h-10 items-center justify-center rounded-xl border px-1.5 font-sans text-[11px] font-semibold transition-all ${
+                    active
+                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
+                      : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-white/[0.04]"
+                  }`}
+                >
+                  <span className="truncate">{preset.label[lang]}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {datePreset === "pick" && (
+            <input
+              type="date"
+              value={neededDate}
+              min={todayIsoDate()}
+              onChange={(e) => setNeededDate(e.target.value)}
+              aria-label={lk("requiredDate", lang)}
+              className={`${inputClass} mt-2.5`}
+            />
+          )}
+        </div>
+
+        {/* 3. LOCATION — Single Compact Auto-Filled Row */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[0.04]">
+          <span className="flex min-w-0 items-center gap-2 font-sans text-xs font-semibold text-foreground">
+            <MapPin className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span className="truncate">{locationSummary}</span>
+          </span>
+          <span className="shrink-0 font-sans text-[11px] font-medium text-muted-foreground">
+            {lk("approxLocation", lang)}
+          </span>
+        </div>
+
+        {/* 4. COLLAPSIBLE OPTIONAL SECTION — Quantity, Budget, Note */}
+        <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20">
+          <button
+            type="button"
+            onClick={() => setShowOptional((v) => !v)}
+            aria-expanded={showOptional}
+            className="press flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+          >
+            <span>
+              {lang === "mr"
+                ? "+ बजेट किंवा टीप जोडा (ऐच्छिक)"
+                : lang === "hi"
+                  ? "+ बजट या नोट जोड़ें (वैकल्पिक)"
+                  : "+ Add budget or note (optional)"}
+            </span>
+            <ChevronDown
+              className={`size-4 shrink-0 transition-transform duration-200 ${
+                showOptional ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {showOptional && (
+            <div className="space-y-3.5 border-t border-border/60 px-3.5 pb-3.5 pt-3">
+              <Field label={lk("budget", lang)}>
+                <Chips
+                  options={["none", "max", "range", "negotiable"] as const}
+                  value={budgetMode}
+                  onChange={setBudgetMode}
+                  labelFor={(v) =>
+                    v === "none"
+                      ? lk("noBudget", lang)
+                      : v === "max"
+                        ? lk("maxBudget", lang)
+                        : v === "range"
+                          ? lk("budgetRange", lang)
+                          : lk("negotiable", lang)
+                  }
+                />
+              </Field>
+
+              {(budgetMode === "max" || budgetMode === "range") && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {budgetMode === "range" && (
+                    <Field label={lk("minRs", lang)}>
+                      <input
+                        inputMode="numeric"
+                        value={budgetMin}
+                        onChange={(e) => setBudgetMin(e.target.value.replace(/\D/g, ""))}
+                        placeholder="500"
+                        className={inputClass}
+                      />
+                    </Field>
+                  )}
+                  <Field label={lk("maxRs", lang)}>
+                    <input
+                      inputMode="numeric"
+                      value={budgetMax}
+                      onChange={(e) => setBudgetMax(e.target.value.replace(/\D/g, ""))}
+                      placeholder="1500"
+                      className={inputClass}
+                    />
+                  </Field>
+                </div>
+              )}
+
+              <Field label={lk("qtyOpt", lang)}>
+                <input
+                  inputMode="numeric"
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.target.value.replace(/\D/g, ""))}
+                  placeholder="e.g. 2 acres or 1 unit"
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label={lk("noteOpt", lang)}>
+                <textarea
+                  value={note}
+                  maxLength={400}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Any timing or crop details…"
+                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500"
+                />
+              </Field>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* STICKY FOOTER */}
+      <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:bg-card/95 sm:px-6 sm:pb-4">
         <button
-          onClick={onClose}
-          aria-label="Close"
-          className="press grid size-8 place-items-center rounded-full bg-muted"
+          type="button"
+          onClick={() => mutation.mutate()}
+          disabled={!neededDate || mutation.isPending}
+          className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
         >
-          <X className="size-4" />
+          {mutation.isPending ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Plus className="size-4" />
+          )}
+          <span>{lk("createRequest", lang)}</span>
         </button>
       </div>
-
-      <Field label={lk("category", lang)}>
-        <Chips
-          options={["machine", "resource"] as const}
-          value={category}
-          onChange={(next) => {
-            setCategory(next);
-            setResourceType(
-              next === "machine"
-                ? MACHINE_TYPES[0]
-                : RESOURCE_TYPES[0],
-            );
-          }}
-          labelFor={(v) => (v === "machine" ? lk("machine", lang) : lk("farmResource", lang))}
-        />
-      </Field>
-
-      <Field label={lk("type", lang)}>
-        <Chips
-          options={types}
-          value={resourceType as never}
-          onChange={(next) =>
-            setResourceType(next)
-          }
-        />
-      </Field>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label={lk("requiredDate", lang)}>
-          <input
-            type="date"
-            value={neededDate}
-            onChange={(e) =>
-              setNeededDate(e.target.value)
-            }
-            className={inputClass}
-          />
-        </Field>
-
-        <Field label={lk("fromOpt", lang)}>
-          <input
-            type="time"
-            value={timeFrom}
-            onChange={(e) =>
-              setTimeFrom(e.target.value)
-            }
-            className={inputClass}
-          />
-        </Field>
-
-        <Field label={lk("toOpt", lang)}>
-          <input
-            type="time"
-            value={timeTo}
-            onChange={(e) =>
-              setTimeTo(e.target.value)
-            }
-            className={inputClass}
-          />
-        </Field>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={lk("qtyOpt", lang)}>
-          <input
-            inputMode="numeric"
-            value={quantity}
-            onChange={(e) =>
-              setQuantity(
-                e.target.value.replace(/\D/g, ""),
-              )
-            }
-            className={inputClass}
-          />
-        </Field>
-
-        <Field label={lk("approxLocation", lang)}>
-          <p className="flex h-12 items-center gap-2 rounded-2xl border border-border bg-card px-3 text-xs font-semibold">
-            <MapPin className="size-4 text-primary" />
-
-            {location
-              ? `${location.district || location.city}, ${location.state}`
-              : lk("setLocationFirst", lang)}
-          </p>
-        </Field>
-      </div>
-
-      <Field label={lk("budget", lang)}>
-        <Chips
-          options={
-            [
-              "none",
-              "max",
-              "range",
-              "negotiable",
-            ] as const
-          }
-          value={budgetMode}
-          onChange={setBudgetMode}
-          labelFor={(v) =>
-            v === "none"
-              ? lk("noBudget", lang)
-              : v === "max"
-                ? lk("maxBudget", lang)
-                : v === "range"
-                  ? lk("budgetRange", lang)
-                  : lk("negotiable", lang)
-          }
-        />
-      </Field>
-
-      {(budgetMode === "max" ||
-        budgetMode === "range") && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {budgetMode === "range" && (
-            <Field label={lk("minRs", lang)}>
-              <input
-                inputMode="numeric"
-                value={budgetMin}
-                onChange={(e) =>
-                  setBudgetMin(
-                    e.target.value.replace(
-                      /\D/g,
-                      "",
-                    ),
-                  )
-                }
-                className={inputClass}
-              />
-            </Field>
-          )}
-
-          <Field label={lk("maxRs", lang)}>
-            <input
-              inputMode="numeric"
-              value={budgetMax}
-              onChange={(e) =>
-                setBudgetMax(
-                  e.target.value.replace(
-                    /\D/g,
-                    "",
-                  ),
-                )
-              }
-              className={inputClass}
-            />
-          </Field>
-        </div>
-      )}
-
-      <Field label={lk("noteOpt", lang)}>
-        <textarea
-          value={note}
-          maxLength={400}
-          onChange={(e) =>
-            setNote(e.target.value)
-          }
-          className="min-h-20 w-full rounded-2xl border border-border bg-card p-3 text-sm font-semibold outline-none focus:border-primary"
-        />
-      </Field>
-
-      <button
-        onClick={() => mutation.mutate()}
-        disabled={
-          !neededDate ||
-          mutation.isPending
-        }
-        className="press grad-primary flex h-13 w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-bold text-primary-foreground disabled:opacity-60"
-      >
-        {mutation.isPending ? (
-          <Loader2 className="size-4 animate-spin" />
-        ) : (
-          <Plus className="size-4" />
-        )}
-
-        {lk("createRequest", lang)}
-      </button>
-    </div>
+    </>
   );
 }
 
 /* -------------------------------- I HAVE --------------------------------- */
 
+type QuickRateUnit = "per_hour" | "per_acre" | "per_day" | "negotiable";
+
+type RateUnitOption = {
+  id: QuickRateUnit;
+  label: Record<Lang, string>;
+  suffix: Record<Lang, string>;
+};
+
+const DEFAULT_RATE_UNIT: RateUnitOption = {
+  id: "per_hour",
+  label: { en: "Per Hour", mr: "प्रति तास", hi: "प्रति घंटा" },
+  suffix: { en: "/ hr", mr: "/ तास", hi: "/ घंटा" },
+};
+
+const RATE_UNIT_OPTIONS: readonly RateUnitOption[] = [
+  DEFAULT_RATE_UNIT,
+  { id: "per_acre", label: { en: "Per Acre", mr: "प्रति एकर", hi: "प्रति एकड़" }, suffix: { en: "/ acre", mr: "/ एकर", hi: "/ एकड़" } },
+  { id: "per_day", label: { en: "Per Day", mr: "प्रति दिवस", hi: "प्रति दिन" }, suffix: { en: "/ day", mr: "/ दिवस", hi: "/ दिन" } },
+  { id: "negotiable", label: { en: "Negotiable", mr: "बोलणी करून", hi: "बातचीत से" }, suffix: { en: "", mr: "", hi: "" } },
+];
+
 function HaveForm({
   verified,
+  initialResourceType,
   onDone,
-  onClose,
 }: {
   verified: boolean;
+  initialCategory?: LinkCategory | undefined;
+  initialResourceType?: string | undefined;
   onDone: () => void;
-  onClose: () => void;
 }) {
   const { lang } = useLang();
   const { user } = useAuth();
   const { location } = useLocationContext();
 
-  const [category, setCategory] =
-    useState<LinkCategory>("machine");
+  const initialItem = resolvePickerItem(initialResourceType);
+  const defaultArea = location?.city || location?.district || "";
 
-  const [resourceType, setResourceType] =
-    useState<string>(MACHINE_TYPES[0]);
-
+  const [selectedItem, setSelectedItem] = useState(initialItem);
   const [name, setName] = useState("");
-  const [description, setDescription] =
-    useState("");
-
-  const [condition, setCondition] =
-    useState("");
-
-  const [pricingModel, setPricingModel] =
-    useState<PricingModel>("per_hour");
-
+  const [pricingModel, setPricingModel] = useState<QuickRateUnit>("per_hour");
   const [price, setPrice] = useState("");
-  const [negotiable, setNegotiable] =
-    useState(false);
+  const [serviceArea, setServiceArea] = useState(defaultArea);
+  const [showOptional, setShowOptional] = useState(false);
 
-  const [quantity, setQuantity] =
-    useState("");
-
-  const [unit, setUnit] = useState("");
-  const [serviceArea, setServiceArea] =
-    useState("");
-
-  const [availableFrom, setAvailableFrom] =
-    useState("");
-
-  const [availableTo, setAvailableTo] =
-    useState("");
-
+  // Sensible defaults for collapsed optional fields
+  const [availableFrom, setAvailableFrom] = useState(todayIsoDate());
+  const [availableTo, setAvailableTo] = useState(addDaysIsoDate(30));
+  const [condition, setCondition] = useState("");
+  const [description, setDescription] = useState("");
   const [terms, setTerms] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [unit, setUnit] = useState("");
+  const [photos, setPhotos] = useState<{ path: string; preview: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
 
-  const [photos, setPhotos] = useState<
-    { path: string; preview: string }[]
-  >([]);
+  const isNegotiable = pricingModel === "negotiable";
+  const activeRateUnit =
+    RATE_UNIT_OPTIONS.find((opt) => opt.id === pricingModel) ?? DEFAULT_RATE_UNIT;
 
-  const [uploading, setUploading] =
-    useState(false);
-
-  const types =
-    category === "machine"
-      ? MACHINE_TYPES
-      : RESOURCE_TYPES;
-
-  const upload = async (
-    files: FileList | null,
-  ) => {
+  const upload = async (files: FileList | null) => {
     if (!files?.length || !user) return;
-
     const remaining = 5 - photos.length;
     if (remaining <= 0) {
       toast.error("You can add up to 5 photos.");
@@ -1998,7 +2489,6 @@ function HaveForm({
     }
 
     setUploading(true);
-
     try {
       for (const file of selectedFiles.slice(0, remaining)) {
         if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
@@ -2009,53 +2499,31 @@ function HaveForm({
           toast.error("Each photo must be 5 MB or smaller.");
           continue;
         }
-
         const ext = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
-
         const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
-
-        const { error } =
-          await supabase.storage
-            .from("link-photos")
-            .upload(path, file, {
-              contentType: file.type,
-            });
-
-        if (error) {
-          throw new Error(error.message);
-        }
+        const { error } = await supabase.storage
+          .from("link-photos")
+          .upload(path, file, { contentType: file.type });
+        if (error) throw new Error(error.message);
 
         setPhotos((prev) => [
           ...prev,
-          {
-            path,
-            preview:
-              URL.createObjectURL(file),
-          },
+          { path, preview: URL.createObjectURL(file) },
         ]);
       }
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Photo upload failed",
-      );
+      toast.error(error instanceof Error ? error.message : "Photo upload failed");
     } finally {
       setUploading(false);
     }
   };
 
-  const removePhoto = async (
-    path: string,
-  ) => {
-    const { error } = await supabase.storage
-      .from("link-photos")
-      .remove([path]);
+  const removePhoto = async (path: string) => {
+    const { error } = await supabase.storage.from("link-photos").remove([path]);
     if (error) {
       toast.error(`Could not remove the photo: ${error.message}`);
       return;
     }
-
     setPhotos((prev) => {
       const removed = prev.find((photo) => photo.path === path);
       if (removed) URL.revokeObjectURL(removed.preview);
@@ -2067,364 +2535,308 @@ function HaveForm({
     mutationFn: () =>
       createLinkListing({
         data: {
-          category,
-          resource_type: resourceType,
+          category: selectedItem.category,
+          resource_type: selectedItem.resourceType,
           name: name.trim(),
-          description:
-            description.trim() || null,
-          condition:
-            condition.trim() || null,
+          description: description.trim() || null,
+          condition: condition.trim() || null,
           pricing_model: pricingModel,
-          price: price
-            ? Number(price)
-            : null,
-          negotiable,
-          quantity: quantity
-            ? Number(quantity)
-            : null,
-          unit:
-            unit.trim() || null,
-          service_area:
-            serviceArea.trim() || null,
-          state:
-            location?.state ?? null,
-          district:
-            location?.district ?? null,
-          latitude:
-            location?.latitude ?? null,
-          longitude:
-            location?.longitude ?? null,
-          available_from:
-            availableFrom,
-          available_to:
-            availableTo,
-          photos: photos.map(
-            (photo) => photo.path,
-          ),
-          terms:
-            terms.trim() || null,
+          price: isNegotiable ? null : price ? Number(price) : null,
+          negotiable: isNegotiable,
+          quantity: quantity ? Number(quantity) : null,
+          unit: unit.trim() || null,
+          service_area: serviceArea.trim() || null,
+          state: location?.state ?? null,
+          district: location?.district ?? null,
+          latitude: location?.latitude ?? null,
+          longitude: location?.longitude ?? null,
+          available_from: availableFrom || todayIsoDate(),
+          available_to: availableTo || addDaysIsoDate(30),
+          photos: photos.map((photo) => photo.path),
+          terms: terms.trim() || null,
         },
       }),
-
     onSuccess: () => {
       toast.success(lk("toastResourceLive", lang));
-
       onDone();
     },
-
-    onError: (error: Error) =>
-      toast.error(error.message),
+    onError: (error: Error) => toast.error(error.message),
   });
 
-  return (
-    <div className="card-surface animate-page space-y-3 border-t-4 border-t-primary p-3.5 md:space-y-4 md:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-extrabold">
-            {lk("iHave", lang)}
-          </p>
+  const canSubmit =
+    verified &&
+    name.trim().length >= 2 &&
+    Boolean(availableFrom) &&
+    Boolean(availableTo) &&
+    (isNegotiable || Boolean(price)) &&
+    !uploading &&
+    !mutation.isPending;
 
-          <p className="text-[11px] text-muted-foreground">
-            {lk("haveSubtitle", lang)}
+  return (
+    <>
+      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+        {/* COMPACT VERIFY BANNER */}
+        {!verified && (
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5">
+            <p className="font-sans text-[11.5px] font-medium leading-snug text-amber-800 dark:text-amber-200">
+              {lk("verifyPhoneWarn", lang)}
+            </p>
+            <Link
+              to="/profile"
+              className="press shrink-0 rounded-xl bg-amber-600 px-2.5 py-1.5 font-sans text-[11px] font-semibold text-white"
+            >
+              {lk("verifyPhoneLink", lang)}
+            </Link>
+          </div>
+        )}
+
+        {/* 1. WHAT ARE YOU SHARING? — Clean 3-Column Icon Grid */}
+        <div>
+          <p className="mb-2 font-sans text-xs font-semibold text-foreground">
+            {lang === "mr"
+              ? "तुम्ही काय शेअर करत आहात?"
+              : lang === "hi"
+                ? "आप क्या साझा कर रहे हैं?"
+                : "What are you sharing?"}
           </p>
+          <ResourceTypeGrid
+            selectedId={selectedItem.id}
+            onSelect={setSelectedItem}
+            lang={lang}
+          />
         </div>
 
-        <button
-          onClick={onClose}
-          aria-label="Close"
-          className="press grid size-8 place-items-center rounded-full bg-muted"
-        >
-          <X className="size-4" />
-        </button>
-      </div>
-
-      {!verified && (
-        <p className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-[11px] font-semibold text-destructive">
-          {lk("verifyPhoneWarn", lang)}
-        </p>
-      )}
-
-      <Field label={lk("category", lang)}>
-        <Chips
-          options={
-            ["machine", "resource"] as const
-          }
-          value={category}
-          onChange={(next) => {
-            setCategory(next);
-
-            setResourceType(
-              next === "machine"
-                ? MACHINE_TYPES[0]
-                : RESOURCE_TYPES[0],
-            );
-          }}
-          labelFor={(v) => (v === "machine" ? lk("machine", lang) : lk("farmResource", lang))}
-        />
-      </Field>
-
-      <Field label={lk("type", lang)}>
-        <Chips
-          options={types}
-          value={resourceType as never}
-          onChange={(next) =>
-            setResourceType(next)
-          }
-        />
-      </Field>
-
-      <div className="grid gap-3 sm:grid-cols-2">
+        {/* 2. MACHINE / RESOURCE NAME */}
         <Field label={lk("nameLabel", lang)}>
           <input
             value={name}
-            onChange={(e) =>
-              setName(e.target.value)
-            }
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Mahindra 575 Tractor"
             className={inputClass}
           />
         </Field>
 
-        <Field label={lk("conditionOpt", lang)}>
-          <input
-            value={condition}
-            onChange={(e) =>
-              setCondition(e.target.value)
-            }
-            className={inputClass}
-          />
-        </Field>
-      </div>
+        {/* 3. CLEAN RATE SECTION — 4 Simple Unit Pills + Single ₹ Input */}
+        <div>
+          <p className="mb-1.5 font-sans text-xs font-medium text-muted-foreground">
+            {lang === "mr" ? "भाडे (₹)" : lang === "hi" ? "भाड़ा (₹)" : "Rate (₹)"}
+          </p>
 
-      <Field label={lk("descriptionOpt", lang)}>
-        <textarea
-          value={description}
-          maxLength={600}
-          onChange={(e) =>
-            setDescription(
-              e.target.value,
-            )
-          }
-          className="min-h-20 w-full rounded-2xl border border-border bg-card p-3 text-sm font-semibold outline-none focus:border-primary"
-        />
-      </Field>
+          <div className="grid grid-cols-4 gap-1.5">
+            {RATE_UNIT_OPTIONS.map((opt) => {
+              const active = pricingModel === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setPricingModel(opt.id)}
+                  className={`press flex h-9.5 items-center justify-center rounded-xl border px-1.5 font-sans text-[11px] font-semibold transition-all ${
+                    active
+                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
+                      : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-white/[0.04]"
+                  }`}
+                >
+                  <span className="truncate">{opt.label[lang]}</span>
+                </button>
+              );
+            })}
+          </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={lk("availableFrom", lang)}>
-          <input
-            type="date"
-            value={availableFrom}
-            onChange={(e) =>
-              setAvailableFrom(
-                e.target.value,
-              )
-            }
-            className={inputClass}
-          />
-        </Field>
-
-        <Field label={lk("availableTo", lang)}>
-          <input
-            type="date"
-            value={availableTo}
-            min={availableFrom || undefined}
-            onChange={(e) =>
-              setAvailableTo(
-                e.target.value,
-              )
-            }
-            className={inputClass}
-          />
-        </Field>
-      </div>
-
-      <Field label={lk("serviceAreaOpt", lang)}>
-        <input
-          value={serviceArea}
-          onChange={(e) =>
-            setServiceArea(
-              e.target.value,
-            )
-          }
-          placeholder={lk("serviceAreaPlaceholder", lang)}
-          className={inputClass}
-        />
-      </Field>
-
-      <Field label={lk("pricingModel", lang)}>
-        <Chips
-          options={PRICING_MODELS}
-          value={pricingModel}
-          onChange={setPricingModel}
-          labelFor={(v) => pricingLabel(v, lang)}
-        />
-      </Field>
-
-      {pricingModel !== "free" && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={lk("priceRs", lang)}>
-            <input
-              inputMode="numeric"
-              value={price}
-              onChange={(e) =>
-                setPrice(
-                  e.target.value.replace(
-                    /\D/g,
-                    "",
-                  ),
-                )
-              }
-              className={inputClass}
-            />
-          </Field>
-
-          <Field label={lk("negotiable", lang)}>
-            <button
-              type="button"
-              onClick={() =>
-                setNegotiable(
-                  (v) => !v,
-                )
-              }
-              className={`press h-12 w-full rounded-2xl border text-xs font-bold ${
-                negotiable
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border bg-card"
-              }`}
-            >
-              {negotiable
-                ? lk("openToNegotiation", lang)
-                : lk("fixedAsStated", lang)}
-            </button>
-          </Field>
-        </div>
-      )}
-
-      {category === "resource" && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={lk("qtyOpt", lang)}>
-            <input
-              inputMode="numeric"
-              value={quantity}
-              onChange={(e) =>
-                setQuantity(
-                  e.target.value.replace(
-                    /\D/g,
-                    "",
-                  ),
-                )
-              }
-              className={inputClass}
-            />
-          </Field>
-
-          <Field label={lk("unitOpt", lang)}>
-            <input
-              value={unit}
-              onChange={(e) =>
-                setUnit(
-                  e.target.value,
-                )
-              }
-              placeholder={lk("unitPlaceholder", lang)}
-              className={inputClass}
-            />
-          </Field>
-        </div>
-      )}
-
-      <Field label={lk("photosLabel", lang)}>
-        <div className="flex flex-wrap items-center gap-3">
-          {photos.map((photo) => (
-            <div
-              key={photo.path}
-              className="relative"
-            >
-              <img
-                src={photo.preview}
-                alt="Uploaded resource"
-                className="size-20 rounded-2xl object-cover"
-              />
-
-              <button
-                type="button"
-                onClick={() =>
-                  void removePhoto(
-                    photo.path,
-                  )
-                }
-                aria-label="Remove photo"
-                className="press absolute -right-2 -top-2 grid size-6 place-items-center rounded-full bg-destructive text-destructive-foreground"
-              >
-                <X className="size-3" />
-              </button>
-            </div>
-          ))}
-
-          {photos.length < 5 && (
-            <label className="press grid size-20 cursor-pointer place-items-center rounded-2xl border border-dashed border-border text-[10px] font-bold text-muted-foreground">
-              {uploading ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Upload className="size-4" />
-              )}
-
-              {uploading
-                ? lk("uploading", lang)
-                : lk("addPhoto", lang)}
-
+          {!isNegotiable && (
+            <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:border-emerald-500">
+              <span className="font-sans text-sm font-bold text-muted-foreground">₹</span>
               <input
-                type="file"
-                accept="image/*"
-                multiple
-                disabled={uploading || photos.length >= 5}
-                className="hidden"
-                onChange={(e) => {
-                  void upload(e.target.files);
-                  e.currentTarget.value = "";
-                }}
+                inputMode="numeric"
+                value={price}
+                onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))}
+                placeholder="800"
+                aria-label={lk("priceRs", lang)}
+                className="h-11 w-full bg-transparent font-sans text-sm font-bold tabular-nums outline-none"
               />
-            </label>
+              <span className="shrink-0 font-sans text-xs font-medium text-muted-foreground">
+                {activeRateUnit.suffix[lang]}
+              </span>
+            </div>
           )}
         </div>
-      </Field>
 
-      <Field label={lk("termsOpt", lang)}>
-        <textarea
-          value={terms}
-          maxLength={400}
-          onChange={(e) =>
-            setTerms(e.target.value)
-          }
-          className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 text-sm font-semibold outline-none focus:border-primary"
-        />
-      </Field>
+        {/* 4. VILLAGE / SERVICE AREA — Auto-Filled from Profile */}
+        <Field label={lk("serviceAreaOpt", lang)}>
+          <div className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:border-emerald-500">
+            <MapPin className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <input
+              value={serviceArea}
+              onChange={(e) => setServiceArea(e.target.value)}
+              placeholder={lk("serviceAreaPlaceholder", lang)}
+              className="h-11 w-full bg-transparent font-sans text-sm font-semibold outline-none"
+            />
+          </div>
+        </Field>
 
-      <button
-        onClick={() =>
-          mutation.mutate()
-        }
-        disabled={
-          !verified ||
-          !name.trim() ||
-          !availableFrom ||
-          !availableTo ||
-          (pricingModel !== "free" &&
-            pricingModel !== "negotiable" &&
-            !price) ||
-          uploading ||
-          mutation.isPending
-        }
-        className="press grad-primary flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-bold text-primary-foreground disabled:opacity-60"
-      >
-        {mutation.isPending ? (
-          <Loader2 className="size-4 animate-spin" />
-        ) : (
-          <Plus className="size-4" />
-        )}
+        {/* 5. COLLAPSIBLE OPTIONAL SECTION — Photos, Dates, Condition, Details, Terms */}
+        <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20">
+          <button
+            type="button"
+            onClick={() => setShowOptional((v) => !v)}
+            aria-expanded={showOptional}
+            className="press flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+          >
+            <span>
+              {lang === "mr"
+                ? "+ फोटो, तारीख किंवा अधिक माहिती जोडा (ऐच्छिक)"
+                : lang === "hi"
+                  ? "+ फ़ोटो, तारीख या अन्य जानकारी जोड़ें (वैकल्पिक)"
+                  : "+ Add photos, dates or details (optional)"}
+            </span>
+            <ChevronDown
+              className={`size-4 shrink-0 transition-transform duration-200 ${
+                showOptional ? "rotate-180" : ""
+              }`}
+            />
+          </button>
 
-        {lk("shareResourceCta", lang)}
-      </button>
-    </div>
+          {showOptional && (
+            <div className="space-y-3.5 border-t border-border/60 px-3.5 pb-3.5 pt-3">
+              {/* Photos */}
+              <Field label={lk("photosLabel", lang)}>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {photos.map((photo) => (
+                    <div key={photo.path} className="relative">
+                      <img
+                        src={photo.preview}
+                        alt="Uploaded resource"
+                        className="size-16 rounded-2xl object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void removePhoto(photo.path)}
+                        aria-label="Remove photo"
+                        className="press absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-destructive text-destructive-foreground"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  ))}
+
+                  {photos.length < 5 && (
+                    <label className="press grid size-16 cursor-pointer place-items-center rounded-2xl border border-dashed border-border font-sans text-[10px] font-semibold text-muted-foreground">
+                      {uploading ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Upload className="size-4" />
+                      )}
+                      <span>{uploading ? lk("uploading", lang) : lk("addPhoto", lang)}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={uploading || photos.length >= 5}
+                        className="hidden"
+                        onChange={(e) => {
+                          void upload(e.target.files);
+                          e.currentTarget.value = "";
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              </Field>
+
+              {/* Availability window */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <Field label={lk("availableFrom", lang)}>
+                  <input
+                    type="date"
+                    value={availableFrom}
+                    onChange={(e) => setAvailableFrom(e.target.value)}
+                    className={inputClass}
+                  />
+                </Field>
+
+                <Field label={lk("availableTo", lang)}>
+                  <input
+                    type="date"
+                    value={availableTo}
+                    min={availableFrom || undefined}
+                    onChange={(e) => setAvailableTo(e.target.value)}
+                    className={inputClass}
+                  />
+                </Field>
+              </div>
+
+              <Field label={lk("conditionOpt", lang)}>
+                <input
+                  value={condition}
+                  onChange={(e) => setCondition(e.target.value)}
+                  placeholder="e.g. Good, recently serviced"
+                  className={inputClass}
+                />
+              </Field>
+
+              {selectedItem.category === "resource" && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Field label={lk("qtyOpt", lang)}>
+                    <input
+                      inputMode="numeric"
+                      value={quantity}
+                      onChange={(e) => setQuantity(e.target.value.replace(/\D/g, ""))}
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field label={lk("unitOpt", lang)}>
+                    <input
+                      value={unit}
+                      onChange={(e) => setUnit(e.target.value)}
+                      placeholder={lk("unitPlaceholder", lang)}
+                      className={inputClass}
+                    />
+                  </Field>
+                </div>
+              )}
+
+              <Field label={lk("descriptionOpt", lang)}>
+                <textarea
+                  value={description}
+                  maxLength={600}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Extra details about machine or driver…"
+                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500"
+                />
+              </Field>
+
+              <Field label={lk("termsOpt", lang)}>
+                <textarea
+                  value={terms}
+                  maxLength={400}
+                  onChange={(e) => setTerms(e.target.value)}
+                  placeholder="e.g. Fuel included / advance notice…"
+                  className="min-h-14 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500"
+                />
+              </Field>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* STICKY FOOTER */}
+      <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:bg-card/95 sm:px-6 sm:pb-4">
+        <button
+          type="button"
+          onClick={() => mutation.mutate()}
+          disabled={!canSubmit}
+          className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
+        >
+          {mutation.isPending ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Plus className="size-4" />
+          )}
+          <span>{lk("shareResourceCta", lang)}</span>
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -2432,109 +2844,63 @@ function HaveForm({
 
 function MatchPanel({
   requestId,
-  onClose,
   onChanged,
 }: {
   requestId: string;
-  onClose: () => void;
   onChanged: () => void;
 }) {
   const { lang } = useLang();
   const { user } = useAuth();
+
   const matches = useQuery({
     queryKey: ["link-matches", requestId, user?.id],
-    queryFn: () =>
-      getRequestMatches({
-        data: { requestId },
-      }),
+    queryFn: () => getRequestMatches({ data: { requestId } }),
   });
 
   const send = useMutation({
     mutationFn: (listingId: string) =>
-      createMatchRequest({
-        data: {
-          requestId,
-          listingId,
-        },
-      }),
-
+      createMatchRequest({ data: { requestId, listingId } }),
     onSuccess: () => {
       toast.success(lk("toastMatchSent", lang));
-
       void matches.refetch();
       onChanged();
     },
-
-    onError: (error: Error) =>
-      toast.error(error.message),
+    onError: (error: Error) => toast.error(error.message),
   });
 
   const request = matches.data?.request;
 
   const budgetLine = useMemo(() => {
     if (!request) return null;
-
-    if (
-      request.budget_mode === "max" &&
-      request.budget_max != null
-    ) {
-      return lang === "mr"
-        ? `${inr(request.budget_max)} पर्यंत`
-        : lang === "hi"
-          ? `${inr(request.budget_max)} तक`
-          : `Up to ${inr(request.budget_max)}`;
+    if (request.budget_mode === "max" && request.budget_max != null) {
+      return `≤ ${inr(request.budget_max)}`;
     }
-
     if (
       request.budget_mode === "range" &&
       request.budget_min != null &&
       request.budget_max != null
     ) {
-      return `${inr(
-        request.budget_min,
-      )} – ${inr(
-        request.budget_max,
-      )}`;
+      return `${inr(request.budget_min)} – ${inr(request.budget_max)}`;
     }
-
-    if (
-      request.budget_mode ===
-      "negotiable"
-    ) {
-      return lk("negotiable", lang);
-    }
-
+    if (request.budget_mode === "negotiable") return lk("negotiable", lang);
     return lk("noBudget", lang);
   }, [request, lang]);
 
   return (
-    <div className="card-surface animate-page space-y-3 p-3.5 md:space-y-4 md:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-extrabold">
-            {lk("matchSuggestions", lang)}
-          </p>
-
-          {request && (
-            <p className="text-[11px] text-muted-foreground">
-              {typeLabel(request.resource_type, lang)} · {request.needed_date} ·{" "}
-              {lk("yourBudget", lang)}: {budgetLine}
-            </p>
-          )}
-        </div>
-
-        <button
-          onClick={onClose}
-          aria-label="Close"
-          className="press grid size-8 place-items-center rounded-full bg-muted"
-        >
-          <X className="size-4" />
-        </button>
-      </div>
+    <div className="space-y-3.5">
+      {request && (
+        <p className="rounded-xl bg-muted/50 px-3 py-2 font-sans text-xs font-medium text-muted-foreground tabular-nums">
+          {typeLabel(request.resource_type, lang)} · {formatRequestDate(request.needed_date)} ·{" "}
+          {lk("yourBudget", lang)}: {budgetLine}
+        </p>
+      )}
 
       {matches.isError ? (
-        <div role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
-          <p className="text-xs font-semibold text-destructive">
+        <div
+          role="alert"
+          className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4"
+        >
+          <p className="font-sans text-xs font-semibold text-destructive">
             {matches.error instanceof Error
               ? matches.error.message
               : lk("loadErrorTitle", lang)}
@@ -2542,7 +2908,7 @@ function MatchPanel({
           <button
             type="button"
             onClick={() => void matches.refetch()}
-            className="press mt-3 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold"
+            className="press mt-3 rounded-xl border border-border bg-card px-3 py-2 font-sans text-xs font-semibold"
           >
             {lk("tryAgain", lang)}
           </button>
@@ -2550,93 +2916,59 @@ function MatchPanel({
       ) : matches.isPending ? (
         <MatchCandidatesSkeleton count={2} />
       ) : !matches.data?.candidates.length ? (
-        <Empty text={lk("noOpportunities", lang)} />
+        <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-center font-sans text-xs font-medium text-muted-foreground">
+          {lk("noMatchesFound", lang)}
+        </p>
       ) : (
         <div className="space-y-3">
-          {matches.data.candidates.map(
-            (candidate) => {
-              const { listing } =
-                candidate;
+          {matches.data.candidates.map((candidate) => {
+            const { listing } = candidate;
+            const clusterShare = shareCost(listing.price, 2);
 
-              const clusterShare =
-                shareCost(
-                  listing.price,
-                  2,
-                );
-
-              return (
-                <div
-                  key={listing.id}
-                  className="rounded-xl border border-border bg-muted/20 p-4"
-                >
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-primary">
-                    {lk("matchFound", lang)}
-                  </p>
-
-                  <div className="mt-3 flex gap-3">
-                    <Photo
-                      url={
-                        listing
-                          .photoUrls[0]
-                      }
-                      className="size-24 shrink-0"
+            return (
+              <div
+                key={listing.id}
+                className="rounded-2xl border border-border bg-card p-3.5"
+              >
+                <div className="flex gap-3">
+                  {listing.photoUrls[0] && (
+                    <img
+                      src={listing.photoUrls[0]}
+                      alt={listing.name}
+                      className="size-20 shrink-0 rounded-xl object-cover"
                     />
+                  )}
 
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-extrabold">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="truncate font-display text-sm font-extrabold text-foreground">
                         {listing.name}
                       </p>
-
-                      <p className="text-[11px] text-muted-foreground">
-                        {typeLabel(listing.resource_type, lang)}
-                      </p>
-
-                      <p className="mt-1 text-[11px] font-semibold">
-                        {candidate.providerName || lk("verifiedFarmer", lang)}
-                      </p>
-
                       {candidate.providerVerified && (
-                        <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-primary">
-                          <BadgeCheck className="size-3.5" />
-                          {lk("verifiedProvider", lang)}
-                        </p>
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <BadgeCheck className="size-3" />
+                          {lk("verified", lang)}
+                        </span>
                       )}
-
-                      <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <MapPin className="size-3.5" />
-
-                        {listing.service_area ??
-                          approxDistance(candidate.distanceKm) ??
-                          listing.district ??
-                          lk("distanceUnknown", lang)}
-                      </p>
-
-                      {listing.condition && (
-                        <p className="text-[11px] text-muted-foreground">
-                          {lk("conditionLabel", lang)}: {listing.condition}
-                        </p>
-                      )}
-
-                      <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <CalendarDays className="size-3.5" />
-
-                        {candidate.availability === "available"
-                          ? lk("availableForDate", lang)
-                          : lk("needsConfirmation", lang)}
-                      </p>
                     </div>
-                  </div>
 
-                  <div className="mt-3 rounded-2xl bg-muted/60 p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                      {lk("priceMatch", lang)}
+                    <p className="mt-0.5 font-sans text-xs text-muted-foreground">
+                      {candidate.providerName || lk("verifiedFarmer", lang)} ·{" "}
+                      {listing.service_area ??
+                        approxDistance(candidate.distanceKm) ??
+                        listing.district ??
+                        lk("distanceUnknown", lang)}
                     </p>
 
-                    <p className="text-sm font-extrabold">
+                    <p className="mt-1.5 font-display text-sm font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">
                       {priceLine(listing.pricing_model, listing.price, lang)}
                     </p>
 
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="mt-0.5 font-sans text-[11px] text-muted-foreground">
+                      {candidate.availability === "available"
+                        ? lk("availableForDate", lang)
+                        : lk("needsConfirmation", lang)}
+                      {" · "}
                       {candidate.priceFit === "within_budget"
                         ? lk("withinBudget", lang)
                         : candidate.priceFit === "above_budget"
@@ -2644,75 +2976,45 @@ function MatchPanel({
                           : candidate.priceFit === "unpriced"
                             ? lk("unpriced", lang)
                             : lk("noBudgetSet", lang)}
-
-                      {listing.negotiable ? ` · ${lk("openToNegotiation", lang)}` : ""}
                     </p>
 
                     {clusterShare != null && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        {lang === "mr"
-                          ? `आणखी एका शेतकऱ्यासोबत वाटून घेतल्यास प्रत्येकी ${inr(clusterShare)}.`
-                          : lang === "hi"
-                            ? `एक और किसान के साथ बाँटने पर हर किसान को ${inr(clusterShare)} पड़ेगा।`
-                            : `Split with one more farmer: ${inr(clusterShare)} each at the provider's stated price.`}
+                      <p className="mt-1 font-sans text-[11px] text-muted-foreground">
+                        Split with 1 neighbor: {inr(clusterShare)} each
                       </p>
                     )}
                   </div>
-
-                  <div className="mt-3">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                      {lk("whyThisMatch", lang)}
-                    </p>
-
-                    <ul className="mt-1 space-y-1">
-                      {candidate.reasons.map(
-                        (reason) => (
-                          <li
-                            key={reason}
-                            className="text-[11px] text-muted-foreground"
-                          >
-                            · {reason}
-                          </li>
-                        ),
-                      )}
-                    </ul>
-                  </div>
-
-                  {listing.description && (
-                    <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-                      {listing.description}
-                    </p>
-                  )}
-
-                  <div className="mt-3 flex gap-2">
-                    {candidate.existingMatch ? (
-                      <span className="flex-1 rounded-2xl border border-border py-3 text-center text-xs font-bold text-muted-foreground">
-                        {statusLabel(candidate.existingMatch.status, lang)}
-                      </span>
-                    ) : (
-                      <button
-                        onClick={() =>
-                          send.mutate(
-                            listing.id,
-                          )
-                        }
-                        disabled={
-                          send.isPending
-                        }
-                        className="press grad-primary flex-1 rounded-2xl py-3 text-xs font-bold text-primary-foreground disabled:opacity-60"
-                      >
-                        {send.isPending ? (
-                          <Loader2 className="mx-auto size-4 animate-spin" />
-                        ) : (
-                          lk("requestMatch", lang)
-                        )}
-                      </button>
-                    )}
-                  </div>
                 </div>
-              );
-            },
-          )}
+
+                {candidate.reasons.length > 0 && (
+                  <p className="mt-2.5 font-sans text-[11px] text-muted-foreground">
+                    {candidate.reasons.join(" · ")}
+                  </p>
+                )}
+
+                <div className="mt-3">
+                  {candidate.existingMatch ? (
+                    <span className="block rounded-xl border border-border py-2.5 text-center font-sans text-xs font-semibold text-muted-foreground">
+                      {statusLabel(candidate.existingMatch.status, lang)}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => send.mutate(listing.id)}
+                      disabled={send.isPending}
+                      className="press flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 font-sans text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      {send.isPending ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        lk("requestMatch", lang)
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -2725,65 +3027,35 @@ function MatchRow({
   match,
   onChanged,
 }: {
-  match: {
-    id: string;
-    status: string;
-    role: "requester" | "provider";
-    listing_name: string | null;
-    resource_type: string;
-    needed_date: string | null;
-  };
+  match: LinkOverview["matches"][number];
   onChanged: () => void;
 }) {
   const { lang } = useLang();
-  const [contact, setContact] =
-    useState<{
-      full_name: string | null;
-      phone: string | null;
-    } | null>(null);
+  const [contact, setContact] = useState<{
+    full_name: string | null;
+    phone: string | null;
+  } | null>(null);
 
   const update = useMutation({
-    mutationFn: (
-      status:
-        | "accepted"
-        | "rejected"
-        | "completed",
-    ) =>
-      updateMatchStatus({
-        data: {
-          matchId: match.id,
-          status,
-        },
-      }),
-
+    mutationFn: (status: "accepted" | "rejected" | "completed") =>
+      updateMatchStatus({ data: { matchId: match.id, status } }),
     onSuccess: () => {
       toast.success(lk("toastMatchUpdated", lang));
       onChanged();
     },
-
-    onError: (error: Error) =>
-      toast.error(error.message),
+    onError: (error: Error) => toast.error(error.message),
   });
 
   const reveal = useMutation({
-    mutationFn: () =>
-      getMatchContact({
-        data: {
-          matchId: match.id,
-        },
-      }),
-
+    mutationFn: () => getMatchContact({ data: { matchId: match.id } }),
     onSuccess: (result) => {
       if (!result?.phone) {
         toast.info(lk("noPhoneYet", lang));
         return;
       }
-
       setContact(result);
     },
-
-    onError: (error: Error) =>
-      toast.error(error.message),
+    onError: (error: Error) => toast.error(error.message),
   });
 
   const canContact =
@@ -2791,116 +3063,114 @@ function MatchRow({
     match.status === "scheduled" ||
     match.status === "in_progress";
 
-  return (
-    <div className="card-surface hover-lift min-w-0 border-l-4 border-l-earthy p-3.5 md:p-4">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-bold">
-            {match.listing_name ?? typeLabel(match.resource_type, lang)}
-          </span>
+  const title = match.listing_name ?? typeLabel(match.resource_type, lang);
 
-          <span className="block text-[11px] text-muted-foreground">
+  return (
+    <article className={`${CARD_SURFACE} border-l-4 border-l-emerald-500 p-4`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-display text-sm font-extrabold text-foreground">
+            {title}
+          </p>
+          <p className="mt-0.5 font-sans text-xs text-muted-foreground tabular-nums">
             {match.role === "provider"
               ? lk("youAreProvider", lang)
               : lk("youRequestedThis", lang)}
+            {match.needed_date ? ` · ${formatRequestDate(match.needed_date)}` : ""}
+          </p>
+        </div>
 
-            {match.needed_date
-              ? ` · ${match.needed_date}`
-              : ""}
-          </span>
-        </span>
-
-        <StatusPill
-          status={match.status}
-        />
+        <StatusPill status={match.status} />
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {match.role === "provider" &&
-          match.status === "requested" && (
-            <>
-              <button
-                onClick={() =>
-                  update.mutate(
-                    "accepted",
-                  )
-                }
-                disabled={
-                  update.isPending
-                }
-                className="press grad-primary rounded-2xl px-4 py-2.5 text-xs font-bold text-primary-foreground disabled:opacity-60"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="size-3.5" />
-                  {lk("accept", lang)}
-                </span>
-              </button>
-
-              <button
-                onClick={() =>
-                  update.mutate(
-                    "rejected",
-                  )
-                }
-                disabled={
-                  update.isPending
-                }
-                className="press rounded-2xl border border-border px-4 py-2.5 text-xs font-bold disabled:opacity-60"
-              >
-                {lk("decline", lang)}
-              </button>
-            </>
-          )}
-
-        {canContact &&
-          !contact && (
+        {match.role === "provider" && match.status === "requested" && (
+          <>
             <button
-              onClick={() =>
-                reveal.mutate()
-              }
-              disabled={
-                reveal.isPending
-              }
-              className="press inline-flex items-center gap-2 rounded-2xl border border-border px-4 py-2.5 text-xs font-bold disabled:opacity-60"
+              type="button"
+              onClick={() => update.mutate("accepted")}
+              disabled={update.isPending}
+              className="press inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 font-sans text-xs font-semibold text-white disabled:opacity-60"
             >
-              {reveal.isPending ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Phone className="size-3.5 text-primary" />
-              )}
-
-              {lk("contactProvider", lang)}
+              <CheckCircle2 className="size-3.5" />
+              <span>{lk("accept", lang)}</span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => update.mutate("rejected")}
+              disabled={update.isPending}
+              className="press inline-flex h-9 items-center rounded-xl border border-border px-3.5 font-sans text-xs font-semibold disabled:opacity-60"
+            >
+              {lk("decline", lang)}
+            </button>
+          </>
+        )}
+
+        {canContact && !contact && (
+          <button
+            type="button"
+            onClick={() => reveal.mutate()}
+            disabled={reveal.isPending}
+            className="press inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 font-sans text-xs font-semibold text-white disabled:opacity-60"
+          >
+            {reveal.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Phone className="size-3.5" />
+            )}
+            <span>{lk("contactProvider", lang)}</span>
+          </button>
+        )}
 
         {canContact && (
           <button
-            onClick={() =>
-              update.mutate(
-                "completed",
-              )
-            }
-            disabled={
-              update.isPending
-            }
-            className="press rounded-2xl border border-border px-4 py-2.5 text-xs font-bold disabled:opacity-60"
+            type="button"
+            onClick={() => update.mutate("completed")}
+            disabled={update.isPending}
+            className="press inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-background/80 px-3.5 font-sans text-xs font-semibold disabled:opacity-60"
           >
-            {lk("markCompleted", lang)}
+            <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>{lk("markCompleted", lang)}</span>
           </button>
         )}
       </div>
 
       {contact?.phone && (
-        <p className="mt-3 rounded-2xl bg-primary/10 p-3 text-xs font-bold text-primary">
-          {contact.full_name ?? lk("verifiedProvider", lang)} ·{" "}
-          <a
-            href={`tel:${contact.phone}`}
-            className="underline"
-          >
-            {contact.phone}
-          </a>
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-3">
+          <div className="min-w-0">
+            <p className="truncate font-sans text-xs font-bold text-emerald-800 dark:text-emerald-200">
+              {contact.full_name ?? lk("verifiedProvider", lang)}
+            </p>
+            <p className="font-sans text-xs font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
+              {contact.phone}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <a
+              href={`tel:${contact.phone}`}
+              className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-semibold text-white"
+            >
+              <Phone className="size-3.5" />
+              <span>{lk("call", lang)}</span>
+            </a>
+
+            <a
+              href={whatsappDirectUrl(
+                contact.phone,
+                `Hi, connecting regarding ${title} on MarketMitra Mitra Link.`,
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-emerald-600/35 bg-white px-3 font-sans text-xs font-semibold text-emerald-700 dark:bg-card dark:text-emerald-300"
+            >
+              <MessageCircle className="size-3.5" />
+              <span>{lk("whatsapp", lang)}</span>
+            </a>
+          </div>
+        </div>
       )}
-    </div>
+    </article>
   );
 }
