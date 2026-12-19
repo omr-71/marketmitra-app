@@ -30,8 +30,7 @@ const config: CapacitorConfig = {
       backgroundColor: "#ffffff",
     },
     SystemBars: {
-      insetsHandling: "native",
-      initialViewportFitValueHint: "contain",
+      insetsHandling: "disable",
       style: "LIGHT",
     },
     PushNotifications: {

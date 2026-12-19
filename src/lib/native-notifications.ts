@@ -97,8 +97,8 @@ export async function registerNativeFcmToken(token: string) {
     return { status: "success" } as const;
   }
 
-  // Fallback to authenticated server function so switching accounts on the same Android device
-  // cleanly re-binds the physical device's FCM token even before DB RPC migrations are applied.
+  // Fallback 1: Authenticated server function (service_role upsert into notification_devices)
+  // cleanly re-binds the physical device's FCM token across account switches.
   try {
     const serverResult = await registerNativeFcmDevice({ data: { fcmToken: token } });
     if (serverResult.status === "success") {
@@ -110,6 +110,31 @@ export async function registerNativeFcmToken(token: string) {
       "[APK FCM] server registration fallback error:",
       fallbackError instanceof Error ? fallbackError.message.slice(0, 120) : "unknown",
     );
+  }
+
+  // Fallback 2: Direct authenticated upsert into public.notification_devices
+  try {
+    const nowIso = new Date().toISOString();
+    const deviceKey = `fcm:${token.slice(0, 40)}`;
+    const { error: directError } = await supabase.from("notification_devices").upsert(
+      {
+        device_id: deviceKey,
+        endpoint: `fcm:${token}`,
+        fcm_token: token,
+        provider: "fcm",
+        user_id: user.id,
+        lang: "en",
+        disabled: false,
+        last_seen_at: nowIso,
+      },
+      { onConflict: "device_id" },
+    );
+    if (!directError) {
+      return { status: "success" } as const;
+    }
+    console.warn("[APK FCM] direct upsert fallback failed:", directError.code || directError.message);
+  } catch (directErr) {
+    console.warn("[APK FCM] direct upsert fallback error:", directErr);
   }
 
   if (error) {
