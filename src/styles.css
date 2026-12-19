@@ -7576,6 +7576,11 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
 }
 
 /* Native Capacitor Android app polish — disable browser-only feels */
+html[data-capacitor="true"] {
+  --mm-safe-top: 0px;
+  --mm-safe-bottom: 0px;
+}
+
 html[data-capacitor="true"],
 html[data-capacitor="true"] body {
   overscroll-behavior: none;

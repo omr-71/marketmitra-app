@@ -22,11 +22,24 @@ const errorMiddleware = createMiddleware().server(async ({ next, request }) => {
   }
 });
 
+const CAPACITOR_TRUSTED_ORIGINS = new Set([
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
+]);
+
 // Start installs this automatically when src/start.ts is absent; defining the
 // file opts out, so re-add it explicitly to keep server functions protected
-// from cross-site requests.
+// from cross-site requests while permitting our native Capacitor WebView origins.
 const csrfMiddleware = createCsrfMiddleware({
-  filter: (ctx) => ctx.handlerType === "serverFn",
+  filter: (ctx) => {
+    if (ctx.handlerType !== "serverFn") return false;
+    const origin = ctx.request.headers.get("origin");
+    if (origin && CAPACITOR_TRUSTED_ORIGINS.has(origin)) {
+      return false;
+    }
+    return true;
+  },
 });
 
 export const startInstance = createStart(() => ({

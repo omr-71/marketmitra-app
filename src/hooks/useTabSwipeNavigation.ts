@@ -92,6 +92,8 @@ export function useNativeTabPager() {
   const hasInitializedScrollRef = useRef(false);
   const wasMainTabRouteRef = useRef(isMainTabRoute);
   const ignoreNextScrollSyncRef = useRef(false);
+  const touchStartIndexRef = useRef<number | null>(null);
+  const touchStartMetaRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
   // Keep module-level active path synced for zero-rerender inactive-tab guards
   if (isMainTabRoute) {
@@ -189,13 +191,112 @@ export function useNativeTabPager() {
     }
   }, [isMainTabRoute, routeTabIndex]);
 
-  // Instant rAF-throttled activeTabIndex sync during swipe + settled replaceState URL sync + resize alignment
+  // Instant rAF-throttled activeTabIndex sync during swipe + strict 1-tab-per-gesture clamp + resize alignment
   useEffect(() => {
     const el = pagerRef.current;
     if (!el) return;
 
     let rafId = 0;
     let settleTimer = 0;
+
+    const getGestureBounds = (): { minIdx: number; maxIdx: number } => {
+      const startIdx = touchStartIndexRef.current;
+      if (startIdx === null) {
+        return { minIdx: 0, maxIdx: TAB_COUNT - 1 };
+      }
+      return {
+        minIdx: clampTabIndex(startIdx - 1),
+        maxIdx: clampTabIndex(startIdx + 1),
+      };
+    };
+
+    const clampToGestureWindow = (index: number): number => {
+      const { minIdx, maxIdx } = getGestureBounds();
+      return Math.max(minIdx, Math.min(maxIdx, clampTabIndex(index)));
+    };
+
+    const enforceScrollBounds = (): boolean => {
+      const startIdx = touchStartIndexRef.current;
+      if (startIdx === null) return false;
+      const width = el.clientWidth;
+      if (width <= 0) return false;
+
+      const minLeft = clampTabIndex(startIdx - 1) * width;
+      const maxLeft = clampTabIndex(startIdx + 1) * width;
+      if (el.scrollLeft < minLeft) {
+        el.scrollLeft = minLeft;
+        return true;
+      }
+      if (el.scrollLeft > maxLeft) {
+        el.scrollLeft = maxLeft;
+        return true;
+      }
+      return false;
+    };
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (!isMainTabRouteRef.current) return;
+      const width = el.clientWidth;
+      if (width <= 0) return;
+
+      const touch = event.touches[0];
+      if (!touch) return;
+
+      const startIdx = clampTabIndex(Math.round(el.scrollLeft / width));
+      touchStartIndexRef.current = startIdx;
+      touchStartMetaRef.current = {
+        x: touch.clientX,
+        y: touch.clientY,
+        time: performance.now(),
+      };
+      // Ensure immediate ±1 neighbors are mounted as soon as finger touches down
+      setMountedTabs((prev) => markNeighborsMounted(prev, startIdx));
+    };
+
+    const onTouchEnd = (event: TouchEvent) => {
+      const startIdx = touchStartIndexRef.current;
+      const meta = touchStartMetaRef.current;
+      touchStartMetaRef.current = null;
+      if (!isMainTabRouteRef.current || startIdx === null || !meta) return;
+
+      const width = el.clientWidth;
+      if (width <= 0) return;
+
+      const startLeft = startIdx * width;
+      const scrollDelta = el.scrollLeft - startLeft;
+
+      // Ignore touches consumed by vertical scroll or inner horizontal scrollers
+      if (Math.abs(scrollDelta) <= 2) {
+        touchStartIndexRef.current = null;
+        return;
+      }
+
+      const touch = event.changedTouches[0];
+      const dx = touch ? touch.clientX - meta.x : -scrollDelta;
+      const dy = touch ? touch.clientY - meta.y : 0;
+      const dt = Math.max(1, performance.now() - meta.time);
+      const velocity = Math.abs(dx) / dt;
+
+      const minIdx = clampTabIndex(startIdx - 1);
+      const maxIdx = clampTabIndex(startIdx + 1);
+
+      let targetIdx = startIdx;
+      const isHorizontalDominant = Math.abs(dx) > Math.abs(dy) * 1.15;
+      const passedThreshold = Math.abs(scrollDelta) >= width * 0.22 || velocity >= 0.42;
+
+      if (isHorizontalDominant && passedThreshold) {
+        targetIdx = scrollDelta > 0 ? maxIdx : minIdx;
+      } else {
+        targetIdx = clampToGestureWindow(Math.round(el.scrollLeft / width));
+      }
+
+      // Immediately clamp runaway fling inertia to strictly ±1 tab (WhatsApp physics)
+      enforceScrollBounds();
+      const targetLeft = targetIdx * width;
+      if (Math.abs(el.scrollLeft - targetLeft) > 1) {
+        el.scrollTo({ left: targetLeft, behavior: "smooth" });
+      }
+    };
 
     const onSnapSettled = () => {
       if (settleTimer) {
@@ -206,7 +307,18 @@ export function useNativeTabPager() {
       const width = el.clientWidth;
       if (width <= 0) return;
 
-      const snapped = clampTabIndex(Math.round(el.scrollLeft / width));
+      const snapped = clampToGestureWindow(Math.round(el.scrollLeft / width));
+      const targetLeft = snapped * width;
+      if (Math.abs(el.scrollLeft - targetLeft) > 2) {
+        ignoreNextScrollSyncRef.current = true;
+        el.scrollLeft = targetLeft;
+        window.requestAnimationFrame(() => {
+          ignoreNextScrollSyncRef.current = false;
+        });
+      }
+
+      touchStartIndexRef.current = null;
+
       if (snapped !== activeTabIndexRef.current) {
         activeTabIndexRef.current = snapped;
         activePagerPath = MAIN_PAGER_TABS[snapped] ?? "/home";
@@ -219,6 +331,9 @@ export function useNativeTabPager() {
     const onScroll = () => {
       if (!isMainTabRouteRef.current || ignoreNextScrollSyncRef.current) return;
 
+      // Hard wall at touchStartIndex ± 1 so momentum can never enter tab ±2
+      enforceScrollBounds();
+
       // 1. Instant visual activeTabIndex update via rAF (at most 1 setState per tab crossed)
       if (!rafId) {
         rafId = window.requestAnimationFrame(() => {
@@ -227,7 +342,7 @@ export function useNativeTabPager() {
           const width = el.clientWidth;
           if (width <= 0) return;
 
-          const nextIndex = clampTabIndex(Math.round(el.scrollLeft / width));
+          const nextIndex = clampToGestureWindow(Math.round(el.scrollLeft / width));
           if (nextIndex !== activeTabIndexRef.current) {
             activeTabIndexRef.current = nextIndex;
             activePagerPath = MAIN_PAGER_TABS[nextIndex] ?? "/home";
@@ -246,6 +361,7 @@ export function useNativeTabPager() {
       if (!isMainTabRouteRef.current) return;
       const width = el.clientWidth;
       if (width <= 0) return;
+      touchStartIndexRef.current = null;
       ignoreNextScrollSyncRef.current = true;
       el.scrollLeft = activeTabIndexRef.current * width;
       window.requestAnimationFrame(() => {
@@ -253,6 +369,9 @@ export function useNativeTabPager() {
       });
     };
 
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("scrollend", onSnapSettled, { passive: true });
     window.addEventListener("resize", realignToActive, { passive: true });
@@ -267,6 +386,9 @@ export function useNativeTabPager() {
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       if (settleTimer) window.clearTimeout(settleTimer);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("scrollend", onSnapSettled);
       window.removeEventListener("resize", realignToActive);
@@ -287,6 +409,8 @@ export function useNativeTabPager() {
       const el = pagerRef.current;
       if (!targetRoute || !el || el.clientWidth <= 0) return false;
 
+      touchStartIndexRef.current = null;
+      touchStartMetaRef.current = null;
       setMountedTabs((prev) => markTabMounted(prev, targetIndex));
       activeTabIndexRef.current = targetIndex;
       activePagerPath = targetRoute;

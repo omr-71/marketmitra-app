@@ -11,14 +11,14 @@ const config: CapacitorConfig = {
     // Kept separate from the legacy `android/` TWA scripts folder so `npx cap add android`
     // succeeds cleanly without colliding with existing files.
     path: "capacitor-android",
-    backgroundColor: "#f9fafb",
+    backgroundColor: "#ffffff",
     allowMixedContent: false,
   },
   plugins: {
     SplashScreen: {
       launchAutoHide: false,
       launchFadeOutDuration: 220,
-      backgroundColor: "#f9fafb",
+      backgroundColor: "#ffffff",
       androidScaleType: "CENTER_CROP",
       showSpinner: false,
       splashFullScreen: false,
@@ -27,7 +27,7 @@ const config: CapacitorConfig = {
     StatusBar: {
       overlaysWebView: false,
       style: "LIGHT",
-      backgroundColor: "#f9fafb",
+      backgroundColor: "#ffffff",
     },
     CapacitorUpdater: {
       // 100% free self-hosted manual OTA mode — checks https://www.marketmitra.app/ota/version.json

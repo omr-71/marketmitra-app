@@ -28,6 +28,7 @@ import {
   MAIN_PAGER_TABS,
 } from "@/hooks/useTabSwipeNavigation";
 import { isDarkSurfacePath } from "@/lib/native-surface";
+import { supabase } from "@/integrations/supabase/client";
 
 const REMOTE_API_ORIGIN = (
   (typeof import.meta.env["VITE_MOBILE_API_ORIGIN"] === "string"
@@ -87,9 +88,60 @@ function rewriteCapacitorUrl(rawUrl: string): string {
   return rawUrl;
 }
 
+function readCachedSupabaseAccessToken(): string | null {
+  try {
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith("sb-") || !key.endsWith("-auth-token")) continue;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as {
+        access_token?: unknown;
+        expires_at?: unknown;
+        currentSession?: { access_token?: unknown; expires_at?: unknown };
+      } | null;
+      const session = parsed?.currentSession ?? parsed;
+      const token = session?.access_token;
+      const expiresAt = typeof session?.expires_at === "number" ? session.expires_at : null;
+      if (typeof token === "string" && token.split(".").length === 3) {
+        // If token is still valid for >15s, use it immediately with zero async overhead
+        if (expiresAt === null || expiresAt - nowSec > 15) {
+          return token;
+        }
+      }
+    }
+  } catch {
+    // Ignore storage/parse errors and fall back to supabase.auth.getSession()
+  }
+  return null;
+}
+
+let resolvingSessionToken: Promise<string | null> | null = null;
+
+async function getSupabaseAccessToken(): Promise<string | null> {
+  const cached = readCachedSupabaseAccessToken();
+  if (cached) return cached;
+
+  if (!resolvingSessionToken) {
+    resolvingSessionToken = supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        const token = data.session?.access_token;
+        return typeof token === "string" && token.split(".").length === 3 ? token : null;
+      })
+      .catch(() => null)
+      .finally(() => {
+        resolvingSessionToken = null;
+      });
+  }
+  return resolvingSessionToken;
+}
+
 /**
- * Rewrites ALL relative `/...` (non-asset) fetch calls — including `string`,
- * `URL`, and `Request` objects — to `https://www.marketmitra.app` inside Capacitor.
+ * Rewrites ALL relative `/_serverFn/*`, `/api/*`, and non-asset `/...` fetch calls
+ * (`string`, `URL`, or `Request`) to `https://www.marketmitra.app` inside Capacitor,
+ * preserving method/headers/body and attaching the Supabase Bearer token if missing.
  */
 export function installCapacitorApiFetchBridge(): void {
   if (fetchBridgeInstalled || !isCapacitorNative()) return;
@@ -98,26 +150,61 @@ export function installCapacitorApiFetchBridge(): void {
   document.documentElement.setAttribute("data-capacitor", "true");
 
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    let targetUrl: string;
+    let isRequestObj = false;
+
     if (typeof input === "string") {
-      const target = rewriteCapacitorUrl(input);
-      return nativeFetch(target, init);
+      targetUrl = rewriteCapacitorUrl(input);
+    } else if (input instanceof URL) {
+      targetUrl = rewriteCapacitorUrl(input.toString());
+    } else {
+      isRequestObj = true;
+      targetUrl = rewriteCapacitorUrl(input.url);
     }
 
-    if (input instanceof URL) {
-      const target = rewriteCapacitorUrl(input.toString());
-      return nativeFetch(target, init);
-    }
+    const isRemoteApi =
+      targetUrl.startsWith(`${REMOTE_API_ORIGIN}/`) || targetUrl === REMOTE_API_ORIGIN;
+    const isPublicOtaAsset = targetUrl.startsWith(`${REMOTE_API_ORIGIN}/ota/`);
 
-    if (input instanceof Request) {
-      const target = rewriteCapacitorUrl(input.url);
-      if (target !== input.url) {
-        const cloned = new Request(target, input);
-        return nativeFetch(cloned, init);
+    if (isRemoteApi && !isPublicOtaAsset) {
+      const mergedHeaders = new Headers(isRequestObj ? (input as Request).headers : undefined);
+      if (init?.headers) {
+        new Headers(init.headers).forEach((value, key) => {
+          mergedHeaders.set(key, value);
+        });
       }
+
+      if (!mergedHeaders.has("authorization")) {
+        const token = await getSupabaseAccessToken();
+        if (token) {
+          mergedHeaders.set("Authorization", `Bearer ${token}`);
+        }
+      }
+
+      const nextInit: RequestInit = {
+        ...init,
+        headers: mergedHeaders,
+      };
+
+      if (isRequestObj) {
+        const req = input as Request;
+        const rewrittenReq = targetUrl !== req.url ? new Request(targetUrl, req) : req;
+        return nativeFetch(rewrittenReq, nextInit);
+      }
+
+      return nativeFetch(targetUrl, nextInit);
     }
 
-    return nativeFetch(input, init);
+    if (isRequestObj) {
+      const req = input as Request;
+      if (targetUrl !== req.url) {
+        return nativeFetch(new Request(targetUrl, req), init);
+      }
+      return nativeFetch(req, init);
+    }
+
+    return nativeFetch(targetUrl, init);
   };
 }
 
@@ -128,7 +215,7 @@ if (typeof window !== "undefined") {
 
 /**
  * Syncs Android StatusBar background color & icon contrast to MarketMitra's
- * Light / Dark theme and dark auth surfaces.
+ * Light / Dark theme and dark auth surfaces (`#ffffff` light / `#0a0a0a` dark).
  */
 export async function syncCapacitorStatusBar(pathname?: string): Promise<void> {
   if (!isCapacitorNative()) return;
@@ -139,19 +226,13 @@ export async function syncCapacitorStatusBar(pathname?: string): Promise<void> {
 
     await StatusBar.setOverlaysWebView({ overlay: false });
 
-    if (isAuthDark) {
-      await StatusBar.setBackgroundColor({ color: "#0a0a0b" });
+    if (isAuthDark || isDarkTheme) {
+      await StatusBar.setBackgroundColor({ color: "#0a0a0a" });
       await StatusBar.setStyle({ style: Style.Dark });
       return;
     }
 
-    if (isDarkTheme) {
-      await StatusBar.setBackgroundColor({ color: "#0b0f12" });
-      await StatusBar.setStyle({ style: Style.Dark });
-      return;
-    }
-
-    await StatusBar.setBackgroundColor({ color: "#f9fafb" });
+    await StatusBar.setBackgroundColor({ color: "#ffffff" });
     await StatusBar.setStyle({ style: Style.Light });
   } catch {
     // Ignore on platforms where StatusBar plugin is unavailable
