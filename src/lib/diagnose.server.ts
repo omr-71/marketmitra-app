@@ -596,19 +596,223 @@ async function callGroq(data: DiagnoseInput, focusedSecondLook = false): Promise
       })
       .parse(await response.json());
 
+const NOT_CROP_FRIENDLY_ADVICE: Record<DiagnoseInput["lang"], string> = {
+  en: "No clear crop leaf detected — please take a close-up photo of a leaf, stem, or fruit in daylight.",
+  mr: "फोटोमध्ये पिकाचे पान स्पष्ट दिसत नाही — कृपया उजेडात पान, खोड किंवा फळाचा जवळून फोटो घ्या.",
+  hi: "फ़ोटो में फ़सल का पत्ता साफ़ नहीं दिख रहा — कृपया दिन के उजाले में पत्ते, तने या फल की पास से फ़ोटो लें।",
+};
+
+function clipString(value: unknown, maxLen: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return trimmed.length > maxLen ? `${trimmed.slice(0, maxLen - 1).trimEnd()}…` : trimmed;
+}
+
+function clipStringArray(value: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    const clipped = clipString(item, maxLen);
+    if (clipped) out.push(clipped);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function normalizeIssueType(value: unknown): "image_quality" | "not_crop" | "inconclusive" | null {
+  if (typeof value !== "string") return null;
+  const v = value.trim().toLowerCase();
+  if (v === "image_quality" || v === "not_crop" || v === "inconclusive") return v;
+  if (/not.?crop|not.?plant|no.?plant|non.?crop|screenshot|irrelevant|unrelated/.test(v)) {
+    return "not_crop";
+  }
+  if (/blur|dark|light|focus|quality|unclear|distant|far/.test(v)) {
+    return "image_quality";
+  }
+  if (/inconclusive|uncertain|unknown|ambiguous/.test(v)) {
+    return "inconclusive";
+  }
+  return null;
+}
+
+function isNonPlantLabel(text: string | null): boolean {
+  if (!text) return false;
+  return /^(?:none|null|n\/a|unknown|not applicable|not a (?:crop|plant)|no (?:crop|plant)(?: detected| visible)?|screenshot|other)$/i.test(
+    text.trim(),
+  );
+}
+
+function extractJsonFromModelReply(content: string): unknown | null {
+  const withoutThink = content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const stripped = withoutThink
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(stripped);
+  } catch {
+    // Attempt balanced outermost `{ ... }` extraction if prose wrapped the JSON
+  }
+
+  const start = stripped.indexOf("{");
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < stripped.length; i += 1) {
+    const ch = stripped[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        const candidate = stripped.slice(start, i + 1);
+        try {
+          return JSON.parse(candidate);
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function coerceModelResponse(
+  raw: unknown,
+  lang: DiagnoseInput["lang"],
+): z.infer<typeof modelSchema> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+
+  let usable: boolean;
+  if (typeof obj["usable"] === "boolean") {
+    usable = obj["usable"];
+  } else if (typeof obj["usable"] === "string") {
+    usable = obj["usable"].trim().toLowerCase() === "true";
+  } else {
+    usable = Boolean(clipString(obj["crop"], 80) && clipString(obj["condition"], 120));
+  }
+
+  const crop = clipString(obj["crop"], 80);
+  const condition = clipString(obj["condition"], 120);
+  const issueType = normalizeIssueType(obj["issueType"]);
+
+  // If the model marked usable=true or omitted usable, but crop/condition indicate no plant
+  if (
+    !usable ||
+    !crop ||
+    !condition ||
+    isNonPlantLabel(crop) ||
+    isNonPlantLabel(condition)
+  ) {
+    const resolvedIssue =
+      issueType ??
+      (isNonPlantLabel(crop) || isNonPlantLabel(condition) || !crop ? "not_crop" : "image_quality");
+    const rawAdvice = clipString(obj["advice"], 250);
+    return {
+      usable: false,
+      issueType: resolvedIssue,
+      imageIssues: clipStringArray(obj["imageIssues"], 4, 160),
+      advice:
+        rawAdvice ??
+        (resolvedIssue === "not_crop"
+          ? NOT_CROP_FRIENDLY_ADVICE[lang]
+          : "Please send a clearer, well-lit close-up of the affected leaf or plant."),
+    };
+  }
+
+  let confidence: number | null = null;
+  const rawConf = obj["confidence"];
+  if (typeof rawConf === "number" && Number.isFinite(rawConf)) {
+    confidence = Math.max(1, Math.min(95, Math.round(rawConf)));
+  } else if (typeof rawConf === "string") {
+    const parsedNum = Number.parseFloat(rawConf.replace(/[^0-9.]/g, ""));
+    if (Number.isFinite(parsedNum)) {
+      confidence = Math.max(1, Math.min(95, Math.round(parsedNum)));
+    }
+  }
+  if (confidence === null) {
+    confidence = 55;
+  }
+
+  return {
+    usable: true,
+    issueType: null,
+    imageIssues: [],
+    advice: clipString(obj["advice"], 250),
+    crop,
+    condition,
+    confidence,
+    severity: clipString(obj["severity"], 60),
+    symptoms: clipStringArray(obj["symptoms"], 3, 120),
+    causes: clipStringArray(obj["causes"], 3, 120),
+    conditionsFavouring: clipStringArray(obj["conditionsFavouring"], 3, 120),
+    whatItIs: clipString(obj["whatItIs"], 250),
+    whyItHappens: clipString(obj["whyItHappens"], 200),
+    whatToDoNow: clipStringArray(obj["whatToDoNow"], 3, 120),
+    prevention: clipStringArray(obj["prevention"], 3, 120),
+    monitoring: clipStringArray(obj["monitoring"], 2, 120),
+    uncertaintyNote: clipString(obj["uncertaintyNote"], 250),
+  };
+}
+
     const content = json.choices?.[0]?.message?.content;
 
-    if (!content) {
+    if (!content || !content.trim()) {
+      console.error("[Diagnose AI] Empty choice content returned by vision model.");
       throw new Error("Groq returned an empty response");
     }
 
-    const cleaned = content
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
+    const extracted = extractJsonFromModelReply(content);
+    const coerced = extracted ? coerceModelResponse(extracted, data.lang) : null;
 
-    const parsed = modelSchema.parse(JSON.parse(cleaned));
+    if (!coerced) {
+      // If the model replied in plain prose explaining there's no plant/leaf (e.g. screenshot),
+      // return a friendly non-crop message instead of a confusing "unreadable result" error.
+      const looksLikeNonCropProse =
+        /not a (?:crop|plant|leaf)|no (?:crop|plant|leaf)|cannot (?:see|identify|detect) (?:a |any )?(?:crop|plant|leaf)|screenshot|text/i.test(
+          content,
+        );
+      console.error(
+        `[Diagnose AI] Non-JSON or unrecognized vision payload (len=${content.length}, nonCropProse=${looksLikeNonCropProse})`,
+      );
+      if (looksLikeNonCropProse) {
+        return {
+          kind: "result",
+          result: {
+            ok: true,
+            usable: false,
+            issueType: "not_crop",
+            imageIssues: ["No clear crop plant or leaf detected"],
+            advice: NOT_CROP_FRIENDLY_ADVICE[data.lang],
+            analysedAt: new Date().toISOString(),
+          },
+        };
+      }
+      return {
+        kind: "retryable",
+        reason: "invalid_response",
+        message: "Image analysis returned an unreadable result.",
+      };
+    }
+
+    const parsed = modelSchema.parse(coerced);
 
     const analysedAt = new Date().toISOString();
 
@@ -616,6 +820,7 @@ async function callGroq(data: DiagnoseInput, focusedSecondLook = false): Promise
      * The model decided that the image is not reliable enough.
      */
     if (!parsed.usable) {
+      const resolvedIssue = parsed.issueType ?? "image_quality";
       return {
         kind: "result",
 
@@ -623,12 +828,14 @@ async function callGroq(data: DiagnoseInput, focusedSecondLook = false): Promise
           ok: true,
           usable: false,
 
-          issueType: parsed.issueType ?? "image_quality",
+          issueType: resolvedIssue,
           imageIssues: (parsed.imageIssues ?? []).filter(Boolean),
 
           advice:
             parsed.advice ??
-            "Please send a clearer, well-lit close-up of the affected leaf or plant.",
+            (resolvedIssue === "not_crop"
+              ? NOT_CROP_FRIENDLY_ADVICE[data.lang]
+              : "Please send a clearer, well-lit close-up of the affected leaf or plant."),
 
           analysedAt,
         },
@@ -695,9 +902,14 @@ async function callGroq(data: DiagnoseInput, focusedSecondLook = false): Promise
         : error instanceof SyntaxError || error instanceof z.ZodError
           ? "invalid_response"
           : "unavailable";
+    const zodDetail =
+      error instanceof z.ZodError
+        ? error.issues.map((i) => `${i.path.join(".")}:${i.code}`).slice(0, 6).join(",")
+        : "";
     console.error(
       "Groq crop disease analysis error:",
       error instanceof Error ? error.name : "UnknownError",
+      zodDetail || (error instanceof Error ? error.message.slice(0, 120) : ""),
     );
 
     return {

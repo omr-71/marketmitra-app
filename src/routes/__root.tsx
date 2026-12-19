@@ -29,6 +29,7 @@ import { installApkBackHandler } from "../lib/apk-back-navigation";
 import {
   installCapacitorApiFetchBridge,
   installCapacitorNativeRuntime,
+  isCapacitorNative,
 } from "../lib/capacitor-bridge";
 import { triggerPagerGoHome } from "../hooks/useTabSwipeNavigation";
 import {
@@ -114,8 +115,8 @@ html[data-apk-oauth-handoff="true"] #mm-launch-splash {
   visibility: visible;
   transform: scale(1);
   transition:
-    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 220ms ease;
+    opacity 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 250ms ease;
   will-change: opacity;
 }
 #mm-launch-splash[data-ready="true"] {
@@ -533,33 +534,67 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+// Minimum display time for the animated MarketMitra boot loader inside Capacitor Android.
+const MIN_SPLASH_MS = 1200;
+const MAX_CAPACITOR_SPLASH_MS = 3200;
+const SPLASH_FADE_MS = 250;
+const bootSplashStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+
 function BootSplash() {
   const [phase, setPhase] = useState<"visible" | "fading" | "gone">("visible");
+  const routeReady = useRouterState({
+    select: (s) => {
+      const p = s.location.pathname.replace(/\/+$/, "") || "/";
+      return p !== "/" && s.status !== "pending";
+    },
+  });
 
   useEffect(() => {
+    if (phase !== "visible") return;
     if (document.documentElement.getAttribute("data-apk-oauth-handoff") === "true") {
       setPhase("gone");
       return;
     }
 
-    // Dismiss smoothly as soon as React hydrates and paints the initial app frame (zero artificial delay).
-    let innerRaf = 0;
-    let fallbackTimer = 0;
-    const outerRaf = window.requestAnimationFrame(() => {
-      innerRaf = window.requestAnimationFrame(() => {
-        setPhase("fading");
-        fallbackTimer = window.setTimeout(() => {
-          setPhase("gone");
-        }, 230);
-      });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(outerRaf);
-      if (innerRaf) window.cancelAnimationFrame(innerRaf);
-      if (fallbackTimer) window.clearTimeout(fallbackTimer);
+    const startFadeOut = () => {
+      setPhase("fading");
     };
-  }, []);
+
+    // On web browsers, dismiss smoothly as soon as React hydrates and paints the first frame.
+    if (!isCapacitorNative()) {
+      let innerRaf = 0;
+      const outerRaf = window.requestAnimationFrame(() => {
+        innerRaf = window.requestAnimationFrame(startFadeOut);
+      });
+      return () => {
+        window.cancelAnimationFrame(outerRaf);
+        if (innerRaf) window.cancelAnimationFrame(innerRaf);
+      };
+    }
+
+    // Inside Capacitor Android APK, keep our animated MarketMitra boot loader visible
+    // until BOTH MIN_SPLASH_MS has elapsed AND the initial route (/home or /auth) has resolved.
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const elapsed = Math.max(0, now - bootSplashStartedAt);
+    const remainingMin = Math.max(0, MIN_SPLASH_MS - elapsed);
+    const remainingMax = Math.max(0, MAX_CAPACITOR_SPLASH_MS - elapsed);
+
+    if (routeReady) {
+      const timer = window.setTimeout(startFadeOut, remainingMin);
+      return () => window.clearTimeout(timer);
+    }
+
+    const safetyTimer = window.setTimeout(startFadeOut, remainingMax);
+    return () => window.clearTimeout(safetyTimer);
+  }, [phase, routeReady]);
+
+  useEffect(() => {
+    if (phase !== "fading") return;
+    const fallbackTimer = window.setTimeout(() => {
+      setPhase("gone");
+    }, SPLASH_FADE_MS + 40);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [phase]);
 
   if (phase === "gone") return null;
 

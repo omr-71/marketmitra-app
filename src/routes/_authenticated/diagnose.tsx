@@ -104,6 +104,11 @@ const L = {
     mr: "आत्ता काय करावे?",
     hi: "अभी क्या करें?",
   },
+  imageTooSmall: {
+    en: "This image is too small or low resolution. Take a clearer close-up photo of the leaf.",
+    mr: "हा फोटो खूप लहान आहे. कृपया पानाचा स्पष्ट व जवळून फोटो घ्या.",
+    hi: "यह फ़ोटो बहुत छोटी है। कृपया पत्ते की साफ़ और पास से फ़ोटो लें।",
+  },
   imageTooLarge: {
     en: "This photo is too large to process safely. Choose a smaller photo or take a new picture.",
     mr: "हा फोटो सुरक्षितपणे प्रक्रिया करण्यासाठी खूप मोठा आहे. लहान फोटो निवडा किंवा नवीन फोटो घ्या.",
@@ -763,12 +768,15 @@ export function DiagnosePage() {
         if (generation === analysisGenerationRef.current) setPreview(image);
       } catch (error) {
         if (generation === analysisGenerationRef.current) {
+          const code = error instanceof Error ? error.message : "";
           setError(
-            error instanceof Error && error.message === "IMAGE_TOO_LARGE"
+            code === "IMAGE_TOO_LARGE"
               ? L.imageTooLarge[lang]
-              : error instanceof Error && error.message === "UNSUPPORTED_IMAGE"
-                ? L.unsupportedImage[lang]
-                : L.invalidImage[lang],
+              : code === "IMAGE_TOO_SMALL"
+                ? L.imageTooSmall[lang]
+                : code === "UNSUPPORTED_IMAGE"
+                  ? L.unsupportedImage[lang]
+                  : L.invalidImage[lang],
           );
         }
       }
@@ -1640,7 +1648,7 @@ export function DiagnosePage() {
         <input
           ref={cameraRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/avif"
+          accept="image/*"
           capture="environment"
           className="sr-only"
           aria-label={s("camera")}
@@ -1653,7 +1661,7 @@ export function DiagnosePage() {
         <input
           ref={galleryRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/avif"
+          accept="image/*"
           className="sr-only"
           aria-label={s("gallery")}
           onChange={(e) => {

@@ -18,10 +18,13 @@ export type MainPagerRoute = (typeof MAIN_PAGER_TABS)[number];
 const TAB_COUNT = MAIN_PAGER_TABS.length;
 const RELEASE_DURATION_MS = 260;
 const RELEASE_TRANSITION = `transform ${RELEASE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-const DIRECTION_SLOP_PX = 10;
-const COMMIT_DISTANCE_RATIO = 0.28;
-const COMMIT_VELOCITY_PX_MS = 0.45;
-const COMMIT_MIN_FLICK_PX = 36;
+const EDGE_DEAD_ZONE_PX = 36;
+const DIRECTION_SLOP_PX = 14;
+const VERTICAL_LOCK_RATIO = 0.8;
+const HORIZONTAL_LOCK_RATIO = 1.4;
+const COMMIT_DISTANCE_RATIO = 0.3;
+const COMMIT_VELOCITY_PX_MS = 0.55;
+const COMMIT_MIN_FLICK_PX = 48;
 const EDGE_DAMPING = 0.25;
 
 /**
@@ -282,6 +285,16 @@ export function useNativeTabPager() {
       const touch = event.touches[0];
       if (!touch) return;
 
+      // Edge gesture dead-zone: leave left/right 36px strictly to Android system back gesture
+      const viewportWidth = window.innerWidth || width;
+      if (
+        touch.clientX <= EDGE_DEAD_ZONE_PX ||
+        touch.clientX >= viewportWidth - EDGE_DEAD_ZONE_PX
+      ) {
+        tracking = false;
+        return;
+      }
+
       clearSettleTimer();
 
       tracking = true;
@@ -316,12 +329,12 @@ export function useNativeTabPager() {
         if (Math.max(absDx, absDy) < DIRECTION_SLOP_PX) {
           return;
         }
-        if (absDy > absDx * 0.85) {
+        if (absDy > absDx * VERTICAL_LOCK_RATIO) {
           lock = "vertical";
           tracking = false;
           return;
         }
-        if (absDx > absDy * 1.2) {
+        if (absDx > absDy * HORIZONTAL_LOCK_RATIO) {
           if (hasScrollableHorizontalAncestor(touchTarget, viewport, dx)) {
             lock = "vertical";
             tracking = false;
@@ -371,41 +384,64 @@ export function useNativeTabPager() {
     };
 
     const finishSwipe = (cancelled: boolean) => {
-      if (!tracking) return;
+      const wasHorizontal = lock === "horizontal";
+      const wasTracking = tracking;
       tracking = false;
+      lock = "undecided";
 
       if (rafId) {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
       }
 
-      if (lock !== "horizontal") {
-        lock = "undecided";
-        return;
-      }
-      lock = "undecided";
-
       const width = viewport.clientWidth || containerWidth;
       if (width <= 0) return;
+
+      // On touchcancel (e.g. Android stealing the gesture for Back/Home), ALWAYS
+      // reset drag state and snap both track and bottom pill cleanly back to activeIndex.
+      if (cancelled) {
+        currentDx = 0;
+        velocityX = 0;
+        if (wasHorizontal || wasTracking) {
+          const resetIndex = activeTabIndexRef.current;
+          applyTrackTransform(-resetIndex * width, true);
+          bottomPillDriver?.setProgress(resetIndex, true);
+          clearSettleTimer();
+          settleTimerRef.current = window.setTimeout(() => {
+            clearSettleTimer();
+            trackEl.style.transition = "none";
+            applyTrackTransform(-activeTabIndexRef.current * width, false);
+            bottomPillDriver?.setProgress(activeTabIndexRef.current, false);
+          }, RELEASE_DURATION_MS + 20);
+        }
+        return;
+      }
+
+      if (!wasTracking || !wasHorizontal) {
+        currentDx = 0;
+        velocityX = 0;
+        return;
+      }
 
       const absDx = Math.abs(currentDx);
       const absVx = Math.abs(velocityX);
 
       let targetIndex = startIndex;
-      if (!cancelled) {
-        const shouldCommit =
-          absDx >= width * COMMIT_DISTANCE_RATIO ||
-          (absVx >= COMMIT_VELOCITY_PX_MS && absDx >= COMMIT_MIN_FLICK_PX);
+      const shouldCommit =
+        absDx >= width * COMMIT_DISTANCE_RATIO ||
+        (absVx >= COMMIT_VELOCITY_PX_MS && absDx >= COMMIT_MIN_FLICK_PX);
 
-        if (shouldCommit) {
-          // Strict ±1 tab clamp: never allow a single flick to skip 2+ tabs
-          if (currentDx < 0 && startIndex < TAB_COUNT - 1) {
-            targetIndex = startIndex + 1;
-          } else if (currentDx > 0 && startIndex > 0) {
-            targetIndex = startIndex - 1;
-          }
+      if (shouldCommit) {
+        // Strict ±1 tab clamp: never allow a single flick to skip 2+ tabs
+        if (currentDx < 0 && startIndex < TAB_COUNT - 1) {
+          targetIndex = startIndex + 1;
+        } else if (currentDx > 0 && startIndex > 0) {
+          targetIndex = startIndex - 1;
         }
       }
+
+      currentDx = 0;
+      velocityX = 0;
 
       const targetOffsetPx = -targetIndex * width;
       applyTrackTransform(targetOffsetPx, true);

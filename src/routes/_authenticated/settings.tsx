@@ -485,12 +485,45 @@ function SettingsPage() {
   const saveIntelligencePrefs = useServerFn(saveNotificationIntelligencePreferences);
   const [testPushLoading, setTestPushLoading] = useState(false);
   const [showDebugTools, setShowDebugTools] = useState(false);
+  const [isAdminUser, setIsAdminUser] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     setShowDebugTools(params.get("debug") === "1");
   }, []);
+
+  // Restrict Push Diagnostics strictly to admin accounts so farmers never see raw FCM tokens/UUIDs
+  useEffect(() => {
+    const email = user?.email?.trim().toLowerCase() ?? "";
+    if (email === "omlabhade7171@gmail.com") {
+      setIsAdminUser(true);
+      return;
+    }
+    if (!user?.id) {
+      setIsAdminUser(false);
+      return;
+    }
+    let alive = true;
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", user.id)
+          .eq("role", "admin")
+          .maybeSingle();
+        if (alive) {
+          setIsAdminUser(!error && data?.role === "admin");
+        }
+      } catch {
+        if (alive) setIsAdminUser(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [user?.email, user?.id]);
 
   const syncAlertsToBackend = useCallback(
     async (next: EssentialAlertPreferences, cropIds: string[]) => {
@@ -843,7 +876,7 @@ function SettingsPage() {
               />
             </div>
 
-            {Capacitor.isNativePlatform() && (
+            {Capacitor.isNativePlatform() && (isAdminUser || showDebugTools) && (
               <CapacitorPushDiagnosticsCard email={user?.email} userId={user?.id} />
             )}
 
