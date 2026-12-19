@@ -244,9 +244,13 @@
     letter-spacing: -0.02em;
   }
 
-  /* All numbers, prices, and data points use JetBrains Mono */
+  /* Keep tabular numeral alignment without forcing monospace onto UI pills/numbers */
   .tabular-nums,
-  [data-numeric],
+  [data-numeric] {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
   .font-mono,
   .metric-mono,
   code,

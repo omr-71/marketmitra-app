@@ -33,16 +33,13 @@ import {
 } from "@/lib/transport.functions";
 import { inr } from "@/lib/format";
 import {
-  Award,
   Building2,
   ChevronRight,
   Filter,
-  MapPin,
   Package,
   RefreshCw,
   Search,
   SlidersHorizontal,
-  TrendingUp,
 } from "lucide-react";
 
 const searchSchema = z.object({
@@ -379,6 +376,9 @@ function MarketsPage() {
       ? [...withTransport].sort((a, b) => b.net - a.net)[0]
       : undefined;
 
+  const topNetRow = bestPractical ?? bestPrice;
+  const topMarketName = topNetRow?.record.market ?? sortedRows[0]?.record.market;
+
   return (
     <Screen>
       <div className="mm-market-page relative isolate min-h-full">
@@ -412,109 +412,55 @@ function MarketsPage() {
           }
         />
 
-        <div className="relative px-0.5 sm:px-6 lg:px-0 lg:pt-6">
-          {/* =====================================================
-              SAAS INTELLIGENCE HEADER BANNER
-          ===================================================== */}
-          <div className="relative mb-3.5 overflow-hidden rounded-2xl border border-white/70 dark:border-white/10 bg-white/90 dark:bg-card/90 p-3.5 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] md:mb-6 md:rounded-3xl md:bg-white/75 md:p-6 md:backdrop-blur-xl dark:md:bg-card/75">
-            {/* Top ambient highlight line */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white dark:via-white/20 to-transparent" />
+        <div className="relative px-1 sm:px-6 lg:px-0 pt-2 lg:pt-5 pb-10">
+          {/* Compact 1-Row Highlight Strip */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-white/10 dark:bg-card md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
+              <span>
+                Best Rate{" "}
+                <strong className="font-semibold text-foreground tabular-nums">
+                  {bestPrice ? `${inr(bestPrice.record.modalPrice)}/q` : "—"}
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Top Net{" "}
+                <strong className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {topNetRow ? inr(topNetRow.net) : "—"}
+                </strong>
+              </span>
+            </p>
 
-            <div className="flex flex-col gap-3 md:gap-5 lg:flex-row lg:items-center lg:justify-between">
-              {/* Left Column: Crop identity & District Info */}
-              <div className="flex items-start gap-3 sm:gap-4 min-w-0">
-                <div className="relative grid size-12 sm:size-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary/15 via-primary/8 to-transparent border border-primary/25 shadow-inner">
-                  <span className="text-2xl sm:text-3xl leading-none select-none">{crop.emoji || "🌾"}</span>
-                  <span className="absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-emerald-500 ring-2 ring-white dark:ring-card">
-                    <span className="size-1.5 animate-ping rounded-full bg-white" />
-                  </span>
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-primary border border-primary/20">
-                      <TrendingUp className="size-3 shrink-0" />
-                      {t("liveMandiUpdates")}
-                    </span>
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      {crop.commodity} · {visible.length} APMC {visible.length === 1 ? "market" : "markets"}
-                    </span>
-                  </div>
-
-                  <h1 className="mt-1.5 break-words font-display text-lg font-black leading-snug tracking-tight text-foreground sm:text-2xl lg:text-3xl">
-                    {crop.name[lang]} {t("comparisonSuffix")}
-                  </h1>
-
-                  <p className="mt-1 flex items-start gap-1 text-xs font-medium leading-snug text-muted-foreground sm:text-sm">
-                    <MapPin className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                    <span className="min-w-0 break-words">
-                      {t("district")}: <strong className="text-foreground">{currentDistrict}</strong> · {t("batchLabel")}:{" "}
-                      <strong className="text-foreground">{batchQty} {crop.unit}</strong>
-                    </span>
-                  </p>
-                </div>
-              </div>
-
-              {/* Right Column: Key Metrics Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 shrink-0">
-                <div className="rounded-2xl border border-border/60 bg-muted/45 dark:bg-muted/20 p-2.5 sm:p-3 md:bg-muted/30 md:backdrop-blur-md min-w-0">
-                  <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
-                    {t("peakModalRate")}
-                  </p>
-                  <p className="mt-0.5 font-display text-base sm:text-xl font-black text-foreground tabular-nums">
-                    {bestPrice ? inr(bestPrice.record.modalPrice) : "—"}
-                    <span className="text-[10px] sm:text-[11px] font-semibold text-muted-foreground">/Q</span>
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-border/60 bg-muted/45 dark:bg-muted/20 p-2.5 sm:p-3 md:bg-muted/30 md:backdrop-blur-md min-w-0">
-                  <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
-                    {t("estimatedGross")}
-                  </p>
-                  <p className="mt-0.5 font-display text-base sm:text-xl font-black text-foreground tabular-nums">
-                    {bestPrice ? inr(bestPrice.gross) : "—"}
-                  </p>
-                </div>
-
-                <div className="col-span-2 sm:col-span-1 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-500/15 p-2.5 sm:p-3 md:backdrop-blur-md min-w-0">
-                  <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-emerald-700 dark:text-emerald-400">
-                    {t("topNetInHand")}
-                  </p>
-                  <p className="mt-0.5 font-display text-base sm:text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
-                    {bestPractical ? inr(bestPractical.net) : bestPrice ? inr(bestPrice.net) : "—"}
-                  </p>
-                </div>
-              </div>
-            </div>
+            {visible.length > 0 && (
+              <span className="inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums">
+                {visible.length} {visible.length === 1 ? "APMC" : "APMCs"}
+              </span>
+            )}
           </div>
 
-          {/* =====================================================
-              SEARCH, SORT & FILTERS BAR
-          ===================================================== */}
-          <div className="mb-4 flex flex-col sm:flex-row gap-2 sm:gap-2.5 items-stretch sm:items-center justify-between">
-            {/* Search Input */}
+          {/* Search, Sort & Filters Bar */}
+          <div className="mb-3.5 flex flex-col sm:flex-row gap-2 sm:gap-2.5 items-stretch sm:items-center justify-between">
             <div className="relative flex-1 min-w-0">
-              <label className="relative flex h-10 sm:h-11 w-full items-center gap-2 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-card px-3 shadow-xs transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 md:border-white/60 md:bg-white/70 md:shadow-sm md:backdrop-blur-xl dark:md:bg-card/70">
+              <label className="relative flex h-10 sm:h-11 w-full items-center gap-2 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-card px-3 shadow-2xs transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
                 <Search className="size-4 shrink-0 text-muted-foreground" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t("searchMarket")}
                   maxLength={60}
-                  className="w-full bg-transparent text-xs sm:text-sm font-semibold outline-none placeholder:text-muted-foreground/70"
+                  className="w-full bg-transparent font-sans text-xs sm:text-sm font-medium outline-none placeholder:text-muted-foreground/70"
                 />
               </label>
             </div>
 
-            {/* Sort Controls & Filter Button */}
             <div className="flex min-w-0 items-center gap-2 justify-between sm:shrink-0 sm:justify-start">
-              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-2xl border border-border/60 bg-muted/60 p-1 text-xs font-bold md:bg-muted/40 md:backdrop-blur-md sm:flex-none">
+              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-2xl border border-border/60 bg-muted/50 p-1 font-sans text-xs font-medium md:bg-muted/40 md:backdrop-blur-md sm:flex-none">
                 <button
                   type="button"
                   onClick={() => setSortBy("profit")}
-                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center transition-all sm:px-3 ${
+                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
                     sortBy === "profit"
-                      ? "bg-primary text-primary-foreground shadow-xs"
+                      ? "bg-primary text-primary-foreground shadow-2xs"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -523,9 +469,9 @@ function MarketsPage() {
                 <button
                   type="button"
                   onClick={() => setSortBy("price")}
-                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center transition-all sm:px-3 ${
+                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
                     sortBy === "price"
-                      ? "bg-primary text-primary-foreground shadow-xs"
+                      ? "bg-primary text-primary-foreground shadow-2xs"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -534,9 +480,9 @@ function MarketsPage() {
                 <button
                   type="button"
                   onClick={() => setSortBy("distance")}
-                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center transition-all sm:px-3 ${
+                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
                     sortBy === "distance"
-                      ? "bg-primary text-primary-foreground shadow-xs"
+                      ? "bg-primary text-primary-foreground shadow-2xs"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -547,10 +493,10 @@ function MarketsPage() {
               <button
                 type="button"
                 onClick={() => setShowFilters((s) => !s)}
-                className={`press flex h-10 sm:h-11 items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 text-xs font-bold transition-all shrink-0 ${
+                className={`press flex h-10 sm:h-11 items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 font-sans text-xs font-medium transition-all shrink-0 ${
                   showFilters
-                    ? "bg-primary text-primary-foreground shadow-md"
-                    : "border border-slate-200/90 dark:border-white/10 bg-white dark:bg-card text-muted-foreground hover:text-foreground shadow-xs md:border-white/60 md:bg-white/70 md:shadow-sm md:backdrop-blur-xl dark:md:bg-card/70"
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "border border-slate-200/90 dark:border-white/10 bg-white dark:bg-card text-muted-foreground hover:text-foreground shadow-2xs md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80"
                 }`}
                 aria-label={t("filters")}
               >
@@ -564,20 +510,19 @@ function MarketsPage() {
           <AnimatePresence>
             {showFilters && (
               <motion.div
-                className="mb-4 overflow-hidden rounded-2xl border border-white/70 bg-white/85 p-4 shadow-lg backdrop-blur-md dark:border-white/10 dark:bg-card/85 sm:rounded-3xl sm:p-5 sm:backdrop-blur-xl"
-                initial={{ opacity: 0, height: 0, y: -8 }}
+                className="mb-3.5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-card sm:rounded-3xl sm:p-5 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85"
+                initial={{ opacity: 0, height: 0, y: -6 }}
                 animate={{ opacity: 1, height: "auto", y: 0 }}
-                exit={{ opacity: 0, height: 0, y: -8 }}
-                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                exit={{ opacity: 0, height: 0, y: -6 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
               >
                 <div className="grid gap-4 sm:grid-cols-2">
-                  {/* Batch Quantity */}
                   <div>
-                    <div className="flex items-center justify-between text-xs font-bold">
+                    <div className="flex items-center justify-between font-sans text-xs font-medium">
                       <span className="flex items-center gap-1.5 text-foreground">
                         <Package className="size-3.5 text-primary" /> {t("batchLabel")}
                       </span>
-                      <span className="rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary tabular-nums">
+                      <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-sans font-semibold text-primary tabular-nums">
                         {batchQty} {crop.unit}
                       </span>
                     </div>
@@ -592,19 +537,14 @@ function MarketsPage() {
                       className="mt-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
                       aria-label={t("batchLabel")}
                     />
-
-                    <p className="mt-1.5 text-[11px] font-medium text-muted-foreground">
-                      Adjust lot size to recalculate estimated gross and net returns.
-                    </p>
                   </div>
 
-                  {/* Mandi Commission */}
                   <div>
-                    <div className="flex items-center justify-between text-xs font-bold">
+                    <div className="flex items-center justify-between font-sans text-xs font-medium">
                       <span className="flex items-center gap-1.5 text-foreground">
                         <Filter className="size-3.5 text-primary" /> {t("commissionRate")}
                       </span>
-                      <span className="rounded-lg bg-primary/10 px-2 py-0.5 font-extrabold text-primary tabular-nums">
+                      <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-sans font-semibold text-primary tabular-nums">
                         {commission}%
                       </span>
                     </div>
@@ -619,28 +559,18 @@ function MarketsPage() {
                       className="mt-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
                       aria-label={t("commissionRate")}
                     />
-
-                    <p className="mt-1.5 text-[11px] font-medium text-muted-foreground">
-                      {t("commissionRateHint")}
-                    </p>
                   </div>
                 </div>
-
-                <p className="mt-3 border-t border-border/50 pt-2.5 text-[11px] font-medium text-muted-foreground">
-                  Open any market&apos;s <strong className="text-foreground">{t("mandiDetails")}</strong> page to customize vehicle type, mileage, diesel/petrol rate, and full route deductions.
-                </p>
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* =====================================================
-              COMPARISON LIST / SKELETONS / CARDS
-          ===================================================== */}
+          {/* Market Comparison List */}
           {priceQuery.isPending && rows.length === 0 ? (
             <MarketCardSkeleton count={3} />
           ) : rows.length === 0 ? (
             <Reveal className="mt-5" y={18}>
-              <div className="rounded-3xl border border-white/60 dark:border-white/10 bg-white/70 dark:bg-card/70 p-8 text-center shadow-lg backdrop-blur-xl">
+              <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-card p-8 text-center shadow-xs md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
                 <Building2 className="mx-auto size-10 text-muted-foreground/60" />
                 <h3 className="mt-3 font-display text-lg font-bold text-foreground">
                   {t("noActiveMandis")}
@@ -653,30 +583,26 @@ function MarketsPage() {
                     setQuery("");
                     void priceQuery.refetch();
                   }}
-                  className="mt-4 press inline-flex items-center gap-2 rounded-2xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-md"
+                  className="mt-4 press inline-flex items-center gap-2 rounded-2xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm"
                 >
                   <RefreshCw className="size-3.5" /> {t("resetFilters")}
                 </button>
               </div>
             </Reveal>
           ) : (
-            <>
-              {/* Market Comparison Cards (instant opacity: 1, zero scroll-reveal delay) */}
-              <div className="space-y-3 sm:space-y-3.5">
-                {sortedRows.map((row) => (
-                  <MarketComparisonCard
-                    key={row.record.market}
-                    row={row}
-                    crop={crop}
-                    qty={batchQty}
-                    commission={commission}
-                    isBestModal={row.record.market === bestPrice?.record.market}
-                    isBestPractical={row.record.market === bestPractical?.record.market}
-                    t={t}
-                  />
-                ))}
-              </div>
-            </>
+            <div className="space-y-3">
+              {sortedRows.map((row) => (
+                <MarketComparisonCard
+                  key={row.record.market}
+                  row={row}
+                  crop={crop}
+                  qty={batchQty}
+                  commission={commission}
+                  isBest={sortedRows.length > 1 && row.record.market === topMarketName}
+                  t={t}
+                />
+              ))}
+            </div>
           )}
         </div>
       </div>
@@ -697,16 +623,14 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   crop,
   qty,
   commission,
-  isBestModal,
-  isBestPractical,
+  isBest,
   t,
 }: {
   row: MarketRow;
   crop: Crop;
   qty: number;
   commission: number;
-  isBestModal: boolean;
-  isBestPractical: boolean;
+  isBest: boolean;
   t: (key: DictKey) => string;
 }) {
   return (
@@ -722,100 +646,75 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
         qty,
         commission,
       }}
-      className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-colors duration-150 active:scale-[0.99] md:rounded-3xl md:transition-all md:duration-200 md:hover:-translate-y-0.5 md:hover:shadow-xl ${
-        isBestPractical || isBestModal
-          ? "border-emerald-500/40 bg-white shadow-sm ring-1 ring-emerald-500/20 dark:bg-card md:bg-white/85 md:shadow-lg md:shadow-emerald-500/5 dark:md:bg-card/85"
-          : "border-slate-200/80 bg-white shadow-xs dark:border-white/10 dark:bg-card md:border-white/70 md:bg-white/75 md:shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:md:bg-card/75 dark:md:shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
-      } p-3.5 sm:p-5 md:backdrop-blur-xl`}
+      className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-colors duration-150 active:scale-[0.99] md:rounded-3xl md:transition-all md:duration-200 md:hover:-translate-y-0.5 md:hover:shadow-md ${
+        isBest
+          ? "border-emerald-500/35 bg-white shadow-xs dark:bg-card md:bg-white/85 dark:md:bg-card/85"
+          : "border-slate-200/80 bg-white shadow-2xs dark:border-white/10 dark:bg-card md:bg-white/80 dark:md:bg-card/80"
+      } p-4 sm:p-5 md:backdrop-blur-xl`}
     >
-      {/* Top specular reflection line */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/80 to-transparent dark:via-white/20" />
+      {/* Card Header: Market Name + Small Variety Tag + Best Badge (only on #1) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <h3 className="font-display text-[15px] font-bold leading-snug text-foreground break-words transition-colors group-hover:text-primary sm:text-lg">
+            {row.record.market}
+          </h3>
 
-      {/* Card Header: Market Name, Variety Pill & Best Badge */}
-      <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap sm:gap-3">
-        <div className="min-w-[160px] flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="font-display text-[15px] font-black leading-snug text-foreground break-words transition-colors group-hover:text-primary sm:text-lg">
-              {row.record.market}
-            </h3>
-
-            {row.record.variety && (
-              <span className="inline-flex max-w-full items-center truncate rounded-lg border border-border/50 bg-muted/60 px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                {row.record.variety}
-              </span>
-            )}
-          </div>
-
-          <p className="mt-1 flex items-center gap-1 text-xs font-medium text-muted-foreground">
-            <MapPin className="size-3 shrink-0 text-muted-foreground/70" />
-            <span className="truncate">{row.record.district}</span>
-          </p>
+          {row.record.variety && (
+            <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground">
+              {row.record.variety}
+            </span>
+          )}
         </div>
 
-        {/* Distinct Highlight Badge */}
-        {isBestPractical ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 px-2.5 py-1 text-[10px] font-black text-white shadow-sm shadow-emerald-500/20 ring-1 ring-emerald-500/30 sm:px-3 sm:text-[11px]">
-            <Award className="size-3 shrink-0 sm:size-3.5" />
-            <span className="whitespace-nowrap">{t("bestNetProfit")}</span>
+        {isBest && (
+          <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-600 px-2.5 py-0.5 font-sans text-[11px] font-medium text-white">
+            Best
           </span>
-        ) : isBestModal ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-yellow-600 px-2.5 py-1 text-[10px] font-black text-white shadow-sm shadow-amber-500/20 ring-1 ring-amber-500/30 sm:px-3 sm:text-[11px]">
-            <Award className="size-3 shrink-0 sm:size-3.5" />
-            <span className="whitespace-nowrap">{t("topRate")}</span>
-          </span>
-        ) : null}
+        )}
       </div>
 
-      {/* Tabular Price Breakdown: Min, Modal, Max */}
-      <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-border/40 bg-muted/45 p-2 text-center dark:bg-muted/20 sm:gap-2 sm:rounded-2xl sm:p-3 md:bg-muted/40 md:backdrop-blur-sm">
-        <div className="min-w-0">
-          <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
+      {/* Crisp 1-Row MIN / MODAL / MAX */}
+      <div className="mt-3 grid grid-cols-3 divide-x divide-border/50 rounded-xl border border-border/50 bg-muted/30 py-2.5 text-center dark:bg-muted/15">
+        <div className="min-w-0 px-2">
+          <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             {t("minPrice") || "Min"}
           </p>
-          <p className="mt-0.5 font-display text-xs font-extrabold text-foreground tabular-nums sm:text-base">
+          <p className="mt-0.5 font-display text-sm font-bold text-foreground tabular-nums sm:text-base">
             {inr(row.record.minPrice)}
           </p>
         </div>
 
-        <div className="min-w-0 border-x border-border/50 px-1">
-          <p className="text-[10px] font-black uppercase leading-tight tracking-wider text-primary">
+        <div className="min-w-0 px-2">
+          <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-primary">
             {t("modalPrice") || "Modal"}
           </p>
-          <p className="mt-0.5 font-display text-sm font-black text-primary tabular-nums sm:text-lg">
+          <p className="mt-0.5 font-display text-base font-black text-primary tabular-nums sm:text-lg">
             {inr(row.record.modalPrice)}
           </p>
         </div>
 
-        <div className="min-w-0">
-          <p className="text-[10px] font-extrabold uppercase leading-tight tracking-wider text-muted-foreground">
+        <div className="min-w-0 px-2">
+          <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             {t("maxPrice") || "Max"}
           </p>
-          <p className="mt-0.5 font-display text-xs font-extrabold text-foreground tabular-nums sm:text-base">
+          <p className="mt-0.5 font-display text-sm font-bold text-foreground tabular-nums sm:text-base">
             {inr(row.record.maxPrice)}
           </p>
         </div>
       </div>
 
-      {/* Clean Footer: Net in Hand & View Details CTA */}
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 sm:pt-3">
-        <div className="inline-flex min-w-0 items-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 dark:bg-emerald-500/20 sm:rounded-2xl sm:px-3">
-          <div className="min-w-0">
-            <span className="block text-[9px] font-black uppercase leading-none tracking-wider text-emerald-700 dark:text-emerald-400 sm:inline sm:text-[10px]">
-              {t("netInHand")}
-            </span>
-            <span className="hidden text-emerald-700/60 dark:text-emerald-400/60 sm:inline">
-              {" "}
-              ·{" "}
-            </span>
-            <span className="mt-0.5 block font-display text-sm font-black leading-tight text-emerald-700 tabular-nums dark:text-emerald-300 sm:mt-0 sm:inline sm:text-base">
-              {inr(row.net)}
-            </span>
-          </div>
-        </div>
+      {/* Clean Bottom Row: Net in Hand on left, Details > on right */}
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-3">
+        <p className="min-w-0 truncate font-sans text-xs font-medium text-muted-foreground sm:text-sm">
+          {t("netInHand")}{" "}
+          <strong className="font-display text-sm font-black text-emerald-700 tabular-nums dark:text-emerald-400 sm:text-base">
+            {inr(row.net)}
+          </strong>
+        </p>
 
-        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-1.5 py-1 text-xs font-bold text-primary transition-transform group-hover:translate-x-0.5">
-          <span>{t("mandiDetails")}</span>
-          <ChevronRight className="size-3.5 shrink-0" />
+        <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-sans text-xs font-semibold text-primary transition-transform group-hover:translate-x-0.5 sm:text-sm">
+          <span>Details</span>
+          <ChevronRight className="size-4 shrink-0" />
         </span>
       </div>
     </Link>
