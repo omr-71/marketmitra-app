@@ -9,6 +9,10 @@ import { sendAdminFcmTest } from "@/lib/notification.functions";
 export type FcmTestResult = {
   status?: string;
   accepted?: number;
+  eligibleDevices?: number;
+  attemptedSends?: number;
+  skipReasons?: Record<string, number>;
+  failureReasons?: Record<string, number>;
   errorCode?: string;
   diagnosticCode?: string;
   environmentProjectId?: string;
@@ -17,15 +21,27 @@ export type FcmTestResult = {
   safeMessage?: string;
 };
 
+function formatReasonCounts(map?: Record<string, number>): string | null {
+  if (!map) return null;
+  const entries = Object.entries(map).filter(([, count]) => count > 0);
+  if (entries.length === 0) return null;
+  return entries.map(([k, v]) => `${k} (${v})`).join(", ");
+}
+
 export function describeFcmTestResult(result: FcmTestResult | null): {
   message: string | null;
   ok: boolean;
 } {
   if (!result) return { message: null, ok: false };
-  if (result.status === "accepted" && result.accepted === 1) {
+  if (result.status === "accepted" && (result.accepted ?? 0) >= 1) {
+    const count = result.accepted ?? 1;
+    const failedSummary = formatReasonCounts(result.failureReasons);
     return {
       ok: true,
-      message: "FCM accepted the test notification. Confirm receipt on the Android device.",
+      message:
+        count === 1
+          ? `FCM accepted the test notification. Confirm receipt on the Android device.${failedSummary ? ` (Other device errors: ${failedSummary})` : ""}`
+          : `FCM accepted the test notification for ${count} registered Android devices.${failedSummary ? ` (Other device errors: ${failedSummary})` : ""}`,
     };
   }
   if (result.status === "no_device") {
@@ -41,9 +57,17 @@ export function describeFcmTestResult(result: FcmTestResult | null): {
     };
   }
   if (result.status === "delivery_error") {
+    const failureDetail = formatReasonCounts(result.failureReasons);
+    const detail = [
+      result.errorCode,
+      result.safeMessage,
+      failureDetail && !result.errorCode ? failureDetail : null,
+    ]
+      .filter(Boolean)
+      .join(" — ");
     return {
       ok: false,
-      message: `FCM delivery failed${result.errorCode ? `: ${result.errorCode}` : "."}`,
+      message: `FCM delivery failed${detail ? `: ${detail}` : "."}`,
     };
   }
   if (result.status === "authorization_error") {
@@ -70,10 +94,26 @@ export function describeFcmTestResult(result: FcmTestResult | null): {
       message += ` Stage: ${result.stage}. Error: ${result.errorCode}${
         result.safeMessage ? ` — ${result.safeMessage}` : ""
       }`;
+    } else if (result.safeMessage) {
+      message += ` (${result.safeMessage})`;
     }
     return { ok: false, message };
   }
-  return { ok: false, message: "The notification was not sent." };
+  const skipped = formatReasonCounts(result.skipReasons);
+  const failed = formatReasonCounts(result.failureReasons);
+  const extra = [
+    result.status ? `status=${result.status}` : null,
+    result.errorCode ? `code=${result.errorCode}` : null,
+    result.safeMessage ? result.safeMessage : null,
+    failed ? `failures=${failed}` : null,
+    skipped ? `skipped=${skipped}` : null,
+  ]
+    .filter(Boolean)
+    .join(" | ");
+  return {
+    ok: false,
+    message: extra ? `Notification not delivered (${extra}).` : "The notification was not sent.",
+  };
 }
 
 export function AdminFcmTest() {
@@ -89,6 +129,7 @@ export function AdminFcmTest() {
           error instanceof Error && /authorized|forbidden/i.test(error.message)
             ? "authorization_error"
             : "delivery_error",
+        safeMessage: error instanceof Error ? error.message : String(error),
       }),
   });
 
