@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { validateIndianMobileNumber } from "./phone-validation";
 
 const phoneSchema = z
   .string()
@@ -121,71 +122,80 @@ export const confirmPhoneVerificationCode = createServerFn({ method: "POST" })
     return updatedProfile;
   });
 
-const WHATSAPP_CODE_TTL_MS = 15 * 60 * 1000;
-
-function generateWhatsAppCode(): string {
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  const digits = 1000 + ((buf[0] ?? 0) % 9000);
-  return `MM-${digits}`;
-}
+const profileContactSchema = z.object({
+  full_name: z.string().trim().max(120),
+  phone: z.string().trim().max(32).optional().nullable(),
+});
 
 /**
- * Generates a short-lived `MM-XXXX` verification code (15 min expiry) for the signed-in user
- * so they can send it via WhatsApp to the incoming Meta webhook at ₹0 cost.
+ * Validates and saves the farmer's full name and optional Indian mobile number (`+91XXXXXXXXXX`)
+ * directly on `public.profiles` using the shared strict fake-number validator.
  */
-export const startWhatsAppVerification = createServerFn({ method: "POST" })
+export const saveProfileContactDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const { userId } = context;
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-
+  .inputValidator((data: unknown) => profileContactSchema.parse(data))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
     const nowIso = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + WHATSAPP_CODE_TTL_MS).toISOString();
 
-    // Clear any previous unused codes for this user
-    const { error: invalidateError } = await supabaseAdmin
-      .from("phone_verification_codes")
-      .update({ consumed_at: nowIso } as never)
-      .eq("user_id", userId)
-      .is("consumed_at", null);
-    if (invalidateError) throw new Error(invalidateError.message);
-
-    // Pick a fresh MM-XXXX code and ensure no active collision
-    let code = generateWhatsAppCode();
-    let codeHash = await hashCode(code);
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const { data: existing } = await supabaseAdmin
-        .from("phone_verification_codes")
-        .select("id")
-        .eq("code_hash", codeHash)
-        .is("consumed_at", null)
-        .gt("expires_at", nowIso)
-        .limit(1);
-      if (!existing?.length) break;
-      code = generateWhatsAppCode();
-      codeHash = await hashCode(code);
+    let normalizedPhone: string | null = null;
+    if (data.phone && data.phone.trim().length > 0) {
+      const check = validateIndianMobileNumber(data.phone);
+      if (!check.valid) {
+        throw new Error(check.error);
+      }
+      normalizedPhone = check.normalized;
     }
 
-    const { error: insertError } = await supabaseAdmin
-      .from("phone_verification_codes")
-      .insert({
-        user_id: userId,
-        phone: "whatsapp-pending",
-        code_hash: codeHash,
-        expires_at: expiresAt,
-      } as never);
-    if (insertError) throw new Error(insertError.message);
+    // Safely handle `profiles_reset_phone_verification` trigger when switching from one
+    // already-verified number to a new valid number so `phone_verified` always stays `true`.
+    if (normalizedPhone) {
+      const { data: existing } = await supabase
+        .from("profiles")
+        .select("phone, phone_verified")
+        .eq("id", userId)
+        .maybeSingle();
 
-    const whatsappNumber = (
-      process.env["VITE_WHATSAPP_VERIFY_NUMBER"] ??
-      process.env["WHATSAPP_VERIFY_NUMBER"] ??
-      ""
-    ).replace(/\D/g, "");
+      if (existing?.phone_verified && existing.phone !== normalizedPhone) {
+        await supabase
+          .from("profiles")
+          .update({ phone_verified: false, phone_verified_at: null } as never)
+          .eq("id", userId);
+      }
+    }
+
+    const updatePayload = normalizedPhone
+      ? {
+          full_name: data.full_name,
+          phone: normalizedPhone,
+          phone_verified: true,
+          phone_verified_at: nowIso,
+        }
+      : {
+          full_name: data.full_name,
+          phone: null,
+          phone_verified: false,
+          phone_verified_at: null,
+        };
+
+    const { data: updated, error } = await supabase
+      .from("profiles")
+      .update(updatePayload as never)
+      .eq("id", userId)
+      .select("full_name, phone, phone_verified, phone_verified_at")
+      .maybeSingle();
+
+    if (error) {
+      if (error.code === "23505" || error.message.toLowerCase().includes("duplicate key")) {
+        throw new Error("This mobile number is already linked to another account.");
+      }
+      throw new Error(error.message);
+    }
 
     return {
-      code,
-      expiresAt,
-      whatsappNumber,
+      full_name: updated?.full_name ?? data.full_name,
+      phone: updated?.phone ?? normalizedPhone,
+      phone_verified: Boolean(updated?.phone_verified ?? Boolean(normalizedPhone)),
+      phone_verified_at: updated?.phone_verified_at ?? (normalizedPhone ? nowIso : null),
     };
   });

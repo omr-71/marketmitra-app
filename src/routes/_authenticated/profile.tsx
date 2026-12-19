@@ -13,7 +13,12 @@ import { useSession } from "@/lib/session";
 import { useLocationContext } from "@/lib/location";
 import { crops } from "@/lib/crops";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
-import { startWhatsAppVerification } from "@/lib/phone-verify.functions";
+import {
+  extractIndianPhoneDigits,
+  formatIndianPhoneDisplay,
+  validateIndianMobileNumber,
+} from "@/lib/phone-validation";
+import { saveProfileContactDetails } from "@/lib/phone-verify.functions";
 import { readDeviceAlertPreferences } from "@/lib/web-push";
 import {
   Bug,
@@ -21,10 +26,8 @@ import {
   CheckCircle2,
   ChevronRight,
   Crosshair,
-  ExternalLink,
   Loader2,
   MapPin,
-  MessageCircle,
   MessageSquareHeart,
   MessageSquareText,
   PenLine,
@@ -62,21 +65,6 @@ function writeCachedAvatar(userId: string | null | undefined, url: string | null
   } catch {
     // Ignore storage quota issues in private browsing
   }
-}
-
-/** Extracts the trailing 10-digit Indian mobile number from any stored format (e.g. "+919876543210"). */
-function extractIndianTenDigits(raw: string | null | undefined): string {
-  const digits = (raw ?? "").replace(/\D/g, "");
-  if (digits.length >= 12 && digits.startsWith("91")) {
-    return digits.slice(2, 12);
-  }
-  return digits.slice(0, 10);
-}
-
-function formatIndianPhoneDisplay(raw: string | null | undefined): string {
-  const digits = extractIndianTenDigits(raw);
-  if (digits.length !== 10) return raw?.trim() || "";
-  return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
 }
 
 /** Center-crops and compresses a chosen image to a lightweight 256×256 JPEG. */
@@ -137,19 +125,11 @@ function ProfilePage() {
   const [editing, setEditing] = useState(false);
   const [locationDialogOpen, setLocationDialogOpen] = useState(false);
   const [name, setName] = useState("");
+  const [phoneDigits, setPhoneDigits] = useState("");
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const [phoneServerError, setPhoneServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-
-  // WhatsApp click-to-verify state (₹0 incoming webhook)
-  const [waStarting, setWaStarting] = useState(false);
-  const [waError, setWaError] = useState<string | null>(null);
-  const [changingPhone, setChangingPhone] = useState(false);
-  const [waPending, setWaPending] = useState<{
-    code: string;
-    url: string;
-    expiresAt: string;
-    baselineVerifiedAt: string | null;
-  } | null>(null);
 
   const metaAvatar =
     (typeof user?.user_metadata?.["avatar_url"] === "string"
@@ -195,158 +175,34 @@ function ProfilePage() {
 
   // Hydrate modal form state when opening
   useEffect(() => {
-    if (!editing) {
-      setWaPending(null);
-      setWaError(null);
-      setChangingPhone(false);
-      return;
-    }
+    if (!editing) return;
     setName(profile.full_name ?? "");
-    setWaError(null);
-  }, [editing, profile.full_name]);
+    setPhoneDigits(extractIndianPhoneDigits(profile.phone || user?.phone).slice(0, 10));
+    setPhoneTouched(false);
+    setPhoneServerError(null);
+  }, [editing, profile.full_name, profile.phone, user?.phone]);
 
-  // Poll + subscribe to Realtime while waiting for incoming WhatsApp verification message
-  useEffect(() => {
-    if (!editing || !waPending || !user?.id) return;
+  const phoneValidation = useMemo(
+    () => (phoneDigits.length > 0 ? validateIndianMobileNumber(phoneDigits) : null),
+    [phoneDigits],
+  );
 
-    let stopped = false;
+  const showLivePhoneError =
+    Boolean(phoneServerError) ||
+    Boolean(
+      phoneValidation &&
+        !phoneValidation.valid &&
+        (phoneDigits.length === 10 ||
+          !/^[6-9]/.test(phoneDigits) ||
+          phoneTouched),
+    );
 
-    const handleVerifiedRow = (row: {
-      phone: string | null;
-      phone_verified: boolean;
-      phone_verified_at: string | null;
-    }) => {
-      if (stopped) return;
-      const hasPhone = Boolean(row.phone && row.phone.replace(/\D/g, "").length >= 10);
-      const isFreshVerification =
-        row.phone_verified &&
-        hasPhone &&
-        (!waPending.baselineVerifiedAt ||
-          row.phone_verified_at !== waPending.baselineVerifiedAt);
+  const livePhoneErrorMessage =
+    phoneServerError ??
+    (phoneValidation && !phoneValidation.valid ? phoneValidation.error : null);
 
-      if (!isFreshVerification) return;
-
-      stopped = true;
-      applyPersistedProfile({
-        phone: row.phone,
-        phone_verified: true,
-        phone_verified_at: row.phone_verified_at ?? new Date().toISOString(),
-      });
-      setWaPending(null);
-      setChangingPhone(false);
-      setWaError(null);
-      toast.success("WhatsApp number verified");
-    };
-
-    const pollStatus = async () => {
-      if (stopped) return;
-      if (Date.now() > new Date(waPending.expiresAt).getTime()) {
-        setWaPending(null);
-        setWaError("Verification code expired. Tap Verify on WhatsApp to get a fresh code.");
-        return;
-      }
-      const { data } = await supabase
-        .from("profiles")
-        .select("phone, phone_verified, phone_verified_at")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (data) {
-        handleVerifiedRow(
-          data as {
-            phone: string | null;
-            phone_verified: boolean;
-            phone_verified_at: string | null;
-          },
-        );
-      }
-    };
-
-    const intervalId = window.setInterval(() => {
-      void pollStatus();
-    }, 3000);
-
-    const onVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible") {
-        void pollStatus();
-      }
-    };
-    window.addEventListener("focus", onVisibilityOrFocus);
-    document.addEventListener("visibilitychange", onVisibilityOrFocus);
-
-    const channel = supabase
-      .channel(`wa-verify-${user.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "profiles",
-          filter: `id=eq.${user.id}`,
-        },
-        (payload) => {
-          const next = payload.new as {
-            phone?: string | null;
-            phone_verified?: boolean;
-            phone_verified_at?: string | null;
-          };
-          handleVerifiedRow({
-            phone: next.phone ?? null,
-            phone_verified: Boolean(next.phone_verified),
-            phone_verified_at: next.phone_verified_at ?? null,
-          });
-        },
-      )
-      .subscribe();
-
-    return () => {
-      stopped = true;
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", onVisibilityOrFocus);
-      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
-      void supabase.removeChannel(channel);
-    };
-  }, [editing, waPending, user?.id, applyPersistedProfile]);
-
-  const handleStartWhatsAppVerify = async () => {
-    if (waStarting) return;
-    setWaError(null);
-    setWaStarting(true);
-
-    try {
-      const result = await startWhatsAppVerification();
-      const clientEnvNumber = (
-        (import.meta.env["VITE_WHATSAPP_VERIFY_NUMBER"] as string | undefined) ?? ""
-      ).replace(/\D/g, "");
-      const targetNumber = clientEnvNumber || result.whatsappNumber;
-
-      if (!targetNumber) {
-        setWaError(
-          "WhatsApp verification number is not configured yet. Please contact support.",
-        );
-        return;
-      }
-
-      const message = `Verify MarketMitra ${result.code}`;
-      const waUrl = `https://wa.me/${targetNumber}?text=${encodeURIComponent(message)}`;
-
-      setWaPending({
-        code: result.code,
-        url: waUrl,
-        expiresAt: result.expiresAt,
-        baselineVerifiedAt: profile.phone_verified_at ?? null,
-      });
-
-      window.open(waUrl, "_blank", "noopener,noreferrer");
-    } catch (err) {
-      setWaError(
-        err instanceof Error
-          ? err.message
-          : "Could not start WhatsApp verification right now. Please try again.",
-      );
-    } finally {
-      setWaStarting(false);
-    }
-  };
+  const canSaveDetails =
+    !saving && (phoneDigits.length === 0 || Boolean(phoneValidation?.valid));
 
   const handlePhotoSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -402,15 +258,36 @@ function ProfilePage() {
   };
 
   const saveDetails = async () => {
+    setPhoneServerError(null);
+    if (phoneDigits.length > 0) {
+      const check = validateIndianMobileNumber(phoneDigits);
+      if (!check.valid) {
+        setPhoneTouched(true);
+        setPhoneServerError(check.error);
+        return;
+      }
+    }
+
     setSaving(true);
     try {
-      await updateProfile({
-        full_name: name.trim(),
+      const savedRow = await saveProfileContactDetails({
+        data: {
+          full_name: name.trim(),
+          phone: phoneDigits.length > 0 ? `+91${phoneDigits}` : null,
+        },
       });
-      toast.success(t("save"));
+      applyPersistedProfile({
+        full_name: savedRow.full_name,
+        phone: savedRow.phone,
+        phone_verified: savedRow.phone_verified,
+        phone_verified_at: savedRow.phone_verified_at,
+      });
+      toast.success(phoneDigits.length > 0 ? "Profile & mobile number saved" : t("save"));
       setEditing(false);
-    } catch {
-      toast.error(t("saveFailed"));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : t("saveFailed");
+      setPhoneServerError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -712,7 +589,7 @@ function ProfilePage() {
           createPortal(
             <div
               className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4"
-              onClick={() => !saving && !waStarting && setEditing(false)}
+              onClick={() => !saving && setEditing(false)}
             >
               <div
                 role="dialog"
@@ -758,124 +635,59 @@ function ProfilePage() {
                   </div>
                 </label>
 
-                {/* MOBILE NUMBER — ₹0 WHATSAPP CLICK-TO-VERIFY */}
-                <div className="mt-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-sans text-xs font-medium text-muted-foreground">
-                      Mobile number
+                {/* MOBILE NUMBER — DIRECT VALIDATED INDIAN MOBILE INPUT */}
+                <label className="mt-5 block">
+                  <span className="font-sans text-xs font-medium text-muted-foreground">
+                    Mobile number
+                  </span>
+
+                  <div
+                    className={`mt-1.5 flex items-center gap-2 rounded-2xl border bg-card px-3 transition-colors focus-within:ring-2 ${
+                      showLivePhoneError
+                        ? "border-destructive/70 focus-within:ring-destructive/20"
+                        : phoneValidation?.valid
+                          ? "border-emerald-500/50 focus-within:ring-emerald-500/20"
+                          : "border-border focus-within:ring-primary/20"
+                    }`}
+                  >
+                    <span className="shrink-0 font-sans text-sm font-semibold text-muted-foreground tabular-nums">
+                      +91
                     </span>
-                    {isStoredPhoneVerified && !changingPhone && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                        <CheckCircle2 className="size-3" />
-                        Verified
-                      </span>
-                    )}
-                    {changingPhone && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setChangingPhone(false);
-                          setWaPending(null);
-                          setWaError(null);
-                        }}
-                        className="font-sans text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-                      >
-                        Cancel
-                      </button>
+                    <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={phoneDigits}
+                      onChange={(event) => {
+                        const next = extractIndianPhoneDigits(event.target.value).slice(0, 10);
+                        setPhoneDigits(next);
+                        setPhoneServerError(null);
+                      }}
+                      onPaste={(event) => {
+                        event.preventDefault();
+                        const pasted = event.clipboardData.getData("text");
+                        setPhoneDigits(extractIndianPhoneDigits(pasted).slice(0, 10));
+                        setPhoneTouched(true);
+                        setPhoneServerError(null);
+                      }}
+                      onBlur={() => setPhoneTouched(true)}
+                      placeholder="9823451789"
+                      aria-label="10-digit Indian mobile number"
+                      aria-invalid={showLivePhoneError}
+                      className="h-11 w-full bg-transparent font-sans text-sm font-semibold tabular-nums outline-none"
+                    />
+                    {phoneValidation?.valid && (
+                      <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     )}
                   </div>
 
-                  {isStoredPhoneVerified && !changingPhone ? (
-                    <div className="mt-1.5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-3">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <Phone className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                        <span className="truncate font-sans text-sm font-semibold text-foreground tabular-nums">
-                          {formattedStoredPhone}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setChangingPhone(true);
-                          setWaPending(null);
-                          setWaError(null);
-                        }}
-                        className="press shrink-0 rounded-xl border border-border bg-background px-2.5 py-1 font-sans text-[11px] font-semibold text-foreground"
-                      >
-                        Change
-                      </button>
-                    </div>
-                  ) : !waPending ? (
-                    <div className="mt-1.5 space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleStartWhatsAppVerify()}
-                        disabled={waStarting}
-                        className="press flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 font-sans text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
-                      >
-                        {waStarting ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                          <MessageCircle className="size-4" />
-                        )}
-                        <span>
-                          {waStarting ? "Opening WhatsApp…" : "Verify on WhatsApp"}
-                        </span>
-                      </button>
-
-                      <p className="font-sans text-[11.5px] leading-snug text-muted-foreground">
-                        Opens WhatsApp with a pre-filled verification code — just tap Send.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="mt-1.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-2 font-sans text-xs font-semibold text-emerald-800 dark:text-emerald-200">
-                          <Loader2 className="size-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
-                          <span>Waiting for WhatsApp message…</span>
-                        </span>
-
-                        <span className="rounded-lg bg-background px-2 py-0.5 font-sans text-xs font-bold tracking-wide text-foreground tabular-nums">
-                          {waPending.code}
-                        </span>
-                      </div>
-
-                      <p className="mt-1.5 font-sans text-[11.5px] leading-snug text-muted-foreground">
-                        Send the pre-filled message in WhatsApp. This page will automatically
-                        update as soon as it arrives.
-                      </p>
-
-                      <div className="mt-3 flex items-center gap-2">
-                        <a
-                          href={waPending.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
-                        >
-                          <MessageCircle className="size-3.5" />
-                          <span>Open WhatsApp</span>
-                          <ExternalLink className="size-3 opacity-80" />
-                        </a>
-
-                        <button
-                          type="button"
-                          onClick={() => void handleStartWhatsAppVerify()}
-                          disabled={waStarting}
-                          className="press inline-flex h-9.5 shrink-0 items-center justify-center rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold text-foreground disabled:opacity-50"
-                        >
-                          New code
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {waError && (
-                    <p className="mt-2 font-sans text-xs font-medium text-destructive">
-                      {waError}
+                  {showLivePhoneError && livePhoneErrorMessage && (
+                    <p className="mt-1.5 font-sans text-xs font-medium text-destructive">
+                      {livePhoneErrorMessage}
                     </p>
                   )}
-                </div>
+                </label>
 
                 {/* ACTION FOOTER — Always visible above bottom nav */}
                 <div className="mt-6 flex gap-2.5">
@@ -891,7 +703,7 @@ function ProfilePage() {
                   <button
                     type="button"
                     onClick={() => void saveDetails()}
-                    disabled={saving}
+                    disabled={!canSaveDetails}
                     className="press grad-primary flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl font-sans text-sm font-semibold text-primary-foreground disabled:opacity-50"
                   >
                     {saving && <Loader2 className="size-4 animate-spin" />}
