@@ -1,5 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type TouchEvent as ReactTouchEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -936,11 +944,106 @@ type MatchSheetState = {
   initialData?: { request: LinkRequest; candidates: LinkMatchCandidate[] } | null | undefined;
 };
 
+type CreateRequestPayload = {
+  category: LinkCategory;
+  resource_type: string;
+  needed_date: string;
+  time_from: string | null;
+  time_to: string | null;
+  quantity: number | null;
+  note: string | null;
+  custom_text: string | null;
+  state: string | null;
+  district: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  budget_mode: BudgetMode;
+  budget_min: number | null;
+  budget_max: number | null;
+  budget_unit: string | null;
+};
+
+type CreateListingPayload = {
+  category: LinkCategory;
+  resource_type: string;
+  name: string;
+  description: string | null;
+  custom_text: string | null;
+  condition: string | null;
+  pricing_model: PricingModel;
+  price: number | null;
+  negotiable: boolean;
+  quantity: number | null;
+  unit: string | null;
+  service_area: string | null;
+  state: string | null;
+  district: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  available_from: string;
+  available_to: string;
+  photos: string[];
+  terms: string | null;
+};
+
+function linkOverviewKey(userId: string | undefined) {
+  return ["link-overview", userId] as const;
+}
+
+function linkOverviewCacheKey(userId: string | undefined) {
+  return userId ? `link-overview-v2:${userId}` : null;
+}
+
+function patchLinkOverview(
+  queryClient: ReturnType<typeof useQueryClient>,
+  userId: string | undefined,
+  updater: (prev: LinkOverview) => LinkOverview,
+): LinkOverview | undefined {
+  const qk = linkOverviewKey(userId);
+  const previous = queryClient.getQueryData<LinkOverview>(qk);
+  if (!previous) return undefined;
+  const next = updater(previous);
+  queryClient.setQueryData<LinkOverview>(qk, next);
+  const ck = linkOverviewCacheKey(userId);
+  if (ck) writeSwrCache(ck, next);
+  return previous;
+}
+
+function restoreLinkOverview(
+  queryClient: ReturnType<typeof useQueryClient>,
+  userId: string | undefined,
+  previous: LinkOverview | undefined,
+) {
+  if (!previous) return;
+  queryClient.setQueryData<LinkOverview>(linkOverviewKey(userId), previous);
+  const ck = linkOverviewCacheKey(userId);
+  if (ck) writeSwrCache(ck, previous);
+}
+
+function isNestedHorizontalScroller(target: EventTarget | null): boolean {
+  let el = target instanceof HTMLElement ? target : null;
+  while (el && el !== document.body && el !== document.documentElement) {
+    if (el.hasAttribute("data-link-swipe-root")) return false;
+    const style = window.getComputedStyle(el);
+    if (
+      (style.overflowX === "auto" || style.overflowX === "scroll") &&
+      el.scrollWidth > el.clientWidth + 2
+    ) {
+      return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
 function LinkPage() {
   const { lang } = useLang();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { profile: sessionProfile } = useSession();
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const [activeTab, setActiveTab] = useState<"nearby" | "activity">("nearby");
   const [selectedChip, setSelectedChip] = useState<QuickCategoryId>("all");
@@ -957,17 +1060,148 @@ function LinkPage() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const shownToastIdsRef = useRef<Set<string>>(new Set());
 
-  const focusMatchCard = (matchId: string) => {
-    setActiveTab("activity");
-    setHighlightedId(matchId);
-    window.setTimeout(() => {
-      const el = document.querySelector(`[data-match-id="${matchId}"]`);
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 180);
-    window.setTimeout(() => {
-      setHighlightedId((curr) => (curr === matchId ? null : curr));
-    }, 3200);
+  // WhatsApp-style horizontal swipe state between Nearby (0) & My Activity (1)
+  const swipeContainerRef = useRef<HTMLDivElement | null>(null);
+  const swipeGestureRef = useRef<{
+    active: boolean;
+    axis: "pending" | "x" | "y";
+    startX: number;
+    startY: number;
+    startTime: number;
+    width: number;
+    lastDx: number;
+  }>({
+    active: false,
+    axis: "pending",
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    width: 360,
+    lastDx: 0,
+  });
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+  const [isDraggingTab, setIsDraggingTab] = useState(false);
+  const [isSlidingTab, setIsSlidingTab] = useState(false);
+  const slideTimerRef = useRef<number | null>(null);
+
+  const triggerTabTransition = useCallback(
+    (nextTab: "nearby" | "activity") => {
+      setActiveTab(nextTab);
+      if (!reducedMotion) {
+        setIsSlidingTab(true);
+        if (slideTimerRef.current) window.clearTimeout(slideTimerRef.current);
+        slideTimerRef.current = window.setTimeout(() => {
+          setIsSlidingTab(false);
+        }, 260);
+      }
+    },
+    [reducedMotion],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (slideTimerRef.current) window.clearTimeout(slideTimerRef.current);
+    };
+  }, []);
+
+  const handleSwipeTouchStart = (e: ReactTouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (isNestedHorizontalScroller(e.target)) return;
+
+    const width = swipeContainerRef.current?.clientWidth || window.innerWidth || 360;
+    swipeGestureRef.current = {
+      active: true,
+      axis: "pending",
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: performance.now(),
+      width,
+      lastDx: 0,
+    };
   };
+
+  const handleSwipeTouchMove = (e: ReactTouchEvent<HTMLDivElement>) => {
+    const g = swipeGestureRef.current;
+    if (!g.active || g.axis === "y" || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+
+    const dx = touch.clientX - g.startX;
+    const dy = touch.clientY - g.startY;
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+
+    if (g.axis === "pending") {
+      if (absDx <= 12 && absDy <= 12) return;
+      if (absDx > absDy && absDx > 12) {
+        g.axis = "x";
+        setIsDraggingTab(true);
+      } else {
+        g.axis = "y";
+        return;
+      }
+    }
+
+    g.lastDx = dx;
+    const pullingPastEdge =
+      (activeTab === "nearby" && dx > 0) || (activeTab === "activity" && dx < 0);
+    const damped = pullingPastEdge
+      ? dx * 0.22
+      : Math.max(-g.width, Math.min(g.width, dx));
+    setDragOffsetPx(damped);
+  };
+
+  const finishSwipeGesture = () => {
+    const g = swipeGestureRef.current;
+    if (!g.active) return;
+    const wasHorizontal = g.axis === "x";
+    const dx = g.lastDx;
+    const width = g.width;
+    const elapsed = Math.max(performance.now() - g.startTime, 1);
+
+    g.active = false;
+    g.axis = "pending";
+    g.lastDx = 0;
+    setIsDraggingTab(false);
+    setDragOffsetPx(0);
+
+    if (!wasHorizontal) return;
+
+    const velocity = dx / elapsed; // px/ms
+    const threshold = width * 0.25;
+    const fastFlickLeft = velocity < -0.35 && dx < -28;
+    const fastFlickRight = velocity > 0.35 && dx > 28;
+
+    if (activeTab === "nearby" && (dx < -threshold || fastFlickLeft)) {
+      triggerTabTransition("activity");
+      void overview.refetch();
+    } else if (activeTab === "activity" && (dx > threshold || fastFlickRight)) {
+      triggerTabTransition("nearby");
+    } else if (!reducedMotion) {
+      setIsSlidingTab(true);
+      if (slideTimerRef.current) window.clearTimeout(slideTimerRef.current);
+      slideTimerRef.current = window.setTimeout(() => setIsSlidingTab(false), 260);
+    }
+  };
+
+  const focusMatchCard = useCallback(
+    (matchId: string) => {
+      triggerTabTransition("activity");
+      setHighlightedId(matchId);
+      window.setTimeout(() => {
+        const el = document.querySelector(`[data-match-id="${matchId}"]`);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 240);
+      window.setTimeout(() => {
+        setHighlightedId((curr) => (curr === matchId ? null : curr));
+      }, 3200);
+    },
+    [triggerTabTransition],
+  );
 
   // Honor deep-links from push notifications (e.g. /link?tab=activity&matchId=...)
   useEffect(() => {
@@ -981,9 +1215,9 @@ function LinkPage() {
     if (matchId) {
       focusMatchCard(matchId);
     }
-  }, []);
+  }, [focusMatchCard]);
 
-  const overviewCacheKey = user?.id ? `link-overview-v2:${user.id}` : null;
+  const overviewCacheKey = linkOverviewCacheKey(user?.id);
   const cachedOverview = useMemo(
     () =>
       overviewCacheKey
@@ -993,7 +1227,7 @@ function LinkPage() {
   );
 
   const overview = useQuery({
-    queryKey: ["link-overview", user?.id],
+    queryKey: linkOverviewKey(user?.id),
     queryFn: ({ signal }) => {
       if (!overviewCacheKey) return getLinkOverview();
       return dedupedFetch(
@@ -1006,6 +1240,7 @@ function LinkPage() {
         signal,
       );
     },
+    placeholderData: (prev) => prev,
     staleTime: 15 * 1000,
     gcTime: 30 * 60 * 1000,
     refetchOnMount: true,
@@ -1019,10 +1254,145 @@ function LinkPage() {
       : {}),
   });
 
-  const refresh = () =>
-    void queryClient.invalidateQueries({
-      queryKey: ["link-overview", user?.id],
-    });
+  const refresh = useCallback(
+    () =>
+      void queryClient.invalidateQueries({
+        queryKey: linkOverviewKey(user?.id),
+      }),
+    [queryClient, user?.id],
+  );
+
+  // Hoisted Optimistic Mutations (survive instant sheet close!)
+  const createRequestMutation = useMutation({
+    mutationFn: (vars: {
+      payload: CreateRequestPayload;
+      optimisticRequest: LinkRequest;
+    }) => createLinkRequest({ data: vars.payload }),
+    onMutate: async ({ optimisticRequest }) => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(user?.id) });
+      const previous = patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        requests: [optimisticRequest, ...prev.requests],
+      }));
+      setSheet(null);
+      triggerTabTransition("activity");
+      toast.success(lk("toastRequestCreated", lang));
+      return { previous, tempId: optimisticRequest.id };
+    },
+    onSuccess: (result, _vars, ctx) => {
+      patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        requests: prev.requests.map((r) =>
+          r.id === ctx?.tempId ? { ...r, id: result.id } : r,
+        ),
+      }));
+      if (result.matches && result.matches.candidates.length > 0) {
+        setMatchSheet({ requestId: result.id, initialData: result.matches });
+      }
+      refresh();
+    },
+    onError: (error: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, user?.id, ctx?.previous);
+      toast.error(error.message);
+    },
+  });
+
+  const createListingMutation = useMutation({
+    mutationFn: (vars: {
+      payload: CreateListingPayload;
+      optimisticListing: LinkOverview["listings"][number];
+    }) => createLinkListing({ data: vars.payload }),
+    onMutate: async ({ optimisticListing }) => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(user?.id) });
+      const previous = patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        listings: [optimisticListing, ...prev.listings],
+      }));
+      setSheet(null);
+      triggerTabTransition("activity");
+      toast.success(lk("toastResourceLive", lang));
+      return { previous, tempId: optimisticListing.id };
+    },
+    onSuccess: (result, _vars, ctx) => {
+      patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        listings: prev.listings.map((l) =>
+          l.id === ctx?.tempId ? { ...l, id: result.id } : l,
+        ),
+      }));
+      refresh();
+    },
+    onError: (error: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, user?.id, ctx?.previous);
+      toast.error(error.message);
+    },
+  });
+
+  const directRequestMutation = useMutation({
+    mutationFn: (vars: {
+      listing: LinkOverview["discoverListings"][number];
+      neededDate: string;
+      note: string | null;
+    }) =>
+      sendDirectListingRequest({
+        data: {
+          listingId: vars.listing.id,
+          neededDate: vars.neededDate,
+          note: vars.note,
+        },
+      }),
+    onMutate: async ({ listing, neededDate, note }) => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(user?.id) });
+      const tempMatchId = `temp-match-${Date.now()}`;
+      const tempRequestId = `temp-req-${Date.now()}`;
+      const nowIso = new Date().toISOString();
+      const optimisticMatch: LinkOverview["matches"][number] = {
+        id: tempMatchId,
+        request_id: tempRequestId,
+        listing_id: listing.id,
+        status: "requested",
+        role: "requester",
+        listing_name: listing.name,
+        category: listing.category,
+        resource_type: listing.resource_type,
+        needed_date: neededDate,
+        request_note: note,
+        counterpart_name: listing.providerName,
+        counterpart_location: listing.service_area ?? listing.district ?? null,
+        counterpart_phone: null,
+        created_at: nowIso,
+      };
+
+      const previous = patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        discoverListings: prev.discoverListings.map((item) =>
+          item.id === listing.id
+            ? { ...item, existingRequestStatus: "requested" as const }
+            : item,
+        ),
+        matches: [optimisticMatch, ...prev.matches],
+      }));
+
+      setDirectRequestListing(null);
+      toast.success(lk("toastMatchSent", lang));
+      return { previous, tempMatchId };
+    },
+    onSuccess: (res, _vars, ctx) => {
+      patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        matches: prev.matches.map((m) =>
+          m.id === ctx?.tempMatchId
+            ? { ...m, id: res.matchId, request_id: res.requestId }
+            : m,
+        ),
+      }));
+      refresh();
+    },
+    onError: (err: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, user?.id, ctx?.previous);
+      toast.error(err.message);
+    },
+  });
 
   // Real-time subscriptions: live match updates, DELETE wipes, and instant notification toast banners
   useEffect(() => {
@@ -1245,26 +1615,37 @@ function LinkPage() {
 
   const handleNotificationClick = async (notif: LinkNotification) => {
     if (!notif.is_read) {
+      patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        notifications: prev.notifications.map((n) =>
+          n.id === notif.id ? { ...n, is_read: true } : n,
+        ),
+      }));
       void markLinkNotificationRead({ data: { notificationId: notif.id } }).then(() => refresh());
     }
     setNotifOpen(false);
-    setActiveTab("activity");
-    void overview.refetch();
-
     if (notif.request_id) {
-      setHighlightedId(notif.request_id);
-      window.setTimeout(() => {
-        const el = document.querySelector(`[data-match-id="${notif.request_id}"]`);
-        el?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 150);
-      window.setTimeout(() => {
-        setHighlightedId((curr) => (curr === notif.request_id ? null : curr));
-      }, 3200);
+      focusMatchCard(notif.request_id);
+    } else {
+      triggerTabTransition("activity");
     }
+    void overview.refetch();
   };
 
   const selectedChipLabel =
     QUICK_CATEGORIES.find((c) => c.id === selectedChip)?.label[lang] ?? "";
+
+  const activeTabIndex = activeTab === "activity" ? 1 : 0;
+  const swipeWidth = swipeContainerRef.current?.clientWidth || 360;
+  const pillShiftPct = Math.max(
+    0,
+    Math.min(100, activeTabIndex * 100 - (dragOffsetPx / Math.max(swipeWidth, 1)) * 100),
+  );
+  const trackTransition =
+    isDraggingTab || reducedMotion
+      ? "none"
+      : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+  const showBothPanels = isDraggingTab || isSlidingTab;
 
   return (
     <Screen>
@@ -1341,20 +1722,31 @@ function LinkPage() {
             </button>
           </div>
 
-          {/* SEGMENTED 2-TAB SWITCHER — Nearby | My Activity */}
+          {/* SEGMENTED 2-TAB SWITCHER — Smooth Synchronized Sliding Pill */}
           <div
-            className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-200/80 bg-slate-100/85 p-1 dark:border-white/10 dark:bg-white/[0.05]"
+            className="relative grid grid-cols-2 rounded-2xl border border-slate-200/80 bg-slate-100/85 p-1 dark:border-white/10 dark:bg-white/[0.05]"
             role="tablist"
             aria-label="Mitra Link sections"
           >
+            {/* GPU-accelerated sliding indicator pill synced to swipe drag */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-white shadow-xs dark:bg-card"
+              style={{
+                transform: `translate3d(${pillShiftPct}%, 0, 0)`,
+                transition: trackTransition,
+                willChange: "transform",
+              }}
+            />
+
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === "nearby"}
-              onClick={() => setActiveTab("nearby")}
-              className={`press flex h-10 items-center justify-center gap-2 rounded-xl font-sans text-xs font-bold transition-all sm:text-sm ${
+              onClick={() => triggerTabTransition("nearby")}
+              className={`press relative z-10 flex h-10 items-center justify-center gap-2 rounded-xl font-sans text-xs font-bold transition-colors sm:text-sm ${
                 activeTab === "nearby"
-                  ? "bg-white text-foreground shadow-xs dark:bg-card dark:text-foreground"
+                  ? "text-foreground"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -1371,12 +1763,12 @@ function LinkPage() {
               role="tab"
               aria-selected={activeTab === "activity"}
               onClick={() => {
-                setActiveTab("activity");
+                triggerTabTransition("activity");
                 void overview.refetch();
               }}
-              className={`press flex h-10 items-center justify-center gap-2 rounded-xl font-sans text-xs font-bold transition-all sm:text-sm ${
+              className={`press relative z-10 flex h-10 items-center justify-center gap-2 rounded-xl font-sans text-xs font-bold transition-colors sm:text-sm ${
                 activeTab === "activity"
-                  ? "bg-white text-foreground shadow-xs dark:bg-card dark:text-foreground"
+                  ? "text-foreground"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -1396,45 +1788,10 @@ function LinkPage() {
             </button>
           </div>
 
-          {/* QUICK CATEGORY CHIPS — Visible ONLY on Nearby Tab */}
-          {activeTab === "nearby" && (
-            <div
-              className="no-scrollbar -mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5"
-              role="tablist"
-              aria-label="Filter by category"
-            >
-              {QUICK_CATEGORIES.map((chip) => {
-                const Icon = chip.icon;
-                const active = selectedChip === chip.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setSelectedChip(chip.id)}
-                    className={`press inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 font-sans text-xs font-semibold transition-all ${
-                      active
-                        ? "border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-600"
-                        : "border-slate-200/90 bg-white text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-card dark:hover:border-emerald-400/35"
-                    }`}
-                  >
-                    <Icon
-                      className={`size-3.5 shrink-0 ${
-                        active ? "text-white" : "text-emerald-600 dark:text-emerald-400"
-                      }`}
-                    />
-                    <span>{chip.label[lang]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* BODY CONTENT */}
-          {overview.isPending ? (
+          {/* BODY CONTENT — Zero Skeleton Flicker Once Loaded */}
+          {!data && overview.isPending ? (
             <LinkNetworkSkeleton />
-          ) : overview.isError ? (
+          ) : !data && overview.isError ? (
             <div
               role="alert"
               className="rounded-3xl border border-destructive/30 bg-destructive/5 p-5"
@@ -1455,212 +1812,295 @@ function LinkPage() {
                 {lk("tryAgain", lang)}
               </button>
             </div>
-          ) : activeTab === "nearby" ? (
-            <div className="space-y-4">
-              {filteredDiscoverListings.length === 0 ? (
-                /* SMART EMPTY STATE */
-                <div className={`${CARD_SURFACE} p-6 text-center sm:p-8`}>
-                  <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
-                    <Tractor className="size-6" />
+          ) : (
+            /* WHATSAPP-STYLE HORIZONTAL SWIPEABLE TABS (Nearby <-> My Activity) */
+            <div
+              ref={swipeContainerRef}
+              data-no-tab-swipe
+              data-link-swipe-root
+              onTouchStart={handleSwipeTouchStart}
+              onTouchMove={handleSwipeTouchMove}
+              onTouchEnd={finishSwipeGesture}
+              onTouchCancel={finishSwipeGesture}
+              className="overflow-hidden touch-pan-y"
+            >
+              <div
+                className="flex w-[200%] items-start"
+                style={{
+                  transform: `translate3d(calc(${activeTabIndex * -50}% + ${dragOffsetPx}px), 0, 0)`,
+                  transition: trackTransition,
+                  willChange: "transform",
+                }}
+              >
+                {/* PANEL 0: NEARBY (Includes Quick Category Chips) */}
+                <div
+                  role="tabpanel"
+                  aria-hidden={activeTab !== "nearby"}
+                  className={`w-1/2 shrink-0 space-y-4 ${
+                    activeTab !== "nearby" && !showBothPanels
+                      ? "pointer-events-none max-h-0 overflow-hidden"
+                      : ""
+                  }`}
+                >
+                  {/* QUICK CATEGORY CHIPS — Slides cleanly with Nearby */}
+                  <div
+                    className="no-scrollbar -mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5"
+                    role="tablist"
+                    aria-label="Filter by category"
+                  >
+                    {QUICK_CATEGORIES.map((chip) => {
+                      const Icon = chip.icon;
+                      const active = selectedChip === chip.id;
+                      return (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setSelectedChip(chip.id)}
+                          className={`press inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 font-sans text-xs font-semibold transition-all ${
+                            active
+                              ? "border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-600"
+                              : "border-slate-200/90 bg-white text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-card dark:hover:border-emerald-400/35"
+                          }`}
+                        >
+                          <Icon
+                            className={`size-3.5 shrink-0 ${
+                              active ? "text-white" : "text-emerald-600 dark:text-emerald-400"
+                            }`}
+                          />
+                          <span>{chip.label[lang]}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  <h2 className="mt-3.5 font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
-                    {selectedChip === "all"
-                      ? lk("emptyNearbyTitle", lang)
-                      : lang === "mr"
-                        ? `सध्या जवळ ${selectedChipLabel} उपलब्ध नाही`
-                        : lang === "hi"
-                          ? `अभी आसपास ${selectedChipLabel} उपलब्ध नहीं है`
-                          : `No ${selectedChipLabel} nearby yet`}
-                  </h2>
+                  {filteredDiscoverListings.length === 0 ? (
+                    /* SMART EMPTY STATE */
+                    <div className={`${CARD_SURFACE} p-6 text-center sm:p-8`}>
+                      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+                        <Tractor className="size-6" />
+                      </div>
 
-                  <p className="mx-auto mt-1.5 max-w-sm font-sans text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                    {lk("emptyNearbySub", lang)}
-                  </p>
+                      <h2 className="mt-3.5 font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
+                        {selectedChip === "all"
+                          ? lk("emptyNearbyTitle", lang)
+                          : lang === "mr"
+                            ? `सध्या जवळ ${selectedChipLabel} उपलब्ध नाही`
+                            : lang === "hi"
+                              ? `अभी आसपास ${selectedChipLabel} उपलब्ध नहीं है`
+                              : `No ${selectedChipLabel} nearby yet`}
+                      </h2>
 
-                  <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
-                    <button
-                      type="button"
-                      onClick={() => openNeedForChip()}
-                      className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 font-sans text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:text-sm"
-                    >
-                      <Plus className="size-4" />
-                      <span>{lk("postRequestCta", lang)}</span>
-                    </button>
+                      <p className="mx-auto mt-1.5 max-w-sm font-sans text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                        {lk("emptyNearbySub", lang)}
+                      </p>
 
-                    <a
-                      href={whatsappInviteUrl(lang)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-5 font-sans text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300 sm:text-sm"
-                    >
-                      <Share2 className="size-4" />
-                      <span>{lk("shareWhatsappCta", lang)}</span>
-                    </a>
-                  </div>
+                      <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+                        <button
+                          type="button"
+                          onClick={() => openNeedForChip()}
+                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 font-sans text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:text-sm"
+                        >
+                          <Plus className="size-4" />
+                          <span>{lk("postRequestCta", lang)}</span>
+                        </button>
 
-                  {selectedChip !== "all" && (data?.discoverListings.length ?? 0) > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedChip("all")}
-                      className="press mt-3 inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                    >
-                      {lk("showAll", lang)}
-                    </button>
+                        <a
+                          href={whatsappInviteUrl(lang)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-5 font-sans text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300 sm:text-sm"
+                        >
+                          <Share2 className="size-4" />
+                          <span>{lk("shareWhatsappCta", lang)}</span>
+                        </a>
+                      </div>
+
+                      {selectedChip !== "all" && (data?.discoverListings.length ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedChip("all")}
+                          className="press mt-3 inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                        >
+                          {lk("showAll", lang)}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
+                          {lk("nearbyListingsTitle", lang)}
+                        </h2>
+                        <span className="font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                          {filteredDiscoverListings.length}
+                        </span>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {filteredDiscoverListings.map((listing) => (
+                          <NearbyListingCard
+                            key={listing.id}
+                            listing={listing}
+                            onSendRequest={() => setDirectRequestListing(listing)}
+                            onViewAccepted={() => {
+                              triggerTabTransition("activity");
+                              void overview.refetch();
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </section>
                   )}
                 </div>
-              ) : (
-                <section className="space-y-3">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
-                      {lk("nearbyListingsTitle", lang)}
-                    </h2>
-                    <span className="font-sans text-xs font-medium text-muted-foreground tabular-nums">
-                      {filteredDiscoverListings.length}
-                    </span>
-                  </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {filteredDiscoverListings.map((listing) => (
-                      <NearbyListingCard
-                        key={listing.id}
-                        listing={listing}
-                        onSendRequest={() => setDirectRequestListing(listing)}
-                        onViewAccepted={() => {
-                          setActiveTab("activity");
-                          void overview.refetch();
-                        }}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
-            </div>
-          ) : !myActivityHasAnything ? (
-            /* CLEAN EMPTY STATE FOR MY ACTIVITY */
-            <div className={`${CARD_SURFACE} p-6 text-center sm:p-8`}>
-              <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
-                <Handshake className="size-6" />
-              </div>
-              <h2 className="mt-3.5 font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
-                {lk("emptyActivityTitle", lang)}
-              </h2>
-              <p className="mx-auto mt-1.5 max-w-sm font-sans text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                {lk("emptyActivitySub", lang)}
-              </p>
-              <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
-                <button
-                  type="button"
-                  onClick={() => openNeedForChip()}
-                  className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 font-sans text-xs font-semibold text-white"
+                {/* PANEL 1: MY ACTIVITY */}
+                <div
+                  role="tabpanel"
+                  aria-hidden={activeTab !== "activity"}
+                  className={`w-1/2 shrink-0 ${
+                    activeTab !== "activity" && !showBothPanels
+                      ? "pointer-events-none max-h-0 overflow-hidden"
+                      : ""
+                  }`}
                 >
-                  <Plus className="size-4" />
-                  <span>{lk("iNeed", lang)}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openHaveForChip()}
-                  className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-5 font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
-                >
-                  <Plus className="size-4" />
-                  <span>{lk("iHave", lang)}</span>
-                </button>
+                  {!myActivityHasAnything ? (
+                    /* CLEAN EMPTY STATE FOR MY ACTIVITY */
+                    <div className={`${CARD_SURFACE} p-6 text-center sm:p-8`}>
+                      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+                        <Handshake className="size-6" />
+                      </div>
+                      <h2 className="mt-3.5 font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
+                        {lk("emptyActivityTitle", lang)}
+                      </h2>
+                      <p className="mx-auto mt-1.5 max-w-sm font-sans text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                        {lk("emptyActivitySub", lang)}
+                      </p>
+                      <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+                        <button
+                          type="button"
+                          onClick={() => openNeedForChip()}
+                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 font-sans text-xs font-semibold text-white"
+                        >
+                          <Plus className="size-4" />
+                          <span>{lk("iNeed", lang)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openHaveForChip()}
+                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-5 font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                        >
+                          <Plus className="size-4" />
+                          <span>{lk("iHave", lang)}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    /* CLEAN 3-SECTION MY ACTIVITY (Zero "Matches" / Duplicate "Done" Clutter) */
+                    <div className="space-y-5">
+                      {/* 1. INCOMING REQUESTS (For I Have Owners) */}
+                      {incomingRequests.length > 0 && (
+                        <section className="space-y-2.5">
+                          <div className="flex items-center justify-between px-1">
+                            <h2 className="flex items-center gap-2 font-display text-sm font-bold text-foreground sm:text-base">
+                              <BellRing className="size-4 text-amber-600 dark:text-amber-400" />
+                              <span>{lk("incomingRequestsTitle", lang)}</span>
+                            </h2>
+                            <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-0.5 font-sans text-xs font-bold text-amber-700 tabular-nums dark:bg-amber-500/20 dark:text-amber-300">
+                              {incomingRequests.length}
+                            </span>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {incomingRequests.map((match) => (
+                              <IncomingRequestCard
+                                key={match.id}
+                                match={match}
+                                userId={user?.id}
+                                highlighted={highlightedId === match.id}
+                                onChanged={refresh}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
+                      {/* 2. MY REQUESTS (Sent Listing Requests + Open Unmatched I Need Posts) */}
+                      {(sentListingRequests.length > 0 || openUnmatchedRequests.length > 0) && (
+                        <section className="space-y-2.5">
+                          <div className="flex items-center justify-between px-1">
+                            <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
+                              {lk("myRequests", lang)}
+                            </h2>
+                            <button
+                              type="button"
+                              onClick={() => openNeedForChip()}
+                              className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                            >
+                              <Plus className="size-3.5" />
+                              <span>{lk("iNeed", lang)}</span>
+                            </button>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {sentListingRequests.map((match) => (
+                              <SentRequestCard
+                                key={match.id}
+                                match={match}
+                                userId={user?.id}
+                                highlighted={highlightedId === match.id}
+                                onBrowseNearby={() => triggerTabTransition("nearby")}
+                                onChanged={refresh}
+                              />
+                            ))}
+
+                            {openUnmatchedRequests.map((request) => (
+                              <OpenNeedRequestCard
+                                key={request.id}
+                                request={request}
+                                userId={user?.id ?? ""}
+                                onOpenMatches={() => setMatchSheet({ requestId: request.id })}
+                                onChanged={refresh}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
+                      {/* 3. MY LISTINGS (Your I Have Items — Simple Available/Paused Toggle + Delete) */}
+                      {myListings.length > 0 && (
+                        <section className="space-y-2.5">
+                          <div className="flex items-center justify-between px-1">
+                            <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
+                              {lk("myListings", lang)}
+                            </h2>
+                            <button
+                              type="button"
+                              onClick={() => openHaveForChip()}
+                              className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                            >
+                              <Plus className="size-3.5" />
+                              <span>{lk("iHave", lang)}</span>
+                            </button>
+                          </div>
+
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {myListings.map((listing) => (
+                              <MyListingCard
+                                key={listing.id}
+                                listing={listing}
+                                userId={user?.id}
+                                onChanged={refresh}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          ) : (
-            /* CLEAN 3-SECTION MY ACTIVITY (Zero "Matches" / Duplicate "Done" Clutter) */
-            <div className="space-y-5">
-              {/* 1. INCOMING REQUESTS (For I Have Owners) */}
-              {incomingRequests.length > 0 && (
-                <section className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="flex items-center gap-2 font-display text-sm font-bold text-foreground sm:text-base">
-                      <BellRing className="size-4 text-amber-600 dark:text-amber-400" />
-                      <span>{lk("incomingRequestsTitle", lang)}</span>
-                    </h2>
-                    <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-0.5 font-sans text-xs font-bold text-amber-700 tabular-nums dark:bg-amber-500/20 dark:text-amber-300">
-                      {incomingRequests.length}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {incomingRequests.map((match) => (
-                      <IncomingRequestCard
-                        key={match.id}
-                        match={match}
-                        highlighted={highlightedId === match.id}
-                        onChanged={refresh}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* 2. MY REQUESTS (Sent Listing Requests + Open Unmatched I Need Posts) */}
-              {(sentListingRequests.length > 0 || openUnmatchedRequests.length > 0) && (
-                <section className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
-                      {lk("myRequests", lang)}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => openNeedForChip()}
-                      className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                    >
-                      <Plus className="size-3.5" />
-                      <span>{lk("iNeed", lang)}</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {sentListingRequests.map((match) => (
-                      <SentRequestCard
-                        key={match.id}
-                        match={match}
-                        highlighted={highlightedId === match.id}
-                        onBrowseNearby={() => setActiveTab("nearby")}
-                        onChanged={refresh}
-                      />
-                    ))}
-
-                    {openUnmatchedRequests.map((request) => (
-                      <OpenNeedRequestCard
-                        key={request.id}
-                        request={request}
-                        userId={user?.id ?? ""}
-                        onOpenMatches={() => setMatchSheet({ requestId: request.id })}
-                        onChanged={refresh}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* 3. MY LISTINGS (Your I Have Items — Simple Available/Paused Toggle + Delete) */}
-              {myListings.length > 0 && (
-                <section className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
-                      {lk("myListings", lang)}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => openHaveForChip()}
-                      className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                    >
-                      <Plus className="size-3.5" />
-                      <span>{lk("iHave", lang)}</span>
-                    </button>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {myListings.map((listing) => (
-                      <MyListingCard key={listing.id} listing={listing} onChanged={refresh} />
-                    ))}
-                  </div>
-                </section>
-              )}
             </div>
           )}
         </div>
@@ -1677,12 +2117,9 @@ function LinkPage() {
             <NeedForm
               initialCategory={sheet.category}
               initialResourceType={sheet.resourceType}
-              onDone={(requestId, instantMatches) => {
-                setSheet(null);
-                setActiveTab("activity");
-                setMatchSheet({ requestId, initialData: instantMatches });
-                refresh();
-              }}
+              onSubmitOptimistic={(payload, optimisticRequest) =>
+                createRequestMutation.mutate({ payload, optimisticRequest })
+              }
             />
           )}
         </ModalSheet>
@@ -1699,11 +2136,9 @@ function LinkPage() {
               verified={verified}
               initialCategory={sheet.category}
               initialResourceType={sheet.resourceType}
-              onDone={() => {
-                setSheet(null);
-                setActiveTab("activity");
-                refresh();
-              }}
+              onSubmitOptimistic={(payload, optimisticListing) =>
+                createListingMutation.mutate({ payload, optimisticListing })
+              }
             />
           )}
         </ModalSheet>
@@ -1719,11 +2154,13 @@ function LinkPage() {
           {directRequestListing && (
             <QuickSendRequestForm
               listing={directRequestListing}
-              onDone={() => {
-                setDirectRequestListing(null);
-                setActiveTab("activity");
-                refresh();
-              }}
+              onSubmitOptimistic={(neededDate, note) =>
+                directRequestMutation.mutate({
+                  listing: directRequestListing,
+                  neededDate,
+                  note,
+                })
+              }
             />
           )}
         </ModalSheet>
@@ -1754,6 +2191,10 @@ function LinkPage() {
             unreadCount={unreadNotifCount}
             onSelect={(notif) => void handleNotificationClick(notif)}
             onMarkAllRead={() => {
+              patchLinkOverview(queryClient, user?.id, (prev) => ({
+                ...prev,
+                notifications: prev.notifications.map((n) => ({ ...n, is_read: true })),
+              }));
               void markAllLinkNotificationsRead().then(() => refresh());
             }}
           />
@@ -1787,7 +2228,7 @@ function NearbyListingCard({
     listing.existingRequestStatus === "in_progress";
 
   return (
-    <article className={`${CARD_SURFACE} flex flex-col justify-between overflow-hidden p-4`}>
+    <article className={`${CARD_SURFACE} flex h-full flex-col justify-between overflow-hidden p-4`}>
       <div>
         {listing.photoUrls[0] && (
           <img
@@ -1870,14 +2311,17 @@ function NearbyListingCard({
 
 function IncomingRequestCard({
   match,
+  userId,
   highlighted,
   onChanged,
 }: {
   match: LinkOverview["matches"][number];
+  userId?: string | undefined;
   highlighted: boolean;
   onChanged: () => void;
 }) {
   const { lang } = useLang();
+  const queryClient = useQueryClient();
   const [confirmRemove, setConfirmRemove] = useState(false);
   const Icon = categoryIconFor(match.resource_type, match.category);
   const title = match.listing_name ?? typeLabel(match.resource_type, lang);
@@ -1895,7 +2339,15 @@ function IncomingRequestCard({
   const update = useMutation({
     mutationFn: (status: "accepted" | "declined" | "completed") =>
       updateMatchStatus({ data: { matchId: match.id, status } }),
-    onSuccess: (_res, status) => {
+    onMutate: async (status) => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(userId) });
+      const nextStatus = status === "declined" ? ("rejected" as const) : status;
+      const previous = patchLinkOverview(queryClient, userId, (prev) => ({
+        ...prev,
+        matches: prev.matches.map((m) =>
+          m.id === match.id ? { ...m, status: nextStatus } : m,
+        ),
+      }));
       toast.success(
         status === "accepted"
           ? "Request accepted — contact unlocked!"
@@ -1903,18 +2355,32 @@ function IncomingRequestCard({
             ? "Request declined."
             : "Marked completed.",
       );
-      onChanged();
+      return { previous };
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, _status, ctx) => {
+      restoreLinkOverview(queryClient, userId, ctx?.previous);
+      toast.error(err.message);
+    },
+    onSettled: () => onChanged(),
   });
 
   const remove = useMutation({
     mutationFn: () => deleteLinkMatch({ data: { matchId: match.id } }),
-    onSuccess: () => {
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(userId) });
+      const previous = patchLinkOverview(queryClient, userId, (prev) => ({
+        ...prev,
+        matches: prev.matches.filter((m) => m.id !== match.id),
+        notifications: prev.notifications.filter((n) => n.request_id !== match.id),
+      }));
       toast.success("Request removed from both sides.");
-      onChanged();
+      return { previous };
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, userId, ctx?.previous);
+      toast.error(err.message);
+    },
+    onSettled: () => onChanged(),
   });
 
   const busy = update.isPending || remove.isPending;
@@ -2111,16 +2577,19 @@ function IncomingRequestCard({
 
 function SentRequestCard({
   match,
+  userId,
   highlighted,
   onBrowseNearby,
   onChanged,
 }: {
   match: LinkOverview["matches"][number];
+  userId?: string | undefined;
   highlighted: boolean;
   onBrowseNearby: () => void;
   onChanged: () => void;
 }) {
   const { lang } = useLang();
+  const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const Icon = categoryIconFor(match.resource_type, match.category);
   const title = match.listing_name ?? typeLabel(match.resource_type, lang);
@@ -2133,11 +2602,24 @@ function SentRequestCard({
 
   const remove = useMutation({
     mutationFn: () => deleteLinkMatch({ data: { matchId: match.id } }),
-    onSuccess: () => {
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(userId) });
+      const previous = patchLinkOverview(queryClient, userId, (prev) => ({
+        ...prev,
+        matches: prev.matches.filter((m) => m.id !== match.id),
+        notifications: prev.notifications.filter((n) => n.request_id !== match.id),
+        discoverListings: prev.discoverListings.map((item) =>
+          item.id === match.listing_id ? { ...item, existingRequestStatus: null } : item,
+        ),
+      }));
       toast.success(lk("toastReqDeleted", lang));
-      onChanged();
+      return { previous };
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, userId, ctx?.previous);
+      toast.error(err.message);
+    },
+    onSettled: () => onChanged(),
   });
 
   const ownerPhone = isAccepted ? match.counterpart_phone : null;
@@ -2301,6 +2783,7 @@ function OpenNeedRequestCard({
   onChanged: () => void;
 }) {
   const { lang } = useLang();
+  const queryClient = useQueryClient();
   const Icon = categoryIconFor(request.resource_type, request.category);
   const parsedNote = unpackSmartText(request.note);
   const displayTitle = parsedNote.title ?? typeLabel(request.resource_type, lang);
@@ -2315,20 +2798,41 @@ function OpenNeedRequestCard({
         .eq("requester_id", userId);
       if (error) throw new Error(error.message);
     },
-    onSuccess: () => {
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(userId) });
+      const today = todayIsoDate();
+      const previous = patchLinkOverview(queryClient, userId, (prev) => ({
+        ...prev,
+        requests: prev.requests.map((r) =>
+          r.id === request.id ? { ...r, needed_date: today, status: "searching" as const } : r,
+        ),
+      }));
       toast.success(lk("toastReqRenewed", lang));
-      onChanged();
+      return { previous };
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, userId, ctx?.previous);
+      toast.error(err.message);
+    },
+    onSettled: () => onChanged(),
   });
 
   const remove = useMutation({
     mutationFn: () => deleteLinkRequest({ data: { requestId: request.id } }),
-    onSuccess: () => {
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(userId) });
+      const previous = patchLinkOverview(queryClient, userId, (prev) => ({
+        ...prev,
+        requests: prev.requests.filter((r) => r.id !== request.id),
+      }));
       toast.success(lk("toastReqDeleted", lang));
-      onChanged();
+      return { previous };
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, userId, ctx?.previous);
+      toast.error(err.message);
+    },
+    onSettled: () => onChanged(),
   });
 
   return (
@@ -2410,42 +2914,77 @@ function OpenNeedRequestCard({
 
 function MyListingCard({
   listing,
+  userId,
   onChanged,
 }: {
   listing: LinkOverview["listings"][number];
+  userId?: string | undefined;
   onChanged: () => void;
 }) {
   const { lang } = useLang();
+  const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const Icon = categoryIconFor(listing.resource_type, listing.category);
   const isAvailable = listing.status === "available";
   const availText = `${formatShortDate(listing.available_from)} – ${formatShortDate(listing.available_to)}`;
 
   const toggleStatus = useMutation({
-    mutationFn: async (): Promise<{ ok: true; id: string; status: "available" | "unavailable" }> =>
-      isAvailable
-        ? pauseLinkListing({ data: { listingId: listing.id } })
-        : resumeLinkListing({ data: { listingId: listing.id } }),
-    onSuccess: () => {
-      toast.success(isAvailable ? lk("toastPaused", lang) : lk("toastResumed", lang));
-      onChanged();
+    mutationFn: async (
+      nextAvailable: boolean,
+    ): Promise<{ ok: true; id: string; status: "available" | "unavailable" }> =>
+      nextAvailable
+        ? resumeLinkListing({ data: { listingId: listing.id } })
+        : pauseLinkListing({ data: { listingId: listing.id } }),
+    onMutate: async (nextAvailable) => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(userId) });
+      const nextStatus = nextAvailable ? ("available" as const) : ("unavailable" as const);
+      const previous = patchLinkOverview(queryClient, userId, (prev) => ({
+        ...prev,
+        listings: prev.listings.map((item) =>
+          item.id === listing.id ? { ...item, status: nextStatus } : item,
+        ),
+      }));
+      toast.success(nextAvailable ? lk("toastResumed", lang) : lk("toastPaused", lang));
+      return { previous };
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, userId, ctx?.previous);
+      toast.error(err.message);
+    },
+    onSettled: () => onChanged(),
   });
 
   const remove = useMutation({
     mutationFn: () => removeLinkListing({ data: { listingId: listing.id } }),
-    onSuccess: () => {
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(userId) });
+      const previous = patchLinkOverview(queryClient, userId, (prev) => {
+        const droppedMatchIds = new Set(
+          prev.matches.filter((m) => m.listing_id === listing.id).map((m) => m.id),
+        );
+        return {
+          ...prev,
+          listings: prev.listings.filter((item) => item.id !== listing.id),
+          matches: prev.matches.filter((m) => m.listing_id !== listing.id),
+          notifications: prev.notifications.filter(
+            (n) => !n.request_id || !droppedMatchIds.has(n.request_id),
+          ),
+        };
+      });
       toast.success(lk("toastRemoved", lang));
-      onChanged();
+      return { previous };
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, _vars, ctx) => {
+      restoreLinkOverview(queryClient, userId, ctx?.previous);
+      toast.error(err.message);
+    },
+    onSettled: () => onChanged(),
   });
 
   const busy = toggleStatus.isPending || remove.isPending;
 
   return (
-    <article className={`${CARD_SURFACE} flex flex-col justify-between overflow-hidden p-4`}>
+    <article className={`${CARD_SURFACE} flex h-full flex-col justify-between overflow-hidden p-4`}>
       <div>
         {listing.photoUrls[0] && (
           <img
@@ -2499,7 +3038,7 @@ function MyListingCard({
         <button
           type="button"
           disabled={busy}
-          onClick={() => toggleStatus.mutate()}
+          onClick={() => toggleStatus.mutate(!isAvailable)}
           className={`press inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 font-sans text-xs font-semibold transition-colors disabled:opacity-55 ${
             isAvailable
               ? "border-border bg-background/80 text-foreground hover:border-amber-500/40"
@@ -2557,10 +3096,10 @@ const DATE_PRESETS: readonly {
 
 function QuickSendRequestForm({
   listing,
-  onDone,
+  onSubmitOptimistic,
 }: {
   listing: LinkOverview["discoverListings"][number];
-  onDone: () => void;
+  onSubmitOptimistic: (neededDate: string, note: string | null) => void;
 }) {
   const { lang } = useLang();
   const [datePreset, setDatePreset] = useState<DatePreset>("today");
@@ -2574,23 +3113,10 @@ function QuickSendRequestForm({
     else if (preset === "this_week") setNeededDate(addDaysIsoDate(3));
   };
 
-  const mutation = useMutation({
-    mutationFn: () =>
-      sendDirectListingRequest({
-        data: {
-          listingId: listing.id,
-          neededDate,
-          note: note.trim() || null,
-        },
-      }),
-    onSuccess: (res) => {
-      toast.success(
-        res.alreadyRequested ? lk("toastAlreadyRequested", lang) : lk("toastMatchSent", lang),
-      );
-      onDone();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
+  const handleSubmit = () => {
+    if (!neededDate) return;
+    onSubmitOptimistic(neededDate, note.trim() || null);
+  };
 
   return (
     <>
@@ -2664,15 +3190,11 @@ function QuickSendRequestForm({
       <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:bg-card/95 sm:px-6 sm:pb-4">
         <button
           type="button"
-          onClick={() => mutation.mutate()}
-          disabled={!neededDate || mutation.isPending}
+          onClick={handleSubmit}
+          disabled={!neededDate}
           className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
         >
-          {mutation.isPending ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Handshake className="size-4" />
-          )}
+          <Handshake className="size-4" />
           <span>{lk("sendRequest", lang)}</span>
         </button>
       </div>
@@ -2684,16 +3206,17 @@ function QuickSendRequestForm({
 
 function NeedForm({
   initialResourceType,
-  onDone,
+  onSubmitOptimistic,
 }: {
   initialCategory?: LinkCategory | undefined;
   initialResourceType?: string | undefined;
-  onDone: (
-    requestId: string,
-    instantMatches: { request: LinkRequest; candidates: LinkMatchCandidate[] } | null,
+  onSubmitOptimistic: (
+    payload: CreateRequestPayload,
+    optimisticRequest: LinkRequest,
   ) => void;
 }) {
   const { lang } = useLang();
+  const { user } = useAuth();
   const { location } = useLocationContext();
 
   const initialItem = resolvePickerItem(initialResourceType);
@@ -2726,60 +3249,79 @@ function NeedForm({
     else if (preset === "this_week") setNeededDate(addDaysIsoDate(3));
   };
 
-  const mutation = useMutation({
-    mutationFn: () => {
-      const effectiveResourceType = isMandiRide ? "mandi_ride" : selectedItem.resourceType;
-      const effectiveQty =
-        isMandiRide && mandiQuintals
-          ? Number(mandiQuintals)
-          : quantity
-            ? Number(quantity)
-            : null;
-      const mandiSummary = isMandiRide
-        ? [
-            targetMandi.trim() ? `To ${targetMandi.trim()}` : null,
-            mandiQuintals ? `${mandiQuintals} quintal` : null,
-            note.trim() || null,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : note.trim();
+  const handleSubmit = () => {
+    const effectiveResourceType = isMandiRide ? "mandi_ride" : selectedItem.resourceType;
+    const effectiveQty =
+      isMandiRide && mandiQuintals
+        ? Number(mandiQuintals)
+        : quantity
+          ? Number(quantity)
+          : null;
+    const mandiSummary = isMandiRide
+      ? [
+          targetMandi.trim() ? `To ${targetMandi.trim()}` : null,
+          mandiQuintals ? `${mandiQuintals} quintal` : null,
+          note.trim() || null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : note.trim();
 
-      return createLinkRequest({
-        data: {
-          category: selectedItem.category,
-          resource_type: effectiveResourceType,
-          needed_date: neededDate,
-          time_from: null,
-          time_to: null,
-          quantity: effectiveQty,
-          note: mandiSummary || null,
-          custom_text: isOther ? customText.trim() || null : null,
-          state: location?.state ?? null,
-          district: location?.district ?? null,
-          latitude: location?.latitude ?? null,
-          longitude: location?.longitude ?? null,
-          budget_mode: budgetMode,
-          budget_min: budgetMode === "range" && budgetMin ? Number(budgetMin) : null,
-          budget_max:
-            (budgetMode === "range" || budgetMode === "max") && budgetMax
-              ? Number(budgetMax)
-              : null,
-          budget_unit: isMandiRide ? "quintal" : null,
-        },
-      });
-    },
-    onSuccess: (result) => {
-      toast.success(lk("toastRequestCreated", lang));
-      onDone(result.id, result.matches ?? null);
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
+    const payload: CreateRequestPayload = {
+      category: selectedItem.category,
+      resource_type: effectiveResourceType,
+      needed_date: neededDate,
+      time_from: null,
+      time_to: null,
+      quantity: effectiveQty,
+      note: mandiSummary || null,
+      custom_text: isOther ? customText.trim() || null : null,
+      state: location?.state ?? null,
+      district: location?.district ?? null,
+      latitude: location?.latitude ?? null,
+      longitude: location?.longitude ?? null,
+      budget_mode: budgetMode,
+      budget_min: budgetMode === "range" && budgetMin ? Number(budgetMin) : null,
+      budget_max:
+        (budgetMode === "range" || budgetMode === "max") && budgetMax
+          ? Number(budgetMax)
+          : null,
+      budget_unit: isMandiRide ? "quintal" : null,
+    };
+
+    const nowIso = new Date().toISOString();
+    const optimisticNote = isOther && customText.trim()
+      ? [customText.trim(), mandiSummary || null].filter(Boolean).join(" · ")
+      : mandiSummary || null;
+
+    const optimisticRequest: LinkRequest = {
+      id: `temp-req-${Date.now()}`,
+      requester_id: user?.id ?? "",
+      category: payload.category,
+      resource_type: payload.resource_type,
+      needed_date: payload.needed_date,
+      time_from: null,
+      time_to: null,
+      quantity: payload.quantity ?? null,
+      note: optimisticNote,
+      state: payload.state ?? null,
+      district: payload.district ?? null,
+      latitude: payload.latitude ?? null,
+      longitude: payload.longitude ?? null,
+      budget_mode: payload.budget_mode,
+      budget_min: payload.budget_min ?? null,
+      budget_max: payload.budget_max ?? null,
+      budget_unit: payload.budget_unit ?? null,
+      status: "searching",
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    onSubmitOptimistic(payload, optimisticRequest);
+  };
 
   const canSubmit =
-    Boolean(neededDate) &&
-    (!isOther || customText.trim().length >= 2) &&
-    !mutation.isPending;
+    Boolean(neededDate) && (!isOther || customText.trim().length >= 2);
 
   return (
     <>
@@ -3013,15 +3555,11 @@ function NeedForm({
       <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:bg-card/95 sm:px-6 sm:pb-4">
         <button
           type="button"
-          onClick={() => mutation.mutate()}
+          onClick={handleSubmit}
           disabled={!canSubmit}
           className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
         >
-          {mutation.isPending ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Plus className="size-4" />
-          )}
+          <Plus className="size-4" />
           <span>{lk("createRequest", lang)}</span>
         </button>
       </div>
@@ -3067,12 +3605,15 @@ const RATE_UNIT_OPTIONS: readonly RateUnitOption[] = [
 function HaveForm({
   verified,
   initialResourceType,
-  onDone,
+  onSubmitOptimistic,
 }: {
   verified: boolean;
   initialCategory?: LinkCategory | undefined;
   initialResourceType?: string | undefined;
-  onDone: () => void;
+  onSubmitOptimistic: (
+    payload: CreateListingPayload,
+    optimisticListing: LinkOverview["listings"][number],
+  ) => void;
 }) {
   const { lang } = useLang();
   const { user } = useAuth();
@@ -3161,60 +3702,82 @@ function HaveForm({
     });
   };
 
-  const mutation = useMutation({
-    mutationFn: () => {
-      const effectiveResourceType = isMandiRide ? "mandi_ride" : selectedItem.resourceType;
-      const effectiveName = isOther
-        ? (name.trim() || customText.trim()).slice(0, 90)
-        : isMandiRide && !name.trim() && targetMandi.trim()
-          ? `Mandi Ride to ${targetMandi.trim()}`.slice(0, 90)
-          : name.trim();
-      const effectiveDesc = isMandiRide
-        ? [
-            targetMandi.trim() ? `Mandi: ${targetMandi.trim()}` : null,
-            spareQuintals ? `Spare space: ${spareQuintals} quintals` : null,
-            description.trim() || null,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : description.trim();
+  const handleSubmit = () => {
+    const effectiveResourceType = isMandiRide ? "mandi_ride" : selectedItem.resourceType;
+    const effectiveName = isOther
+      ? (name.trim() || customText.trim()).slice(0, 90)
+      : isMandiRide && !name.trim() && targetMandi.trim()
+        ? `Mandi Ride to ${targetMandi.trim()}`.slice(0, 90)
+        : name.trim();
+    const effectiveDesc = isMandiRide
+      ? [
+          targetMandi.trim() ? `Mandi: ${targetMandi.trim()}` : null,
+          spareQuintals ? `Spare space: ${spareQuintals} quintals` : null,
+          description.trim() || null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : description.trim();
 
-      return createLinkListing({
-        data: {
-          category: selectedItem.category,
-          resource_type: effectiveResourceType,
-          name: effectiveName,
-          description: effectiveDesc || null,
-          custom_text: isOther ? customText.trim() || null : null,
-          condition: condition.trim() || null,
-          pricing_model: pricingModel,
-          price: isNegotiable ? null : price ? Number(price) : null,
-          negotiable: isNegotiable,
-          quantity:
-            isMandiRide && spareQuintals
-              ? Number(spareQuintals)
-              : quantity
-                ? Number(quantity)
-                : null,
-          unit: isMandiRide && spareQuintals ? "quintals" : unit.trim() || null,
-          service_area: serviceArea.trim() || null,
-          state: location?.state ?? null,
-          district: location?.district ?? null,
-          latitude: location?.latitude ?? null,
-          longitude: location?.longitude ?? null,
-          available_from: availableFrom || todayIsoDate(),
-          available_to: availableTo || addDaysIsoDate(30),
-          photos: photos.map((photo) => photo.path),
-          terms: terms.trim() || null,
-        },
-      });
-    },
-    onSuccess: () => {
-      toast.success(lk("toastResourceLive", lang));
-      onDone();
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
+    const payload: CreateListingPayload = {
+      category: selectedItem.category,
+      resource_type: effectiveResourceType,
+      name: effectiveName,
+      description: effectiveDesc || null,
+      custom_text: isOther ? customText.trim() || null : null,
+      condition: condition.trim() || null,
+      pricing_model: pricingModel,
+      price: isNegotiable ? null : price ? Number(price) : null,
+      negotiable: isNegotiable,
+      quantity:
+        isMandiRide && spareQuintals
+          ? Number(spareQuintals)
+          : quantity
+            ? Number(quantity)
+            : null,
+      unit: isMandiRide && spareQuintals ? "quintals" : unit.trim() || null,
+      service_area: serviceArea.trim() || null,
+      state: location?.state ?? null,
+      district: location?.district ?? null,
+      latitude: location?.latitude ?? null,
+      longitude: location?.longitude ?? null,
+      available_from: availableFrom || todayIsoDate(),
+      available_to: availableTo || addDaysIsoDate(30),
+      photos: photos.map((photo) => photo.path),
+      terms: terms.trim() || null,
+    };
+
+    const nowIso = new Date().toISOString();
+    const optimisticListing: LinkOverview["listings"][number] = {
+      id: `temp-listing-${Date.now()}`,
+      owner_id: user?.id ?? "",
+      category: payload.category,
+      resource_type: payload.resource_type,
+      name: payload.name,
+      description: payload.description ?? null,
+      condition: payload.condition ?? null,
+      pricing_model: payload.pricing_model,
+      price: payload.price ?? null,
+      negotiable: payload.negotiable,
+      quantity: payload.quantity ?? null,
+      unit: payload.unit ?? null,
+      service_area: payload.service_area ?? null,
+      state: payload.state ?? null,
+      district: payload.district ?? null,
+      latitude: payload.latitude ?? null,
+      longitude: payload.longitude ?? null,
+      available_from: payload.available_from,
+      available_to: payload.available_to,
+      terms: payload.terms ?? null,
+      status: "available",
+      last_confirmed_at: nowIso,
+      created_at: nowIso,
+      updated_at: nowIso,
+      photoUrls: photos.map((photo) => photo.preview),
+    };
+
+    onSubmitOptimistic(payload, optimisticListing);
+  };
 
   const resolvedTitleLen = isOther
     ? (name.trim() || customText.trim()).length
@@ -3228,8 +3791,7 @@ function HaveForm({
     Boolean(availableFrom) &&
     Boolean(availableTo) &&
     (isNegotiable || Boolean(price)) &&
-    !uploading &&
-    !mutation.isPending;
+    !uploading;
 
   return (
     <>
@@ -3553,15 +4115,11 @@ function HaveForm({
       <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:bg-card/95 sm:px-6 sm:pb-4">
         <button
           type="button"
-          onClick={() => mutation.mutate()}
+          onClick={handleSubmit}
           disabled={!canSubmit}
           className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
         >
-          {mutation.isPending ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Plus className="size-4" />
-          )}
+          <Plus className="size-4" />
           <span>{lk("shareResourceCta", lang)}</span>
         </button>
       </div>
@@ -3582,6 +4140,7 @@ function MatchPanel({
 }) {
   const { lang } = useLang();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [sentIds, setSentIds] = useState<Record<string, boolean>>({});
 
   const matches = useQuery({
@@ -3591,17 +4150,62 @@ function MatchPanel({
   });
 
   const send = useMutation({
-    mutationFn: (listingId: string) =>
-      createMatchRequest({ data: { requestId, listingId } }),
-    onSuccess: (res, listingId) => {
+    mutationFn: (candidate: LinkMatchCandidate) =>
+      createMatchRequest({ data: { requestId, listingId: candidate.listing.id } }),
+    onMutate: async (candidate) => {
+      const listingId = candidate.listing.id;
       setSentIds((prev) => ({ ...prev, [listingId]: true }));
-      toast.success(
-        res.alreadyRequested ? lk("toastAlreadyRequested", lang) : lk("toastMatchSent", lang),
-      );
+      await queryClient.cancelQueries({ queryKey: linkOverviewKey(user?.id) });
+      const tempMatchId = `temp-match-${Date.now()}`;
+      const optimisticMatch: LinkOverview["matches"][number] = {
+        id: tempMatchId,
+        request_id: requestId,
+        listing_id: listingId,
+        status: "requested",
+        role: "requester",
+        listing_name: candidate.listing.name,
+        category: candidate.listing.category,
+        resource_type: candidate.listing.resource_type,
+        needed_date: matches.data?.request?.needed_date ?? todayIsoDate(),
+        request_note: matches.data?.request?.note ?? null,
+        counterpart_name: candidate.providerName,
+        counterpart_location: candidate.listing.service_area ?? candidate.listing.district ?? null,
+        counterpart_phone: null,
+        created_at: new Date().toISOString(),
+      };
+      const previous = patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        discoverListings: prev.discoverListings.map((item) =>
+          item.id === listingId
+            ? { ...item, existingRequestStatus: "requested" as const }
+            : item,
+        ),
+        matches: [optimisticMatch, ...prev.matches],
+      }));
+      toast.success(lk("toastMatchSent", lang));
+      return { previous, listingId, tempMatchId };
+    },
+    onSuccess: (res, _candidate, ctx) => {
+      patchLinkOverview(queryClient, user?.id, (prev) => ({
+        ...prev,
+        matches: prev.matches.map((m) =>
+          m.id === ctx?.tempMatchId ? { ...m, id: res.id } : m,
+        ),
+      }));
       void matches.refetch();
       onChanged();
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error, _candidate, ctx) => {
+      if (ctx?.listingId) {
+        setSentIds((prev) => {
+          const next = { ...prev };
+          delete next[ctx.listingId];
+          return next;
+        });
+      }
+      restoreLinkOverview(queryClient, user?.id, ctx?.previous);
+      toast.error(error.message);
+    },
   });
 
   const request = matches.data?.request;
@@ -3730,7 +4334,7 @@ function MatchPanel({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => send.mutate(listing.id)}
+                      onClick={() => send.mutate(candidate)}
                       disabled={send.isPending}
                       className="press flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 font-sans text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
                     >
