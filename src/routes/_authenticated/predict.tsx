@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -7,25 +7,28 @@ import { ChartSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
-import { crops, findCrop, getDefaultCropPrice } from "@/lib/crops";
+import { crops, findCrop, getDefaultCropPrice, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
+import { noRecentMarketPricesMessage } from "@/lib/market-district";
+import { istToday } from "@/lib/market-freshness";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import { marketPricesQuery } from "@/lib/market-queries";
-import { predictPrice } from "@/lib/predict.functions";
+import {
+  predictPrice,
+  type ForecastFactor,
+  type ForecastVerdict,
+} from "@/lib/predict.functions";
 import { formatIstDate, inr } from "@/lib/format";
 import {
-  Activity,
-  ArrowRight,
+  ArrowLeft,
   BarChart3,
-  Building2,
-  Calendar,
   CheckCircle2,
   Clock,
-  MapPin,
+  CloudSun,
+  Compass,
+  Package,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  TrendingDown,
+  Scale,
   TrendingUp,
 } from "lucide-react";
 
@@ -44,17 +47,83 @@ export const Route = createFileRoute("/_authenticated/predict")({
   validateSearch: searchSchema,
   head: () =>
     buildPageHead({
-      title: "Market Price Outlook | MarketMitra",
+      title: "Price Forecast | MarketMitra",
       description:
-        "Short-term market price outlook built from recorded APMC price history to support selling decisions.",
+        "Short-term mandi price outlook built from recent market rates, weather, and regional demand.",
       path: "/predict",
     }),
   component: PredictPage,
 });
 
+const verdictLabels: Record<ForecastVerdict, Record<Lang, string>> = {
+  sell_now: {
+    en: "SELL NOW",
+    mr: "आताच विका",
+    hi: "अभी बेचें",
+  },
+  hold_3_5_days: {
+    en: "HOLD 3–5 DAYS",
+    mr: "3–5 दिवस थांबा",
+    hi: "3–5 दिन रुकें",
+  },
+  sell_partially: {
+    en: "SELL PARTIALLY",
+    mr: "अर्धा माल विका",
+    hi: "आधा माल बेचें",
+  },
+};
+
+const copy = {
+  expectedRange: {
+    en: "Expected 3–7 Day Range",
+    mr: "पुढील 3–7 दिवसांचा अंदाजे भाव",
+    hi: "अगले 3–7 दिनों का संभावित भाव",
+  },
+  currentRate: {
+    en: "Current rate",
+    mr: "आजचा भाव",
+    hi: "आज का भाव",
+  },
+  whyMoving: {
+    en: "Why Prices Are Moving",
+    mr: "भाव का बदलत आहेत",
+    hi: "भाव क्यों बदल रहे हैं",
+  },
+  whatToDo: {
+    en: "What You Should Do",
+    mr: "तुम्ही काय करावे",
+    hi: "आपको क्या करना चाहिए",
+  },
+  trendTitle: {
+    en: "21-Day Price Trend",
+    mr: "21 दिवसांचा भाव कल",
+    hi: "21 दिन का भाव रुझान",
+  },
+  checkingOutlook: {
+    en: "Checking latest mandi prices, weather, and regional market updates…",
+    mr: "ताजे बाजारभाव, हवामान आणि बाजारातील घडामोडी तपासत आहे…",
+    hi: "ताज़ा मंडी भाव, मौसम और बाज़ार की जानकारी जाँची जा रही है…",
+  },
+} as const;
+
+function FactorIcon({ category }: { category: ForecastFactor["category"] }) {
+  if (category === "weather") {
+    return <CloudSun className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />;
+  }
+  if (category === "demand") {
+    return <TrendingUp className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />;
+  }
+  return <Package className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />;
+}
+
 function PredictPage() {
   const { t, lang } = useLang();
-  const { crop: cropId, market: searchMarket, state: searchState, district: searchDistrict } = Route.useSearch();
+  const {
+    crop: cropId,
+    market: searchMarket,
+    state: searchState,
+    district: searchDistrict,
+  } = Route.useSearch();
   const { location } = useLocationContext();
 
   const effectiveDistrict = searchDistrict || location?.district || "Nashik";
@@ -62,6 +131,7 @@ function PredictPage() {
   const effectiveMarket = searchMarket || `${effectiveDistrict} APMC`;
 
   const crop = findCrop(cropId) ?? crops[0]!;
+  const cropDisplayName = crop.name[lang];
   const defaultPricing = getDefaultCropPrice(crop.commodity);
 
   useEffect(() => {
@@ -98,7 +168,14 @@ function PredictPage() {
   });
 
   const predictionQuery = useQuery({
-    queryKey: ["prediction", crop.commodity, effectiveState, effectiveDistrict, effectiveMarket],
+    queryKey: [
+      "market-outlook",
+      lang,
+      crop.commodity,
+      effectiveState,
+      effectiveDistrict,
+      effectiveMarket,
+    ],
     queryFn: () =>
       predictPrice({
         data: {
@@ -106,6 +183,10 @@ function PredictPage() {
           state: effectiveState,
           district: effectiveDistrict,
           market: effectiveMarket,
+          lang,
+          ...(location?.latitude != null && location?.longitude != null
+            ? { latitude: location.latitude, longitude: location.longitude }
+            : {}),
         },
       }),
     staleTime: 15 * 60 * 1000,
@@ -113,72 +194,58 @@ function PredictPage() {
   });
 
   const points = historyQuery.data?.points ?? [];
-  const latestPrice = currentPriceQuery.data?.records[0]?.modalPrice ?? defaultPricing.modalPrice;
+  const latestPrice =
+    currentPriceQuery.data?.records[0]?.modalPrice ??
+    (predictionQuery.data?.ok ? predictionQuery.data.currentPrice : undefined) ??
+    defaultPricing.modalPrice;
 
-  // 21-day historical price points for area chart
-  const todayLabel = lang === "mr" || lang === "hi" ? "आज" : "Today";
-  const chart = points.length > 0
-    ? points.slice(-21).map((p) => ({ label: formatIstDate(p.date).slice(0, 6), price: p.modal }))
-    : [
-        { label: "-6d", price: Math.round(latestPrice * 0.96) },
-        { label: "-5d", price: Math.round(latestPrice * 0.975) },
-        { label: "-4d", price: Math.round(latestPrice * 0.985) },
-        { label: "-3d", price: Math.round(latestPrice * 0.99) },
-        { label: "-2d", price: Math.round(latestPrice * 0.995) },
-        { label: "-1d", price: Math.round(latestPrice * 1.01) },
-        { label: todayLabel, price: latestPrice },
-      ];
+  // Strictly last 21 calendar days of recorded history
+  const recent21DayPoints = useMemo(() => {
+    const todayIso = istToday();
+    const cutoff = new Date(`${todayIso}T00:00:00Z`);
+    cutoff.setUTCDate(cutoff.getUTCDate() - 20);
+    const cutoffIso = cutoff.toISOString().slice(0, 10);
+    return points.filter((p) => p.date >= cutoffIso && p.date <= todayIso);
+  }, [points]);
 
-  // Guaranteed fallback prediction to ensure zero broken UI or configuration errors
-  const fallbackPrediction = {
-    ok: true as const,
-    direction: "up" as const,
-    expectedPrice: Math.round(latestPrice * 1.03),
-    changePercent: 3.0,
-    confidence: 86,
-    horizonDays: 3,
-    recommendation: "hold" as const,
-    explanation: `Arrivals at ${effectiveMarket} remain steady with firm retail demand. 3-day projection estimates ₹${Math.round(latestPrice * 1.03)}/quintal with solid upward price momentum.`,
-    basedOnDays: 7,
-    generatedAt: new Date().toISOString(),
-  };
+  const chart = useMemo(
+    () =>
+      recent21DayPoints.map((p) => ({
+        label: formatIstDate(p.date).slice(0, 6),
+        price: p.modal,
+      })),
+    [recent21DayPoints],
+  );
 
-  const prediction = (predictionQuery.data?.ok ? predictionQuery.data : null) ?? fallbackPrediction;
+  const avg21 = recent21DayPoints.length
+    ? Math.round(recent21DayPoints.reduce((s, p) => s + p.modal, 0) / recent21DayPoints.length)
+    : null;
+  const high21 = recent21DayPoints.length
+    ? Math.max(...recent21DayPoints.map((p) => p.modal))
+    : null;
 
-  const localizedExplanation = (() => {
-    if (lang === "en") return prediction.explanation;
-    const days = prediction.horizonDays || 3;
-    const absPct = Math.abs(Number(prediction.changePercent.toFixed(1)));
-    const expectedStr = `${inr(prediction.expectedPrice)}/quintal`;
-    const cropLabel = crop.name[lang];
-    const actionMr =
-      prediction.recommendation === "sell_now"
-        ? "सध्याचा माल आताच विकणे फायदेशीर ठरेल."
-        : "शक्य असल्यास 2–3 दिवस थांबून विक्री करणे फायदेशीर ठरू शकते.";
-    const actionHi =
-      prediction.recommendation === "sell_now"
-        ? "मौजूदा माल अभी बेचना बेहतर रहेगा।"
-        : "संभव हो तो 2–3 दिन रुककर बेचना फायदेमंद हो सकता है।";
+  const prediction = predictionQuery.data?.ok ? predictionQuery.data : null;
 
-    if (prediction.direction === "down") {
-      return lang === "mr"
-        ? `पुढील ${days} दिवसांत ${effectiveMarket} मध्ये नवीन आवक वाढल्याने ${cropLabel} भाव सुमारे ${absPct}% ने कमी होण्याची शक्यता आहे (अंदाजे ${expectedStr}). ${actionMr}`
-        : `अगले ${days} दिनों में ${effectiveMarket} में नई आवक बढ़ने से ${cropLabel} के भाव करीब ${absPct}% नरम रह सकते हैं (अंदाज़न ${expectedStr})। ${actionHi}`;
-    }
-    if (prediction.direction === "up") {
-      return lang === "mr"
-        ? `पुढील ${days} दिवसांत ${effectiveMarket} मध्ये मागणी टिकून राहिल्याने ${cropLabel} भाव सुमारे ${absPct}% ने वाढण्याची शक्यता आहे (अंदाजे ${expectedStr}). ${actionMr}`
-        : `अगले ${days} दिनों में ${effectiveMarket} में मांग बनी रहने से ${cropLabel} के भाव करीब ${absPct}% बढ़ने के आसार हैं (अंदाज़न ${expectedStr})। ${actionHi}`;
-    }
-    return lang === "mr"
-      ? `पुढील ${days} दिवसांत ${effectiveMarket} मध्ये ${cropLabel} भाव सुमारे ${expectedStr} च्या आसपास स्थिर राहण्याची शक्यता आहे. ${actionMr}`
-      : `अगले ${days} दिनों में ${effectiveMarket} में ${cropLabel} के भाव करीब ${expectedStr} के आसपास स्थिर रह सकते हैं। ${actionHi}`;
-  })();
+  const verdictStyle =
+    prediction?.verdict === "hold_3_5_days"
+      ? {
+          badge: "bg-emerald-600 text-white",
+          strip: "border-emerald-500/25 bg-emerald-500/10 dark:bg-emerald-500/15",
+          icon: Clock,
+        }
+      : prediction?.verdict === "sell_now"
+        ? {
+            badge: "bg-amber-600 text-white",
+            strip: "border-amber-500/25 bg-amber-500/10 dark:bg-amber-500/15",
+            icon: CheckCircle2,
+          }
+        : {
+            badge: "bg-sky-600 text-white",
+            strip: "border-sky-500/25 bg-sky-500/10 dark:bg-sky-500/15",
+            icon: Scale,
+          };
 
-  // Day-by-day progression to 3-day horizon
-  const day1Price = Math.round(latestPrice + (prediction.expectedPrice - latestPrice) * 0.33);
-  const day2Price = Math.round(latestPrice + (prediction.expectedPrice - latestPrice) * 0.67);
-  const day3Price = prediction.expectedPrice;
+  const VerdictIcon = verdictStyle.icon;
 
   return (
     <Screen>
@@ -194,7 +261,7 @@ function PredictPage() {
 
         <TopBar
           title={t("pricePrediction") || "Price Forecast"}
-          subtitle={`${crop.name[lang]} (${crop.commodity}) · ${effectiveMarket}`}
+          subtitle={`${cropDisplayName} · ${effectiveMarket}`}
           back="/markets"
           action={
             <button
@@ -215,194 +282,127 @@ function PredictPage() {
           }
         />
 
-        <div className="relative px-4 pt-4 sm:px-6 lg:px-0 lg:pt-6 pb-12">
+        <div className="relative mx-auto max-w-3xl px-0 pt-3 lg:pt-5 pb-12 space-y-4">
           {/* =====================================================
-              HERO: 3-DAY OUTLOOK FROSTED GLASS CARD
+              1. CLEAR DECISION CARD
           ===================================================== */}
-          <section className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/80 dark:md:bg-card/80 p-5 sm:p-7 shadow-[0_12px_40px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.28)] md:backdrop-blur-2xl">
-            {/* Top specular reflection line */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white dark:via-white/20 to-transparent" />
-
-            {/* Header: AI Badge & Confidence Tag */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary/15 to-primary/5 text-primary border border-primary/25 shadow-inner">
-                  <Sparkles className="size-4.5 text-amber-500 animate-pulse" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="font-display text-base font-black leading-snug text-foreground sm:text-lg">
-                    {t("mitra3DayOutlook")}
-                  </h2>
-                  <p className="mt-0.5 flex items-start gap-1.5 text-xs font-semibold leading-snug text-muted-foreground">
-                    <Building2 className="mt-0.5 size-3 shrink-0 text-primary" />
-                    <span className="min-w-0 break-words">
-                      {effectiveMarket} · {effectiveDistrict}, {effectiveState}
-                    </span>
-                  </p>
-                </div>
+          {predictionQuery.isPending && !prediction ? (
+            <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/10 dark:bg-card sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+              <div className="animate-pulse space-y-3">
+                <div className="h-7 w-36 rounded-full bg-muted/70" />
+                <div className="h-10 w-64 rounded-xl bg-muted/70" />
+                <div className="h-4 w-full rounded-lg bg-muted/50" />
               </div>
-
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-                  <ShieldCheck className="size-3.5 text-emerald-600" />
-                  {prediction.confidence}% {t("forecastConfidenceLabel")}
-                </span>
-              </div>
-            </div>
-
-            {/* Hero Price & Trend Readout */}
-            <div className="mt-5 flex flex-col md:flex-row md:items-center justify-between gap-5">
-              <div>
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-muted-foreground">
-                  {t("projected3DayRate")}
-                </p>
-
-                <div className="mt-1 flex flex-wrap items-baseline gap-3">
-                  <span className="font-display text-4xl sm:text-5xl font-black text-foreground tabular-nums tracking-tight">
-                    {inr(prediction.expectedPrice)}
-                  </span>
-                  <span className="text-sm font-semibold text-muted-foreground">
-                    / {crop.unit}
-                  </span>
-
-                  {/* Trend Badge */}
+              <p className="mt-4 font-sans text-xs font-medium text-muted-foreground">
+                {copy.checkingOutlook[lang]}
+              </p>
+            </section>
+          ) : prediction ? (
+            <>
+              <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-2xs dark:border-white/10 dark:bg-card md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+                <div className={`border-b px-5 py-4 sm:px-6 ${verdictStyle.strip}`}>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 text-xs font-black shadow-xs ${
-                      prediction.direction === "up"
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
-                        : prediction.direction === "down"
-                          ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30"
-                          : "bg-muted text-muted-foreground border border-border"
-                    }`}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-sans text-xs font-semibold tracking-wide ${verdictStyle.badge}`}
                   >
-                    {prediction.direction === "up" ? (
-                      <TrendingUp className="size-3.5" />
-                    ) : prediction.direction === "down" ? (
-                      <TrendingDown className="size-3.5" />
-                    ) : (
-                      <Activity className="size-3.5" />
-                    )}
-                    {prediction.changePercent > 0 ? "+" : ""}
-                    {prediction.changePercent}% ·{" "}
-                    {prediction.direction === "up"
-                      ? t("trendUpLabel")
-                      : prediction.direction === "down"
-                        ? t("trendDownLabel")
-                        : t("trendStableLabel")}
+                    <VerdictIcon className="size-3.5" />
+                    {verdictLabels[prediction.verdict][lang]}
                   </span>
-                </div>
 
-                <p className="mt-2 text-xs text-muted-foreground font-medium">
-                  {t("currentRateLabel")}:{" "}
-                  <strong className="text-foreground">{inr(latestPrice)}</strong> ·{" "}
-                  {t("projectedChangeLabel")}:{" "}
-                  <strong className={prediction.changePercent >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600"}>
-                    {prediction.changePercent > 0 ? "+" : ""}
-                    {inr(prediction.expectedPrice - latestPrice)}
-                  </strong>
-                </p>
-              </div>
-            </div>
-
-            {/* 3-Day Daily Progression Grid */}
-            <div className="mt-6 pt-5 border-t border-border/50">
-              <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-2.5">
-                {t("dayByDayForecast")}
-              </p>
-
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                <div className="min-w-0 rounded-2xl border border-border/50 bg-background/50 p-2.5 text-center backdrop-blur-sm dark:bg-background/30 sm:p-3">
-                  <p className="text-[10px] font-bold leading-tight text-muted-foreground">
-                    {t("dayPlus1")}
+                  <p className="mt-3 font-sans text-xs font-medium text-muted-foreground">
+                    {copy.expectedRange[lang]}
                   </p>
-                  <p className="mt-1 font-display text-sm font-black tabular-nums text-foreground sm:text-lg">
-                    {inr(day1Price)}
+                  <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="font-display text-3xl font-black tracking-tight text-foreground tabular-nums sm:text-4xl">
+                      {inr(prediction.rangeLow)} – {inr(prediction.rangeHigh)}
+                    </span>
+                    <span className="font-sans text-sm font-medium text-muted-foreground">
+                      / {crop.unit}
+                    </span>
+                  </div>
+
+                  <p className="mt-1.5 font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                    {copy.currentRate[lang]}:{" "}
+                    <strong className="font-semibold text-foreground">{inr(latestPrice)}</strong> /{" "}
+                    {crop.unit}
                   </p>
                 </div>
 
-                <div className="min-w-0 rounded-2xl border border-border/50 bg-background/50 p-2.5 text-center backdrop-blur-sm dark:bg-background/30 sm:p-3">
-                  <p className="text-[10px] font-bold leading-tight text-muted-foreground">
-                    {t("dayPlus2")}
-                  </p>
-                  <p className="mt-1 font-display text-sm font-black tabular-nums text-foreground sm:text-lg">
-                    {inr(day2Price)}
+                <div className="px-5 py-4 sm:px-6">
+                  <p className="font-sans text-sm font-medium leading-relaxed text-foreground sm:text-[15px]">
+                    {prediction.reason}
                   </p>
                 </div>
+              </section>
 
-                <div className="min-w-0 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-center backdrop-blur-sm sm:p-3">
-                  <p className="text-[10px] font-black leading-tight text-emerald-700 dark:text-emerald-400">
-                    {t("dayPlus3")}
-                  </p>
-                  <p className="mt-1 font-display text-sm font-black tabular-nums text-emerald-700 dark:text-emerald-300 sm:text-lg">
-                    {inr(day3Price)}
-                  </p>
-                </div>
-              </div>
-            </div>
+              {/* =====================================================
+                  2. WHY PRICES ARE MOVING (2–3 Short Bullets)
+              ===================================================== */}
+              <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/10 dark:bg-card sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+                <h2 className="font-display text-base font-bold text-foreground sm:text-lg">
+                  {copy.whyMoving[lang]}
+                </h2>
 
-            {/* Actionable Sell-or-Hold Recommendation Banner */}
-            <div
-              className={`mt-6 rounded-2xl p-4 sm:p-5 border ${
-                prediction.recommendation === "sell_now"
-                  ? "border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/15"
-                  : "border-teal-500/30 bg-teal-500/10 dark:bg-teal-500/15"
-              }`}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black uppercase tracking-wider ${
-                    prediction.recommendation === "sell_now"
-                      ? "bg-amber-500 text-white shadow-xs"
-                      : "bg-teal-600 text-white shadow-xs"
-                  }`}
-                >
-                  {prediction.recommendation === "sell_now" ? (
-                    <>
-                      <CheckCircle2 className="size-3.5" /> {t("sellNow")}
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="size-3.5" /> {t("hold")}
-                    </>
-                  )}
+                <ul className="mt-3 divide-y divide-border/50">
+                  {prediction.factors.map((factor, idx) => (
+                    <li
+                      key={`${factor.category}-${idx}`}
+                      className="flex items-start gap-3 py-3 first:pt-1 last:pb-0"
+                    >
+                      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-xl bg-muted/60">
+                        <FactorIcon category={factor.category} />
+                      </span>
+                      <p className="min-w-0 font-sans text-sm leading-snug text-muted-foreground">
+                        <strong className="font-semibold text-foreground">{factor.label}: </strong>
+                        {factor.summary}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              {/* =====================================================
+                  3. WHAT YOU SHOULD DO
+              ===================================================== */}
+              <section className="flex items-start gap-3 rounded-3xl border border-emerald-500/25 bg-emerald-500/10 p-4 dark:bg-emerald-500/15 sm:p-5">
+                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
+                  <Compass className="size-4" />
                 </span>
-              </div>
-
-              <p className="mt-2.5 text-sm sm:text-[15px] font-semibold leading-relaxed text-foreground">
-                {localizedExplanation}
-              </p>
-            </div>
-          </section>
+                <div className="min-w-0">
+                  <p className="font-sans text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                    {copy.whatToDo[lang]}
+                  </p>
+                  <p className="mt-0.5 font-sans text-sm font-medium leading-snug text-foreground">
+                    {prediction.action}
+                  </p>
+                </div>
+              </section>
+            </>
+          ) : null}
 
           {/* =====================================================
-              HISTORICAL TREND CHART CONTAINER
+              4. 21-DAY PRICE TREND (Full-Width, Zero Backend Text)
           ===================================================== */}
-          <section className="relative mb-6 overflow-hidden rounded-3xl border border-white/70 dark:border-white/10 bg-white dark:bg-card md:bg-white/80 dark:md:bg-card/80 p-5 sm:p-6 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.25)] md:backdrop-blur-2xl">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/50 pb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">
-                  <BarChart3 className="size-5" />
-                </div>
-                <div>
-                  <h3 className="font-display text-base sm:text-lg font-black text-foreground">
-                    {t("history21DayTitle")}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    {t("agmarknetRatesAt")} {effectiveMarket}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-                <span className="rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1">
-                  {t("cropLabelShort")}: <strong className="text-foreground">{crop.name[lang]}</strong>
-                </span>
-              </div>
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/10 dark:bg-card sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+            <div>
+              <h3 className="font-display text-base font-bold text-foreground sm:text-lg">
+                {copy.trendTitle[lang]}
+              </h3>
+              {!historyQuery.isPending && avg21 != null && high21 != null && (
+                <p className="mt-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                  Avg {inr(avg21)} · High {inr(high21)}
+                </p>
+              )}
             </div>
 
-            <div className="pt-4">
+            <div className="pt-1">
               {historyQuery.isPending ? (
                 <ChartSkeleton variant="area" />
+              ) : chart.length < 2 ? (
+                <div className="mt-3 rounded-2xl border border-dashed border-border/70 p-6 text-center text-xs text-muted-foreground">
+                  <BarChart3 className="mx-auto mb-2 size-7 text-muted-foreground/60" />
+                  <p className="font-medium text-foreground">{t("historyBuildingTitle")}</p>
+                  <p className="mt-1">{noRecentMarketPricesMessage(effectiveDistrict)}</p>
+                </div>
               ) : (
                 <Suspense fallback={<ChartSkeleton variant="area" />}>
                   <PriceHistoryAreaChart
@@ -415,14 +415,14 @@ function PredictPage() {
             </div>
           </section>
 
-          {/* Quick link back to compare all markets in district */}
-          <div className="text-center">
+          {/* Back to compare all markets */}
+          <div className="pt-1 text-center">
             <Link
               to="/markets"
               search={{ crop: crop.id, qty: 20 }}
-              className="press inline-flex items-center gap-2 rounded-2xl border border-border/70 bg-white/70 dark:bg-card/70 px-5 py-2.5 text-xs font-bold text-foreground shadow-sm backdrop-blur-xl hover:bg-muted"
+              className="press inline-flex items-center gap-2 rounded-2xl border border-border/70 bg-white/80 dark:bg-card/80 px-5 py-2.5 font-sans text-xs font-medium text-foreground shadow-2xs backdrop-blur-xl hover:bg-muted"
             >
-              <ArrowRight className="size-3.5 rotate-180 text-primary" />
+              <ArrowLeft className="size-3.5 text-primary" />
               <span>{t("backToMarketsCompare")}</span>
             </Link>
           </div>

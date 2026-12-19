@@ -32,7 +32,7 @@ import {
   Minus,
   Plus,
   RefreshCw,
-  Sparkles,
+  TrendingUp,
 } from "lucide-react";
 
 function WhatsAppIcon({ className = "size-4" }: { className?: string }) {
@@ -513,7 +513,7 @@ function MarketDetailPage() {
           }
         />
 
-        <div className="relative mx-auto max-w-2xl px-3 sm:px-6 lg:px-0 pt-3 lg:pt-6 pb-12 space-y-4">
+        <div className="relative mx-auto max-w-3xl px-0 pt-3 lg:pt-6 pb-12 space-y-4">
           {/* =====================================================
               1. SIMPLE PRICE CARD (Modal + 24h Change, Min & Max)
           ===================================================== */}
@@ -834,7 +834,7 @@ function MarketDetailPage() {
             className="group flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-emerald-700 via-teal-700 to-primary px-5 py-4 text-white shadow-md transition-all hover:opacity-95"
           >
             <div className="flex min-w-0 items-center gap-3">
-              <Sparkles className="size-5 shrink-0 text-amber-300" />
+              <TrendingUp className="size-5 shrink-0 text-emerald-200" />
               <div className="min-w-0">
                 <p className="font-display text-sm font-bold text-white sm:text-base">
                   {t("pricePrediction")}

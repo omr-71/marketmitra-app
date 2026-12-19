@@ -1,4 +1,13 @@
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  LabelList,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 export interface PriceHistoryAreaChartProps {
   data: Array<{ label: string; price: number }>;
@@ -11,29 +20,58 @@ export default function PriceHistoryAreaChart({
   tooltipLabel,
   formatPrice,
 }: PriceHistoryAreaChartProps) {
+  const showDirectLabels = data.length <= 7;
+
   return (
-    <div className="-mx-2 mt-4 h-48">
+    <div className="mt-3 h-52 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <AreaChart
+          data={data}
+          margin={{ top: showDirectLabels ? 24 : 10, right: 12, left: 0, bottom: 0 }}
+        >
           <defs>
             <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.45} />
+              <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.32} />
               <stop offset="100%" stopColor="var(--color-primary)" stopOpacity={0.02} />
             </linearGradient>
           </defs>
+          <CartesianGrid
+            vertical={false}
+            stroke="var(--color-border)"
+            strokeOpacity={0.55}
+            strokeDasharray="3 3"
+          />
           <XAxis
             dataKey="label"
             tickLine={false}
             axisLine={false}
-            tick={{ fontSize: 10, fill: "var(--color-muted-foreground)" }}
+            minTickGap={16}
+            tick={{
+              fontSize: 11,
+              fill: "var(--color-muted-foreground)",
+              fontFamily: "var(--font-sans, sans-serif)",
+            }}
           />
-          <YAxis domain={["dataMin - 80", "dataMax + 80"]} hide />
+          <YAxis
+            domain={["dataMin - 100", "dataMax + 100"]}
+            tickLine={false}
+            axisLine={false}
+            width={52}
+            tickCount={4}
+            tickFormatter={(v: number) => formatPrice(v)}
+            tick={{
+              fontSize: 11,
+              fill: "var(--color-muted-foreground)",
+              fontFamily: "var(--font-sans, sans-serif)",
+            }}
+          />
           <Tooltip
             contentStyle={{
-              borderRadius: 14,
+              borderRadius: 12,
               border: "1px solid var(--color-border)",
               background: "var(--color-card)",
               fontSize: 12,
+              fontFamily: "var(--font-sans, sans-serif)",
             }}
             formatter={(v: number) => [formatPrice(v), tooltipLabel]}
           />
@@ -41,9 +79,27 @@ export default function PriceHistoryAreaChart({
             type="monotone"
             dataKey="price"
             stroke="var(--color-primary)"
-            strokeWidth={3}
+            strokeWidth={2.5}
             fill="url(#gp)"
-          />
+            dot={{ r: 3, fill: "var(--color-primary)", strokeWidth: 0 }}
+            activeDot={{ r: 5, fill: "var(--color-primary)" }}
+          >
+            {showDirectLabels && (
+              <LabelList
+                dataKey="price"
+                position="top"
+                offset={8}
+                formatter={(v: unknown) => (typeof v === "number" ? formatPrice(v) : "")}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  fill: "var(--color-foreground)",
+                  fontFamily: "var(--font-sans, sans-serif)",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              />
+            )}
+          </Area>
         </AreaChart>
       </ResponsiveContainer>
     </div>
