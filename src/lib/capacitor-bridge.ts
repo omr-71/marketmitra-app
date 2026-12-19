@@ -12,12 +12,19 @@
  *   against `https://www.marketmitra.app/ota/version.json`.
  */
 
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, SystemBars, SystemBarsStyle } from "@capacitor/core";
 import { App } from "@capacitor/app";
+import {
+  PushNotifications,
+  type ActionPerformed,
+  type PushNotificationSchema,
+  type Token,
+} from "@capacitor/push-notifications";
 import { SplashScreen } from "@capacitor/splash-screen";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import type { AnyRouter } from "@tanstack/react-router";
+import { toast } from "sonner";
 import {
   decideBackNavigation,
   normalizePathname,
@@ -28,6 +35,7 @@ import {
   MAIN_PAGER_TABS,
 } from "@/hooks/useTabSwipeNavigation";
 import { isDarkSurfacePath } from "@/lib/native-surface";
+import { registerNativeFcmToken } from "@/lib/native-notifications";
 import { supabase } from "@/integrations/supabase/client";
 
 const REMOTE_API_ORIGIN = (
@@ -51,6 +59,20 @@ const LOCAL_STATIC_PREFIXES = [
 let fetchBridgeInstalled = false;
 let splashHidden = false;
 let otaStarted = false;
+let pushListenersInstalled = false;
+let latestCapacitorFcmToken: string | null = null;
+let capacitorPushPermission: "granted" | "default" | "denied" = "default";
+let activeRouterRef: AnyRouter | null = null;
+
+declare global {
+  interface Window {
+    __mmCapacitorPush?: {
+      getToken: () => string | null;
+      getPermission: () => "granted" | "default" | "denied";
+      requestAndRegister: (options?: { interactive?: boolean }) => Promise<boolean>;
+    };
+  }
+}
 
 export function isCapacitorNative(): boolean {
   if (typeof window === "undefined") return false;
@@ -214,7 +236,7 @@ if (typeof window !== "undefined") {
 }
 
 /**
- * Syncs Android StatusBar background color & icon contrast to MarketMitra's
+ * Syncs Android StatusBar + SystemBars background color & icon contrast to MarketMitra's
  * Light / Dark theme and dark auth surfaces (`#ffffff` light / `#0a0a0a` dark).
  */
 export async function syncCapacitorStatusBar(pathname?: string): Promise<void> {
@@ -224,19 +246,196 @@ export async function syncCapacitorStatusBar(pathname?: string): Promise<void> {
     const isAuthDark = isDarkSurfacePath(currentPath);
     const isDarkTheme = document.documentElement.classList.contains("dark");
 
-    await StatusBar.setOverlaysWebView({ overlay: false });
+    await StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
 
     if (isAuthDark || isDarkTheme) {
-      await StatusBar.setBackgroundColor({ color: "#0a0a0a" });
-      await StatusBar.setStyle({ style: Style.Dark });
+      await Promise.allSettled([
+        StatusBar.setBackgroundColor({ color: "#0a0a0a" }),
+        StatusBar.setStyle({ style: Style.Dark }),
+        SystemBars.setStyle({ style: SystemBarsStyle.Dark }),
+      ]);
       return;
     }
 
-    await StatusBar.setBackgroundColor({ color: "#ffffff" });
-    await StatusBar.setStyle({ style: Style.Light });
+    await Promise.allSettled([
+      StatusBar.setBackgroundColor({ color: "#ffffff" }),
+      StatusBar.setStyle({ style: Style.Light }),
+      SystemBars.setStyle({ style: SystemBarsStyle.Light }),
+    ]);
   } catch {
-    // Ignore on platforms where StatusBar plugin is unavailable
+    // Ignore on platforms where StatusBar/SystemBars plugin is unavailable
   }
+}
+
+function mapCapacitorPermission(
+  receive: string | undefined,
+): "granted" | "default" | "denied" {
+  if (receive === "granted") return "granted";
+  if (receive === "denied") return "denied";
+  return "default";
+}
+
+function sanitizePushTargetRoute(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.hostname === "www.marketmitra.app" ||
+      parsed.hostname === "marketmitra.app" ||
+      parsed.hostname === "localhost"
+    ) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}` || "/home";
+    }
+  } catch {
+    // Ignore malformed URLs
+  }
+  return null;
+}
+
+function navigateToPushRoute(rawUrl: unknown): void {
+  const target = sanitizePushTargetRoute(rawUrl);
+  if (!target) return;
+  if (activeRouterRef) {
+    void activeRouterRef.navigate({ to: target as never }).catch(() => {
+      window.location.assign(target);
+    });
+    return;
+  }
+  window.location.assign(target);
+}
+
+async function requestCapacitorPushAndRegister(options?: {
+  interactive?: boolean;
+}): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+
+  try {
+    let status = await PushNotifications.checkPermissions();
+    let mapped = mapCapacitorPermission(status.receive);
+
+    if (mapped === "default" && options?.interactive !== false) {
+      status = await PushNotifications.requestPermissions();
+      mapped = mapCapacitorPermission(status.receive);
+    }
+
+    capacitorPushPermission = mapped;
+    window.dispatchEvent(
+      new CustomEvent("marketmitra:notification-permission", {
+        detail: { state: mapped },
+      }),
+    );
+
+    if (mapped !== "granted") {
+      return false;
+    }
+
+    await PushNotifications.register();
+
+    if (latestCapacitorFcmToken) {
+      const result = await registerNativeFcmToken(latestCapacitorFcmToken);
+      return result.status === "success";
+    }
+
+    return true;
+  } catch (err) {
+    console.warn("[Capacitor Push] permission/register failed:", err);
+    return false;
+  }
+}
+
+function installCapacitorPushNotifications(): () => void {
+  if (!isCapacitorNative()) return () => {};
+
+  window.__mmCapacitorPush = {
+    getToken: () => latestCapacitorFcmToken,
+    getPermission: () => capacitorPushPermission,
+    requestAndRegister: requestCapacitorPushAndRegister,
+  };
+
+  if (!pushListenersInstalled) {
+    pushListenersInstalled = true;
+
+    void PushNotifications.addListener("registration", (token: Token) => {
+      const value = token?.value?.trim();
+      if (!value) return;
+      latestCapacitorFcmToken = value;
+      capacitorPushPermission = "granted";
+
+      window.dispatchEvent(
+        new CustomEvent("marketmitra:fcm-token", { detail: { token: value } }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("marketmitra:notification-permission", {
+          detail: { state: "granted" },
+        }),
+      );
+
+      // Register directly in Supabase notification_devices (provider='fcm') for Admin Panel + alerts
+      void registerNativeFcmToken(value).catch(() => {});
+    }).catch(() => {});
+
+    void PushNotifications.addListener("registrationError", (err) => {
+      console.warn("[Capacitor Push] FCM registration error:", err);
+    }).catch(() => {});
+
+    void PushNotifications.addListener(
+      "pushNotificationReceived",
+      (notification: PushNotificationSchema) => {
+        const title = notification.title?.trim() || "MarketMitra";
+        const body = notification.body?.trim();
+        const targetUrl =
+          notification.data?.url ??
+          notification.data?.route ??
+          notification.data?.link;
+        const sanitized = sanitizePushTargetRoute(targetUrl);
+
+        toast(title, {
+          description: body || undefined,
+          action: sanitized
+            ? {
+                label: "Open",
+                onClick: () => navigateToPushRoute(sanitized),
+              }
+            : undefined,
+        });
+      },
+    ).catch(() => {});
+
+    void PushNotifications.addListener(
+      "pushNotificationActionPerformed",
+      (action: ActionPerformed) => {
+        const data = action.notification?.data as Record<string, unknown> | undefined;
+        const targetUrl = data?.["url"] ?? data?.["route"] ?? data?.["link"] ?? "/home";
+        navigateToPushRoute(targetUrl);
+      },
+    ).catch(() => {});
+  }
+
+  // Register FCM automatically once signed in (and on subsequent sign-in / token refresh)
+  const syncWhenAuthenticated = async () => {
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session?.user) return;
+      await requestCapacitorPushAndRegister({ interactive: true });
+    } catch {
+      // Ignore if session is unavailable
+    }
+  };
+
+  void syncWhenAuthenticated();
+
+  const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+    if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && session?.user) {
+      void requestCapacitorPushAndRegister({ interactive: true });
+    }
+  });
+
+  return () => {
+    authSub.subscription.unsubscribe();
+  };
 }
 
 /**
@@ -335,9 +534,11 @@ export function installCapacitorNativeRuntime(
 ): () => void {
   if (!isCapacitorNative()) return () => {};
 
+  activeRouterRef = router;
   installCapacitorApiFetchBridge();
   void syncCapacitorStatusBar(window.location.pathname);
   hideCapacitorSplashScreen();
+  const cleanupPush = installCapacitorPushNotifications();
 
   // Check self-hosted OTA updates silently after first paint (non-blocking)
   const otaTimer = window.setTimeout(() => {
@@ -409,6 +610,7 @@ export function installCapacitorNativeRuntime(
 
   return () => {
     window.clearTimeout(otaTimer);
+    cleanupPush();
     themeObserver.disconnect();
     unsubRouter();
     void backHandlePromise.then((handle) => handle.remove()).catch(() => {});

@@ -220,6 +220,15 @@ if (!fs.existsSync(indexHtmlPath)) {
   process.exit(1);
 }
 
+// Replace viewport-fit=cover with viewport-fit=contain in the native Android bundle
+// so Capacitor's SystemBars plugin ALWAYS insets the WebView cleanly below the
+// Android status bar / camera cutout on Android 15/16+ (Chromium >= 140).
+const rawHtml = fs.readFileSync(indexHtmlPath, "utf8");
+const patchedHtml = rawHtml.replace(/viewport-fit\s*=\s*cover/gi, "viewport-fit=contain");
+if (patchedHtml !== rawHtml) {
+  fs.writeFileSync(indexHtmlPath, patchedHtml, "utf8");
+}
+
 // Strip desktop-only APK downloads & prior OTA folder so bundle.zip never includes itself or APKs
 for (const stripDir of ["downloads", "ota"]) {
   const fullStrip = path.join(outDir, stripDir);

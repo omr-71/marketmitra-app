@@ -29,6 +29,14 @@ const config: CapacitorConfig = {
       style: "LIGHT",
       backgroundColor: "#ffffff",
     },
+    SystemBars: {
+      insetsHandling: "native",
+      initialViewportFitValueHint: "contain",
+      style: "LIGHT",
+    },
+    PushNotifications: {
+      presentationOptions: ["badge", "sound", "alert"],
+    },
     CapacitorUpdater: {
       // 100% free self-hosted manual OTA mode — checks https://www.marketmitra.app/ota/version.json
       autoUpdate: false,

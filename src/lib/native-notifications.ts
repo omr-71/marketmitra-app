@@ -51,6 +51,10 @@ export function getNativeNotificationPermissionStatus(): NativeNotificationPermi
     return status;
   }
   if (isCapacitorAndroid()) {
+    const capPerm = window.__mmCapacitorPush?.getPermission();
+    if (capPerm === "granted" || capPerm === "denied" || capPerm === "default") {
+      return capPerm;
+    }
     if (typeof Notification !== "undefined" && Notification.permission === "denied") {
       return "denied";
     }
@@ -120,10 +124,28 @@ export async function registerNativeFcmToken(token: string) {
   return { status: "failed", reason: "no_write_result", code: "no_data" } as const;
 }
 
+function readAvailableNativeFcmToken(): string {
+  const legacy = window.MarketMitraAndroidNotifications?.getFcmToken()?.trim() ?? "";
+  if (legacy) return legacy;
+
+  const capacitorToken = window.__mmCapacitorPush?.getToken()?.trim() ?? "";
+  if (capacitorToken) return capacitorToken;
+
+  try {
+    return window.localStorage.getItem(NATIVE_FCM_CACHE_KEY)?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export async function syncNativeFcmToken() {
   if (!isNativeAndroidApp()) return false;
   const { data } = await supabase.auth.getSession();
   if (!data.session?.user) return false;
+
+  if (isCapacitorAndroid() && !window.__mmCapacitorPush?.getToken()) {
+    void window.__mmCapacitorPush?.requestAndRegister({ interactive: false });
+  }
 
   const retryDelaysMs = [0, 600, 1500];
   let token = "";
@@ -131,7 +153,7 @@ export async function syncNativeFcmToken() {
     if (delayMs > 0) {
       await new Promise((resolve) => window.setTimeout(resolve, delayMs));
     }
-    token = window.MarketMitraAndroidNotifications?.getFcmToken()?.trim() ?? "";
+    token = readAvailableNativeFcmToken();
     if (token) break;
   }
   if (!token) {
@@ -146,6 +168,10 @@ export function requestNativeNotificationPermission() {
   if (!isNativeAndroidApp()) return false;
   if (window.MarketMitraAndroidNotifications?.requestPermission) {
     window.MarketMitraAndroidNotifications.requestPermission();
+    return true;
+  }
+  if (isCapacitorAndroid() && window.__mmCapacitorPush) {
+    void window.__mmCapacitorPush.requestAndRegister({ interactive: true });
     return true;
   }
   if (typeof Notification !== "undefined" && typeof Notification.requestPermission === "function") {
@@ -318,12 +344,12 @@ export async function ensureApkNotificationSync(options?: {
 
 export async function deactivateNativeFcmDevice() {
   if (!isNativeAndroidApp()) return false;
+  const token = readAvailableNativeFcmToken();
   try {
     window.localStorage.removeItem(NATIVE_FCM_CACHE_KEY);
   } catch {
     // Ignore storage access errors.
   }
-  const token = window.MarketMitraAndroidNotifications?.getFcmToken();
   if (!token) return true;
   const { error } = await supabase
     .from("notification_devices")

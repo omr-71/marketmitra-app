@@ -94,6 +94,7 @@ export function useNativeTabPager() {
   const ignoreNextScrollSyncRef = useRef(false);
   const touchStartIndexRef = useRef<number | null>(null);
   const touchStartMetaRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const lockedSwipeTargetRef = useRef<number | null>(null);
 
   // Keep module-level active path synced for zero-rerender inactive-tab guards
   if (isMainTabRoute) {
@@ -244,6 +245,7 @@ export function useNativeTabPager() {
 
       const startIdx = clampTabIndex(Math.round(el.scrollLeft / width));
       touchStartIndexRef.current = startIdx;
+      lockedSwipeTargetRef.current = null;
       touchStartMetaRef.current = {
         x: touch.clientX,
         y: touch.clientY,
@@ -268,6 +270,7 @@ export function useNativeTabPager() {
       // Ignore touches consumed by vertical scroll or inner horizontal scrollers
       if (Math.abs(scrollDelta) <= 2) {
         touchStartIndexRef.current = null;
+        lockedSwipeTargetRef.current = null;
         return;
       }
 
@@ -290,6 +293,14 @@ export function useNativeTabPager() {
         targetIdx = clampToGestureWindow(Math.round(el.scrollLeft / width));
       }
 
+      lockedSwipeTargetRef.current = targetIdx;
+      if (targetIdx !== activeTabIndexRef.current) {
+        activeTabIndexRef.current = targetIdx;
+        activePagerPath = MAIN_PAGER_TABS[targetIdx] ?? "/home";
+        setActiveTabIndex(targetIdx);
+        setMountedTabs((prev) => markTabMounted(prev, targetIdx));
+      }
+
       // Immediately clamp runaway fling inertia to strictly ±1 tab (WhatsApp physics)
       enforceScrollBounds();
       const targetLeft = targetIdx * width;
@@ -307,7 +318,9 @@ export function useNativeTabPager() {
       const width = el.clientWidth;
       if (width <= 0) return;
 
-      const snapped = clampToGestureWindow(Math.round(el.scrollLeft / width));
+      const rawSnapped = clampToGestureWindow(Math.round(el.scrollLeft / width));
+      const snapped =
+        lockedSwipeTargetRef.current !== null ? lockedSwipeTargetRef.current : rawSnapped;
       const targetLeft = snapped * width;
       if (Math.abs(el.scrollLeft - targetLeft) > 2) {
         ignoreNextScrollSyncRef.current = true;
@@ -318,6 +331,7 @@ export function useNativeTabPager() {
       }
 
       touchStartIndexRef.current = null;
+      lockedSwipeTargetRef.current = null;
 
       if (snapped !== activeTabIndexRef.current) {
         activeTabIndexRef.current = snapped;
@@ -335,10 +349,16 @@ export function useNativeTabPager() {
       enforceScrollBounds();
 
       // 1. Instant visual activeTabIndex update via rAF (at most 1 setState per tab crossed)
-      if (!rafId) {
+      if (!rafId && lockedSwipeTargetRef.current === null) {
         rafId = window.requestAnimationFrame(() => {
           rafId = 0;
-          if (!isMainTabRouteRef.current || ignoreNextScrollSyncRef.current) return;
+          if (
+            !isMainTabRouteRef.current ||
+            ignoreNextScrollSyncRef.current ||
+            lockedSwipeTargetRef.current !== null
+          ) {
+            return;
+          }
           const width = el.clientWidth;
           if (width <= 0) return;
 
@@ -362,6 +382,7 @@ export function useNativeTabPager() {
       const width = el.clientWidth;
       if (width <= 0) return;
       touchStartIndexRef.current = null;
+      lockedSwipeTargetRef.current = null;
       ignoreNextScrollSyncRef.current = true;
       el.scrollLeft = activeTabIndexRef.current * width;
       window.requestAnimationFrame(() => {
@@ -411,6 +432,7 @@ export function useNativeTabPager() {
 
       touchStartIndexRef.current = null;
       touchStartMetaRef.current = null;
+      lockedSwipeTargetRef.current = null;
       setMountedTabs((prev) => markTabMounted(prev, targetIndex));
       activeTabIndexRef.current = targetIndex;
       activePagerPath = targetRoute;
