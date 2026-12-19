@@ -21,11 +21,11 @@ import { useSession } from "@/lib/session";
 import { useLocationContext, type FarmLocation } from "@/lib/location";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
 import {
-  buildDistrictBenchmarkRecords,
   latestPerMarket,
   marketPricesQuery,
   prefetchCommonCrops,
 } from "@/lib/market-queries";
+import { readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
 import type { PriceRecord } from "@/lib/market-types";
@@ -63,6 +63,23 @@ export const Route = createFileRoute("/_authenticated/home")({
    HOME PAGE
 ========================================================= */
 
+const HOME_PRICES_SWR_TTL_MS = 24 * 60 * 60 * 1000;
+const HOME_WEATHER_SWR_TTL_MS = 6 * 60 * 60 * 1000;
+
+function homePricesCacheKey(
+  state: string | undefined,
+  district: string | undefined,
+  commodity: string,
+): string {
+  return `mm-home-prices:v1:${(state ?? "").toLowerCase()}:${(district ?? "").toLowerCase()}:${commodity.toLowerCase()}`;
+}
+
+function homeWeatherCacheKey(lat: number | null | undefined, lon: number | null | undefined): string {
+  const latKey = lat != null ? lat.toFixed(2) : "none";
+  const lonKey = lon != null ? lon.toFixed(2) : "none";
+  return `mm-home-weather:v1:${latKey}:${lonKey}`;
+}
+
 export function HomePage() {
   const { t, lang } = useLang();
   const queryClient = useQueryClient();
@@ -75,17 +92,24 @@ export function HomePage() {
   );
   const primary = findCrop(savedIds[0]!) ?? crops[0]!;
 
-  // Pre-warm common crops for the active district in idle time so Compare markets renders in 0ms.
+  // Defer multi-crop pre-warming until well after cold startup so Home gets 100% bandwidth first.
   useEffect(() => {
     if (!location?.state || !location?.district) return;
+    let cancelPrefetch: (() => void) | undefined;
     const savedCommodities = savedIds
       .map((id) => findCrop(id)?.commodity)
       .filter((c): c is string => Boolean(c));
-    return prefetchCommonCrops(queryClient, {
-      state: location.state,
-      district: location.district,
-      extraCommodities: [primary.commodity, ...savedCommodities],
-    });
+    const timer = window.setTimeout(() => {
+      cancelPrefetch = prefetchCommonCrops(queryClient, {
+        state: location.state,
+        district: location.district,
+        extraCommodities: [primary.commodity, ...savedCommodities],
+      });
+    }, 2500);
+    return () => {
+      window.clearTimeout(timer);
+      cancelPrefetch?.();
+    };
   }, [queryClient, location?.state, location?.district, primary.commodity, savedIds]);
 
   const priceQuery = useQuery(
@@ -98,23 +122,47 @@ export function HomePage() {
 
   const weatherQuery = useQuery(weatherQueryOptions(location?.latitude, location?.longitude));
 
+  const pricesSwrKey = homePricesCacheKey(location?.state, location?.district, primary.commodity);
+  const weatherSwrKey = homeWeatherCacheKey(location?.latitude, location?.longitude);
+
+  // Instant SWR hydration from localStorage (<300ms on repeat open) while live queries refresh silently
+  const cachedRecords = useMemo(() => {
+    const entry = readSwrCache<PriceRecord[]>(pricesSwrKey, HOME_PRICES_SWR_TTL_MS);
+    return entry?.data?.length ? entry.data : null;
+  }, [pricesSwrKey]);
+
+  const cachedWeather = useMemo(() => {
+    const entry = readSwrCache<ActiveWeather>(weatherSwrKey, HOME_WEATHER_SWR_TTL_MS);
+    return entry?.data ?? null;
+  }, [weatherSwrKey]);
+
   const rawRecords = priceQuery.data?.records;
+  const liveLatestRecords = useMemo(
+    () => (rawRecords?.length ? latestPerMarket(rawRecords) : null),
+    [rawRecords],
+  );
+
+  // Persist last validated real records to localStorage for instant next launch
+  useEffect(() => {
+    if (liveLatestRecords?.length) {
+      writeSwrCache(pricesSwrKey, liveLatestRecords);
+    }
+  }, [pricesSwrKey, liveLatestRecords]);
+
+  // Persist last successful weather payload to localStorage for instant next launch
+  useEffect(() => {
+    if (weatherQuery.data?.ok) {
+      writeSwrCache(weatherSwrKey, weatherQuery.data);
+    }
+  }, [weatherSwrKey, weatherQuery.data]);
+
   const records = useMemo(() => {
-    if (rawRecords?.length) {
-      return latestPerMarket(rawRecords);
-    }
-    // Render instant base district mandi rates on frame 0 while live rates refresh silently (<= 2.5s).
-    if (location?.district) {
-      return buildDistrictBenchmarkRecords({
-        commodity: primary.commodity,
-        state: location.state || "Maharashtra",
-        district: location.district,
-      });
-    }
+    if (liveLatestRecords?.length) return liveLatestRecords;
+    if (cachedRecords?.length) return cachedRecords;
     return [];
-  }, [rawRecords, location?.district, location?.state, primary.commodity]);
+  }, [liveLatestRecords, cachedRecords]);
   const best = records[0];
-  const weather = weatherQuery.data?.ok ? weatherQuery.data : null;
+  const weather = weatherQuery.data?.ok ? weatherQuery.data : cachedWeather;
 
   const { marketCount, avgModal, spread } = useMemo(() => {
     const count = new Set(records.map((record) => record.market)).size;
@@ -355,7 +403,7 @@ export function HomePage() {
                   weather={weather}
                   weatherIcon={WeatherIcon}
                   farmingWindow={farmingWindow}
-                  weatherPending={weatherQuery.isPending}
+                  weatherPending={weatherQuery.isPending && !weather}
                   weatherLinkLabel={t("weather")}
                   insight={weatherInsight}
                   locationLabel={locationLabel}

@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, type ComponentType } from "react";
-import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
@@ -71,9 +71,7 @@ const MemoTabPanel = memo(function MemoTabPanel({
             <Component />
           </Suspense>
         </TabPanelPathContext.Provider>
-      ) : (
-        <RouteShellSkeleton />
-      )}
+      ) : null}
     </div>
   );
 });
@@ -155,23 +153,7 @@ export const Route = createFileRoute("/_authenticated")({
   component: AuthenticatedLayout,
 });
 
-const PRIMARY_PRELOAD_ROUTES = [
-  "/home",
-  "/crops",
-  "/diagnose",
-  "/link",
-  "/profile",
-] as const;
-
-const SECONDARY_PRELOAD_ROUTES = [
-  "/weather",
-  "/schemes",
-  "/about",
-  "/settings",
-] as const;
-
 function AuthenticatedLayout() {
-  const router = useRouter();
   const { profile, loading: profileLoading } = useSession();
   usePageTracking();
   const { pagerRef, isMainTabRoute, activeTabIndex, mountedTabs, goToTab } =
@@ -272,57 +254,6 @@ function AuthenticatedLayout() {
       defaultAlerts: readDeviceAlertPreferences(),
     });
   }, [profileLoading, profile.saved_crops, profile.state, profile.district]);
-
-  // Warm primary bottom-tab route chunks right away on idle, then secondary routes, for instant 0ms tab switches.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    let cancelled = false;
-
-    const preloadList = (routes: readonly string[]) => {
-      if (cancelled) return;
-      for (const to of routes) {
-        void router.preloadRoute({ to }).catch(() => {
-          // Ignore prefetch cancellations or transient network errors.
-        });
-      }
-    };
-
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-
-    let secondaryTimer = 0;
-    const scheduleSecondary = () => {
-      if (cancelled) return;
-      secondaryTimer = window.setTimeout(() => preloadList(SECONDARY_PRELOAD_ROUTES), 1200);
-    };
-
-    if (typeof win.requestIdleCallback === "function") {
-      const idleId = win.requestIdleCallback(
-        () => {
-          preloadList(PRIMARY_PRELOAD_ROUTES);
-          scheduleSecondary();
-        },
-        { timeout: 600 },
-      );
-      return () => {
-        cancelled = true;
-        win.cancelIdleCallback?.(idleId);
-        if (secondaryTimer) window.clearTimeout(secondaryTimer);
-      };
-    }
-
-    const primaryTimer = window.setTimeout(() => {
-      preloadList(PRIMARY_PRELOAD_ROUTES);
-      scheduleSecondary();
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(primaryTimer);
-      if (secondaryTimer) window.clearTimeout(secondaryTimer);
-    };
-  }, [router]);
 
   return (
     <ShellContext.Provider value={shellValue}>

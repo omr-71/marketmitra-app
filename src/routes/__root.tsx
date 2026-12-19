@@ -510,10 +510,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       { rel: "preconnect", href: "https://api.open-meteo.com" },
       { rel: "dns-prefetch", href: "https://api.data.gov.in" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap",
-      },
     ],
 
     scripts: [
@@ -632,6 +628,19 @@ function RootComponent() {
   // Automatically recover once if a stale Vite deployment chunk fails to load.
   useEffect(() => {
     return installGlobalChunkRecovery();
+  }, []);
+
+  // Load web fonts asynchronously after first paint so slow mobile networks never block startup.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const FONT_LINK_ID = "mm-google-fonts";
+    if (document.getElementById(FONT_LINK_ID)) return;
+    const link = document.createElement("link");
+    link.id = FONT_LINK_ID;
+    link.rel = "stylesheet";
+    link.href =
+      "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap";
+    document.head.appendChild(link);
   }, []);
 
   // Connect Android system back gestures / hardware back key to SPA overlays & router history.

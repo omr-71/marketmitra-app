@@ -115,6 +115,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const userIdRef = useRef<string | null>(null);
   userIdRef.current = userId;
 
+  // Hydrate instantly from localStorage on mount before AuthProvider resolves INITIAL_SESSION
+  useEffect(() => {
+    const cached = readCache();
+    if (cached) {
+      setProfile((curr) => (curr === EMPTY ? cached : curr));
+      setLoading(false);
+    }
+  }, []);
+
   const load = useCallback(async () => {
     const activeUserId = userIdRef.current;
     if (!activeUserId) {

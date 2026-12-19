@@ -234,32 +234,6 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     [router],
   );
 
-  // Warm all 5 primary bottom-tab routes immediately during idle time for instant tab switches.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    let cancelled = false;
-    const warmTabs = () => {
-      if (cancelled) return;
-      MOBILE_NAV_ITEMS.forEach((_, idx) => preloadTab(idx));
-    };
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === "function") {
-      const idleId = win.requestIdleCallback(warmTabs, { timeout: 600 });
-      return () => {
-        cancelled = true;
-        win.cancelIdleCallback?.(idleId);
-      };
-    }
-    const timer = window.setTimeout(warmTabs, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [preloadTab]);
-
   const navigateToTab = useCallback(
     (index: number) => {
       const item = MOBILE_NAV_ITEMS[index];
