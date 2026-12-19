@@ -1,14 +1,6 @@
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { Home, Store, Stethoscope, Handshake, User } from "lucide-react";
 import {
-  motion,
-  useMotionValue,
-  useMotionValueEvent,
-  useReducedMotion,
-  useSpring,
-  useVelocity,
-} from "motion/react";
-import {
   memo,
   useCallback,
   useEffect,
@@ -20,6 +12,7 @@ import {
 
 import { useLang } from "@/lib/i18n";
 import { useShell, useTabNav } from "@/components/app-shell";
+import { registerBottomPillDriver } from "@/hooks/useTabSwipeNavigation";
 
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -45,8 +38,8 @@ const MOBILE_NAV_ITEMS: readonly MobileNavItem[] = [
 ];
 
 const TAB_COUNT = MOBILE_NAV_ITEMS.length;
-const DRAG_THRESHOLD_PX = 5;
-const HOLD_DELAY_MS = 115;
+const DRAG_THRESHOLD_PX = 6;
+const PILL_RELEASE_TRANSITION = "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)";
 const preloadedTabRoutes = new Set<string>();
 
 function getActiveIndex(pathname: string): number {
@@ -69,7 +62,6 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   const { activePagerTabIndex } = useTabNav();
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const prefersReducedMotion = useReducedMotion();
 
   const activeIndex =
     activePagerTabIndex !== null && activePagerTabIndex !== undefined
@@ -77,85 +69,10 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
       : getActiveIndex(pathname);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const capsuleRef = useRef<HTMLDivElement | null>(null);
-  const [trackWidth, setTrackWidth] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const slotWidthRef = useRef<number>(0);
+  const [slotWidth, setSlotWidth] = useState(0);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const isDraggingRef = useRef(false);
-
-  const slotWidth = trackWidth > 0 ? trackWidth / TAB_COUNT : 0;
-
-  // Smooth GPU-accelerated iOS spring physics for the shared sliding capsule.
-  const rawX = useMotionValue(0);
-  const springX = useSpring(rawX, {
-    stiffness: prefersReducedMotion ? 1000 : 460,
-    damping: prefersReducedMotion ? 100 : 32,
-    mass: 0.65,
-  });
-
-  // Two-state Liquid Glass capsule motion ("Transitions" expanded -> "Normal" settled).
-  const velocityX = useVelocity(springX);
-  const targetXRef = useRef(0);
-  const capsuleScaleX = useMotionValue(1);
-  const capsuleScaleY = useMotionValue(1);
-  const springScaleX = useSpring(capsuleScaleX, {
-    stiffness: prefersReducedMotion ? 1000 : 460,
-    damping: prefersReducedMotion ? 100 : 28,
-    mass: 0.56,
-  });
-  const springScaleY = useSpring(capsuleScaleY, {
-    stiffness: prefersReducedMotion ? 1000 : 460,
-    damping: prefersReducedMotion ? 100 : 28,
-    mass: 0.56,
-  });
-
-  const setCapsuleState = useCallback(
-    (state: "normal" | "transitioning") => {
-      if (prefersReducedMotion || state === "normal") {
-        capsuleScaleX.set(1);
-        capsuleScaleY.set(1);
-        capsuleRef.current?.setAttribute("data-state", "normal");
-        return;
-      }
-      capsuleScaleX.set(1.12);
-      capsuleScaleY.set(1.08);
-      capsuleRef.current?.setAttribute("data-state", "transitioning");
-    },
-    [capsuleScaleX, capsuleScaleY, prefersReducedMotion],
-  );
-
-  useEffect(() => {
-    isDraggingRef.current = isDragging;
-    if (prefersReducedMotion) {
-      setCapsuleState("normal");
-      return;
-    }
-    if (isDragging) {
-      setCapsuleState("transitioning");
-    } else if (
-      Math.abs(springX.get() - targetXRef.current) < 4 &&
-      Math.abs(velocityX.get()) < 45
-    ) {
-      setCapsuleState("normal");
-    }
-  }, [isDragging, prefersReducedMotion, setCapsuleState, springX, velocityX]);
-
-  useMotionValueEvent(springX, "change", (latestX) => {
-    if (prefersReducedMotion || isDraggingRef.current) return;
-    const distance = Math.abs(latestX - targetXRef.current);
-    const speed = Math.abs(velocityX.get());
-    if (distance < 4 && speed < 55) {
-      setCapsuleState("normal");
-    }
-  });
-
-  useMotionValueEvent(velocityX, "change", (latestVelocity) => {
-    if (prefersReducedMotion || isDraggingRef.current) return;
-    const distance = Math.abs(springX.get() - targetXRef.current);
-    if (Math.abs(latestVelocity) < 18 && distance < 4) {
-      setCapsuleState("normal");
-    }
-  });
 
   const gestureRef = useRef({
     active: false,
@@ -164,15 +81,34 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     pressedIndex: -1,
     currentIndex: -1,
     hasMoved: false,
-    holdTimer: 0,
     rectLeft: 0,
     rectWidth: 0,
   });
 
   const suppressNextClickRef = useRef(false);
-  const hasInitializedPositionRef = useRef(false);
 
-  // Measure the inner glass track accurately across viewport & orientation changes.
+  const applyPillProgress = useCallback((floatIndex: number, animate: boolean) => {
+    const pill = pillRef.current;
+    const width = slotWidthRef.current;
+    if (!pill || width <= 0) return;
+
+    const clamped = clamp(floatIndex, 0, TAB_COUNT - 1);
+    const pillOffsetPx = clamped * width;
+    pill.style.transition = animate ? PILL_RELEASE_TRANSITION : "none";
+    pill.style.transform = `translate3d(${pillOffsetPx}px, 0, 0)`;
+  }, []);
+
+  // Register direct DOM pill driver so 5-tab finger swipes move the pill in the exact same rAF
+  useEffect(() => {
+    registerBottomPillDriver({
+      setProgress: applyPillProgress,
+    });
+    return () => {
+      registerBottomPillDriver(null);
+    };
+  }, [applyPillProgress]);
+
+  // Measure the inner glass track accurately across viewport & orientation changes
   useIsomorphicLayoutEffect(() => {
     const el = trackRef.current;
     if (!el) return;
@@ -180,7 +116,14 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     const measure = () => {
       const nextWidth = el.getBoundingClientRect().width;
       if (nextWidth > 0) {
-        setTrackWidth((prev) => (Math.abs(prev - nextWidth) < 0.5 ? prev : nextWidth));
+        const nextSlot = nextWidth / TAB_COUNT;
+        if (Math.abs(slotWidthRef.current - nextSlot) >= 0.25) {
+          slotWidthRef.current = nextSlot;
+          setSlotWidth(nextSlot);
+        }
+        if (activeIndex >= 0) {
+          applyPillProgress(activeIndex, false);
+        }
       }
     };
 
@@ -190,37 +133,13 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [activeIndex, applyPillProgress]);
 
-  // Sync capsule position to active route whenever not actively dragging.
+  // Keep pill instantaneously snapped to activeIndex when route/tab commits (no laggy spring)
   useIsomorphicLayoutEffect(() => {
-    if (slotWidth <= 0 || isDragging) return;
-    if (activeIndex < 0) return;
-
-    const targetX = activeIndex * slotWidth;
-    targetXRef.current = targetX;
-    if (!hasInitializedPositionRef.current || prefersReducedMotion) {
-      rawX.jump(targetX);
-      springX.jump(targetX);
-      hasInitializedPositionRef.current = true;
-      setCapsuleState("normal");
-    } else {
-      if (Math.abs(springX.get() - targetX) > 2) {
-        setCapsuleState("transitioning");
-      }
-      rawX.set(targetX);
-    }
-  }, [activeIndex, slotWidth, isDragging, prefersReducedMotion, rawX, springX, setCapsuleState]);
-
-  // Clean up any pending hold timer on unmount.
-  useEffect(() => {
-    const gesture = gestureRef.current;
-    return () => {
-      if (gesture.holdTimer) {
-        window.clearTimeout(gesture.holdTimer);
-      }
-    };
-  }, []);
+    if (activeIndex < 0 || slotWidthRef.current <= 0 || gestureRef.current.active) return;
+    applyPillProgress(activeIndex, false);
+  }, [activeIndex, slotWidth, applyPillProgress]);
 
   const preloadTab = useCallback(
     (index: number) => {
@@ -251,20 +170,6 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     return clamp(Math.floor((relative / rectWidth) * TAB_COUNT), 0, TAB_COUNT - 1);
   }, []);
 
-  const updateCapsuleForPointer = useCallback(
-    (clientX: number, rectLeft: number, rectWidth: number) => {
-      if (rectWidth <= 0) return;
-      const currentSlot = rectWidth / TAB_COUNT;
-      const centeredX = clamp(
-        clientX - rectLeft - currentSlot / 2,
-        0,
-        Math.max(0, rectWidth - currentSlot),
-      );
-      rawX.set(centeredX);
-    },
-    [rawX],
-  );
-
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0 && event.pointerType === "mouse") return;
@@ -276,10 +181,6 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
 
       const pressedIndex = getIndexFromClientX(event.clientX, rect.left, rect.width);
       const gesture = gestureRef.current;
-
-      if (gesture.holdTimer) {
-        window.clearTimeout(gesture.holdTimer);
-      }
 
       gesture.active = true;
       gesture.pointerId = event.pointerId;
@@ -293,24 +194,12 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
       } catch {
-        // Ignore capture failures on synthetic events.
+        // Ignore synthetic capture failures
       }
 
       preloadTab(pressedIndex);
-
-      // Hold-in-place elevates the liquid-glass lens so the user feels drag readiness.
-      gesture.holdTimer = window.setTimeout(() => {
-        if (!gestureRef.current.active) return;
-        setIsDragging(true);
-        setDragIndex(gestureRef.current.currentIndex);
-        updateCapsuleForPointer(
-          gestureRef.current.startX,
-          gestureRef.current.rectLeft,
-          gestureRef.current.rectWidth,
-        );
-      }, HOLD_DELAY_MS);
     },
-    [getIndexFromClientX, preloadTab, updateCapsuleForPointer],
+    [getIndexFromClientX, preloadTab],
   );
 
   const handlePointerMove = useCallback(
@@ -319,43 +208,32 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
       if (!gesture.active || gesture.pointerId !== event.pointerId) return;
 
       const dx = Math.abs(event.clientX - gesture.startX);
-      if (!gesture.hasMoved && dx < DRAG_THRESHOLD_PX && !isDragging) {
-        return;
-      }
+      if (!gesture.hasMoved && dx < DRAG_THRESHOLD_PX) return;
 
-      if (!gesture.hasMoved) {
-        gesture.hasMoved = true;
-        if (gesture.holdTimer) {
-          window.clearTimeout(gesture.holdTimer);
-          gesture.holdTimer = 0;
-        }
-        setIsDragging(true);
-      }
+      gesture.hasMoved = true;
 
-      updateCapsuleForPointer(event.clientX, gesture.rectLeft, gesture.rectWidth);
+      if (gesture.rectWidth > 0) {
+        const currentSlot = gesture.rectWidth / TAB_COUNT;
+        const floatIdx = clamp(
+          (event.clientX - gesture.rectLeft - currentSlot / 2) / currentSlot,
+          0,
+          TAB_COUNT - 1,
+        );
+        applyPillProgress(floatIdx, false);
+      }
 
       const hoveredIndex = getIndexFromClientX(
         event.clientX,
         gesture.rectLeft,
         gesture.rectWidth,
       );
-
       if (hoveredIndex !== gesture.currentIndex) {
         gesture.currentIndex = hoveredIndex;
         setDragIndex(hoveredIndex);
         preloadTab(hoveredIndex);
-        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-          try {
-            navigator.vibrate(6);
-          } catch {
-            // Haptics unsupported or blocked.
-          }
-        }
-      } else if (dragIndex !== hoveredIndex) {
-        setDragIndex(hoveredIndex);
       }
     },
-    [dragIndex, getIndexFromClientX, isDragging, preloadTab, updateCapsuleForPointer],
+    [applyPillProgress, getIndexFromClientX, preloadTab],
   );
 
   const finishGesture = useCallback(
@@ -363,17 +241,12 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
       const gesture = gestureRef.current;
       if (!gesture.active || gesture.pointerId !== event.pointerId) return;
 
-      if (gesture.holdTimer) {
-        window.clearTimeout(gesture.holdTimer);
-        gesture.holdTimer = 0;
-      }
-
       try {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
       } catch {
-        // Ignore release errors.
+        // Ignore release errors
       }
 
       const finalIndex = cancelled
@@ -386,36 +259,26 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
       gesture.pointerId = -1;
       gesture.hasMoved = false;
 
-      // Suppress the synthetic click event that follows pointerup so navigation runs once.
       suppressNextClickRef.current = true;
       window.requestAnimationFrame(() => {
         suppressNextClickRef.current = false;
       });
 
-      setIsDragging(false);
       setDragIndex(null);
 
-      if (finalIndex >= 0 && slotWidth > 0) {
-        const targetX = finalIndex * slotWidth;
-        targetXRef.current = targetX;
-        if (Math.abs(springX.get() - targetX) > 3) {
-          setCapsuleState("transitioning");
-        } else {
-          setCapsuleState("normal");
-        }
-        rawX.set(targetX);
-      } else {
-        setCapsuleState("normal");
+      // Instant jump on tap (transition: none) — zero sliding through middle tabs
+      if (finalIndex >= 0) {
+        applyPillProgress(finalIndex, false);
       }
 
       if (!cancelled && finalIndex >= 0) {
         navigateToTab(finalIndex);
       }
     },
-    [activeIndex, navigateToTab, rawX, setCapsuleState, slotWidth, springX],
+    [activeIndex, applyPillProgress, navigateToTab],
   );
 
-  const highlightedIndex = isDragging && dragIndex !== null ? dragIndex : activeIndex;
+  const highlightedIndex = dragIndex !== null ? dragIndex : activeIndex;
   const showCapsule = highlightedIndex >= 0;
 
   return (
@@ -434,31 +297,20 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
           ref={trackRef}
           className="relative grid h-full w-full grid-cols-5 items-center"
         >
-          {/* Single shared raised Liquid Glass lens capsule */}
-          <motion.div
-            ref={capsuleRef}
+          {/* Single shared GPU-composited active pill synced 1:1 with the 5-tab pager */}
+          <div
+            ref={pillRef}
             aria-hidden="true"
             data-state="normal"
             className="liquid-glass-capsule pointer-events-none absolute top-0 bottom-0 left-0 z-0 rounded-full"
-            style={
-              slotWidth > 0
-                ? {
-                    width: `${slotWidth}px`,
-                    x: springX,
-                    z: 0,
-                    scaleX: springScaleX,
-                    scaleY: springScaleY,
-                  }
-                : {
-                    width: `${100 / TAB_COUNT}%`,
-                    left: `${Math.max(0, highlightedIndex) * (100 / TAB_COUNT)}%`,
-                  }
-            }
-            initial={false}
-            animate={{
+            style={{
+              width: slotWidth > 0 ? `${slotWidth}px` : `${100 / TAB_COUNT}%`,
               opacity: showCapsule ? 1 : 0,
+              transform:
+                slotWidth > 0 && highlightedIndex >= 0
+                  ? `translate3d(${highlightedIndex * slotWidth}px, 0, 0)`
+                  : "translate3d(0px, 0, 0)",
             }}
-            transition={{ duration: prefersReducedMotion ? 0.08 : 0.16 }}
           />
 
           {MOBILE_NAV_ITEMS.map((item, index) => {
@@ -483,42 +335,25 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
                     event.preventDefault();
                   }
                 }}
-                className={`relative z-10 flex h-full min-w-0 flex-col items-center justify-center gap-[3px] rounded-full px-1 text-center outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-emerald-700/40 dark:focus-visible:ring-emerald-400/60 ${
+                className={`relative z-10 flex h-full min-w-0 flex-col items-center justify-center gap-[3px] rounded-full px-1 text-center outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-700/40 dark:focus-visible:ring-emerald-400/60 ${
                   isHighlighted
                     ? "text-[#14532d] dark:text-emerald-400"
                     : "text-[#334155] hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
                 }`}
               >
-                <motion.span
-                  className="relative grid size-5 shrink-0 place-items-center"
-                  initial={false}
-                  animate={
-                    prefersReducedMotion
-                      ? { scale: 1, y: 0 }
-                      : {
-                          scale: isHighlighted ? (isDragging ? 1.1 : 1.05) : 1,
-                          y: isHighlighted ? (isDragging ? -1 : -0.5) : 0,
-                        }
-                  }
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0 }
-                      : {
-                          type: "spring",
-                          stiffness: 520,
-                          damping: 26,
-                          mass: 0.6,
-                        }
-                  }
+                <span
+                  className={`relative grid size-5 shrink-0 place-items-center transition-transform duration-150 ${
+                    isHighlighted ? "scale-105" : "scale-100"
+                  }`}
                 >
                   <Icon
                     className="size-[19px]"
                     strokeWidth={isHighlighted ? 2.35 : 1.9}
                   />
-                </motion.span>
+                </span>
 
                 <span
-                  className={`max-w-full whitespace-nowrap text-[10px] leading-none tracking-[-0.01em] transition-colors duration-200 ${
+                  className={`max-w-full whitespace-nowrap text-[10px] leading-none tracking-[-0.01em] transition-colors duration-150 ${
                     isHighlighted
                       ? "font-semibold text-[#14532d] dark:text-emerald-400"
                       : "font-medium text-[#334155] dark:text-slate-300"

@@ -230,6 +230,7 @@ export function installCapacitorApiFetchBridge(): void {
   fetchBridgeInstalled = true;
 
   document.documentElement.setAttribute("data-capacitor", "true");
+  document.documentElement.classList.add("cap-native");
 
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

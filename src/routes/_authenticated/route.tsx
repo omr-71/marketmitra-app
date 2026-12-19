@@ -64,7 +64,7 @@ const MemoTabPanel = memo(function MemoTabPanel({
   mounted: boolean;
 }) {
   return (
-    <div className="mm-tab-panel box-border h-full w-full min-w-full max-w-full shrink-0 snap-start snap-always overflow-x-hidden overflow-y-auto overscroll-y-contain">
+    <div className="mm-tab-panel box-border h-full w-full min-w-full max-w-full shrink-0 overflow-x-hidden overflow-y-auto overscroll-y-contain">
       {mounted ? (
         <TabPanelPathContext.Provider value={path}>
           <Suspense fallback={<RouteShellSkeleton />}>
@@ -156,7 +156,7 @@ export const Route = createFileRoute("/_authenticated")({
 function AuthenticatedLayout() {
   const { profile, loading: profileLoading } = useSession();
   usePageTracking();
-  const { pagerRef, isMainTabRoute, activeTabIndex, mountedTabs, goToTab } =
+  const { viewportRef, trackRef, isMainTabRoute, activeTabIndex, mountedTabs, goToTab } =
     useNativeTabPager();
   const shellValue = useMemo(
     () => ({
@@ -266,24 +266,29 @@ function AuthenticatedLayout() {
           <SideNav />
         </TabNavContext.Provider>
 
-        {/* True WhatsApp-style 5-Tab Keep-Alive Native Horizontal Scroll-Snap Pager */}
+        {/* Zero-re-render GPU-composited 5-Tab Keep-Alive Horizontal Pager (WhatsApp physics) */}
         <div
           className={`min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4 ${
             isMainTabRoute ? "h-full" : "hidden"
           }`}
         >
           <div
-            ref={pagerRef}
-            className="mm-tab-pager m-0 flex h-full w-full gap-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain p-0"
+            ref={viewportRef}
+            className="mm-tab-viewport relative m-0 h-full w-full overflow-hidden p-0"
           >
-            {PAGER_PANELS.map(({ path, Component }, index) => (
-              <MemoTabPanel
-                key={path}
-                path={path}
-                Component={Component}
-                mounted={Boolean(mountedTabs[index])}
-              />
-            ))}
+            <div
+              ref={trackRef}
+              className="mm-tab-track m-0 flex h-full w-full gap-0 p-0"
+            >
+              {PAGER_PANELS.map(({ path, Component }, index) => (
+                <MemoTabPanel
+                  key={path}
+                  path={path}
+                  Component={Component}
+                  mounted={Boolean(mountedTabs[index])}
+                />
+              ))}
+            </div>
           </div>
         </div>
 

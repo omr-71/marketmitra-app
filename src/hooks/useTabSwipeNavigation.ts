@@ -16,15 +16,30 @@ export const MAIN_PAGER_TABS = [
 export type MainPagerRoute = (typeof MAIN_PAGER_TABS)[number];
 
 const TAB_COUNT = MAIN_PAGER_TABS.length;
-const SCROLL_SETTLE_DEBOUNCE_MS = 120;
-const ADJACENT_PREMOUNT_DELAY_MS = 1500;
+const RELEASE_DURATION_MS = 260;
+const RELEASE_TRANSITION = `transform ${RELEASE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+const DIRECTION_SLOP_PX = 10;
+const COMMIT_DISTANCE_RATIO = 0.28;
+const COMMIT_VELOCITY_PX_MS = 0.45;
+const COMMIT_MIN_FLICK_PX = 36;
+const EDGE_DAMPING = 0.25;
 
 /**
- * Zero-rerender module-level tracker so Keep-Alive inactive tabs can pause
- * background polling/prefetching without subscribing to activeTabIndex state.
+ * Direct-DOM driver registered by the bottom navigation pill so both the 5-tab
+ * pager track and the active pill update inside the exact same requestAnimationFrame
+ * with ZERO React setState calls during drag.
  */
+export type BottomPillDriver = {
+  setProgress: (floatTabIndex: number, animate: boolean) => void;
+};
+
 let activePagerPath: MainPagerRoute | null = null;
 let activeGoToTabHandler: ((index: number) => boolean) | null = null;
+let bottomPillDriver: BottomPillDriver | null = null;
+
+export function registerBottomPillDriver(driver: BottomPillDriver | null): void {
+  bottomPillDriver = driver;
+}
 
 export function isPagerTabActive(path: MainPagerRoute): boolean {
   return activePagerPath === null || activePagerPath === path;
@@ -42,38 +57,64 @@ function clampTabIndex(index: number): number {
   return Math.max(0, Math.min(TAB_COUNT - 1, index));
 }
 
-function markTabMounted(prev: readonly boolean[], index: number): boolean[] {
-  if (index < 0 || index >= TAB_COUNT || prev[index]) return prev as boolean[];
-  const next = [...prev];
-  next[index] = true;
-  return next;
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
 }
 
-function markNeighborsMounted(prev: readonly boolean[], centerIndex: number): boolean[] {
-  let changed = false;
-  const next = [...prev];
-  for (let delta = -1; delta <= 1; delta += 1) {
-    const idx = centerIndex + delta;
-    if (idx >= 0 && idx < TAB_COUNT && !next[idx]) {
-      next[idx] = true;
-      changed = true;
-    }
+function isInteractiveSwipeExclusion(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (
+    target.closest(
+      'input, textarea, select, [contenteditable="true"], [data-no-page-swipe], [role="dialog"], [aria-modal="true"]',
+    )
+  ) {
+    return true;
   }
-  return changed ? next : (prev as boolean[]);
+  return false;
 }
 
 /**
- * Native GPU-compositor 5-tab horizontal scroll-snap pager controller.
+ * Checks if any ancestor between `target` and `boundary` is an independently
+ * scrollable horizontal container (chips, charts, tables) that can still scroll
+ * in the direction of `dx` (dx > 0 = finger moving right = scrolling left).
+ */
+function hasScrollableHorizontalAncestor(
+  target: EventTarget | null,
+  boundary: HTMLElement,
+  dx: number,
+): boolean {
+  let node = target instanceof Element ? target : null;
+  while (node && node !== boundary) {
+    if (node instanceof HTMLElement) {
+      const overflowX = window.getComputedStyle(node).overflowX;
+      if (
+        (overflowX === "auto" || overflowX === "scroll") &&
+        node.scrollWidth > node.clientWidth + 2
+      ) {
+        const canScrollLeft = node.scrollLeft > 1;
+        const canScrollRight = node.scrollLeft + node.clientWidth < node.scrollWidth - 1;
+        if ((dx > 0 && canScrollLeft) || (dx < 0 && canScrollRight)) {
+          return true;
+        }
+      }
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
+/**
+ * Zero-re-render, GPU-composited 5-tab touch pager controller (WhatsApp physics).
  *
- * - Strict Lazy-Mount-On-Demand: cold start mounts ONLY the active tab (zero
- *   downloads or mounts for the other 4 tabs). Immediately adjacent tabs pre-mount
- *   only AFTER the initial page is interactive (`1500ms` + idle) so finger swiping
- *   never shows a blank screen while cold startup stays <1s.
- * - Bottom-Nav Tap (`goToTab`): instant direct jump (`el.scrollLeft = targetLeft`),
- *   NO slide animation across intermediate pages (exact WhatsApp/Instagram behavior).
- * - Finger Swipe: smooth 1-page-per-swipe native `scroll-snap` (`scroll-behavior: auto`,
- *   `scroll-snap-stop: always`), instant rAF BottomNav sync, and `history.replaceState`
- *   URL sync once settled (zero router remounts).
+ * - All 5 panels sit side-by-side at `flex: 0 0 100%` (`gap: 0`) inside a single
+ *   `translate3d` track (`will-change: transform`) with zero blank white gaps.
+ * - During finger drag, BOTH `trackRef` and the bottom-nav pill transform directly
+ *   inside the same `requestAnimationFrame` callback (ZERO React setState during drag).
+ * - Medium-force WhatsApp commit physics (`|dx| >= 28%` or `|vx| >= 0.45 px/ms` with
+ *   `>= 36px` drag), `0.25x` edge rubber-band damping, strict `±1` tab clamp, and
+ *   `260ms cubic-bezier(0.22, 1, 0.36, 1)` settle curve.
+ * - Bottom-nav icon taps (`goToTab`) jump instantaneously (`transition: none`) to
+ *   the tapped tab and pill position without sliding through intermediate tabs.
  */
 export function useNativeTabPager() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -81,7 +122,9 @@ export function useNativeTabPager() {
   const routeTabIndex = getExactMainTabIndex(pathname);
   const isMainTabRoute = routeTabIndex !== -1;
 
-  const pagerRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+
   const [activeTabIndex, setActiveTabIndex] = useState<number>(() =>
     routeTabIndex >= 0 ? routeTabIndex : 0,
   );
@@ -89,62 +132,52 @@ export function useNativeTabPager() {
   const isMainTabRouteRef = useRef<boolean>(isMainTabRoute);
   isMainTabRouteRef.current = isMainTabRoute;
 
-  const hasInitializedScrollRef = useRef(false);
   const wasMainTabRouteRef = useRef(isMainTabRoute);
-  const ignoreNextScrollSyncRef = useRef(false);
-  const touchStartIndexRef = useRef<number | null>(null);
-  const touchStartMetaRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const lockedSwipeTargetRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<number>(0);
 
-  // Keep module-level active path synced for zero-rerender inactive-tab guards
   if (isMainTabRoute) {
     activePagerPath = MAIN_PAGER_TABS[activeTabIndexRef.current] ?? "/home";
   } else {
     activePagerPath = null;
   }
 
-  // Strict Lazy-Mount-On-Demand: ONLY mount the initial active tab on cold startup
+  // Mount the active tab immediately on frame 1 for fast cold boot, then mount all
+  // remaining tabs right after first paint so neighboring tabs are ALWAYS painted
+  // side-by-side with zero blank white gaps when dragging begins.
   const [mountedTabs, setMountedTabs] = useState<boolean[]>(() => {
     const initial = routeTabIndex >= 0 ? routeTabIndex : 0;
     return Array.from({ length: TAB_COUNT }, (_, idx) => idx === initial);
   });
 
-  // Pre-mount ONLY immediately adjacent tabs (`active - 1`, `active + 1`) AFTER page is interactive
   useEffect(() => {
     if (typeof window === "undefined" || !isMainTabRoute) return;
     let cancelled = false;
-    let idleId = 0;
+    let timerId = 0;
 
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-
-    const mountAdjacent = () => {
-      if (cancelled) return;
-      setMountedTabs((prev) => markNeighborsMounted(prev, activeTabIndex));
-    };
-
-    const delayTimer = window.setTimeout(() => {
-      if (cancelled) return;
-      if (typeof win.requestIdleCallback === "function") {
-        idleId = win.requestIdleCallback(mountAdjacent, { timeout: 1000 });
-      } else {
-        mountAdjacent();
-      }
-    }, ADJACENT_PREMOUNT_DELAY_MS);
+    const rafId = window.requestAnimationFrame(() => {
+      timerId = window.setTimeout(() => {
+        if (cancelled) return;
+        setMountedTabs((prev) => (prev.every(Boolean) ? prev : prev.map(() => true)));
+      }, 120);
+    });
 
     return () => {
       cancelled = true;
-      window.clearTimeout(delayTimer);
-      if (idleId) win.cancelIdleCallback?.(idleId);
+      window.cancelAnimationFrame(rafId);
+      if (timerId) window.clearTimeout(timerId);
     };
-  }, [activeTabIndex, isMainTabRoute]);
+  }, [isMainTabRoute]);
 
-  /**
-   * Updates the browser URL cleanly via `window.history.replaceState` with ZERO
-   * router re-match, ZERO remount, and ZERO scroll-snap interruption.
-   */
+  const applyTrackTransform = useCallback(
+    (offsetPx: number, animate: boolean) => {
+      const track = trackRef.current;
+      if (!track) return;
+      track.style.transition = animate ? RELEASE_TRANSITION : "none";
+      track.style.transform = `translate3d(${offsetPx}px, 0, 0)`;
+    },
+    [],
+  );
+
   const syncUrlToTab = useCallback((index: number) => {
     if (typeof window === "undefined") return;
     const targetRoute = MAIN_PAGER_TABS[index];
@@ -156,7 +189,7 @@ export function useNativeTabPager() {
     }
   }, []);
 
-  // Align pager instantaneously on initial load, returning from a sub-route, or external route change
+  // Align track + bottom pill instantaneously on initial mount, return from sub-route, or external route nav
   useIsomorphicLayoutEffect(() => {
     if (!isMainTabRoute) {
       wasMainTabRouteRef.current = false;
@@ -164,10 +197,7 @@ export function useNativeTabPager() {
       return;
     }
 
-    const el = pagerRef.current;
-    const returningFromSubRoute = !wasMainTabRouteRef.current;
     wasMainTabRouteRef.current = true;
-
     const actualBrowserIndex =
       typeof window !== "undefined"
         ? getExactMainTabIndex(window.location.pathname)
@@ -177,254 +207,307 @@ export function useNativeTabPager() {
     activeTabIndexRef.current = resolvedIndex;
     activePagerPath = MAIN_PAGER_TABS[resolvedIndex] ?? "/home";
     setActiveTabIndex(resolvedIndex);
-    setMountedTabs((prev) => markTabMounted(prev, resolvedIndex));
+    setMountedTabs((prev) => {
+      if (prev[resolvedIndex]) return prev;
+      const next = [...prev];
+      next[resolvedIndex] = true;
+      return next;
+    });
 
-    if (!el || el.clientWidth <= 0) return;
-
-    const targetLeft = resolvedIndex * el.clientWidth;
-    if (!hasInitializedScrollRef.current || returningFromSubRoute || Math.abs(el.scrollLeft - targetLeft) > 2) {
-      hasInitializedScrollRef.current = true;
-      ignoreNextScrollSyncRef.current = true;
-      el.scrollLeft = targetLeft;
-      window.requestAnimationFrame(() => {
-        ignoreNextScrollSyncRef.current = false;
-      });
+    const width = viewportRef.current?.clientWidth ?? 0;
+    if (width > 0) {
+      applyTrackTransform(-resolvedIndex * width, false);
     }
-  }, [isMainTabRoute, routeTabIndex]);
+    bottomPillDriver?.setProgress(resolvedIndex, false);
+  }, [isMainTabRoute, routeTabIndex, applyTrackTransform]);
 
-  // Instant rAF-throttled activeTabIndex sync during swipe + strict 1-tab-per-gesture clamp + resize alignment
+  // Direct-DOM GPU touch swipe engine + ResizeObserver alignment
   useEffect(() => {
-    const el = pagerRef.current;
-    if (!el) return;
+    const viewport = viewportRef.current;
+    const trackEl = trackRef.current;
+    if (!viewport || !trackEl) return;
 
     let rafId = 0;
-    let settleTimer = 0;
+    let pendingOffsetPx = 0;
+    let pendingPillProgress = 0;
 
-    const getGestureBounds = (): { minIdx: number; maxIdx: number } => {
-      const startIdx = touchStartIndexRef.current;
-      if (startIdx === null) {
-        return { minIdx: 0, maxIdx: TAB_COUNT - 1 };
+    let tracking = false;
+    let lock: "undecided" | "horizontal" | "vertical" = "undecided";
+    let startIndex = 0;
+    let startX = 0;
+    let startY = 0;
+    let lastX = 0;
+    let lastTime = 0;
+    let velocityX = 0;
+    let currentDx = 0;
+    let containerWidth = viewport.clientWidth;
+    let touchTarget: EventTarget | null = null;
+
+    const clearSettleTimer = () => {
+      if (settleTimerRef.current) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = 0;
       }
-      return {
-        minIdx: clampTabIndex(startIdx - 1),
-        maxIdx: clampTabIndex(startIdx + 1),
-      };
     };
 
-    const clampToGestureWindow = (index: number): number => {
-      const { minIdx, maxIdx } = getGestureBounds();
-      return Math.max(minIdx, Math.min(maxIdx, clampTabIndex(index)));
+    const flushFrame = () => {
+      rafId = 0;
+      trackEl.style.transition = "none";
+      trackEl.style.transform = `translate3d(${pendingOffsetPx}px, 0, 0)`;
+      bottomPillDriver?.setProgress(pendingPillProgress, false);
     };
 
-    const enforceScrollBounds = (): boolean => {
-      const startIdx = touchStartIndexRef.current;
-      if (startIdx === null) return false;
-      const width = el.clientWidth;
-      if (width <= 0) return false;
-
-      const minLeft = clampTabIndex(startIdx - 1) * width;
-      const maxLeft = clampTabIndex(startIdx + 1) * width;
-      if (el.scrollLeft < minLeft) {
-        el.scrollLeft = minLeft;
-        return true;
+    const scheduleFrame = (offsetPx: number, pillProgress: number) => {
+      pendingOffsetPx = offsetPx;
+      pendingPillProgress = pillProgress;
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(flushFrame);
       }
-      if (el.scrollLeft > maxLeft) {
-        el.scrollLeft = maxLeft;
-        return true;
-      }
-      return false;
     };
 
     const onTouchStart = (event: TouchEvent) => {
       if (!isMainTabRouteRef.current) return;
-      const width = el.clientWidth;
+      if (event.touches.length !== 1) {
+        tracking = false;
+        return;
+      }
+      if (isInteractiveSwipeExclusion(event.target)) {
+        tracking = false;
+        return;
+      }
+
+      const width = viewport.clientWidth;
       if (width <= 0) return;
 
       const touch = event.touches[0];
       if (!touch) return;
 
-      const startIdx = clampTabIndex(Math.round(el.scrollLeft / width));
-      touchStartIndexRef.current = startIdx;
-      lockedSwipeTargetRef.current = null;
-      touchStartMetaRef.current = {
-        x: touch.clientX,
-        y: touch.clientY,
-        time: performance.now(),
-      };
+      clearSettleTimer();
+
+      tracking = true;
+      lock = "undecided";
+      startIndex = activeTabIndexRef.current;
+      containerWidth = width;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      lastX = touch.clientX;
+      lastTime = performance.now();
+      velocityX = 0;
+      currentDx = 0;
+      touchTarget = event.target;
     };
 
-    const onTouchEnd = (event: TouchEvent) => {
-      const startIdx = touchStartIndexRef.current;
-      const meta = touchStartMetaRef.current;
-      touchStartMetaRef.current = null;
-      if (!isMainTabRouteRef.current || startIdx === null || !meta) return;
-
-      const width = el.clientWidth;
-      if (width <= 0) return;
-
-      const startLeft = startIdx * width;
-      const scrollDelta = el.scrollLeft - startLeft;
-
-      // Ignore touches consumed by vertical scroll or inner horizontal scrollers
-      if (Math.abs(scrollDelta) <= 2) {
-        touchStartIndexRef.current = null;
-        lockedSwipeTargetRef.current = null;
+    const onTouchMove = (event: TouchEvent) => {
+      if (!tracking || !isMainTabRouteRef.current) return;
+      if (event.touches.length !== 1) {
+        tracking = false;
         return;
       }
 
-      const touch = event.changedTouches[0];
-      const dx = touch ? touch.clientX - meta.x : -scrollDelta;
-      const dy = touch ? touch.clientY - meta.y : 0;
-      const dt = Math.max(1, performance.now() - meta.time);
-      const velocity = Math.abs(dx) / dt;
+      const touch = event.touches[0];
+      if (!touch) return;
 
-      const minIdx = clampTabIndex(startIdx - 1);
-      const maxIdx = clampTabIndex(startIdx + 1);
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
 
-      let targetIdx = startIdx;
-      const isHorizontalDominant = Math.abs(dx) > Math.abs(dy) * 1.15;
-      const passedThreshold = Math.abs(scrollDelta) >= width * 0.22 || velocity >= 0.42;
+      if (lock === "undecided") {
+        if (Math.max(absDx, absDy) < DIRECTION_SLOP_PX) {
+          return;
+        }
+        if (absDy > absDx * 0.85) {
+          lock = "vertical";
+          tracking = false;
+          return;
+        }
+        if (absDx > absDy * 1.2) {
+          if (hasScrollableHorizontalAncestor(touchTarget, viewport, dx)) {
+            lock = "vertical";
+            tracking = false;
+            return;
+          }
+          lock = "horizontal";
+          // Cancel any in-progress transition cleanly when grabbing mid-animation
+          trackEl.style.transition = "none";
+        } else {
+          return;
+        }
+      }
 
-      if (isHorizontalDominant && passedThreshold) {
-        targetIdx = scrollDelta > 0 ? maxIdx : minIdx;
+      if (lock !== "horizontal") return;
+
+      // Prevent vertical scroll wobble once horizontal intent is locked
+      if (event.cancelable) {
+        event.preventDefault();
+      }
+
+      const now = performance.now();
+      const dt = Math.max(1, now - lastTime);
+      const instantVx = (touch.clientX - lastX) / dt;
+      // Exponentially smoothed flick velocity (px/ms)
+      velocityX = velocityX * 0.45 + instantVx * 0.55;
+      lastX = touch.clientX;
+      lastTime = now;
+      currentDx = dx;
+
+      // Apply 0.25x rubber-band edge damping on tab 0 right-drag and tab 4 left-drag,
+      // and strictly clamp single-gesture displacement to ±1 tab width.
+      let effectiveDx: number;
+      if ((startIndex === 0 && dx > 0) || (startIndex === TAB_COUNT - 1 && dx < 0)) {
+        effectiveDx = clamp(dx * EDGE_DAMPING, -containerWidth * 0.35, containerWidth * 0.35);
       } else {
-        targetIdx = clampToGestureWindow(Math.round(el.scrollLeft / width));
+        effectiveDx = clamp(dx, -containerWidth, containerWidth);
       }
 
-      // Lock destination strictly within ±1 tab; React state commits ONLY once settled (zero mid-swipe renders)
-      lockedSwipeTargetRef.current = targetIdx;
+      const offsetPx = -startIndex * containerWidth + effectiveDx;
+      const pillProgress = clamp(
+        startIndex - effectiveDx / containerWidth,
+        0,
+        TAB_COUNT - 1,
+      );
 
-      // Immediately clamp runaway fling inertia to strictly ±1 tab (WhatsApp physics)
-      enforceScrollBounds();
-      const targetLeft = targetIdx * width;
-      if (Math.abs(el.scrollLeft - targetLeft) > 1) {
-        el.scrollTo({ left: targetLeft, behavior: "smooth" });
-      }
+      scheduleFrame(offsetPx, pillProgress);
     };
 
-    const onSnapSettled = () => {
-      if (settleTimer) {
-        window.clearTimeout(settleTimer);
-        settleTimer = 0;
+    const finishSwipe = (cancelled: boolean) => {
+      if (!tracking) return;
+      tracking = false;
+
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
       }
-      if (!isMainTabRouteRef.current || ignoreNextScrollSyncRef.current) return;
-      const width = el.clientWidth;
+
+      if (lock !== "horizontal") {
+        lock = "undecided";
+        return;
+      }
+      lock = "undecided";
+
+      const width = viewport.clientWidth || containerWidth;
       if (width <= 0) return;
 
-      const rawSnapped = clampToGestureWindow(Math.round(el.scrollLeft / width));
-      const snapped =
-        lockedSwipeTargetRef.current !== null ? lockedSwipeTargetRef.current : rawSnapped;
-      const targetLeft = snapped * width;
-      if (Math.abs(el.scrollLeft - targetLeft) > 2) {
-        ignoreNextScrollSyncRef.current = true;
-        el.scrollLeft = targetLeft;
-        window.requestAnimationFrame(() => {
-          ignoreNextScrollSyncRef.current = false;
-        });
-      }
+      const absDx = Math.abs(currentDx);
+      const absVx = Math.abs(velocityX);
 
-      touchStartIndexRef.current = null;
-      lockedSwipeTargetRef.current = null;
+      let targetIndex = startIndex;
+      if (!cancelled) {
+        const shouldCommit =
+          absDx >= width * COMMIT_DISTANCE_RATIO ||
+          (absVx >= COMMIT_VELOCITY_PX_MS && absDx >= COMMIT_MIN_FLICK_PX);
 
-      // Commit React active tab state ONCE after swipe settles (via rAF) — zero per-frame re-renders
-      if (!rafId) {
-        rafId = window.requestAnimationFrame(() => {
-          rafId = 0;
-          if (!isMainTabRouteRef.current) return;
-          if (snapped !== activeTabIndexRef.current) {
-            activeTabIndexRef.current = snapped;
-            activePagerPath = MAIN_PAGER_TABS[snapped] ?? "/home";
-            setActiveTabIndex(snapped);
-            setMountedTabs((prev) => markTabMounted(prev, snapped));
+        if (shouldCommit) {
+          // Strict ±1 tab clamp: never allow a single flick to skip 2+ tabs
+          if (currentDx < 0 && startIndex < TAB_COUNT - 1) {
+            targetIndex = startIndex + 1;
+          } else if (currentDx > 0 && startIndex > 0) {
+            targetIndex = startIndex - 1;
           }
-          syncUrlToTab(snapped);
-        });
+        }
       }
+
+      const targetOffsetPx = -targetIndex * width;
+      applyTrackTransform(targetOffsetPx, true);
+      bottomPillDriver?.setProgress(targetIndex, true);
+
+      const commitSettled = () => {
+        clearSettleTimer();
+        trackEl.removeEventListener("transitionend", onTransitionEnd);
+        trackEl.style.transition = "none";
+
+        if (!isMainTabRouteRef.current) return;
+        if (targetIndex !== activeTabIndexRef.current) {
+          activeTabIndexRef.current = targetIndex;
+          activePagerPath = MAIN_PAGER_TABS[targetIndex] ?? "/home";
+          setActiveTabIndex(targetIndex);
+          syncUrlToTab(targetIndex);
+        }
+      };
+
+      const onTransitionEnd = (ev: TransitionEvent) => {
+        if (ev.target === trackEl && ev.propertyName === "transform") {
+          commitSettled();
+        }
+      };
+
+      clearSettleTimer();
+      trackEl.addEventListener("transitionend", onTransitionEnd);
+      settleTimerRef.current = window.setTimeout(commitSettled, RELEASE_DURATION_MS + 20);
     };
 
-    const onScroll = () => {
-      if (!isMainTabRouteRef.current || ignoreNextScrollSyncRef.current) return;
-
-      // Hard wall at touchStartIndex ± 1 so momentum can never enter tab ±2 (no-op within bounds)
-      enforceScrollBounds();
-
-      // Zero React setState during scroll — only schedule settled fallback for WebViews without scrollend
-      if (settleTimer) window.clearTimeout(settleTimer);
-      settleTimer = window.setTimeout(onSnapSettled, SCROLL_SETTLE_DEBOUNCE_MS);
-    };
+    const onTouchEnd = () => finishSwipe(false);
+    const onTouchCancel = () => finishSwipe(true);
 
     const realignToActive = () => {
       if (!isMainTabRouteRef.current) return;
-      const width = el.clientWidth;
+      const width = viewport.clientWidth;
       if (width <= 0) return;
-      touchStartIndexRef.current = null;
-      lockedSwipeTargetRef.current = null;
-      ignoreNextScrollSyncRef.current = true;
-      el.scrollLeft = activeTabIndexRef.current * width;
-      window.requestAnimationFrame(() => {
-        ignoreNextScrollSyncRef.current = false;
-      });
+      containerWidth = width;
+      applyTrackTransform(-activeTabIndexRef.current * width, false);
+      bottomPillDriver?.setProgress(activeTabIndexRef.current, false);
     };
 
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchend", onTouchEnd, { passive: true });
-    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
-    el.addEventListener("scroll", onScroll, { passive: true });
-    el.addEventListener("scrollend", onSnapSettled, { passive: true });
+    viewport.addEventListener("touchstart", onTouchStart, { passive: true });
+    viewport.addEventListener("touchmove", onTouchMove, { passive: false });
+    viewport.addEventListener("touchend", onTouchEnd, { passive: true });
+    viewport.addEventListener("touchcancel", onTouchCancel, { passive: true });
     window.addEventListener("resize", realignToActive, { passive: true });
     window.addEventListener("orientationchange", realignToActive, { passive: true });
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver(realignToActive);
-      resizeObserver.observe(el);
+      resizeObserver.observe(viewport);
     }
 
     return () => {
+      clearSettleTimer();
       if (rafId) window.cancelAnimationFrame(rafId);
-      if (settleTimer) window.clearTimeout(settleTimer);
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchEnd);
-      el.removeEventListener("scroll", onScroll);
-      el.removeEventListener("scrollend", onSnapSettled);
+      viewport.removeEventListener("touchstart", onTouchStart);
+      viewport.removeEventListener("touchmove", onTouchMove);
+      viewport.removeEventListener("touchend", onTouchEnd);
+      viewport.removeEventListener("touchcancel", onTouchCancel);
       window.removeEventListener("resize", realignToActive);
       window.removeEventListener("orientationchange", realignToActive);
       resizeObserver?.disconnect();
     };
-  }, [syncUrlToTab]);
+  }, [applyTrackTransform, syncUrlToTab]);
 
   /**
-   * Bottom-Nav / Side-Nav tap handler (Exact WhatsApp / Instagram behavior):
-   * Instant direct jump (`scrollLeft = targetLeft`) with ZERO slide animation,
-   * mounts the target tab on demand if not yet mounted, and syncs URL via replaceState.
+   * Bottom-Nav / Side-Nav tap handler:
+   * Instantaneous jump (`transition: none`) directly to the tapped tab's `translate3d`
+   * position AND instant active pill jump (no sliding through intermediate tabs).
    */
   const goToTab = useCallback(
     (targetIndex: number): boolean => {
       if (!isMainTabRouteRef.current) return false;
-      const targetRoute = MAIN_PAGER_TABS[targetIndex];
-      const el = pagerRef.current;
-      if (!targetRoute || !el || el.clientWidth <= 0) return false;
+      const clamped = clampTabIndex(targetIndex);
+      const targetRoute = MAIN_PAGER_TABS[clamped];
+      const width = viewportRef.current?.clientWidth ?? 0;
+      if (!targetRoute || width <= 0) return false;
 
-      touchStartIndexRef.current = null;
-      touchStartMetaRef.current = null;
-      lockedSwipeTargetRef.current = null;
-      setMountedTabs((prev) => markTabMounted(prev, targetIndex));
-      activeTabIndexRef.current = targetIndex;
+      if (settleTimerRef.current) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = 0;
+      }
+
+      applyTrackTransform(-clamped * width, false);
+      bottomPillDriver?.setProgress(clamped, false);
+
+      activeTabIndexRef.current = clamped;
       activePagerPath = targetRoute;
-      setActiveTabIndex(targetIndex);
-
-      const targetLeft = targetIndex * el.clientWidth;
-      ignoreNextScrollSyncRef.current = true;
-      el.scrollLeft = targetLeft;
-      window.requestAnimationFrame(() => {
-        ignoreNextScrollSyncRef.current = false;
+      setActiveTabIndex(clamped);
+      setMountedTabs((prev) => {
+        if (prev[clamped]) return prev;
+        const next = [...prev];
+        next[clamped] = true;
+        return next;
       });
-
-      syncUrlToTab(targetIndex);
+      syncUrlToTab(clamped);
       return true;
     },
-    [syncUrlToTab],
+    [applyTrackTransform, syncUrlToTab],
   );
 
   useEffect(() => {
@@ -437,7 +520,8 @@ export function useNativeTabPager() {
   }, [goToTab]);
 
   return {
-    pagerRef,
+    viewportRef,
+    trackRef,
     isMainTabRoute,
     activeTabIndex: isMainTabRoute ? activeTabIndex : null,
     mountedTabs,
