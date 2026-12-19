@@ -2009,6 +2009,7 @@ export function DiagnosePage() {
                           src={h.imageUrl}
                           alt={h.condition ?? s("historyTitle")}
                           loading="lazy"
+                          decoding="async"
                           className="size-14 shrink-0 rounded-xl border border-[#E5E7EB] object-cover"
                         />
                       ) : (
@@ -2088,6 +2089,7 @@ export function DiagnosePage() {
               <img
                 src={preview}
                 alt="Full crop photo"
+                decoding="async"
                 className="max-h-[75vh] w-full rounded-xl object-contain bg-[#F8FAFC]"
               />
             </div>

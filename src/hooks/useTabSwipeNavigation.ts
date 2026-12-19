@@ -251,8 +251,6 @@ export function useNativeTabPager() {
         y: touch.clientY,
         time: performance.now(),
       };
-      // Ensure immediate ±1 neighbors are mounted as soon as finger touches down
-      setMountedTabs((prev) => markNeighborsMounted(prev, startIdx));
     };
 
     const onTouchEnd = (event: TouchEvent) => {
@@ -293,13 +291,8 @@ export function useNativeTabPager() {
         targetIdx = clampToGestureWindow(Math.round(el.scrollLeft / width));
       }
 
+      // Lock destination strictly within ±1 tab; React state commits ONLY once settled (zero mid-swipe renders)
       lockedSwipeTargetRef.current = targetIdx;
-      if (targetIdx !== activeTabIndexRef.current) {
-        activeTabIndexRef.current = targetIdx;
-        activePagerPath = MAIN_PAGER_TABS[targetIdx] ?? "/home";
-        setActiveTabIndex(targetIdx);
-        setMountedTabs((prev) => markTabMounted(prev, targetIdx));
-      }
 
       // Immediately clamp runaway fling inertia to strictly ±1 tab (WhatsApp physics)
       enforceScrollBounds();
@@ -333,46 +326,29 @@ export function useNativeTabPager() {
       touchStartIndexRef.current = null;
       lockedSwipeTargetRef.current = null;
 
-      if (snapped !== activeTabIndexRef.current) {
-        activeTabIndexRef.current = snapped;
-        activePagerPath = MAIN_PAGER_TABS[snapped] ?? "/home";
-        setActiveTabIndex(snapped);
-        setMountedTabs((prev) => markTabMounted(prev, snapped));
+      // Commit React active tab state ONCE after swipe settles (via rAF) — zero per-frame re-renders
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          if (!isMainTabRouteRef.current) return;
+          if (snapped !== activeTabIndexRef.current) {
+            activeTabIndexRef.current = snapped;
+            activePagerPath = MAIN_PAGER_TABS[snapped] ?? "/home";
+            setActiveTabIndex(snapped);
+            setMountedTabs((prev) => markTabMounted(prev, snapped));
+          }
+          syncUrlToTab(snapped);
+        });
       }
-      syncUrlToTab(snapped);
     };
 
     const onScroll = () => {
       if (!isMainTabRouteRef.current || ignoreNextScrollSyncRef.current) return;
 
-      // Hard wall at touchStartIndex ± 1 so momentum can never enter tab ±2
+      // Hard wall at touchStartIndex ± 1 so momentum can never enter tab ±2 (no-op within bounds)
       enforceScrollBounds();
 
-      // 1. Instant visual activeTabIndex update via rAF (at most 1 setState per tab crossed)
-      if (!rafId && lockedSwipeTargetRef.current === null) {
-        rafId = window.requestAnimationFrame(() => {
-          rafId = 0;
-          if (
-            !isMainTabRouteRef.current ||
-            ignoreNextScrollSyncRef.current ||
-            lockedSwipeTargetRef.current !== null
-          ) {
-            return;
-          }
-          const width = el.clientWidth;
-          if (width <= 0) return;
-
-          const nextIndex = clampToGestureWindow(Math.round(el.scrollLeft / width));
-          if (nextIndex !== activeTabIndexRef.current) {
-            activeTabIndexRef.current = nextIndex;
-            activePagerPath = MAIN_PAGER_TABS[nextIndex] ?? "/home";
-            setActiveTabIndex(nextIndex);
-            setMountedTabs((prev) => markTabMounted(prev, nextIndex));
-          }
-        });
-      }
-
-      // 2. Debounced fallback for WebViews/Safari without native scrollend
+      // Zero React setState during scroll — only schedule settled fallback for WebViews without scrollend
       if (settleTimer) window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(onSnapSettled, SCROLL_SETTLE_DEBOUNCE_MS);
     };

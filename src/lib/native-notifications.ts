@@ -77,76 +77,142 @@ export function openNativeNotificationSettings() {
 const NATIVE_FCM_CACHE_KEY = "marketmitra-native-fcm-token";
 
 export async function registerNativeFcmToken(token: string) {
-  if (!isNativeAndroidApp()) return { status: "failed", reason: "not_apk" as const };
-  if (!token) return { status: "failed", reason: "token_missing" as const };
+  if (!isNativeAndroidApp()) {
+    return { status: "failed", reason: "not_apk", message: "Not running inside Android APK." } as const;
+  }
+  const trimmed = token.trim();
+  if (!trimmed) {
+    return { status: "failed", reason: "token_missing", message: "FCM token is empty." } as const;
+  }
 
-  const { data } = await supabase.auth.getSession();
+  const { data, error: sessionError } = await supabase.auth.getSession();
   const user = data.session?.user;
-  if (!user) return { status: "failed", reason: "session_missing" as const };
+  if (sessionError || !user) {
+    return {
+      status: "failed",
+      reason: "session_missing",
+      message: sessionError?.message || "No active Supabase session.",
+    } as const;
+  }
 
   try {
-    window.localStorage.setItem(NATIVE_FCM_CACHE_KEY, token);
+    window.localStorage.setItem(NATIVE_FCM_CACHE_KEY, trimmed);
   } catch {
     // Ignore storage quota errors.
   }
 
-  const { data: deviceId, error } = await supabase.rpc("register_native_fcm_device", {
-    p_fcm_token: token,
+  const errors: string[] = [];
+
+  // Path 1: SECURITY DEFINER RPC (re-binds physical device across accounts via ON CONFLICT (fcm_token))
+  const { data: deviceId, error: rpcError } = await supabase.rpc("register_native_fcm_device", {
+    p_fcm_token: trimmed,
   });
-  if (!error && deviceId) {
-    return { status: "success" } as const;
+  if (!rpcError && deviceId) {
+    return { status: "success", deviceId: String(deviceId), path: "rpc" } as const;
+  }
+  if (rpcError) {
+    const rpcMsg = `${rpcError.code ?? "rpc"}: ${rpcError.message}`;
+    errors.push(`rpc(${rpcMsg})`);
+    console.error("[APK FCM] rpc registration failed:", rpcMsg);
+  } else {
+    errors.push("rpc(no_device_id_returned)");
   }
 
-  // Fallback 1: Authenticated server function (service_role upsert into notification_devices)
-  // cleanly re-binds the physical device's FCM token across account switches.
+  // Path 2: Authenticated server function (service_role upsert into notification_devices)
   try {
-    const serverResult = await registerNativeFcmDevice({ data: { fcmToken: token } });
+    const serverResult = (await registerNativeFcmDevice({ data: { fcmToken: trimmed } })) as {
+      status: "success" | "failed";
+      deviceId?: string;
+      reason?: string;
+      code?: string;
+      message?: string;
+    };
     if (serverResult.status === "success") {
-      return { status: "success" } as const;
+      return {
+        status: "success",
+        deviceId: serverResult.deviceId ?? null,
+        path: "serverFn",
+      } as const;
     }
-    console.warn("[APK FCM] server registration fallback failed:", serverResult.reason);
+    const srvMsg = [serverResult.reason, serverResult.code, serverResult.message]
+      .filter(Boolean)
+      .join(" / ");
+    errors.push(`serverFn(${srvMsg || "failed"})`);
+    console.error("[APK FCM] serverFn registration failed:", srvMsg);
   } catch (fallbackError) {
-    console.warn(
-      "[APK FCM] server registration fallback error:",
-      fallbackError instanceof Error ? fallbackError.message.slice(0, 120) : "unknown",
-    );
+    const srvErr =
+      fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+    errors.push(`serverFn(${srvErr.slice(0, 160)})`);
+    console.error("[APK FCM] serverFn registration exception:", srvErr);
   }
 
-  // Fallback 2: Direct authenticated upsert into public.notification_devices
+  // Path 3: Direct authenticated select/update/insert into public.notification_devices (RLS: user_id = auth.uid())
   try {
     const nowIso = new Date().toISOString();
-    const deviceKey = `fcm:${token.slice(0, 40)}`;
-    const { error: directError } = await supabase.from("notification_devices").upsert(
-      {
-        device_id: deviceKey,
-        endpoint: `fcm:${token}`,
-        fcm_token: token,
-        provider: "fcm",
-        user_id: user.id,
-        lang: "en",
-        disabled: false,
-        last_seen_at: nowIso,
-      },
-      { onConflict: "device_id" },
-    );
-    if (!directError) {
-      return { status: "success" } as const;
+    const { data: existing, error: selErr } = await supabase
+      .from("notification_devices")
+      .select("id")
+      .eq("fcm_token", trimmed)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (selErr) {
+      errors.push(`directSelect(${selErr.code ?? "err"}: ${selErr.message})`);
+    } else if (existing?.id) {
+      const { error: updErr } = await supabase
+        .from("notification_devices")
+        .update({
+          endpoint: `fcm:${trimmed}`,
+          provider: "fcm",
+          disabled: false,
+          last_seen_at: nowIso,
+        })
+        .eq("id", existing.id);
+      if (!updErr) {
+        return { status: "success", deviceId: String(existing.id), path: "direct_update" } as const;
+      }
+      errors.push(`directUpdate(${updErr.code ?? "err"}: ${updErr.message})`);
+    } else {
+      const deviceKey = `fcm:cap:${user.id.slice(0, 8)}:${trimmed.slice(-20)}`;
+      const { data: insRow, error: insErr } = await supabase
+        .from("notification_devices")
+        .upsert(
+          {
+            device_id: deviceKey,
+            endpoint: `fcm:${trimmed}`,
+            fcm_token: trimmed,
+            provider: "fcm",
+            user_id: user.id,
+            lang: "en",
+            disabled: false,
+            last_seen_at: nowIso,
+          },
+          { onConflict: "device_id" },
+        )
+        .select("id")
+        .maybeSingle();
+      if (!insErr) {
+        return {
+          status: "success",
+          deviceId: insRow?.id ? String(insRow.id) : null,
+          path: "direct_upsert",
+        } as const;
+      }
+      errors.push(`directUpsert(${insErr.code ?? "err"}: ${insErr.message})`);
     }
-    console.warn("[APK FCM] direct upsert fallback failed:", directError.code || directError.message);
   } catch (directErr) {
-    console.warn("[APK FCM] direct upsert fallback error:", directErr);
+    const directMsg = directErr instanceof Error ? directErr.message : String(directErr);
+    errors.push(`direct(${directMsg.slice(0, 160)})`);
   }
 
-  if (error) {
-    console.warn("[APK FCM] rpc registration failed:", error.code || error.message?.slice(0, 120));
-    return {
-      status: "failed",
-      reason: "supabase_error",
-      code: error.code || "unknown",
-      message: error.message?.slice(0, 120) || "Device registration failed.",
-    } as const;
-  }
-  return { status: "failed", reason: "no_write_result", code: "no_data" } as const;
+  const combined = errors.join(" | ");
+  console.error("[APK FCM] All registration paths failed:", combined);
+  return {
+    status: "failed",
+    reason: "supabase_error",
+    code: rpcError?.code || "registration_failed",
+    message: combined || "Device registration failed.",
+  } as const;
 }
 
 function readAvailableNativeFcmToken(): string {

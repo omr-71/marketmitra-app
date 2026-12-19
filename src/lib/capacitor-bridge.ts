@@ -56,6 +56,18 @@ const LOCAL_STATIC_PREFIXES = [
   "/vionly-ai-logo.jpg",
 ] as const;
 
+export type CapacitorPushDiagnostics = {
+  permission: "granted" | "denied" | "prompt" | "unknown";
+  token: string | null;
+  registrationError: string | null;
+  dbStatus: "idle" | "registering" | "registered" | "failed";
+  dbPath: string | null;
+  deviceId: string | null;
+  dbError: string | null;
+  registeredUserId: string | null;
+  lastUpdatedAt: string | null;
+};
+
 let fetchBridgeInstalled = false;
 let splashHidden = false;
 let otaStarted = false;
@@ -66,15 +78,58 @@ let registeredFcmUserId: string | null = null;
 let capacitorPushPermission: "granted" | "default" | "denied" = "default";
 let activeRouterRef: AnyRouter | null = null;
 
+const pushDiagnostics: CapacitorPushDiagnostics = {
+  permission: "unknown",
+  token: null,
+  registrationError: null,
+  dbStatus: "idle",
+  dbPath: null,
+  deviceId: null,
+  dbError: null,
+  registeredUserId: null,
+  lastUpdatedAt: null,
+};
+
+const pendingTokenWaiters = new Set<
+  (outcome: { token: string | null; error: string | null }) => void
+>();
+
+function emitPushDiagnostics(patch?: Partial<CapacitorPushDiagnostics>): CapacitorPushDiagnostics {
+  if (patch) {
+    Object.assign(pushDiagnostics, patch);
+  }
+  pushDiagnostics.lastUpdatedAt = new Date().toISOString();
+  const snapshot: CapacitorPushDiagnostics = { ...pushDiagnostics };
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<CapacitorPushDiagnostics>("marketmitra:push-diagnostics", {
+        detail: snapshot,
+      }),
+    );
+  }
+  return snapshot;
+}
+
+export function getCapacitorPushDiagnostics(): CapacitorPushDiagnostics {
+  return { ...pushDiagnostics };
+}
+
 declare global {
   interface Window {
     MarketMitraSystemSurface?: {
       setTheme: (isDark: boolean) => void;
     };
+    MarketMitraNativeFcm?: {
+      getToken: () => string;
+      getLastError: () => string;
+      refreshToken: () => void;
+    };
     __mmCapacitorPush?: {
       getToken: () => string | null;
       getPermission: () => "granted" | "default" | "denied";
+      getDiagnostics: () => CapacitorPushDiagnostics;
       requestAndRegister: (options?: { interactive?: boolean }) => Promise<boolean>;
+      forceRegisterNow: () => Promise<CapacitorPushDiagnostics>;
     };
   }
 }
@@ -322,11 +377,17 @@ function navigateToPushRoute(rawUrl: unknown): void {
 async function ensureAndroidPushChannels(): Promise<void> {
   if (Capacitor.getPlatform() !== "android") return;
   const channels = [
-    { id: "market_mitra_general_signature_v3", name: "General Alerts", importance: 4 as const },
-    { id: "market_mitra_market_signature_v3", name: "Mandi Price Alerts", importance: 4 as const },
-    { id: "market_mitra_weather_signature_v3", name: "Weather Alerts", importance: 4 as const },
-    { id: "market_mitra_updates_signature_v3", name: "App Updates", importance: 3 as const },
-    { id: "market_mitra_schemes_signature_v3", name: "Government Schemes", importance: 3 as const },
+    { id: "market_mitra_general_signature_v3", name: "General notifications", importance: 4 as const, sound: "market_mitra_signature" },
+    { id: "market_mitra_market_signature_v3", name: "Market updates", importance: 4 as const, sound: "market_mitra_signature" },
+    { id: "market_mitra_weather_signature_v3", name: "Weather alerts", importance: 4 as const, sound: "market_mitra_signature" },
+    { id: "market_mitra_schemes_signature_v3", name: "Government schemes", importance: 4 as const, sound: "market_mitra_signature" },
+    { id: "market_mitra_updates_signature_v3", name: "Market Mitra updates", importance: 4 as const, sound: "market_mitra_signature" },
+    { id: "market_mitra_general_soft_v3", name: "General notifications", importance: 4 as const, sound: "market_mitra_soft" },
+    { id: "market_mitra_market_soft_v3", name: "Market updates", importance: 4 as const, sound: "market_mitra_soft" },
+    { id: "market_mitra_weather_soft_v3", name: "Weather alerts", importance: 4 as const, sound: "market_mitra_soft" },
+    { id: "market_mitra_schemes_soft_v3", name: "Government schemes", importance: 4 as const, sound: "market_mitra_soft" },
+    { id: "market_mitra_updates_soft_v3", name: "Market Mitra updates", importance: 4 as const, sound: "market_mitra_soft" },
+    { id: "market_mitra_silent_v3", name: "Silent notifications", importance: 2 as const, sound: undefined },
   ];
   await Promise.allSettled(
     channels.map((ch) =>
@@ -336,19 +397,66 @@ async function ensureAndroidPushChannels(): Promise<void> {
         description: `MarketMitra ${ch.name}`,
         importance: ch.importance,
         visibility: 1,
-        vibration: true,
+        vibration: ch.importance > 2,
+        ...(ch.sound ? { sound: ch.sound } : {}),
       }),
     ),
   );
 }
 
+function readNativeBridgeFcmToken(): string | null {
+  try {
+    const raw = window.MarketMitraNativeFcm?.getToken()?.trim() ?? "";
+    return raw.length >= 20 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function readNativeBridgeFcmError(): string | null {
+  try {
+    const raw = window.MarketMitraNativeFcm?.getLastError()?.trim() ?? "";
+    return raw || null;
+  } catch {
+    return null;
+  }
+}
+
+function formatUnknownError(err: unknown): string {
+  if (!err) return "Unknown error";
+  if (typeof err === "string") return err;
+  if (err instanceof Error) return err.message || err.name;
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
+}
+
 async function persistCapacitorFcmToken(token: string): Promise<boolean> {
   const trimmed = token.trim();
-  if (!trimmed) return false;
+  if (!trimmed) {
+    emitPushDiagnostics({
+      dbStatus: "failed",
+      dbError: "FCM token was empty.",
+    });
+    return false;
+  }
 
-  const { data: sessionData } = await supabase.auth.getSession();
+  emitPushDiagnostics({
+    token: trimmed,
+    dbStatus: "registering",
+    dbError: null,
+  });
+
+  const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
   const userId = sessionData.session?.user?.id ?? null;
-  if (!userId) {
+  if (sessionErr || !userId) {
+    const errMsg = sessionErr?.message || "Waiting for authenticated user session.";
+    emitPushDiagnostics({
+      dbStatus: "failed",
+      dbError: errMsg,
+    });
     console.info("[Capacitor Push] FCM token cached; waiting for user sign-in to upsert.");
     return false;
   }
@@ -356,11 +464,25 @@ async function persistCapacitorFcmToken(token: string): Promise<boolean> {
   const result = await registerNativeFcmToken(trimmed);
   if (result.status === "success") {
     registeredFcmUserId = userId;
+    emitPushDiagnostics({
+      token: trimmed,
+      registrationError: null,
+      dbStatus: "registered",
+      dbPath: "path" in result ? result.path : "rpc",
+      deviceId: "deviceId" in result ? (result.deviceId ?? null) : null,
+      dbError: null,
+      registeredUserId: userId,
+    });
     console.info("[Capacitor Push] Registered Android FCM device in notification_devices.");
     return true;
   }
 
-  console.error("[Capacitor Push] Failed to persist FCM token:", JSON.stringify(result));
+  const errMsg = result.message || `${result.reason}${("code" in result && result.code) ? ` (${result.code})` : ""}`;
+  emitPushDiagnostics({
+    dbStatus: "failed",
+    dbError: errMsg,
+  });
+  console.error("[Capacitor Push] Failed to persist FCM token:", errMsg);
   return false;
 }
 
@@ -377,6 +499,17 @@ async function ensurePushListenersAttached(): Promise<void> {
       latestCapacitorFcmToken = value;
       capacitorPushPermission = "granted";
 
+      emitPushDiagnostics({
+        permission: "granted",
+        token: value,
+        registrationError: null,
+      });
+
+      for (const resolveWaiter of pendingTokenWaiters) {
+        resolveWaiter({ token: value, error: null });
+      }
+      pendingTokenWaiters.clear();
+
       window.dispatchEvent(
         new CustomEvent("marketmitra:fcm-token", { detail: { token: value } }),
       );
@@ -391,7 +524,16 @@ async function ensurePushListenersAttached(): Promise<void> {
     });
 
     await PushNotifications.addListener("registrationError", (err) => {
-      console.error("[Capacitor Push] FCM registrationError:", JSON.stringify(err));
+      const formatted = formatUnknownError(err);
+      console.error("[Capacitor Push] FCM registrationError:", formatted);
+      emitPushDiagnostics({
+        registrationError: formatted,
+        dbStatus: "failed",
+      });
+      for (const resolveWaiter of pendingTokenWaiters) {
+        resolveWaiter({ token: null, error: formatted });
+      }
+      pendingTokenWaiters.clear();
     });
 
     await PushNotifications.addListener(
@@ -429,10 +571,33 @@ async function ensurePushListenersAttached(): Promise<void> {
     pushListenersInstalled = true;
   })().catch((err) => {
     pushListenersPromise = null;
-    console.error("[Capacitor Push] Failed attaching push listeners:", err);
+    const formatted = formatUnknownError(err);
+    emitPushDiagnostics({
+      registrationError: `listener_init: ${formatted}`,
+    });
+    console.error("[Capacitor Push] Failed attaching push listeners:", formatted);
   });
 
   return pushListenersPromise;
+}
+
+function waitForNextRegistrationEvent(timeoutMs = 5000): Promise<{
+  token: string | null;
+  error: string | null;
+}> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      pendingTokenWaiters.delete(onDone);
+      resolve({ token: latestCapacitorFcmToken, error: null });
+    }, timeoutMs);
+
+    const onDone = (outcome: { token: string | null; error: string | null }) => {
+      window.clearTimeout(timer);
+      resolve(outcome);
+    };
+
+    pendingTokenWaiters.add(onDone);
+  });
 }
 
 async function requestCapacitorPushAndRegister(options?: {
@@ -453,6 +618,9 @@ async function requestCapacitorPushAndRegister(options?: {
     }
 
     capacitorPushPermission = mapped;
+    emitPushDiagnostics({
+      permission: mapped === "default" ? "prompt" : mapped,
+    });
     window.dispatchEvent(
       new CustomEvent("marketmitra:notification-permission", {
         detail: { state: mapped },
@@ -460,20 +628,111 @@ async function requestCapacitorPushAndRegister(options?: {
     );
 
     if (mapped !== "granted") {
+      emitPushDiagnostics({
+        dbStatus: "failed",
+        dbError: `Android notification permission is "${mapped === "default" ? "prompt" : mapped}".`,
+      });
       console.warn("[Capacitor Push] Notification permission not granted:", mapped);
       return false;
     }
 
+    try {
+      window.MarketMitraNativeFcm?.refreshToken();
+    } catch {
+      // Non-fatal if native bridge isn't attached
+    }
     await PushNotifications.register();
 
-    if (latestCapacitorFcmToken) {
-      return await persistCapacitorFcmToken(latestCapacitorFcmToken);
+    const availableToken = latestCapacitorFcmToken || readNativeBridgeFcmToken();
+    if (availableToken) {
+      latestCapacitorFcmToken = availableToken;
+      return await persistCapacitorFcmToken(availableToken);
     }
 
     return true;
   } catch (err) {
-    console.error("[Capacitor Push] permission/register failed:", err);
+    const formatted = formatUnknownError(err);
+    emitPushDiagnostics({
+      registrationError: formatted,
+      dbStatus: "failed",
+    });
+    console.error("[Capacitor Push] permission/register failed:", formatted);
     return false;
+  }
+}
+
+export async function forceRegisterCapacitorPushNow(): Promise<CapacitorPushDiagnostics> {
+  if (!isCapacitorNative()) {
+    return emitPushDiagnostics({
+      dbStatus: "failed",
+      dbError: "Not running inside Capacitor Android app.",
+    });
+  }
+
+  emitPushDiagnostics({
+    registrationError: null,
+    dbError: null,
+    dbStatus: "registering",
+  });
+
+  try {
+    await ensurePushListenersAttached();
+
+    let status = await PushNotifications.checkPermissions();
+    let mapped = mapCapacitorPermission(status.receive);
+    if (mapped !== "granted") {
+      status = await PushNotifications.requestPermissions();
+      mapped = mapCapacitorPermission(status.receive);
+    }
+
+    capacitorPushPermission = mapped;
+    emitPushDiagnostics({
+      permission: mapped === "default" ? "prompt" : mapped,
+    });
+    window.dispatchEvent(
+      new CustomEvent("marketmitra:notification-permission", {
+        detail: { state: mapped },
+      }),
+    );
+
+    if (mapped !== "granted") {
+      return emitPushDiagnostics({
+        dbStatus: "failed",
+        dbError: `Permission is "${mapped === "default" ? "prompt" : mapped}". Enable notifications in Android Settings.`,
+      });
+    }
+
+    const waiter = waitForNextRegistrationEvent(5000);
+    try {
+      window.MarketMitraNativeFcm?.refreshToken();
+    } catch {
+      // Non-fatal
+    }
+    await PushNotifications.register();
+    const outcome = await waiter;
+
+    const tokenToSave =
+      outcome.token || latestCapacitorFcmToken || readNativeBridgeFcmToken();
+
+    if (!tokenToSave) {
+      const nativeErr = outcome.error || readNativeBridgeFcmError();
+      return emitPushDiagnostics({
+        registrationError: nativeErr,
+        dbStatus: "failed",
+        dbError:
+          nativeErr ||
+          "Firebase did not return an FCM token within 5s. Verify google-services.json, Play Services, and internet connection.",
+      });
+    }
+
+    latestCapacitorFcmToken = tokenToSave;
+    await persistCapacitorFcmToken(tokenToSave);
+    return getCapacitorPushDiagnostics();
+  } catch (err) {
+    return emitPushDiagnostics({
+      registrationError: formatUnknownError(err),
+      dbStatus: "failed",
+    });
   }
 }
 
@@ -481,22 +740,55 @@ function installCapacitorPushNotifications(): () => void {
   if (!isCapacitorNative()) return () => {};
 
   window.__mmCapacitorPush = {
-    getToken: () => latestCapacitorFcmToken,
+    getToken: () => latestCapacitorFcmToken || readNativeBridgeFcmToken(),
     getPermission: () => capacitorPushPermission,
+    getDiagnostics: getCapacitorPushDiagnostics,
     requestAndRegister: requestCapacitorPushAndRegister,
+    forceRegisterNow: forceRegisterCapacitorPushNow,
   };
+
+  // Capture native FirebaseMessaging.getInstance().getToken() events from MainActivity.java
+  const onNativeTokenEvent = (event: Event) => {
+    const token = (event as CustomEvent<{ token?: string }>).detail?.token?.trim();
+    if (!token || token.length < 20) return;
+    const isNew = token !== latestCapacitorFcmToken;
+    latestCapacitorFcmToken = token;
+    emitPushDiagnostics({ token, registrationError: null });
+    for (const resolveWaiter of pendingTokenWaiters) {
+      resolveWaiter({ token, error: null });
+    }
+    pendingTokenWaiters.clear();
+    if (isNew || !registeredFcmUserId) {
+      void persistCapacitorFcmToken(token);
+    }
+  };
+  window.addEventListener("marketmitra:fcm-token", onNativeTokenEvent);
+
+  const initialNativeToken = readNativeBridgeFcmToken();
+  if (initialNativeToken) {
+    latestCapacitorFcmToken = initialNativeToken;
+    emitPushDiagnostics({ token: initialNativeToken });
+  }
 
   // Pre-attach listeners right away and register once signed in
   const syncWhenAuthenticated = async (interactive: boolean) => {
     try {
       await ensurePushListenersAttached();
+      const permCheck = await PushNotifications.checkPermissions().catch(() => null);
+      if (permCheck) {
+        const mapped = mapCapacitorPermission(permCheck.receive);
+        capacitorPushPermission = mapped;
+        emitPushDiagnostics({ permission: mapped === "default" ? "prompt" : mapped });
+      }
       const { data } = await supabase.auth.getSession();
       const userId = data.session?.user?.id;
       if (!userId) return;
       if (registeredFcmUserId === userId && latestCapacitorFcmToken) return;
       await requestCapacitorPushAndRegister({ interactive });
     } catch (err) {
-      console.error("[Capacitor Push] syncWhenAuthenticated error:", err);
+      const formatted = formatUnknownError(err);
+      emitPushDiagnostics({ registrationError: formatted });
+      console.error("[Capacitor Push] syncWhenAuthenticated error:", formatted);
     }
   };
 
@@ -505,6 +797,11 @@ function installCapacitorPushNotifications(): () => void {
   const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT") {
       registeredFcmUserId = null;
+      emitPushDiagnostics({
+        dbStatus: "idle",
+        registeredUserId: null,
+        deviceId: null,
+      });
       return;
     }
     if (
@@ -522,6 +819,7 @@ function installCapacitorPushNotifications(): () => void {
   });
 
   return () => {
+    window.removeEventListener("marketmitra:fcm-token", onNativeTokenEvent);
     authSub.subscription.unsubscribe();
     void appStateHandlePromise.then((h) => h.remove()).catch(() => {});
   };
@@ -629,10 +927,21 @@ export function installCapacitorNativeRuntime(
   hideCapacitorSplashScreen();
   const cleanupPush = installCapacitorPushNotifications();
 
-  // Check self-hosted OTA updates silently after first paint (non-blocking)
+  // Defer self-hosted OTA version check ~4.5s + idle after first paint so cold start stays snappy
+  let otaIdleId = 0;
+  const win = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
   const otaTimer = window.setTimeout(() => {
-    void runSelfHostedOtaCheck();
-  }, 1800);
+    if (typeof win.requestIdleCallback === "function") {
+      otaIdleId = win.requestIdleCallback(() => {
+        void runSelfHostedOtaCheck();
+      }, { timeout: 2000 });
+    } else {
+      void runSelfHostedOtaCheck();
+    }
+  }, 4500);
 
   // Keep StatusBar synced automatically whenever Light/Dark theme class changes on <html>
   const themeObserver = new MutationObserver(() => {
@@ -699,6 +1008,7 @@ export function installCapacitorNativeRuntime(
 
   return () => {
     window.clearTimeout(otaTimer);
+    if (otaIdleId) win.cancelIdleCallback?.(otaIdleId);
     cleanupPush();
     themeObserver.disconnect();
     unsubRouter();

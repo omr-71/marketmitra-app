@@ -202,43 +202,61 @@ function resolveAndroidChannelId(category: DispatchData["category"], sound: stri
 export async function registerNativeFcmDeviceHandler(userId: string, fcmToken: string) {
   const token = fcmToken.trim();
   if (!token || token.length < 20 || token.length > 4096) {
-    return { status: "failed" as const, reason: "invalid_fcm_token" as const };
+    return {
+      status: "failed" as const,
+      reason: "invalid_fcm_token" as const,
+      code: "invalid_fcm_token",
+      message: "FCM token length is invalid.",
+    };
   }
 
-  const tokenHash = createHash("sha256").update(token).digest("hex").slice(0, 24);
-  const deviceId = `fcm:${tokenHash}`;
+  // Match the canonical SQL RPC (`register_native_fcm_device`) device_id format: `fcm:` + md5(token)
+  // so RPC and server-function upserts never collide on `device_id` vs `fcm_token` unique indexes.
+  const tokenMd5 = createHash("md5").update(token).digest("hex");
+  const deviceId = `fcm:${tokenMd5}`;
   const nowIso = new Date().toISOString();
 
-  // Check if a row already exists for this exact FCM token (possibly disabled or from a prior account on the same phone).
-  const { data: existing, error: selectError } = await supabaseAdmin
+  // Check if a row already exists for this exact FCM token OR canonical device_id
+  const { data: existingByToken, error: selectError } = await supabaseAdmin
     .from("notification_devices")
-    .select("id")
+    .select("id, device_id")
     .eq("fcm_token", token)
     .maybeSingle();
   if (selectError) {
     const details = getSafeExceptionDetails(selectError);
-    console.error(`[FCM register] stage=select error=${details.errorCode}`);
-    return { status: "failed" as const, reason: "supabase_error" as const, code: details.errorCode };
+    console.error(`[FCM register] stage=select error=${details.errorCode} msg=${details.safeMessage}`);
+    return {
+      status: "failed" as const,
+      reason: "supabase_error" as const,
+      code: details.errorCode,
+      message: `select: ${details.safeMessage}`,
+    };
   }
 
-  if (existing?.id) {
+  if (existingByToken?.id) {
+    // Keep existing device_id if it differs to avoid colliding with another device_id row;
+    // update user_id, provider, endpoint, disabled=false, and last_seen_at.
     const { error: updateError } = await supabaseAdmin
       .from("notification_devices")
       .update({
-        device_id: deviceId,
         endpoint: `fcm:${token}`,
         provider: "fcm",
         user_id: userId,
         disabled: false,
         last_seen_at: nowIso,
       })
-      .eq("id", existing.id);
+      .eq("id", existingByToken.id);
     if (updateError) {
       const details = getSafeExceptionDetails(updateError);
-      console.error(`[FCM register] stage=update error=${details.errorCode}`);
-      return { status: "failed" as const, reason: "supabase_error" as const, code: details.errorCode };
+      console.error(`[FCM register] stage=update error=${details.errorCode} msg=${details.safeMessage}`);
+      return {
+        status: "failed" as const,
+        reason: "supabase_error" as const,
+        code: details.errorCode,
+        message: `update: ${details.safeMessage}`,
+      };
     }
-    return { status: "success" as const, deviceId: existing.id };
+    return { status: "success" as const, deviceId: existingByToken.id };
   }
 
   const { data: inserted, error: insertError } = await supabaseAdmin
@@ -260,8 +278,13 @@ export async function registerNativeFcmDeviceHandler(userId: string, fcmToken: s
     .single();
   if (insertError || !inserted) {
     const details = getSafeExceptionDetails(insertError ?? new Error("no_write_result"));
-    console.error(`[FCM register] stage=upsert error=${details.errorCode}`);
-    return { status: "failed" as const, reason: "supabase_error" as const, code: details.errorCode };
+    console.error(`[FCM register] stage=upsert error=${details.errorCode} msg=${details.safeMessage}`);
+    return {
+      status: "failed" as const,
+      reason: "supabase_error" as const,
+      code: details.errorCode,
+      message: `upsert: ${details.safeMessage}`,
+    };
   }
   return { status: "success" as const, deviceId: inserted.id };
 }
@@ -311,6 +334,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
   let attemptedSends = 0;
   let blockedByPreferences = 0;
   let deliveryErrorCode: string | undefined;
+  let deliveryErrorMessage: string | undefined;
   const skipReasons: Record<string, number> = {};
   const failureReasons: Record<string, number> = {};
   const addCount = (bucket: Record<string, number>, key: string) => {
@@ -483,7 +507,9 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       });
     } catch (error) {
       const code = getFirebaseErrorCode(error);
+      const errDetails = getSafeExceptionDetails(error);
       deliveryErrorCode = code;
+      deliveryErrorMessage = errDetails.safeMessage;
       addCount(failureReasons, code);
       const permanentFailure = isPermanentFcmFailure(code);
       const { error: attemptUpdateError } = await supabaseAdmin
@@ -539,6 +565,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       status: "delivery_error" as const,
       diagnosticCode: "FCM_SEND_FAILED" as const,
       errorCode: deliveryErrorCode,
+      safeMessage: deliveryErrorMessage,
     };
   }
   return { ...baseCounts, status: "not_sent" as const };
