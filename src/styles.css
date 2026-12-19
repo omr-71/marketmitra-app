@@ -7556,6 +7556,8 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
   gap: 0;
   will-change: transform;
   backface-visibility: hidden;
+  transition: none;
+  scroll-behavior: auto;
 }
 
 .mm-tab-panel {
@@ -7564,12 +7566,14 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
   min-width: 100%;
   max-width: 100%;
   contain: layout style;
+  scroll-behavior: auto;
   -webkit-overflow-scrolling: touch;
 }
 
 /* Promote ONLY the pager track and sliding bottom pill to GPU compositor layers */
 .liquid-glass-capsule {
   will-change: transform;
+  transition: none;
 }
 
 /* Aggressive GPU smoothness optimizations scoped ONLY to Capacitor Android APK (web/desktop unchanged) */

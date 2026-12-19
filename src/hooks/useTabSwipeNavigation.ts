@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { track } from "@/lib/analytics";
 
@@ -16,32 +23,38 @@ export const MAIN_PAGER_TABS = [
 export type MainPagerRoute = (typeof MAIN_PAGER_TABS)[number];
 
 const TAB_COUNT = MAIN_PAGER_TABS.length;
-const RELEASE_DURATION_MS = 260;
-const RELEASE_TRANSITION = `transform ${RELEASE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+const RELEASE_DURATION_MS = 165;
+const RELEASE_EASING = "cubic-bezier(0.2, 0.9, 0.25, 1)";
 const EDGE_DEAD_ZONE_PX = 36;
-const DIRECTION_SLOP_PX = 14;
-const VERTICAL_LOCK_RATIO = 0.8;
-const HORIZONTAL_LOCK_RATIO = 1.4;
-const COMMIT_DISTANCE_RATIO = 0.3;
-const COMMIT_VELOCITY_PX_MS = 0.55;
-const COMMIT_MIN_FLICK_PX = 48;
+const DIRECTION_SLOP_PX = 12;
+const VERTICAL_LOCK_RATIO = 0.85;
+const HORIZONTAL_LOCK_RATIO = 1.25;
+const COMMIT_DISTANCE_RATIO = 0.24;
+const COMMIT_VELOCITY_PX_MS = 0.38;
+const COMMIT_MIN_FLICK_PX = 28;
+const VELOCITY_WINDOW_MS = 100;
 const EDGE_DAMPING = 0.25;
 
 /**
  * Direct-DOM driver registered by the bottom navigation pill so both the 5-tab
- * pager track and the active pill update inside the exact same requestAnimationFrame
- * with ZERO React setState calls during drag.
+ * pager track and the active pill ALWAYS transform from the exact same normalized
+ * progress value inside one helper (`applyPagerOffset`).
  */
 export type BottomPillDriver = {
-  setProgress: (floatTabIndex: number, animate: boolean) => void;
+  setProgress: (floatTabIndex: number, animate: boolean, durationMs?: number) => void;
 };
 
 let activePagerPath: MainPagerRoute | null = null;
+let authoritativeTabIndex = 0;
 let activeGoToTabHandler: ((index: number) => boolean) | null = null;
 let bottomPillDriver: BottomPillDriver | null = null;
 
 export function registerBottomPillDriver(driver: BottomPillDriver | null): void {
   bottomPillDriver = driver;
+}
+
+export function getCurrentPagerIndex(): number {
+  return authoritativeTabIndex;
 }
 
 export function isPagerTabActive(path: MainPagerRoute): boolean {
@@ -66,14 +79,11 @@ function clamp(value: number, min: number, max: number): number {
 
 function isInteractiveSwipeExclusion(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  if (
+  return Boolean(
     target.closest(
       'input, textarea, select, [contenteditable="true"], [data-no-page-swipe], [role="dialog"], [aria-modal="true"]',
-    )
-  ) {
-    return true;
-  }
-  return false;
+    ),
+  );
 }
 
 /**
@@ -106,18 +116,45 @@ function hasScrollableHorizontalAncestor(
   return false;
 }
 
+function readLiveTranslateX(el: HTMLElement, fallback: number): number {
+  try {
+    const raw = window.getComputedStyle(el).transform;
+    if (!raw || raw === "none") return fallback;
+    if (typeof DOMMatrix !== "undefined") {
+      const m = new DOMMatrix(raw);
+      if (Number.isFinite(m.m41)) return m.m41;
+    }
+    const match2d = /^matrix\(([^)]+)\)$/.exec(raw);
+    if (match2d?.[1]) {
+      const parts = match2d[1].split(",");
+      const tx = Number.parseFloat(parts[4] ?? "");
+      if (Number.isFinite(tx)) return tx;
+    }
+    const match3d = /^matrix3d\(([^)]+)\)$/.exec(raw);
+    if (match3d?.[1]) {
+      const parts = match3d[1].split(",");
+      const tx = Number.parseFloat(parts[12] ?? "");
+      if (Number.isFinite(tx)) return tx;
+    }
+  } catch {
+    // Fall back to expected offset
+  }
+  return fallback;
+}
+
 /**
- * Zero-re-render, GPU-composited 5-tab touch pager controller (WhatsApp physics).
+ * Interruptible, chainable, zero-re-render GPU-composited 5-tab touch pager.
  *
- * - All 5 panels sit side-by-side at `flex: 0 0 100%` (`gap: 0`) inside a single
- *   `translate3d` track (`will-change: transform`) with zero blank white gaps.
- * - During finger drag, BOTH `trackRef` and the bottom-nav pill transform directly
- *   inside the same `requestAnimationFrame` callback (ZERO React setState during drag).
- * - Medium-force WhatsApp commit physics (`|dx| >= 28%` or `|vx| >= 0.45 px/ms` with
- *   `>= 36px` drag), `0.25x` edge rubber-band damping, strict `±1` tab clamp, and
- *   `260ms cubic-bezier(0.22, 1, 0.36, 1)` settle curve.
- * - Bottom-nav icon taps (`goToTab`) jump instantaneously (`transition: none`) to
- *   the tapped tab and pill position without sliding through intermediate tabs.
+ * - Single authoritative mutable index (`currentIndexRef`) updated IMMEDIATELY on
+ *   commit (never waiting for `transitionend`), so rapid multi-swipes chain seamlessly
+ *   from the committed destination without bouncing back.
+ * - Generation counter (`transitionGenRef`) cancels stale `transitionend`/timeout
+ *   callbacks whenever a new touch or tap interrupts an active settle animation.
+ * - Unified `applyPagerOffset` transforms BOTH `trackRef` and the bottom-nav pill
+ *   from the exact same normalized progress `clamp(-offsetPx / width, 0, TAB_COUNT - 1)`.
+ * - Fast native ViewPager2/WhatsApp settle (`165ms cubic-bezier(0.2, 0.9, 0.25, 1)`),
+ *   last-100ms touch velocity window, 36px Android edge back dead-zone, strict `±1`
+ *   clamp, and instant `transition: none` jumps on bottom-nav tap.
  */
 export function useNativeTabPager() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -128,29 +165,31 @@ export function useNativeTabPager() {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
 
-  const [activeTabIndex, setActiveTabIndex] = useState<number>(() =>
-    routeTabIndex >= 0 ? routeTabIndex : 0,
-  );
-  const activeTabIndexRef = useRef<number>(activeTabIndex);
+  const initialTabIndex = routeTabIndex >= 0 ? routeTabIndex : 0;
+  const [activeTabIndex, setActiveTabIndex] = useState<number>(initialTabIndex);
+
+  // Single authoritative mutable index for all gesture math & rapid chaining
+  const currentIndexRef = useRef<number>(initialTabIndex);
   const isMainTabRouteRef = useRef<boolean>(isMainTabRoute);
   isMainTabRouteRef.current = isMainTabRoute;
 
-  const wasMainTabRouteRef = useRef(isMainTabRoute);
   const settleTimerRef = useRef<number>(0);
+  const transitionGenRef = useRef<number>(0);
+  const activeTransitionEndRef = useRef<((ev: TransitionEvent) => void) | null>(null);
+  const isAnimatingRef = useRef<boolean>(false);
 
   if (isMainTabRoute) {
-    activePagerPath = MAIN_PAGER_TABS[activeTabIndexRef.current] ?? "/home";
+    authoritativeTabIndex = currentIndexRef.current;
+    activePagerPath = MAIN_PAGER_TABS[currentIndexRef.current] ?? "/home";
   } else {
     activePagerPath = null;
   }
 
-  // Mount the active tab immediately on frame 1 for fast cold boot, then mount all
-  // remaining tabs right after first paint so neighboring tabs are ALWAYS painted
-  // side-by-side with zero blank white gaps when dragging begins.
-  const [mountedTabs, setMountedTabs] = useState<boolean[]>(() => {
-    const initial = routeTabIndex >= 0 ? routeTabIndex : 0;
-    return Array.from({ length: TAB_COUNT }, (_, idx) => idx === initial);
-  });
+  // Mount active tab on frame 1 for instant cold boot, then mount remaining panels
+  // right after first paint so neighboring tabs are already painted before any swipe.
+  const [mountedTabs, setMountedTabs] = useState<boolean[]>(() =>
+    Array.from({ length: TAB_COUNT }, (_, idx) => idx === initialTabIndex),
+  );
 
   useEffect(() => {
     if (typeof window === "undefined" || !isMainTabRoute) return;
@@ -171,12 +210,37 @@ export function useNativeTabPager() {
     };
   }, [isMainTabRoute]);
 
-  const applyTrackTransform = useCallback(
-    (offsetPx: number, animate: boolean) => {
+  const cancelPendingSettle = useCallback(() => {
+    transitionGenRef.current += 1;
+    if (settleTimerRef.current) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = 0;
+    }
+    const track = trackRef.current;
+    if (track && activeTransitionEndRef.current) {
+      track.removeEventListener("transitionend", activeTransitionEndRef.current);
+      activeTransitionEndRef.current = null;
+    }
+    isAnimatingRef.current = false;
+  }, []);
+
+  /**
+   * Unified transform helper — sets BOTH pager track and bottom active pill from
+   * the exact same normalized float progress so they can NEVER desync.
+   */
+  const applyPagerOffset = useCallback(
+    (offsetPx: number, animate: boolean, durationMs: number = RELEASE_DURATION_MS) => {
       const track = trackRef.current;
-      if (!track) return;
-      track.style.transition = animate ? RELEASE_TRANSITION : "none";
+      const width = viewportRef.current?.clientWidth ?? 0;
+      if (!track || width <= 0) return;
+
+      track.style.transition = animate
+        ? `transform ${durationMs}ms ${RELEASE_EASING}`
+        : "none";
       track.style.transform = `translate3d(${offsetPx}px, 0, 0)`;
+
+      const progress = clamp(-offsetPx / width, 0, TAB_COUNT - 1);
+      bottomPillDriver?.setProgress(progress, animate, durationMs);
     },
     [],
   );
@@ -185,6 +249,7 @@ export function useNativeTabPager() {
     if (typeof window === "undefined") return;
     const targetRoute = MAIN_PAGER_TABS[index];
     if (!targetRoute) return;
+    authoritativeTabIndex = index;
     activePagerPath = targetRoute;
     if (window.location.pathname !== targetRoute) {
       window.history.replaceState(window.history.state, "", targetRoute);
@@ -192,22 +257,22 @@ export function useNativeTabPager() {
     }
   }, []);
 
-  // Align track + bottom pill instantaneously on initial mount, return from sub-route, or external route nav
+  // Align track + bottom pill instantaneously on initial mount, return from sub-route, or external route change
   useIsomorphicLayoutEffect(() => {
     if (!isMainTabRoute) {
-      wasMainTabRouteRef.current = false;
       activePagerPath = null;
       return;
     }
 
-    wasMainTabRouteRef.current = true;
     const actualBrowserIndex =
       typeof window !== "undefined"
         ? getExactMainTabIndex(window.location.pathname)
         : routeTabIndex;
     const resolvedIndex = actualBrowserIndex >= 0 ? actualBrowserIndex : routeTabIndex;
 
-    activeTabIndexRef.current = resolvedIndex;
+    cancelPendingSettle();
+    currentIndexRef.current = resolvedIndex;
+    authoritativeTabIndex = resolvedIndex;
     activePagerPath = MAIN_PAGER_TABS[resolvedIndex] ?? "/home";
     setActiveTabIndex(resolvedIndex);
     setMountedTabs((prev) => {
@@ -219,10 +284,11 @@ export function useNativeTabPager() {
 
     const width = viewportRef.current?.clientWidth ?? 0;
     if (width > 0) {
-      applyTrackTransform(-resolvedIndex * width, false);
+      applyPagerOffset(-resolvedIndex * width, false);
+    } else {
+      bottomPillDriver?.setProgress(resolvedIndex, false);
     }
-    bottomPillDriver?.setProgress(resolvedIndex, false);
-  }, [isMainTabRoute, routeTabIndex, applyTrackTransform]);
+  }, [isMainTabRoute, routeTabIndex, applyPagerOffset, cancelPendingSettle]);
 
   // Direct-DOM GPU touch swipe engine + ResizeObserver alignment
   useEffect(() => {
@@ -232,40 +298,38 @@ export function useNativeTabPager() {
 
     let rafId = 0;
     let pendingOffsetPx = 0;
-    let pendingPillProgress = 0;
 
     let tracking = false;
     let lock: "undecided" | "horizontal" | "vertical" = "undecided";
     let startIndex = 0;
+    let baseOffsetPx = 0;
     let startX = 0;
     let startY = 0;
-    let lastX = 0;
-    let lastTime = 0;
-    let velocityX = 0;
     let currentDx = 0;
     let containerWidth = viewport.clientWidth;
     let touchTarget: EventTarget | null = null;
-
-    const clearSettleTimer = () => {
-      if (settleTimerRef.current) {
-        window.clearTimeout(settleTimerRef.current);
-        settleTimerRef.current = 0;
-      }
-    };
+    // Last ~100ms touch history samples for accurate flick velocity
+    let samples: Array<{ x: number; t: number }> = [];
 
     const flushFrame = () => {
       rafId = 0;
-      trackEl.style.transition = "none";
-      trackEl.style.transform = `translate3d(${pendingOffsetPx}px, 0, 0)`;
-      bottomPillDriver?.setProgress(pendingPillProgress, false);
+      applyPagerOffset(pendingOffsetPx, false);
     };
 
-    const scheduleFrame = (offsetPx: number, pillProgress: number) => {
+    const scheduleFrame = (offsetPx: number) => {
       pendingOffsetPx = offsetPx;
-      pendingPillProgress = pillProgress;
       if (!rafId) {
         rafId = window.requestAnimationFrame(flushFrame);
       }
+    };
+
+    const computeRecentVelocity = (): number => {
+      if (samples.length < 2) return 0;
+      const newest = samples[samples.length - 1]!;
+      const oldest = samples[0]!;
+      const dt = newest.t - oldest.t;
+      if (dt < 4) return 0;
+      return (newest.x - oldest.x) / dt;
     };
 
     const onTouchStart = (event: TouchEvent) => {
@@ -295,19 +359,37 @@ export function useNativeTabPager() {
         return;
       }
 
-      clearSettleTimer();
+      const wasAnimating = isAnimatingRef.current;
+      // Immediately invalidate any running settle timer / stale transitionend listener
+      cancelPendingSettle();
+
+      const committedIndex = currentIndexRef.current;
+      const committedOffset = -committedIndex * width;
+
+      // If interrupting an in-flight settle animation, read live DOMMatrix m41 and
+      // freeze smoothly (or snap if already within 12px of committed destination) so
+      // rapid chained swipes ALWAYS start from the committed destination tab.
+      if (wasAnimating) {
+        const liveX = readLiveTranslateX(trackEl, committedOffset);
+        const startOffset =
+          Math.abs(liveX - committedOffset) <= 12
+            ? committedOffset
+            : clamp(liveX, -(TAB_COUNT - 1) * width, 0);
+        applyPagerOffset(startOffset, false);
+        baseOffsetPx = startOffset;
+      } else {
+        baseOffsetPx = committedOffset;
+      }
 
       tracking = true;
       lock = "undecided";
-      startIndex = activeTabIndexRef.current;
+      startIndex = committedIndex;
       containerWidth = width;
       startX = touch.clientX;
       startY = touch.clientY;
-      lastX = touch.clientX;
-      lastTime = performance.now();
-      velocityX = 0;
       currentDx = 0;
       touchTarget = event.target;
+      samples = [{ x: touch.clientX, t: performance.now() }];
     };
 
     const onTouchMove = (event: TouchEvent) => {
@@ -332,6 +414,11 @@ export function useNativeTabPager() {
         if (absDy > absDx * VERTICAL_LOCK_RATIO) {
           lock = "vertical";
           tracking = false;
+          // If user interrupted a settle animation to scroll vertically, finish snapping cleanly
+          const committedOffset = -currentIndexRef.current * containerWidth;
+          if (Math.abs(baseOffsetPx - committedOffset) > 1) {
+            applyPagerOffset(committedOffset, true, 120);
+          }
           return;
         }
         if (absDx > absDy * HORIZONTAL_LOCK_RATIO) {
@@ -341,7 +428,6 @@ export function useNativeTabPager() {
             return;
           }
           lock = "horizontal";
-          // Cancel any in-progress transition cleanly when grabbing mid-animation
           trackEl.style.transition = "none";
         } else {
           return;
@@ -350,37 +436,76 @@ export function useNativeTabPager() {
 
       if (lock !== "horizontal") return;
 
-      // Prevent vertical scroll wobble once horizontal intent is locked
       if (event.cancelable) {
         event.preventDefault();
       }
 
       const now = performance.now();
-      const dt = Math.max(1, now - lastTime);
-      const instantVx = (touch.clientX - lastX) / dt;
-      // Exponentially smoothed flick velocity (px/ms)
-      velocityX = velocityX * 0.45 + instantVx * 0.55;
-      lastX = touch.clientX;
-      lastTime = now;
-      currentDx = dx;
-
-      // Apply 0.25x rubber-band edge damping on tab 0 right-drag and tab 4 left-drag,
-      // and strictly clamp single-gesture displacement to ±1 tab width.
-      let effectiveDx: number;
-      if ((startIndex === 0 && dx > 0) || (startIndex === TAB_COUNT - 1 && dx < 0)) {
-        effectiveDx = clamp(dx * EDGE_DAMPING, -containerWidth * 0.35, containerWidth * 0.35);
-      } else {
-        effectiveDx = clamp(dx, -containerWidth, containerWidth);
+      samples.push({ x: touch.clientX, t: now });
+      // Prune samples older than VELOCITY_WINDOW_MS (100ms) for accurate flick detection
+      while (samples.length > 2 && now - samples[0]!.t > VELOCITY_WINDOW_MS) {
+        samples.shift();
       }
 
-      const offsetPx = -startIndex * containerWidth + effectiveDx;
-      const pillProgress = clamp(
-        startIndex - effectiveDx / containerWidth,
-        0,
-        TAB_COUNT - 1,
-      );
+      currentDx = dx;
 
-      scheduleFrame(offsetPx, pillProgress);
+      // Clamp total drag strictly to ±1 tab around startIndex with 0.25x edge resistance
+      const minOffset = -clampTabIndex(startIndex + 1) * containerWidth;
+      const maxOffset = -clampTabIndex(startIndex - 1) * containerWidth;
+      let rawOffset = baseOffsetPx + dx;
+
+      if (startIndex === 0 && rawOffset > 0) {
+        rawOffset = clamp(rawOffset * EDGE_DAMPING, 0, containerWidth * 0.3);
+      } else if (startIndex === TAB_COUNT - 1 && rawOffset < -(TAB_COUNT - 1) * containerWidth) {
+        const overflow = rawOffset + (TAB_COUNT - 1) * containerWidth;
+        rawOffset =
+          -(TAB_COUNT - 1) * containerWidth +
+          clamp(overflow * EDGE_DAMPING, -containerWidth * 0.3, 0);
+      } else {
+        rawOffset = clamp(rawOffset, minOffset, maxOffset);
+      }
+
+      scheduleFrame(rawOffset);
+    };
+
+    const scheduleSettleCommit = (targetIndex: number, width: number, durationMs: number) => {
+      const gen = ++transitionGenRef.current;
+      isAnimatingRef.current = true;
+
+      const commitSettled = () => {
+        if (gen !== transitionGenRef.current) return;
+        if (settleTimerRef.current) {
+          window.clearTimeout(settleTimerRef.current);
+          settleTimerRef.current = 0;
+        }
+        if (activeTransitionEndRef.current) {
+          trackEl.removeEventListener("transitionend", activeTransitionEndRef.current);
+          activeTransitionEndRef.current = null;
+        }
+        isAnimatingRef.current = false;
+
+        // Lock transform with transition: none once settled
+        applyPagerOffset(-targetIndex * width, false);
+
+        if (!isMainTabRouteRef.current) return;
+        // Defer non-critical React activeTabIndex commit to next rAF + startTransition
+        window.requestAnimationFrame(() => {
+          if (gen !== transitionGenRef.current || !isMainTabRouteRef.current) return;
+          startTransition(() => {
+            setActiveTabIndex(currentIndexRef.current);
+          });
+        });
+      };
+
+      const onTransitionEnd = (ev: TransitionEvent) => {
+        if (ev.target === trackEl && ev.propertyName === "transform") {
+          commitSettled();
+        }
+      };
+
+      activeTransitionEndRef.current = onTransitionEnd;
+      trackEl.addEventListener("transitionend", onTransitionEnd);
+      settleTimerRef.current = window.setTimeout(commitSettled, durationMs + 25);
     };
 
     const finishSwipe = (cancelled: boolean) => {
@@ -397,34 +522,34 @@ export function useNativeTabPager() {
       const width = viewport.clientWidth || containerWidth;
       if (width <= 0) return;
 
-      // On touchcancel (e.g. Android stealing the gesture for Back/Home), ALWAYS
-      // reset drag state and snap both track and bottom pill cleanly back to activeIndex.
+      // On touchcancel (e.g. Android stealing the gesture for Back/Home), reset cleanly
+      // back to the authoritative currentIndexRef with unified track + pill sync.
       if (cancelled) {
         currentDx = 0;
-        velocityX = 0;
+        samples = [];
         if (wasHorizontal || wasTracking) {
-          const resetIndex = activeTabIndexRef.current;
-          applyTrackTransform(-resetIndex * width, true);
-          bottomPillDriver?.setProgress(resetIndex, true);
-          clearSettleTimer();
-          settleTimerRef.current = window.setTimeout(() => {
-            clearSettleTimer();
-            trackEl.style.transition = "none";
-            applyTrackTransform(-activeTabIndexRef.current * width, false);
-            bottomPillDriver?.setProgress(activeTabIndexRef.current, false);
-          }, RELEASE_DURATION_MS + 20);
+          const resetIndex = currentIndexRef.current;
+          applyPagerOffset(-resetIndex * width, true, RELEASE_DURATION_MS);
+          scheduleSettleCommit(resetIndex, width, RELEASE_DURATION_MS);
         }
         return;
       }
 
       if (!wasTracking || !wasHorizontal) {
         currentDx = 0;
-        velocityX = 0;
+        samples = [];
+        // If user tapped during an interrupted settle animation, snap cleanly to committed tab
+        const committedOffset = -currentIndexRef.current * width;
+        if (Math.abs(baseOffsetPx - committedOffset) > 1) {
+          applyPagerOffset(committedOffset, true, 120);
+          scheduleSettleCommit(currentIndexRef.current, width, 120);
+        }
         return;
       }
 
+      const vx = computeRecentVelocity();
       const absDx = Math.abs(currentDx);
-      const absVx = Math.abs(velocityX);
+      const absVx = Math.abs(vx);
 
       let targetIndex = startIndex;
       const shouldCommit =
@@ -432,7 +557,7 @@ export function useNativeTabPager() {
         (absVx >= COMMIT_VELOCITY_PX_MS && absDx >= COMMIT_MIN_FLICK_PX);
 
       if (shouldCommit) {
-        // Strict ±1 tab clamp: never allow a single flick to skip 2+ tabs
+        // Strict ±1 tab clamp: never skip 2+ tabs on a single gesture
         if (currentDx < 0 && startIndex < TAB_COUNT - 1) {
           targetIndex = startIndex + 1;
         } else if (currentDx > 0 && startIndex > 0) {
@@ -441,35 +566,19 @@ export function useNativeTabPager() {
       }
 
       currentDx = 0;
-      velocityX = 0;
+      samples = [];
 
-      const targetOffsetPx = -targetIndex * width;
-      applyTrackTransform(targetOffsetPx, true);
-      bottomPillDriver?.setProgress(targetIndex, true);
+      // Update single authoritative index IMMEDIATELY before settle animation completes
+      // so any chained rapid swipe starts cleanly from `targetIndex` (never bouncing back!).
+      const indexChanged = targetIndex !== currentIndexRef.current;
+      currentIndexRef.current = targetIndex;
+      authoritativeTabIndex = targetIndex;
+      if (indexChanged) {
+        syncUrlToTab(targetIndex);
+      }
 
-      const commitSettled = () => {
-        clearSettleTimer();
-        trackEl.removeEventListener("transitionend", onTransitionEnd);
-        trackEl.style.transition = "none";
-
-        if (!isMainTabRouteRef.current) return;
-        if (targetIndex !== activeTabIndexRef.current) {
-          activeTabIndexRef.current = targetIndex;
-          activePagerPath = MAIN_PAGER_TABS[targetIndex] ?? "/home";
-          setActiveTabIndex(targetIndex);
-          syncUrlToTab(targetIndex);
-        }
-      };
-
-      const onTransitionEnd = (ev: TransitionEvent) => {
-        if (ev.target === trackEl && ev.propertyName === "transform") {
-          commitSettled();
-        }
-      };
-
-      clearSettleTimer();
-      trackEl.addEventListener("transitionend", onTransitionEnd);
-      settleTimerRef.current = window.setTimeout(commitSettled, RELEASE_DURATION_MS + 20);
+      applyPagerOffset(-targetIndex * width, true, RELEASE_DURATION_MS);
+      scheduleSettleCommit(targetIndex, width, RELEASE_DURATION_MS);
     };
 
     const onTouchEnd = () => finishSwipe(false);
@@ -480,8 +589,8 @@ export function useNativeTabPager() {
       const width = viewport.clientWidth;
       if (width <= 0) return;
       containerWidth = width;
-      applyTrackTransform(-activeTabIndexRef.current * width, false);
-      bottomPillDriver?.setProgress(activeTabIndexRef.current, false);
+      cancelPendingSettle();
+      applyPagerOffset(-currentIndexRef.current * width, false);
     };
 
     viewport.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -498,7 +607,7 @@ export function useNativeTabPager() {
     }
 
     return () => {
-      clearSettleTimer();
+      cancelPendingSettle();
       if (rafId) window.cancelAnimationFrame(rafId);
       viewport.removeEventListener("touchstart", onTouchStart);
       viewport.removeEventListener("touchmove", onTouchMove);
@@ -508,7 +617,7 @@ export function useNativeTabPager() {
       window.removeEventListener("orientationchange", realignToActive);
       resizeObserver?.disconnect();
     };
-  }, [applyTrackTransform, syncUrlToTab]);
+  }, [applyPagerOffset, cancelPendingSettle, syncUrlToTab]);
 
   /**
    * Bottom-Nav / Side-Nav tap handler:
@@ -523,16 +632,14 @@ export function useNativeTabPager() {
       const width = viewportRef.current?.clientWidth ?? 0;
       if (!targetRoute || width <= 0) return false;
 
-      if (settleTimerRef.current) {
-        window.clearTimeout(settleTimerRef.current);
-        settleTimerRef.current = 0;
-      }
+      cancelPendingSettle();
 
-      applyTrackTransform(-clamped * width, false);
-      bottomPillDriver?.setProgress(clamped, false);
-
-      activeTabIndexRef.current = clamped;
+      currentIndexRef.current = clamped;
+      authoritativeTabIndex = clamped;
       activePagerPath = targetRoute;
+
+      applyPagerOffset(-clamped * width, false);
+
       setActiveTabIndex(clamped);
       setMountedTabs((prev) => {
         if (prev[clamped]) return prev;
@@ -543,7 +650,7 @@ export function useNativeTabPager() {
       syncUrlToTab(clamped);
       return true;
     },
-    [applyTrackTransform, syncUrlToTab],
+    [applyPagerOffset, cancelPendingSettle, syncUrlToTab],
   );
 
   useEffect(() => {

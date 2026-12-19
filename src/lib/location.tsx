@@ -85,29 +85,34 @@ function readSavedLocation(): FarmLocation | null {
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
-  const { profile, updateProfile } = useSession();
+  const { profile, loading: profileLoading, updateProfile } = useSession();
   const [location, setLocation] = useState<FarmLocation | null>(null);
   const [status, setStatus] = useState<Ctx["status"]>("idle");
   const [hydrated, setHydrated] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const locationRef = useRef<FarmLocation | null>(null);
+  const detectGenRef = useRef(0);
+
+  locationRef.current = location;
 
   // Hydrate saved location after mount so SSR and initial client render match deterministically.
   useEffect(() => {
     const saved = readSavedLocation();
     if (saved) {
+      locationRef.current = saved;
       setLocation(saved);
       setStatus("ready");
+      setError(null);
     }
     setHydrated(true);
   }, []);
 
-  // Fall back to whatever the profile already knows.
+  // Fall back to whatever the profile already knows, and cancel any pending auto-GPS attempt.
   useEffect(() => {
-    if (!profile.state) return;
+    if (!profile.state && !profile.district && !profile.village) return;
     setLocation((current) => {
       if (current) return current;
-      setStatus("ready");
-      return {
+      const fromProfile: FarmLocation = {
         state: profile.state ?? "",
         district: profile.district ?? "",
         city: profile.village ?? "",
@@ -117,13 +122,25 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         source: "manual",
         updatedAt: new Date().toISOString(),
       };
+      detectGenRef.current += 1;
+      locationRef.current = fromProfile;
+      setStatus("ready");
+      setError(null);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fromProfile));
+      } catch {
+        /* storage may be unavailable in private mode */
+      }
+      return fromProfile;
     });
   }, [profile]);
 
   const persist = useCallback(
     (next: FarmLocation) => {
+      locationRef.current = next;
       setLocation(next);
       setStatus("ready");
+      setError(null);
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -140,76 +157,105 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     [updateProfile],
   );
 
-  const detect = useCallback(async () => {
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      setStatus("error");
-      setError("This device cannot share its location. Enter your city and district instead.");
-      return;
-    }
-    if (typeof window !== "undefined" && !window.isSecureContext) {
-      setStatus("error");
-      setError(
-        "Auto-location isn't available on this connection. Choose your village or district manually below.",
-      );
-      return;
-    }
-    setStatus("locating");
-    setError(null);
+  const runDetect = useCallback(
+    async (automatic: boolean) => {
+      // Never auto-run GPS when a manual or saved location already exists.
+      if (automatic && locationRef.current) return;
 
-    const getPosition = (options: PositionOptions) =>
-      new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, options);
-      });
-
-    try {
-      let position: GeolocationPosition;
-      try {
-        // Try a precise fix first; fall back to a faster, cached, coarse fix.
-        position = await getPosition({
-          enableHighAccuracy: true,
-          timeout: 12000,
-          maximumAge: 60000,
-        });
-      } catch (firstError) {
-        if ((firstError as GeolocationPositionError)?.code === 1) throw firstError;
-        position = await getPosition({
-          enableHighAccuracy: false,
-          timeout: 15000,
-          maximumAge: 300000,
-        });
+      if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+        if (!automatic) {
+          setStatus("error");
+          setError("This device cannot share its location. Enter your city and district instead.");
+        }
+        return;
+      }
+      if (typeof window !== "undefined" && !window.isSecureContext) {
+        if (!automatic) {
+          setStatus("error");
+          setError(
+            "Auto-location isn't available on this connection. Choose your village or district manually below.",
+          );
+        }
+        return;
       }
 
-      const latitude = position.coords.latitude;
-      const longitude = position.coords.longitude;
-      const place = await reverseGeocode({ data: { latitude, longitude } });
+      const gen = ++detectGenRef.current;
+      setStatus("locating");
+      setError(null);
 
-      persist({
-        state: place?.state ?? "",
-        district: place?.district ?? "",
-        city: place?.name ?? "",
-        place: place?.name || place?.district || "Current location",
-        latitude,
-        longitude,
-        source: "gps",
-        updatedAt: new Date().toISOString(),
-      });
-      if (!place) {
+      const getPosition = (options: PositionOptions) =>
+        new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, options);
+        });
+
+      try {
+        let position: GeolocationPosition;
+        try {
+          // Try a precise fix first; fall back to a faster, cached, coarse fix.
+          position = await getPosition({
+            enableHighAccuracy: true,
+            timeout: 12000,
+            maximumAge: 60000,
+          });
+        } catch (firstError) {
+          if ((firstError as GeolocationPositionError)?.code === 1) throw firstError;
+          if (gen !== detectGenRef.current) return;
+          if (automatic && locationRef.current?.source === "manual") return;
+          position = await getPosition({
+            enableHighAccuracy: false,
+            timeout: 15000,
+            maximumAge: 300000,
+          });
+        }
+
+        if (gen !== detectGenRef.current) return;
+        if (automatic && locationRef.current?.source === "manual") return;
+
+        const latitude = position.coords.latitude;
+        const longitude = position.coords.longitude;
+        const place = await reverseGeocode({ data: { latitude, longitude } });
+
+        if (gen !== detectGenRef.current) return;
+        if (automatic && locationRef.current?.source === "manual") return;
+
+        persist({
+          state: place?.state ?? "",
+          district: place?.district ?? "",
+          city: place?.name ?? "",
+          place: place?.name || place?.district || "Current location",
+          latitude,
+          longitude,
+          source: "gps",
+          updatedAt: new Date().toISOString(),
+        });
+        if (!place) {
+          setError(
+            "We found your location, but could not match the place name. Weather still works; add your district manually if needed.",
+          );
+        }
+      } catch (err) {
+        // Ignore stale or automatic failures once a manual/saved location is present.
+        if (gen !== detectGenRef.current) return;
+        if (automatic && locationRef.current) {
+          setStatus("ready");
+          setError(null);
+          return;
+        }
+        const code = (err as GeolocationPositionError)?.code;
+        setStatus(code === 1 ? "denied" : "error");
         setError(
-          "We found your location, but could not match the place name. Weather still works; add your district manually if needed.",
+          code === 1
+            ? "Location permission is blocked. Allow location in your browser settings, or enter your city, district and state below — it works without GPS."
+            : code === 3
+              ? "Location is taking too long. Move to an open area and try again, or enter your city, district and state below."
+              : "Could not read your location right now. Try again, or enter your city, district and state below.",
         );
       }
-    } catch (err) {
-      const code = (err as GeolocationPositionError)?.code;
-      setStatus(code === 1 ? "denied" : "error");
-      setError(
-        code === 1
-          ? "Location permission is blocked. Allow location in your browser settings, or enter your city, district and state below — it works without GPS."
-          : code === 3
-            ? "Location is taking too long. Move to an open area and try again, or enter your city, district and state below."
-            : "Could not read your location right now. Try again, or enter your city, district and state below.",
-      );
-    }
-  }, [persist]);
+    },
+    [persist],
+  );
+
+  const detect = useCallback(() => runDetect(false), [runDetect]);
 
   const setManual = useCallback(
     async (next: {
@@ -221,6 +267,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       latitude?: number | null;
       longitude?: number | null;
     }) => {
+      // Invalidate any in-flight GPS lookup so its late timeout cannot show an error banner.
+      detectGenRef.current += 1;
       const village = next.village?.trim() ?? "";
       const taluka = next.taluka?.trim() ?? "";
       const city = next.city?.trim() ?? "";
@@ -269,23 +317,30 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
-  // First load: ask the device only when nothing is saved and permission is not blocked.
+  // First load: wait for profile hydration and ONLY ask GPS when the farmer has no saved location at all.
   const autoTried = useRef(false);
   useEffect(() => {
-    if (!hydrated || autoTried.current || location || status !== "idle") return;
+    if (!hydrated || profileLoading || autoTried.current) return;
+    const hasSavedProfileLocation = Boolean(profile.state || profile.district || profile.village);
+    if (location || hasSavedProfileLocation || status !== "idle") {
+      autoTried.current = true;
+      return;
+    }
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
     autoTried.current = true;
     if (!("permissions" in navigator)) {
-      void detect();
+      void runDetect(true);
       return;
     }
     void navigator.permissions
       .query({ name: "geolocation" as PermissionName })
       .then((result) => {
-        if (result.state !== "denied") void detect();
+        if (result.state !== "denied" && !locationRef.current) {
+          void runDetect(true);
+        }
       })
       .catch(() => {});
-  }, [hydrated, location, status, detect]);
+  }, [hydrated, profileLoading, profile.state, profile.district, profile.village, location, status, runDetect]);
 
   // Keep an automatic (GPS) location fresh when the farmer returns to the app.
   useEffect(() => {
@@ -293,11 +348,11 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
       if (Date.now() - new Date(location.updatedAt).getTime() < STALE_MS) return;
-      void detect();
+      void runDetect(true);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [location, detect]);
+  }, [location, runDetect]);
 
   const value = useMemo(
     () => ({ location, status, error, detect, setManual }),

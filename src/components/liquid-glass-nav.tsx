@@ -12,7 +12,10 @@ import {
 
 import { useLang } from "@/lib/i18n";
 import { useShell, useTabNav } from "@/components/app-shell";
-import { registerBottomPillDriver } from "@/hooks/useTabSwipeNavigation";
+import {
+  getCurrentPagerIndex,
+  registerBottomPillDriver,
+} from "@/hooks/useTabSwipeNavigation";
 
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -39,7 +42,8 @@ const MOBILE_NAV_ITEMS: readonly MobileNavItem[] = [
 
 const TAB_COUNT = MOBILE_NAV_ITEMS.length;
 const DRAG_THRESHOLD_PX = 6;
-const PILL_RELEASE_TRANSITION = "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)";
+const PILL_RELEASE_EASING = "cubic-bezier(0.2, 0.9, 0.25, 1)";
+const DEFAULT_PILL_DURATION_MS = 165;
 const preloadedTabRoutes = new Set<string>();
 
 function getActiveIndex(pathname: string): number {
@@ -87,18 +91,23 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
 
   const suppressNextClickRef = useRef(false);
 
-  const applyPillProgress = useCallback((floatIndex: number, animate: boolean) => {
-    const pill = pillRef.current;
-    const width = slotWidthRef.current;
-    if (!pill || width <= 0) return;
+  const applyPillProgress = useCallback(
+    (floatIndex: number, animate: boolean, durationMs: number = DEFAULT_PILL_DURATION_MS) => {
+      const pill = pillRef.current;
+      const width = slotWidthRef.current;
+      if (!pill || width <= 0) return;
 
-    const clamped = clamp(floatIndex, 0, TAB_COUNT - 1);
-    const pillOffsetPx = clamped * width;
-    pill.style.transition = animate ? PILL_RELEASE_TRANSITION : "none";
-    pill.style.transform = `translate3d(${pillOffsetPx}px, 0, 0)`;
-  }, []);
+      const clamped = clamp(floatIndex, 0, TAB_COUNT - 1);
+      const pillOffsetPx = clamped * width;
+      pill.style.transition = animate
+        ? `transform ${durationMs}ms ${PILL_RELEASE_EASING}`
+        : "none";
+      pill.style.transform = `translate3d(${pillOffsetPx}px, 0, 0)`;
+    },
+    [],
+  );
 
-  // Register direct DOM pill driver so 5-tab finger swipes move the pill in the exact same rAF
+  // Register direct DOM pill driver so 5-tab pager drives BOTH track & pill from the same offset
   useEffect(() => {
     registerBottomPillDriver({
       setProgress: applyPillProgress,
@@ -121,8 +130,12 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
           slotWidthRef.current = nextSlot;
           setSlotWidth(nextSlot);
         }
-        if (activeIndex >= 0) {
-          applyPillProgress(activeIndex, false);
+        const liveIdx =
+          activePagerTabIndex !== null && activePagerTabIndex !== undefined
+            ? getCurrentPagerIndex()
+            : activeIndex;
+        if (liveIdx >= 0) {
+          applyPillProgress(liveIdx, false);
         }
       }
     };
@@ -133,13 +146,16 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [activeIndex, applyPillProgress]);
+  }, [activeIndex, activePagerTabIndex, applyPillProgress]);
 
-  // Keep pill instantaneously snapped to activeIndex when route/tab commits (no laggy spring)
+  // Only sync pill from route pathname when OUTSIDE the 5-tab pager (e.g. sub-routes like /markets, /settings).
+  // Inside the 5-tab pager, useNativeTabPager's applyPagerOffset is the single source of truth for pill transform
+  // so deferred React activeTabIndex commits can NEVER fight an active chained swipe!
   useIsomorphicLayoutEffect(() => {
+    if (activePagerTabIndex !== null && activePagerTabIndex !== undefined) return;
     if (activeIndex < 0 || slotWidthRef.current <= 0 || gestureRef.current.active) return;
     applyPillProgress(activeIndex, false);
-  }, [activeIndex, slotWidth, applyPillProgress]);
+  }, [activeIndex, activePagerTabIndex, slotWidth, applyPillProgress]);
 
   const preloadTab = useCallback(
     (index: number) => {
@@ -306,10 +322,6 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
             style={{
               width: slotWidth > 0 ? `${slotWidth}px` : `${100 / TAB_COUNT}%`,
               opacity: showCapsule ? 1 : 0,
-              transform:
-                slotWidth > 0 && highlightedIndex >= 0
-                  ? `translate3d(${highlightedIndex * slotWidth}px, 0, 0)`
-                  : "translate3d(0px, 0, 0)",
             }}
           />
 
