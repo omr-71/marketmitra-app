@@ -24,6 +24,15 @@ import {
 } from "@/lib/transport";
 import { getLiveFuelRates, getRoadRoutes } from "@/lib/transport.functions";
 import { formatIstDate, inr } from "@/lib/format";
+import {
+  localizeDistrict,
+  localizeMarketName,
+  localizeState,
+  localizeUnit,
+  localizeUnitShort,
+  localizeVariety,
+  localizeVehicle,
+} from "@/lib/market-locale";
 import { toast } from "sonner";
 import {
   ArrowRight,
@@ -126,6 +135,11 @@ function MarketDetailPage() {
 
   const crop = findCrop(cropId) ?? crops[0]!;
   const cropDisplayName = crop.name[lang];
+  const localizedMarket = localizeMarketName(marketId, lang);
+  const localizedDistrict = localizeDistrict(effectiveDistrict, lang);
+  const localizedState = localizeState(effectiveState, lang);
+  const unitLabel = localizeUnit(crop.unit, lang);
+  const unitShort = localizeUnitShort(lang);
   const defaultPricing = getDefaultCropPrice(crop.commodity);
 
   const loadRoadRoutes = useServerFn(getRoadRoutes);
@@ -369,7 +383,13 @@ function MarketDetailPage() {
       cropDisplayName.toLowerCase() === crop.commodity.toLowerCase()
         ? cropDisplayName
         : `${cropDisplayName} (${crop.commodity})`;
-    const varietyDisplay = activeRecord.variety ?? "FAQ / Standard";
+    const varietyDisplay = activeRecord.variety
+      ? localizeVariety(activeRecord.variety, lang)
+      : lang === "mr"
+        ? "साधारण"
+        : lang === "hi"
+          ? "सामान्य"
+          : "Standard";
     const shareUrl =
       typeof window !== "undefined"
         ? window.location.href
@@ -387,55 +407,55 @@ function MarketDetailPage() {
 
     if (lang === "mr") {
       message = [
-        `📊 *MarketMitra - APMC बाजारभाव रिपोर्ट*`,
+        `📊 *MarketMitra - बाजार समिती भाव रिपोर्ट*`,
         `──────────────────────`,
-        `📍 *बाजार:* ${marketId} (${effectiveDistrict}, ${effectiveState})`,
-        `🌾 *पीक:* ${cropShare}`,
+        `📍 *बाजार समिती:* ${localizedMarket} (${localizedDistrict}, ${localizedState})`,
+        `🌾 *पीक:* ${cropDisplayName}`,
         `🏷️ *वाण:* ${varietyDisplay}`,
         ``,
-        `💰 *बाजारभाव (₹/quintal):*`,
-        `• *सरासरी (Modal) भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
-        `• *कमी (Min) भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
-        `• *जास्त (Max) भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
+        `💰 *बाजारभाव (₹/क्विंटल):*`,
+        `• *सर्वसाधारण भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
+        `• *किमान भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
+        `• *कमाल भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
         ``,
         `📈 *भावाचा कल:*`,
         `• 24 तासांचा बदल: ${trendDescription}`,
-        `• सरासरी: ₹${avgHistoryModal.toLocaleString("en-IN")}/quintal`,
-        `• उच्चांक: ₹${maxHistoryModal.toLocaleString("en-IN")}/quintal`,
+        `• सरासरी: ₹${avgHistoryModal.toLocaleString("en-IN")}/क्विंटल`,
+        `• कमाल: ₹${maxHistoryModal.toLocaleString("en-IN")}/क्विंटल`,
         ``,
         `🔗 *ताजे बाजारभाव पहा:*`,
         `${shareUrl}`,
         `──────────────────────`,
-        `_MarketMitra — शेतकऱ्यांसाठी ताजे APMC बाजारभाव_`,
+        `_MarketMitra — शेतकऱ्यांसाठी ताजे बाजार समिती भाव_`,
       ].join("\n");
     } else if (lang === "hi") {
       message = [
-        `📊 *MarketMitra - APMC मंडी भाव रिपोर्ट*`,
+        `📊 *MarketMitra - कृषि उपज मंडी भाव रिपोर्ट*`,
         `──────────────────────`,
-        `📍 *मंडी:* ${marketId} (${effectiveDistrict}, ${effectiveState})`,
-        `🌾 *फसल:* ${cropShare}`,
+        `📍 *मंडी:* ${localizedMarket} (${localizedDistrict}, ${localizedState})`,
+        `🌾 *फसल:* ${cropDisplayName}`,
         `🏷️ *किस्म:* ${varietyDisplay}`,
         ``,
-        `💰 *मंडी भाव (₹/quintal):*`,
+        `💰 *मंडी भाव (₹/क्विंटल):*`,
         `• *मॉडल भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
-        `• *कम भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
-        `• *ज़्यादा भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
+        `• *न्यूनतम भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
+        `• *अधिकतम भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
         ``,
         `📈 *भाव का रुझान:*`,
         `• 24 घंटे का बदलाव: ${trendDescription}`,
-        `• औसत: ₹${avgHistoryModal.toLocaleString("en-IN")}/quintal`,
-        `• सबसे ऊँचा भाव: ₹${maxHistoryModal.toLocaleString("en-IN")}/quintal`,
+        `• औसत: ₹${avgHistoryModal.toLocaleString("en-IN")}/क्विंटल`,
+        `• अधिकतम: ₹${maxHistoryModal.toLocaleString("en-IN")}/क्विंटल`,
         ``,
         `🔗 *ताज़ा मंडी भाव देखें:*`,
         `${shareUrl}`,
         `──────────────────────`,
-        `_MarketMitra — किसानों के लिए ताज़ा APMC मंडी भाव_`,
+        `_MarketMitra — किसानों के लिए ताज़ा मंडी भाव_`,
       ].join("\n");
     } else {
       message = [
         `📊 *MarketMitra APMC Market Rate Report*`,
         `──────────────────────`,
-        `📍 *Market:* ${marketId} (${effectiveDistrict}, ${effectiveState})`,
+        `📍 *Market:* ${localizedMarket} (${localizedDistrict}, ${localizedState})`,
         `🌾 *Crop:* ${cropShare}`,
         `🏷️ *Variety:* ${varietyDisplay}`,
         ``,
@@ -480,8 +500,8 @@ function MarketDetailPage() {
         </div>
 
         <TopBar
-          title={marketId}
-          subtitle={`${cropDisplayName} · ${effectiveDistrict}`}
+          title={localizedMarket}
+          subtitle={`${cropDisplayName} · ${localizedDistrict}`}
           back="/markets"
           action={
             <div className="flex items-center gap-1.5">
@@ -523,7 +543,7 @@ function MarketDetailPage() {
                 {inr(activeRecord.modalPrice)}
               </span>
               <span className="font-sans text-sm font-medium text-muted-foreground">
-                / {crop.unit}
+                / {unitLabel}
               </span>
 
               {trendLoading ? (
@@ -580,7 +600,7 @@ function MarketDetailPage() {
                   {t("netInHand")}
                 </p>
                 <p className="mt-0.5 font-sans text-xs font-medium text-emerald-700/80 tabular-nums dark:text-emerald-200/80">
-                  {inr(netPerQuintal)} / {crop.unit}
+                  {inr(netPerQuintal)} / {unitLabel}
                 </p>
               </div>
               <p className="shrink-0 font-display text-3xl font-black tracking-tight text-emerald-700 tabular-nums dark:text-emerald-300 sm:text-4xl">
@@ -626,7 +646,7 @@ function MarketDetailPage() {
                     <Plus className="size-3.5" />
                   </button>
                   <span className="pl-0.5 font-sans text-xs font-medium text-muted-foreground">
-                    {crop.unit}
+                    {unitLabel}
                   </span>
                 </div>
               </div>
@@ -646,7 +666,7 @@ function MarketDetailPage() {
                           : "border-border/60 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
                       }`}
                     >
-                      {vehicle.shortLabel}
+                      {localizeVehicle(vehicle.id, lang)}
                     </button>
                   );
                 })}
@@ -656,9 +676,9 @@ function MarketDetailPage() {
               <dl className="divide-y divide-border/50 border-t border-border/50 pt-1 text-sm">
                 <div className="flex items-center justify-between gap-3 py-3">
                   <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                    Crop Value{" "}
+                    {t("grossValue")}{" "}
                     <span className="tabular-nums">
-                      ({batchQty} q × {inr(activeRecord.modalPrice)})
+                      ({batchQty} {unitShort} × {inr(activeRecord.modalPrice)})
                     </span>
                   </dt>
                   <dd className="shrink-0 font-display font-bold text-foreground tabular-nums">
@@ -668,12 +688,12 @@ function MarketDetailPage() {
 
                 <div className="flex items-center justify-between gap-3 py-3">
                   <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                    Transport{" "}
+                    {t("transport")}{" "}
                     <span className="tabular-nums">
                       (
                       {transport
-                        ? `${transport.isExactRoute ? "" : "~"}${transport.distanceKm} km · ${activeVehicle.shortLabel}`
-                        : activeVehicle.shortLabel}
+                        ? `${transport.isExactRoute ? "" : "~"}${transport.distanceKm} km · ${localizeVehicle(activeVehicle.id, lang)}`
+                        : localizeVehicle(activeVehicle.id, lang)}
                       )
                     </span>
                   </dt>
@@ -684,7 +704,7 @@ function MarketDetailPage() {
 
                 <div className="flex items-center justify-between gap-3 py-3">
                   <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                    Mandi Fee <span className="tabular-nums">({commission}%)</span>
+                    {t("mandiFee")} <span className="tabular-nums">({commission}%)</span>
                   </dt>
                   <dd className="shrink-0 font-display font-bold text-muted-foreground tabular-nums">
                     -{inr(commissionCost)}
@@ -712,7 +732,7 @@ function MarketDetailPage() {
                   <div className="mt-3 grid grid-cols-3 gap-2.5">
                     <label className="block min-w-0">
                       <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                        Fuel ₹/L
+                        {t("fuelPerLitre")}
                       </span>
                       <input
                         type="number"
@@ -732,7 +752,7 @@ function MarketDetailPage() {
 
                     <label className="block min-w-0">
                       <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                        Mileage km/L
+                        {t("mileageKmL")}
                       </span>
                       <input
                         key={vehicleId}
@@ -753,7 +773,7 @@ function MarketDetailPage() {
 
                     <label className="block min-w-0">
                       <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                        Fee %
+                        {t("feePercent")}
                       </span>
                       <input
                         type="number"
@@ -786,7 +806,7 @@ function MarketDetailPage() {
               </h3>
               {!historyQuery.isPending && recent14DayPoints.length >= 2 && (
                 <p className="mt-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums">
-                  Avg {inr(avgHistoryModal)} · High {inr(maxHistoryModal)}
+                  {t("avgShort")} {inr(avgHistoryModal)} · {t("highShort")} {inr(maxHistoryModal)}
                 </p>
               )}
             </div>
@@ -800,12 +820,12 @@ function MarketDetailPage() {
                   <p className="font-medium text-foreground">{t("historyBuildingTitle")}</p>
                   <p className="mt-1">
                     {recent14DayPoints.length === 0
-                      ? noRecentMarketPricesMessage(effectiveDistrict)
+                      ? noRecentMarketPricesMessage(localizedDistrict, lang)
                       : lang === "mr"
-                        ? `${marketId} चे मागील 14 दिवसांचे भाव जमा होत आहेत. आत्तापर्यंत ${recent14DayPoints.length} दिवसाची नोंद आहे.`
+                        ? `${localizedMarket} चे मागील 14 दिवसांचे भाव जमा होत आहेत. आत्तापर्यंत ${recent14DayPoints.length} दिवसाची नोंद आहे.`
                         : lang === "hi"
-                          ? `${marketId} के पिछले 14 दिनों के भाव जुड़ रहे हैं। अभी तक ${recent14DayPoints.length} दिन का रिकॉर्ड है।`
-                          : `History is accumulating over the last 14 days for ${marketId}. ${recent14DayPoints.length} day recorded so far.`}
+                          ? `${localizedMarket} के पिछले 14 दिनों के भाव जुड़ रहे हैं। अभी तक ${recent14DayPoints.length} दिन का रिकॉर्ड है।`
+                          : `History is accumulating over the last 14 days for ${localizedMarket}. ${recent14DayPoints.length} day recorded so far.`}
                   </p>
                 </div>
               ) : (
@@ -840,7 +860,7 @@ function MarketDetailPage() {
                   {t("pricePrediction")}
                 </p>
                 <p className="truncate font-sans text-xs font-medium text-white/80">
-                  {t("predictNext7DaysFor")} {marketId}
+                  {t("predictNext7DaysFor")} {localizedMarket}
                 </p>
               </div>
             </div>

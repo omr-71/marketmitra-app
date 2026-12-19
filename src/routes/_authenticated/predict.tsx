@@ -19,6 +19,7 @@ import {
   type ForecastVerdict,
 } from "@/lib/predict.functions";
 import { formatIstDate, inr } from "@/lib/format";
+import { localizeDistrict, localizeMarketName, localizeUnit } from "@/lib/market-locale";
 import {
   ArrowLeft,
   BarChart3,
@@ -256,6 +257,9 @@ function PredictPage() {
 
   const crop = findCrop(cropId) ?? crops[0]!;
   const cropDisplayName = crop.name[lang];
+  const localizedMarket = localizeMarketName(effectiveMarket, lang);
+  const localizedDistrict = localizeDistrict(effectiveDistrict, lang);
+  const unitLabel = localizeUnit(crop.unit, lang);
   const defaultPricing = getDefaultCropPrice(crop.commodity);
 
   useEffect(() => {
@@ -407,8 +411,8 @@ function PredictPage() {
         </div>
 
         <TopBar
-          title={t("pricePrediction") || "Price Forecast"}
-          subtitle={`${cropDisplayName} · ${effectiveMarket}`}
+          title={t("pricePrediction")}
+          subtitle={`${cropDisplayName} · ${localizedMarket}`}
           back="/markets"
           action={
             <button
@@ -477,7 +481,7 @@ function PredictPage() {
                       {inr(prediction.rangeLow)} – {inr(prediction.rangeHigh)}
                     </span>
                     <span className="font-sans text-sm font-medium text-muted-foreground">
-                      / {crop.unit}
+                      / {unitLabel}
                     </span>
                   </div>
 
@@ -599,7 +603,7 @@ function PredictPage() {
               </h3>
               {!historyQuery.isPending && avg21 != null && high21 != null && (
                 <p className="font-sans text-xs font-medium text-muted-foreground tabular-nums">
-                  Avg {inr(avg21)} · High {inr(high21)}
+                  {t("avgShort")} {inr(avg21)} · {t("highShort")} {inr(high21)}
                 </p>
               )}
             </div>
@@ -611,7 +615,7 @@ function PredictPage() {
                 <div className="mt-3 rounded-2xl border border-dashed border-border/70 p-6 text-center text-xs text-muted-foreground">
                   <BarChart3 className="mx-auto mb-2 size-7 text-muted-foreground/60" />
                   <p className="font-medium text-foreground">{t("historyBuildingTitle")}</p>
-                  <p className="mt-1">{noRecentMarketPricesMessage(effectiveDistrict)}</p>
+                  <p className="mt-1">{noRecentMarketPricesMessage(localizedDistrict, lang)}</p>
                 </div>
               ) : (
                 <Suspense fallback={<ChartSkeleton variant="area" />}>

@@ -15,6 +15,7 @@ import {
   prefetchCommonCrops,
 } from "@/lib/market-queries";
 import { inr } from "@/lib/format";
+import { localizeMarketName, localizeUnit } from "@/lib/market-locale";
 import { buildPageHead } from "@/lib/seo";
 import { ArrowRight, Check, Minus, Plus } from "lucide-react";
 
@@ -129,7 +130,7 @@ export function CropsPage() {
             <div className="min-w-0">
               <p className="text-sm font-bold">{t("quantity")}</p>
               <p className="truncate text-xs text-muted-foreground">
-                {crop.name[lang]} · {crop.unit}
+                {crop.name[lang]} · {localizeUnit(crop.unit, lang)}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2.5 md:gap-3">
@@ -172,7 +173,7 @@ export function CropsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <p className="text-[11px] text-muted-foreground">
-                    {t("modalPrice")} · {best.market}
+                    {t("modalPrice")} · {localizeMarketName(best.market, lang)}
                   </p>
                   <p className="text-base font-extrabold">{inr(best.modalPrice)}</p>
                 </div>

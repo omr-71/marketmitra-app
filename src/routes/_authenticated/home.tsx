@@ -30,7 +30,21 @@ import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
 import type { PriceRecord } from "@/lib/market-types";
 import { formatIstDateTime, inr, useIstNow } from "@/lib/format";
-import { bestFarmingWindow, conditionLabel, todayInsight, uvLabel } from "@/lib/farm-insights";
+import {
+  bestFarmingWindow,
+  conditionLabel,
+  shortConditionLabel,
+  todayInsight,
+  uvLabel,
+} from "@/lib/farm-insights";
+import {
+  formatApmcCount,
+  localizeDistrict,
+  localizeLocationLine,
+  localizeMarketName,
+  localizeUnit,
+  localizeVariety,
+} from "@/lib/market-locale";
 
 import {
   ArrowRight,
@@ -201,7 +215,17 @@ export function HomePage() {
         : CloudSun
     : CloudSun;
 
-  const locationLabel = location?.place || location?.district || t("locationNeeded");
+  const localizedLocation = location
+    ? localizeLocationLine(
+        {
+          place: location.place || location.city || location.district,
+          district: location.district,
+          state: location.state,
+        },
+        lang,
+      )
+    : null;
+  const locationLabel = localizedLocation?.primary || t("locationNeeded");
   const firstName = profile?.full_name?.trim().split(/\s+/)[0] || "";
   const mitraFeature = useFeature("mitra_ai");
   const showMitraEntry = mitraFeature?.enabled !== false;
@@ -346,9 +370,9 @@ export function HomePage() {
                     </p>
                     <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
                   </div>
-                  <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
+                  <p className="mt-0.5 text-[11px] font-semibold leading-snug text-muted-foreground">
                     {weather
-                      ? `${weather.current.temperature}°C · ${t("forecastShort")}`
+                      ? `${weather.current.temperature}°C · ${shortConditionLabel(weather.current.code, lang)}`
                       : t("forecastShort")}
                   </p>
                 </div>
@@ -556,7 +580,7 @@ const WeatherSummaryCard = memo(function WeatherSummaryCard({
           <div className="flex items-center gap-2 text-emerald-200">
             <CloudSun className="size-4" />
             <span className="text-[10px] font-bold uppercase tracking-wider">
-              {t("weather")} · Real-time
+              {t("weather")}
             </span>
           </div>
           <p className="mt-3 text-base font-extrabold sm:text-lg">{t("weatherUnavailableTitle")}</p>
@@ -586,7 +610,11 @@ const WeatherSummaryCard = memo(function WeatherSummaryCard({
           </div>
           <p className="mt-3 text-sm font-extrabold sm:text-base">{t("unableLoadWeather")}</p>
           <p className="mt-1 text-xs text-emerald-100/80">
-            We could not fetch data for {locationLabel}. Please retry.
+            {lang === "mr"
+              ? `${locationLabel} साठी हवामान माहिती मिळाली नाही. कृपया पुन्हा प्रयत्न करा.`
+              : lang === "hi"
+                ? `${locationLabel} के लिए मौसम जानकारी नहीं मिल सकी। कृपया फिर कोशिश करें।`
+                : `We could not fetch data for ${locationLabel}. Please retry.`}
           </p>
         </div>
         <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
@@ -692,7 +720,9 @@ const WeatherSummaryCard = memo(function WeatherSummaryCard({
             <Sun className="size-3.5" />
             <span>{t("uvIndex")}</span>
           </div>
-          <p className="mt-1 text-xs font-black sm:text-sm">{uvLabel(weather.current.uvIndex)}</p>
+          <p className="mt-1 text-xs font-black sm:text-sm">
+            {uvLabel(weather.current.uvIndex, lang)}
+          </p>
         </div>
       </div>
 
@@ -757,7 +787,7 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-6 lg:p-7">
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-border dark:bg-card md:p-6 lg:p-7">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 pb-3 md:gap-3 md:pb-4">
         <div className="min-w-0">
@@ -848,7 +878,8 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
             <div className="mt-2 flex items-start gap-1.5 text-xs font-extrabold text-foreground md:mt-3">
               <Navigation className="mt-0.5 size-3.5 shrink-0 text-primary" />
               <span className="min-w-0 break-words leading-snug">
-                {best.market} APMC ({best.district})
+                {localizeMarketName(best.market, lang, { includeApmcSuffix: true })} (
+                {localizeDistrict(best.district, lang)})
               </span>
             </div>
 
@@ -907,17 +938,14 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
                   {t("districtMarketPulse")}
                 </h3>
                 <p className="mt-0.5 font-sans text-xs font-normal leading-snug text-muted-foreground">
-                  {t("modalRatesAcross")} {location.district}
+                  {t("modalRatesAcross")} {localizeDistrict(location.district, lang)}
                 </p>
               </div>
 
               {records.length > 0 && (
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
-                    <span className="font-sans font-semibold tabular-nums text-foreground">
-                      {marketCount}
-                    </span>
-                    <span>APMC {marketCount === 1 ? "market" : "markets"}</span>
+                    <span>{formatApmcCount(marketCount, lang)}</span>
                   </span>
                 </div>
               )}
@@ -925,16 +953,12 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
 
             {records.length > 1 ? (
               <div className="mt-3 min-w-0 md:mt-4">
-                <MarketPulse records={records} unitLabel="markets" />
+                <MarketPulse records={records} lang={lang} t={t} />
               </div>
             ) : records.length === 1 ? (
               <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3.5 text-xs text-muted-foreground md:mt-4 md:p-4">
-                <p className="font-bold text-foreground">Single APMC market report available</p>
-                <p className="mt-1 leading-relaxed">
-                  Only 1 market has currently filed prices for {primary.name[lang]} in{" "}
-                  {location.district} today. Tap &ldquo;Compare all markets&rdquo; to view rates
-                  across neighboring districts.
-                </p>
+                <p className="font-bold text-foreground">{t("singleMarketReportTitle")}</p>
+                <p className="mt-1 leading-relaxed">{t("singleMarketReportBody")}</p>
               </div>
             ) : null}
 
@@ -1013,10 +1037,12 @@ const PriceRange = memo(function PriceRange({
 
 const MarketPulse = memo(function MarketPulse({
   records,
-  unitLabel = "markets",
+  lang,
+  t,
 }: {
   records: Array<{ market: string; modalPrice: number }>;
-  unitLabel?: "mandis" | "markets";
+  lang: Lang;
+  t: (key: DictKey) => string;
 }) {
   const validRecords = records.filter((record) => Number.isFinite(Number(record.modalPrice)));
 
@@ -1107,19 +1133,16 @@ const MarketPulse = memo(function MarketPulse({
 
       <div className="mt-1 flex items-center justify-between gap-2 border-t border-border/60 px-1.5 pt-1.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
         <span className="min-w-0 truncate">
-          Min:{" "}
+          {t("minPrice")}:{" "}
           <strong className="font-sans font-semibold tabular-nums text-foreground">
             {inr(Math.round(min))}
           </strong>
         </span>
         <span className="hidden sm:inline">
-          <strong className="font-sans font-semibold tabular-nums text-foreground">
-            {validRecords.length}
-          </strong>{" "}
-          reported {unitLabel}
+          {formatApmcCount(validRecords.length, lang)}
         </span>
         <span className="min-w-0 truncate text-right">
-          Max:{" "}
+          {t("maxPrice")}:{" "}
           <strong className="font-sans font-semibold tabular-nums text-foreground">
             {inr(Math.round(max))}
           </strong>
@@ -1149,7 +1172,7 @@ const MarketActivity = memo(function MarketActivity({
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] md:p-6">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-border dark:bg-card md:p-6">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3 md:pb-4">
         <div className="min-w-0">
           <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -1202,7 +1225,7 @@ const MarketActivity = memo(function MarketActivity({
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <p className="min-w-0 truncate font-display text-xs font-bold tracking-tight text-foreground sm:text-sm">
-                        {record.market}
+                        {localizeMarketName(record.market, lang)}
                       </p>
                       {index === 0 && (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 font-sans text-[10px] font-medium tracking-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
@@ -1211,7 +1234,8 @@ const MarketActivity = memo(function MarketActivity({
                       )}
                     </div>
                   <p className="mt-0.5 truncate font-sans text-[11px] font-normal text-muted-foreground">
-                    {record.district} · {record.variety ?? primary.name[lang]}
+                    {localizeDistrict(record.district, lang)} ·{" "}
+                    {record.variety ? localizeVariety(record.variety, lang) : primary.name[lang]}
                   </p>
                 </div>
               </div>
@@ -1221,7 +1245,9 @@ const MarketActivity = memo(function MarketActivity({
                   <p className="font-display text-xs font-bold tracking-tight tabular-nums text-foreground sm:text-sm">
                     {inr(record.modalPrice)}
                   </p>
-                  <p className="font-sans text-[10px] font-normal text-muted-foreground">/ quintal</p>
+                  <p className="font-sans text-[10px] font-normal text-muted-foreground">
+                    / {localizeUnit(primary.unit, lang)}
+                  </p>
                 </div>
                 <ArrowRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
               </div>
@@ -1257,9 +1283,7 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
   t: (key: DictKey) => string;
 }) {
   const formattedMarketName = best
-    ? best.market.toUpperCase().includes("APMC")
-      ? `${best.market} (${best.district})`
-      : `${best.market} APMC (${best.district})`
+    ? `${localizeMarketName(best.market, lang, { includeApmcSuffix: true })} (${localizeDistrict(best.district, lang)})`
     : "";
 
   return (
@@ -1414,17 +1438,14 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
             {t("districtMarketPulse")}
           </h3>
           <p className="mt-0.5 font-sans text-xs font-normal leading-snug text-muted-foreground">
-            {t("modalRatesAcross")} {district}
+            {t("modalRatesAcross")} {localizeDistrict(district, lang)}
           </p>
         </div>
 
         {records.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
-              <span className="font-sans font-semibold tabular-nums text-foreground">
-                {marketCount}
-              </span>
-              <span>APMC {marketCount === 1 ? "market" : "markets"}</span>
+              <span>{formatApmcCount(marketCount, lang)}</span>
             </span>
           </div>
         )}
@@ -1443,7 +1464,7 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
         <>
           {records.length > 1 ? (
             <div className="mt-3 min-w-0">
-              <MarketPulse records={records} unitLabel="markets" />
+              <MarketPulse records={records} lang={lang} t={t} />
             </div>
           ) : records.length === 1 ? (
             <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3 text-xs text-muted-foreground">

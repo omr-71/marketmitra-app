@@ -33,6 +33,14 @@ import {
 } from "@/lib/transport.functions";
 import { inr } from "@/lib/format";
 import {
+  formatApmcCount,
+  localizeDistrict,
+  localizeMarketName,
+  localizeUnit,
+  localizeUnitShort,
+  localizeVariety,
+} from "@/lib/market-locale";
+import {
   Building2,
   ChevronRight,
   Filter,
@@ -167,9 +175,11 @@ function MarketsPage() {
       (r) =>
         !q ||
         r.market.toLowerCase().includes(q) ||
-        r.district.toLowerCase().includes(q),
+        r.district.toLowerCase().includes(q) ||
+        localizeMarketName(r.market, lang).toLowerCase().includes(q) ||
+        localizeDistrict(r.district, lang).toLowerCase().includes(q),
     );
-  }, [latestPerMarket, query]);
+  }, [latestPerMarket, query, lang]);
 
   /* Resolve mandi coordinates (instant sync table + background geocoding) and exact OSRM road routes. */
   const origin = useMemo(
@@ -395,7 +405,7 @@ function MarketsPage() {
 
         <TopBar
           title={t("compareMarkets")}
-          subtitle={`${crop.name[lang]} · ${batchQty} ${crop.unit} in ${currentDistrict}`}
+          subtitle={`${crop.name[lang]} · ${batchQty} ${localizeUnit(crop.unit, lang)} · ${localizeDistrict(currentDistrict, lang)}`}
           back="/crops"
           action={
             <button
@@ -417,14 +427,16 @@ function MarketsPage() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-white/10 dark:bg-card md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
               <span>
-                Best Rate{" "}
+                {t("bestRateLabel")}{" "}
                 <strong className="font-semibold text-foreground tabular-nums">
-                  {bestPrice ? `${inr(bestPrice.record.modalPrice)}/q` : "—"}
+                  {bestPrice
+                    ? `${inr(bestPrice.record.modalPrice)}/${localizeUnitShort(lang)}`
+                    : "—"}
                 </strong>
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                Top Net{" "}
+                {t("topNetLabel")}{" "}
                 <strong className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
                   {topNetRow ? inr(topNetRow.net) : "—"}
                 </strong>
@@ -433,7 +445,7 @@ function MarketsPage() {
 
             {visible.length > 0 && (
               <span className="inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums">
-                {visible.length} {visible.length === 1 ? "APMC" : "APMCs"}
+                {formatApmcCount(visible.length, lang, true)}
               </span>
             )}
           </div>
@@ -523,7 +535,7 @@ function MarketsPage() {
                         <Package className="size-3.5 text-primary" /> {t("batchLabel")}
                       </span>
                       <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-sans font-semibold text-primary tabular-nums">
-                        {batchQty} {crop.unit}
+                        {batchQty} {localizeUnit(crop.unit, lang)}
                       </span>
                     </div>
 
@@ -599,6 +611,7 @@ function MarketsPage() {
                   qty={batchQty}
                   commission={commission}
                   isBest={sortedRows.length > 1 && row.record.market === topMarketName}
+                  lang={lang}
                   t={t}
                 />
               ))}
@@ -624,6 +637,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   qty,
   commission,
   isBest,
+  lang,
   t,
 }: {
   row: MarketRow;
@@ -631,8 +645,14 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   qty: number;
   commission: number;
   isBest: boolean;
+  lang: "en" | "mr" | "hi";
   t: (key: DictKey) => string;
 }) {
+  const displayMarket = localizeMarketName(row.record.market, lang);
+  const displayVariety = row.record.variety
+    ? localizeVariety(row.record.variety, lang)
+    : "";
+
   return (
     <Link
       to="/market/$marketId"
@@ -656,19 +676,19 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <h3 className="font-display text-[15px] font-bold leading-snug text-foreground break-words transition-colors group-hover:text-primary sm:text-lg">
-            {row.record.market}
+            {displayMarket}
           </h3>
 
-          {row.record.variety && (
+          {displayVariety && (
             <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground">
-              {row.record.variety}
+              {displayVariety}
             </span>
           )}
         </div>
 
         {isBest && (
           <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-600 px-2.5 py-0.5 font-sans text-[11px] font-medium text-white">
-            Best
+            {t("bestBadge")}
           </span>
         )}
       </div>
@@ -677,7 +697,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
       <div className="mt-3 grid grid-cols-3 divide-x divide-border/50 rounded-xl border border-border/50 bg-muted/30 py-2.5 text-center dark:bg-muted/15">
         <div className="min-w-0 px-2">
           <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            {t("minPrice") || "Min"}
+            {t("minPrice")}
           </p>
           <p className="mt-0.5 font-display text-sm font-bold text-foreground tabular-nums sm:text-base">
             {inr(row.record.minPrice)}
@@ -686,7 +706,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
 
         <div className="min-w-0 px-2">
           <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-primary">
-            {t("modalPrice") || "Modal"}
+            {t("modalPrice")}
           </p>
           <p className="mt-0.5 font-display text-base font-black text-primary tabular-nums sm:text-lg">
             {inr(row.record.modalPrice)}
@@ -695,7 +715,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
 
         <div className="min-w-0 px-2">
           <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            {t("maxPrice") || "Max"}
+            {t("maxPrice")}
           </p>
           <p className="mt-0.5 font-display text-sm font-bold text-foreground tabular-nums sm:text-base">
             {inr(row.record.maxPrice)}
@@ -713,7 +733,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
         </p>
 
         <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-sans text-xs font-semibold text-primary transition-transform group-hover:translate-x-0.5 sm:text-sm">
-          <span>Details</span>
+          <span>{t("detailsShort")}</span>
           <ChevronRight className="size-4 shrink-0" />
         </span>
       </div>

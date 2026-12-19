@@ -5953,6 +5953,10 @@ html[data-motion="reduced"] .mm-float-c {
   -moz-osx-font-smoothing: grayscale;
 }
 
+.dark [data-diagnose-page] {
+  background-color: transparent;
+}
+
 /* Body copy, bullet steps, descriptions, labels -> Inter */
 [data-diagnose-page] p,
 [data-diagnose-page] li,
@@ -6189,6 +6193,36 @@ html[data-motion="reduced"] .mm-float-c {
 
 [data-route="/diagnose"] .diagnose-history {
   scroll-margin-bottom: 8rem;
+}
+
+/* Dark mode surfaces for Diagnose tab (zero bright white card bleed) */
+.dark .mm-diagnose-card-3d,
+.dark [data-route="/diagnose"] .diagnose-uploader,
+.dark [data-route="/diagnose"] .diagnose-summary,
+.dark [data-route="/diagnose"] .diagnose-block,
+.dark [data-route="/diagnose"] .diagnose-organic,
+.dark [data-route="/diagnose"] .diagnose-chemical {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: var(--card);
+  background-color: var(--card);
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.45);
+}
+
+.dark [data-route="/diagnose"] .diagnose-organic {
+  border-color: rgba(52, 211, 153, 0.24);
+}
+
+.dark .mm-diagnose-card-3d-interactive:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.55);
+}
+
+.dark [data-route="/diagnose"] .diagnose-photo {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dark [data-route="/diagnose"] .diagnose-treatment-alert {
+  color: var(--foreground);
 }
 
 @media (min-width: 1024px) {

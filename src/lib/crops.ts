@@ -156,7 +156,7 @@ export const crops: Crop[] = [
       "Pigeon Pea",
       "Arhar (Tur)",
     ],
-    name: { en: "Tur / Arhar", mr: "तूर", hi: "अरहर" },
+    name: { en: "Tur / Arhar", mr: "तूर", hi: "अरहर/तुअर" },
     unit: "quintal",
     emoji: "🫛",
     defaultPrice: { minPrice: 6800, modalPrice: 7550, maxPrice: 8400 },

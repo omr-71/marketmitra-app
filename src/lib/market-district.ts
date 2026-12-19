@@ -332,7 +332,20 @@ export function filterDistrictRecords<T extends { district?: string | null }>(
   );
 }
 
-export function noRecentMarketPricesMessage(district: string) {
+export function noRecentMarketPricesMessage(
+  district: string,
+  lang: "en" | "mr" | "hi" = "en",
+) {
+  if (lang === "mr") {
+    return district
+      ? `${district} जिल्ह्यात या पिकाचे अलीकडील अधिकृत बाजारभाव उपलब्ध नाहीत.`
+      : "अधिकृत बाजारभाव पाहण्यासाठी तुमचा जिल्हा निवडा.";
+  }
+  if (lang === "hi") {
+    return district
+      ? `${district} ज़िले में इस फसल के हाल के प्रमाणित मंडी भाव उपलब्ध नहीं हैं।`
+      : "प्रमाणित मंडी भाव देखने के लिए अपना ज़िला चुनें।";
+  }
   return district
     ? `No recent verified market prices available for this crop in ${district}.`
     : "Select a district to view verified market prices.";

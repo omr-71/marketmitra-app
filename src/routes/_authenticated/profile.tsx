@@ -12,6 +12,7 @@ import { useLang } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { useLocationContext } from "@/lib/location";
 import { crops } from "@/lib/crops";
+import { localizeLocationLine } from "@/lib/market-locale";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
 import {
   extractIndianPhoneDigits,
@@ -161,15 +162,17 @@ export function ProfilePage() {
     profile.phone_verified && storedPhoneRaw.replace(/\D/g, "").length >= 10,
   );
 
-  const locationText =
-    [profile.village, profile.district, profile.state]
-      .filter(Boolean)
-      .join(", ") ||
-    (location
-      ? [location.city, location.district, location.state]
-          .filter(Boolean)
-          .join(", ")
-      : "");
+  const localizedLoc = localizeLocationLine(
+    {
+      place: profile.village || location?.city || location?.place || null,
+      district: profile.district || location?.district || null,
+      state: profile.state || location?.state || null,
+    },
+    lang,
+  );
+  const locationText = [localizedLoc.primary, localizedLoc.secondary]
+    .filter((part, idx, arr) => Boolean(part) && (idx === 0 || !arr[0]?.includes(part)))
+    .join(", ");
 
   const incomplete = !displayName || !locationText;
 
@@ -210,7 +213,13 @@ export function ProfilePage() {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file.");
+      toast.error(
+        lang === "mr"
+          ? "कृपया फोटो फाइल निवडा."
+          : lang === "hi"
+            ? "कृपया कोई फ़ोटो फ़ाइल चुनें।"
+            : "Please select an image file.",
+      );
       return;
     }
 
@@ -249,9 +258,21 @@ export function ProfilePage() {
         }
       }
 
-      toast.success("Profile photo updated");
+      toast.success(
+        lang === "mr"
+          ? "प्रोफाइल फोटो अपडेट झाला"
+          : lang === "hi"
+            ? "प्रोफ़ाइल फ़ोटो अपडेट हो गई"
+            : "Profile photo updated",
+      );
     } catch {
-      toast.error("Could not update profile photo. Please try another image.");
+      toast.error(
+        lang === "mr"
+          ? "प्रोफाइल फोटो बदलता आला नाही. कृपया दुसरा फोटो निवडा."
+          : lang === "hi"
+            ? "प्रोफ़ाइल फ़ोटो अपडेट नहीं हो सकी। कृपया दूसरी फ़ोटो चुनें।"
+            : "Could not update profile photo. Please try another image.",
+      );
     } finally {
       setUploadingPhoto(false);
     }
@@ -282,7 +303,15 @@ export function ProfilePage() {
         phone_verified: savedRow.phone_verified,
         phone_verified_at: savedRow.phone_verified_at,
       });
-      toast.success(phoneDigits.length > 0 ? "Profile & mobile number saved" : t("save"));
+      toast.success(
+        phoneDigits.length > 0
+          ? lang === "mr"
+            ? "प्रोफाइल आणि मोबाइल नंबर सेव्ह झाला"
+            : lang === "hi"
+              ? "प्रोफ़ाइल और मोबाइल नंबर सेव हो गया"
+              : "Profile & mobile number saved"
+          : t("save"),
+      );
       setEditing(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : t("saveFailed");
@@ -385,7 +414,7 @@ export function ProfilePage() {
                       {isStoredPhoneVerified && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                           <CheckCircle2 className="size-3" />
-                          Verified
+                          {t("verifiedLabel")}
                         </span>
                       )}
                     </div>
@@ -505,7 +534,7 @@ export function ProfilePage() {
                   id="profile-feedback-title"
                   className="font-display text-base font-bold tracking-tight text-foreground sm:text-lg"
                 >
-                  Help &amp; Feedback
+                  {t("helpAndFeedback")}
                 </h2>
               </div>
 
@@ -513,7 +542,7 @@ export function ProfilePage() {
                 to="/feedback"
                 className="press inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1 font-sans text-xs font-medium text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/10"
               >
-                <span>Replies</span>
+                <span>{t("repliesLabel")}</span>
                 <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
               </Link>
             </div>
@@ -638,7 +667,7 @@ export function ProfilePage() {
                 {/* MOBILE NUMBER — DIRECT VALIDATED INDIAN MOBILE INPUT */}
                 <label className="mt-5 block">
                   <span className="font-sans text-xs font-medium text-muted-foreground">
-                    Mobile number
+                    {t("mobileNumberLabel")}
                   </span>
 
                   <div
@@ -707,7 +736,7 @@ export function ProfilePage() {
                     className="press grad-primary flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl font-sans text-sm font-semibold text-primary-foreground disabled:opacity-50"
                   >
                     {saving && <Loader2 className="size-4 animate-spin" />}
-                    <span>Save changes</span>
+                    <span>{t("saveChanges")}</span>
                   </button>
                 </div>
               </div>

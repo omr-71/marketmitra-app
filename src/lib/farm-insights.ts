@@ -12,8 +12,9 @@ export function conditionLabel(code: number | null, lang: Lang = "en") {
         ? "जानकारी उपलब्ध नहीं"
         : "Condition unavailable";
   }
-  if (code === 0) return lang === "mr" ? "निरभ्र आकाश" : lang === "hi" ? "साफ़ आसमान" : "Clear sky";
-  if (code <= 2) return lang === "mr" ? "बऱ्यापैकी स्वच्छ" : lang === "hi" ? "हल्के बादल" : "Mainly clear";
+  if (code === 0) return lang === "mr" ? "स्वच्छ आकाश" : lang === "hi" ? "साफ़ मौसम" : "Clear sky";
+  if (code === 1) return lang === "mr" ? "स्वच्छ आकाश" : lang === "hi" ? "साफ़ मौसम" : "Mainly clear";
+  if (code === 2) return lang === "mr" ? "अंशतः ढगाळ" : lang === "hi" ? "आंशिक बादल" : "Partly cloudy";
   if (code === 3) return lang === "mr" ? "ढगाळ हवामान" : lang === "hi" ? "घने बादल" : "Overcast";
   if (code <= 48) return lang === "mr" ? "धुके" : lang === "hi" ? "कोहरा" : "Fog";
   if (code <= 57) return lang === "mr" ? "रिमझिम पाऊस" : lang === "hi" ? "बूंदाबांदी" : "Drizzle";
@@ -22,6 +23,21 @@ export function conditionLabel(code: number | null, lang: Lang = "en") {
   if (code <= 82) return lang === "mr" ? "पावसाच्या सरी" : lang === "hi" ? "तेज़ बौछारें" : "Rain showers";
   if (code <= 86) return lang === "mr" ? "बर्फाच्या सरी" : lang === "hi" ? "बर्फ़ की बौछारें" : "Snow showers";
   return lang === "mr" ? "वादळी पाऊस" : lang === "hi" ? "आँधी-तूफ़ान" : "Thunderstorm";
+}
+
+/** Compact weather label for tight mobile tiles so words never clip mid-syllable. */
+export function shortConditionLabel(code: number | null, lang: Lang = "en") {
+  if (code === null) return lang === "mr" ? "हवामान" : lang === "hi" ? "मौसम" : "Weather";
+  if (code <= 1) return lang === "mr" ? "स्वच्छ आकाश" : lang === "hi" ? "साफ़ मौसम" : "Clear";
+  if (code === 2) return lang === "mr" ? "थोडे ढगाळ" : lang === "hi" ? "आंशिक बादल" : "Partly cloudy";
+  if (code === 3) return lang === "mr" ? "ढगाळ" : lang === "hi" ? "बादल" : "Cloudy";
+  if (code <= 48) return lang === "mr" ? "धुके" : lang === "hi" ? "कोहरा" : "Fog";
+  if (code <= 57) return lang === "mr" ? "रिमझिम" : lang === "hi" ? "बूंदाबांदी" : "Drizzle";
+  if (code <= 67) return lang === "mr" ? "पाऊस" : lang === "hi" ? "बारिश" : "Rain";
+  if (code <= 77) return lang === "mr" ? "बर्फवृष्टी" : lang === "hi" ? "बर्फ़बारी" : "Snow";
+  if (code <= 82) return lang === "mr" ? "सरी" : lang === "hi" ? "बौछारें" : "Showers";
+  if (code <= 86) return lang === "mr" ? "बर्फ सरी" : lang === "hi" ? "बर्फ़बारी" : "Snow";
+  return lang === "mr" ? "वादळ" : lang === "hi" ? "तूफ़ान" : "Storm";
 }
 
 export function uvLabel(uv: number | null, lang: Lang = "en") {

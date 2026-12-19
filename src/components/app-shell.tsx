@@ -115,7 +115,7 @@ export const SideNav = memo(function SideNav() {
   };
 
   return (
-    <aside className="app-sidebar fixed top-4 left-4 bottom-4 z-30 hidden h-[calc(100vh-32px)] w-64 flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-lg shadow-slate-900/5 lg:flex">
+    <aside className="app-sidebar fixed top-4 left-4 bottom-4 z-30 hidden h-[calc(100vh-32px)] w-64 flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-lg shadow-slate-900/5 dark:border-white/10 dark:bg-card lg:flex">
       <Link to="/home" className="flex items-center gap-3 px-2">
         <LogoMark className="size-9" />
         <Wordmark className="text-lg" />
@@ -219,7 +219,7 @@ export function Screen({
   }
 
   return (
-    <div className="app-canvas min-h-screen overflow-x-clip bg-[#f9fafb]">
+    <div className="app-canvas min-h-screen overflow-x-clip bg-[#f9fafb] dark:bg-background">
       {withNav && <SideNav />}
 
       <div

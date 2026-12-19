@@ -113,11 +113,11 @@ const LINK_COPY = {
     hi: "अपनी मशीन किराए पर दें और कमाएँ",
   },
   tabNearby: { en: "Nearby", mr: "जवळचे", hi: "आसपास" },
-  tabActivity: { en: "My Activity", mr: "माझे अपडेट्स", hi: "मेरी गतिविधि" },
+  tabActivity: { en: "My Activity", mr: "माझ्या पोस्ट", hi: "मेरी पोस्ट" },
   loadErrorTitle: {
     en: "Mitra Link could not load right now.",
-    mr: "Mitra Link आत्ता उघडू शकले नाही.",
-    hi: "Mitra Link अभी लोड नहीं हो सका।",
+    mr: "मित्र लिंक आत्ता उघडू शकले नाही.",
+    hi: "मित्र लिंक अभी लोड नहीं हो सका।",
   },
   loadErrorBody: {
     en: "Please check your connection and try again.",
@@ -180,8 +180,8 @@ const LINK_COPY = {
   },
   acceptedView: {
     en: "Accepted · View in Activity",
-    mr: "मान्य · अपडेट्स पहा",
-    hi: "स्वीकृत · गतिविधि देखें",
+    mr: "मान्य · माझ्या पोस्ट पहा",
+    hi: "स्वीकृत · मेरी पोस्ट देखें",
   },
   call: { en: "Call", mr: "कॉल करा", hi: "कॉल करें" },
   whatsapp: { en: "WhatsApp", mr: "WhatsApp", hi: "WhatsApp" },
@@ -1021,7 +1021,7 @@ function restoreLinkOverview(
 }
 
 export function LinkPage() {
-  const { lang } = useLang();
+  const { t, lang } = useLang();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { profile: sessionProfile } = useSession();
@@ -1496,7 +1496,7 @@ export function LinkPage() {
       <div className="page-enter">
         {/* CLEAN HEADER — Solid/Frosted Sticky Backing, Zero Overlap */}
         <TopBar
-          title="Mitra Link"
+          title={t("mitraLink")}
           back="/home"
           className="bg-white/95 dark:bg-card/95"
           action={

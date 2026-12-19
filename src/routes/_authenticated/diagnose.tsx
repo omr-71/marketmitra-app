@@ -592,12 +592,19 @@ function LeafInsightMark({
 
 function Bullets({ items, empty }: { items: string[]; empty: string }) {
   if (items.length === 0)
-    return <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">{empty}</p>;
+    return (
+      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280] dark:text-muted-foreground">
+        {empty}
+      </p>
+    );
   return (
     <ul className="space-y-2">
       {items.map((item) => (
-        <li key={item} className="mm-diagnose-body flex gap-2.5 text-[14px] leading-[1.55] text-[#1F2937]">
-          <span className="mt-2 size-1.5 shrink-0 rounded-full bg-[#14532D]/75" />
+        <li
+          key={item}
+          className="mm-diagnose-body flex gap-2.5 text-[14px] leading-[1.55] text-[#1F2937] dark:text-foreground/90"
+        >
+          <span className="mt-2 size-1.5 shrink-0 rounded-full bg-[#14532D]/75 dark:bg-emerald-400/80" />
           <span className="mm-diagnose-body min-w-0 flex-1">{item}</span>
         </li>
       ))}
@@ -616,9 +623,9 @@ function Block({
 }) {
   return (
     <section
-      className={`diagnose-block mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 ${className}`}
+      className={`diagnose-block mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-4 dark:border-white/10 dark:bg-card sm:p-5 ${className}`}
     >
-      <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A] sm:text-[15.5px]">
+      <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#0F172A] dark:text-foreground sm:text-[15.5px]">
         {title}
       </h3>
       <div className="mt-2.5">{children}</div>
@@ -634,7 +641,14 @@ function ConfidenceDial({ value, label }: { value: number; label: string }) {
     <div className="flex items-center gap-2.5">
       <div className="relative size-[52px] shrink-0 sm:size-[58px]">
         <svg viewBox="0 0 60 60" className="size-full -rotate-90">
-          <circle cx="30" cy="30" r={r} fill="none" strokeWidth="5.5" stroke="#EEF0F2" />
+          <circle
+            cx="30"
+            cy="30"
+            r={r}
+            fill="none"
+            strokeWidth="5.5"
+            className="stroke-[#EEF0F2] dark:stroke-white/12"
+          />
           <circle
             cx="30"
             cy="30"
@@ -642,20 +656,21 @@ function ConfidenceDial({ value, label }: { value: number; label: string }) {
             fill="none"
             strokeWidth="5.5"
             strokeLinecap="round"
-            stroke="#14532D"
-            className="transition-[stroke-dashoffset] duration-700 ease-out"
+            className="stroke-[#14532D] transition-[stroke-dashoffset] duration-700 ease-out dark:stroke-emerald-400"
             strokeDasharray={c}
             strokeDashoffset={c - (c * Math.max(0, Math.min(100, value))) / 100}
           />
         </svg>
         <div className="absolute inset-0 grid place-items-center">
-          <span className="mm-diagnose-mono text-[13px] font-semibold text-[#14532D] sm:text-[14px]">
+          <span className="mm-diagnose-mono text-[13px] font-semibold text-[#14532D] dark:text-emerald-400 sm:text-[14px]">
             {value}%
           </span>
         </div>
       </div>
       <div className="hidden min-w-0 sm:block">
-        <p className="mm-diagnose-heading text-[12.5px] font-semibold text-[#374151]">{label}</p>
+        <p className="mm-diagnose-heading text-[12.5px] font-semibold text-[#374151] dark:text-slate-300">
+          {label}
+        </p>
       </div>
     </div>
   );
@@ -1104,28 +1119,30 @@ export function DiagnosePage() {
         setDragging(false);
         void pick(e.dataTransfer.files?.[0]);
       }}
-      className={`diagnose-uploader rounded-2xl border bg-white p-4 sm:p-6 transition-colors ${
-        dragging ? "border-[#14532D] ring-2 ring-[#14532D]/20 bg-[#F7FBF8]" : "border-[#E5E7EB]"
+      className={`diagnose-uploader rounded-2xl border bg-white p-4 transition-colors dark:bg-card sm:p-6 ${
+        dragging
+          ? "border-[#14532D] bg-[#F7FBF8] ring-2 ring-[#14532D]/20 dark:border-emerald-400 dark:bg-emerald-500/10"
+          : "border-[#E5E7EB] dark:border-white/10"
       }`}
     >
-      <div className="flex items-center gap-2">
-        <LeafInsightMark size={18} color="#14532D" className="shrink-0" />
-        <h2 className="font-display text-base font-bold text-[#0F172A]">
+      <div className="flex items-center gap-2 text-[#14532D] dark:text-emerald-400">
+        <LeafInsightMark size={18} color="currentColor" className="shrink-0" />
+        <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-foreground">
           {s("aiAnalysis")}
         </h2>
       </div>
-      <p className="mt-1.5 text-sm leading-relaxed text-[#6B7280]">
+      <p className="mt-1.5 text-sm leading-relaxed text-[#6B7280] dark:text-muted-foreground">
         {s("intro")}
       </p>
 
       {photoRefreshError && (
-        <p className="mt-3 rounded-xl border border-amber-300/70 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+        <p className="mt-3 rounded-xl border border-amber-300/70 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-200">
           {s("historyPhotoUnavailable")}
         </p>
       )}
 
       {preview && (
-        <div className="diagnose-photo animate-scale-in relative mt-4 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC]">
+        <div className="diagnose-photo animate-scale-in relative mt-4 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] dark:border-white/10 dark:bg-muted/40">
           <img
             src={preview}
             alt="Crop photo selected for analysis"
@@ -1156,7 +1173,7 @@ export function DiagnosePage() {
             <button
               type="button"
               onClick={() => galleryRef.current?.click()}
-              className="press min-h-9 rounded-full border border-[#E5E7EB] bg-white/95 px-3 text-xs font-bold text-[#111827] shadow-xs backdrop-blur transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+              className="press min-h-9 rounded-full border border-[#E5E7EB] bg-white/95 px-3 text-xs font-bold text-[#111827] shadow-xs backdrop-blur transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:border-white/15 dark:bg-card/95 dark:text-foreground dark:hover:bg-card"
             >
               {s("change")}
             </button>
@@ -1164,7 +1181,7 @@ export function DiagnosePage() {
               type="button"
               onClick={reset}
               aria-label={s("remove")}
-              className="press grid size-9 place-items-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#111827] shadow-xs backdrop-blur transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D]"
+              className="press grid size-9 place-items-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#111827] shadow-xs backdrop-blur transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:border-white/15 dark:bg-card/95 dark:text-foreground dark:hover:bg-card"
             >
               <X className="size-4" />
             </button>
@@ -1172,7 +1189,7 @@ export function DiagnosePage() {
         </div>
       )}
 
-      {/* Prominent Camera (clean white surface + cool dynamic glow) & Gallery tiles */}
+      {/* Prominent Camera (clean surface + dynamic glow) & Gallery tiles */}
       <div className="mt-4 grid grid-cols-2 gap-3.5">
         <div className="mm-diagnose-photo-glow">
           <span aria-hidden="true" className="mm-diagnose-photo-glow-aura" />
@@ -1180,12 +1197,12 @@ export function DiagnosePage() {
           <button
             type="button"
             onClick={() => cameraRef.current?.click()}
-            className="press relative z-10 flex h-full min-h-[110px] w-full flex-col items-center justify-center gap-2.5 rounded-[15px] bg-white px-3 py-4 text-center text-[#0F172A] transition-[background-color,transform] duration-150 hover:bg-[#FAFDFB] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 sm:min-h-[120px] sm:px-4"
+            className="press relative z-10 flex h-full min-h-[110px] w-full flex-col items-center justify-center gap-2.5 rounded-[15px] bg-white px-3 py-4 text-center text-[#0F172A] transition-[background-color,transform] duration-150 hover:bg-[#FAFDFB] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:bg-card dark:text-foreground dark:hover:bg-white/[0.06] sm:min-h-[120px] sm:px-4"
           >
-            <span className="grid size-11 place-items-center rounded-full bg-[#14532D]/10 text-[#14532D]">
+            <span className="grid size-11 place-items-center rounded-full bg-[#14532D]/10 text-[#14532D] dark:bg-emerald-500/20 dark:text-emerald-300">
               <Camera className="size-5" strokeWidth={2} />
             </span>
-            <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#0F172A] sm:text-[15px]">
+            <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#0F172A] dark:text-foreground sm:text-[15px]">
               {s("camera")}
             </span>
           </button>
@@ -1194,21 +1211,21 @@ export function DiagnosePage() {
         <button
           type="button"
           onClick={() => galleryRef.current?.click()}
-          className="mm-diagnose-card-3d mm-diagnose-card-3d-interactive press flex min-h-[114px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E5E7EB] bg-white px-3 py-4 text-center text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 sm:min-h-[124px] sm:px-4"
+          className="mm-diagnose-card-3d mm-diagnose-card-3d-interactive press flex min-h-[114px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E5E7EB] bg-white px-3 py-4 text-center text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:border-white/10 dark:bg-card dark:text-foreground sm:min-h-[124px] sm:px-4"
         >
-          <span className="grid size-11 place-items-center rounded-full bg-[#F3F4F6] text-[#374151]">
+          <span className="grid size-11 place-items-center rounded-full bg-[#F3F4F6] text-[#374151] dark:bg-white/10 dark:text-slate-200">
             <ImageIcon className="size-5" strokeWidth={2} />
           </span>
-          <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#111827] sm:text-[15px]">
+          <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#111827] dark:text-foreground sm:text-[15px]">
             {s("gallery")}
           </span>
         </button>
       </div>
 
-      <div className="mt-5 border-t border-[#EAECEF] pt-4">
+      <div className="mt-5 border-t border-[#EAECEF] pt-4 dark:border-white/10">
         <label
           htmlFor="crop-hint"
-          className="block text-[11px] font-bold uppercase tracking-wide text-[#6B7280]"
+          className="block text-[11px] font-bold uppercase tracking-wide text-[#6B7280] dark:text-muted-foreground"
         >
           {s("cropHint")}
         </label>
@@ -1223,7 +1240,7 @@ export function DiagnosePage() {
               setBusy(false);
             }
           }}
-          className="mt-1.5 min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#9CA3AF] focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
+          className="mt-1.5 min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#9CA3AF] focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 dark:border-white/12 dark:bg-background dark:text-foreground dark:hover:border-white/25 dark:focus:border-emerald-400"
         >
           <option value="">{s("notSure")}</option>
           {crops.map((c) => (
@@ -1239,17 +1256,17 @@ export function DiagnosePage() {
           onClick={() => void run()}
           className={`mt-3.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 ${
             preview
-              ? "bg-[#14532D] text-white hover:bg-[#114425] disabled:cursor-wait disabled:bg-[#14532D]/85"
-              : "cursor-not-allowed border border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563]"
+              ? "bg-[#14532D] text-white hover:bg-[#114425] disabled:cursor-wait disabled:bg-[#14532D]/85 dark:bg-primary dark:text-primary-foreground"
+              : "cursor-not-allowed border border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563] dark:border-white/10 dark:bg-muted/70 dark:text-muted-foreground"
           }`}
         >
           {busy ? (
-            <Loader2 className="size-4 animate-spin text-white" />
+            <Loader2 className="size-4 animate-spin text-current" />
           ) : (
             <LeafInsightMark
               size={16}
-              color={preview ? "#FFFFFF" : "#14532D"}
-              className="shrink-0"
+              color="currentColor"
+              className={`shrink-0 ${preview ? "text-current" : "text-[#14532D] dark:text-emerald-400"}`}
             />
           )}
           <span>{busy ? s("analysing") : preview ? s("analyse") : s("pickFirst")}</span>
@@ -1257,15 +1274,18 @@ export function DiagnosePage() {
       </div>
 
       {!preview && (
-        <details className="group mt-4 border-t border-[#EAECEF] pt-3.5">
-          <summary className="flex cursor-pointer list-none items-center justify-between py-1 text-xs font-bold text-[#374151] transition-colors hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] [&::-webkit-details-marker]:hidden">
+        <details className="group mt-4 border-t border-[#EAECEF] pt-3.5 dark:border-white/10">
+          <summary className="flex cursor-pointer list-none items-center justify-between py-1 text-xs font-bold text-[#374151] transition-colors hover:text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:text-slate-200 dark:hover:text-white [&::-webkit-details-marker]:hidden">
             <span>{s("tips")}</span>
-            <ChevronDown className="size-4 shrink-0 text-[#6B7280] transition-transform duration-200 group-open:rotate-180" />
+            <ChevronDown className="size-4 shrink-0 text-[#6B7280] transition-transform duration-200 group-open:rotate-180 dark:text-muted-foreground" />
           </summary>
           <ul className="mt-2.5 space-y-1.5 pb-1">
             {[s("tip1"), s("tip2"), s("tip3"), s("tip4")].map((tip) => (
-              <li key={tip} className="flex gap-2 text-xs leading-relaxed text-[#6B7280]">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#14532D]/70" />
+              <li
+                key={tip}
+                className="flex gap-2 text-xs leading-relaxed text-[#6B7280] dark:text-muted-foreground"
+              >
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#14532D]/70 dark:bg-emerald-400/80" />
                 <span>{tip}</span>
               </li>
             ))}
@@ -1411,16 +1431,16 @@ export function DiagnosePage() {
                 role="status"
                 aria-live="polite"
                 aria-busy="true"
-                className="mm-diagnose-card-3d flex items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3.5"
+                className="mm-diagnose-card-3d flex items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3.5 dark:border-white/10 dark:bg-card"
               >
                 <span className="mm-mitra-loader-orb shrink-0">
                   <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
                   <span aria-hidden="true" className="mm-mitra-aura-core" />
-                  <span className="mm-mitra-loader-leaf">
-                    <LeafInsightMark size={16} color="#14532D" />
+                  <span className="mm-mitra-loader-leaf text-[#14532D] dark:text-emerald-400">
+                    <LeafInsightMark size={16} color="currentColor" />
                   </span>
                 </span>
-                <p className="mm-diagnose-heading text-[13.5px] font-medium text-[#374151]">
+                <p className="mm-diagnose-heading text-[13.5px] font-medium text-[#374151] dark:text-foreground">
                   {s("treatmentLoading")}
                 </p>
               </div>
@@ -1456,7 +1476,7 @@ export function DiagnosePage() {
             <div
               role="tablist"
               aria-label={s("organicSection")}
-              className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-1"
+              className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-1 dark:border-white/10 dark:bg-muted/40"
             >
               {(
                 [
@@ -1473,8 +1493,8 @@ export function DiagnosePage() {
                   onClick={() => setTreatmentCategory(category)}
                   className={`mm-diagnose-heading h-10 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] sm:text-[13.5px] ${
                     treatmentCategory === category
-                      ? "border border-[#E5E7EB] bg-white font-semibold text-[#111827] shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
-                      : "text-[#6B7280] hover:text-[#111827]"
+                      ? "border border-[#E5E7EB] bg-white font-semibold text-[#111827] shadow-[0_1px_2px_rgba(15,23,42,0.05)] dark:border-white/12 dark:bg-card dark:text-foreground"
+                      : "text-[#6B7280] hover:text-[#111827] dark:text-muted-foreground dark:hover:text-foreground"
                   }`}
                 >
                   {label}
@@ -1483,8 +1503,8 @@ export function DiagnosePage() {
             </div>
             <div id="treatment-category-panel" role="tabpanel" className="space-y-2.5">
               {treatmentCategory === "organic" ? (
-                <section className="diagnose-block diagnose-organic mm-diagnose-card-3d rounded-2xl border border-[#DCEBE2] bg-white p-3.5 sm:p-4">
-                  <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#111827]">
+                <section className="diagnose-block diagnose-organic mm-diagnose-card-3d rounded-2xl border border-[#DCEBE2] bg-white p-3.5 dark:border-emerald-400/25 dark:bg-card sm:p-4">
+                  <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-foreground">
                     {s("treatmentOrganic")}
                   </h3>
                   <div className="mt-2.5">
@@ -1496,18 +1516,18 @@ export function DiagnosePage() {
                           return (
                             <article
                               key={`${idx}-${spray.name}`}
-                              className="overflow-visible rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)]"
+                              className="overflow-visible rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-background/60 dark:hover:border-white/20"
                             >
                               <div className="min-w-0 flex-1">
-                                <h4 className="mm-diagnose-heading text-[14.5px] font-semibold leading-snug text-[#111827] break-words">
+                                <h4 className="mm-diagnose-heading text-[14.5px] font-semibold leading-snug text-[#111827] break-words dark:text-foreground">
                                   {cleanName}
                                 </h4>
                                 {cleanDosage && (
-                                  <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12.5px] leading-snug text-[#6B7280]">
-                                    <span className="mm-diagnose-body font-medium text-[#6B7280]">
+                                  <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12.5px] leading-snug text-[#6B7280] dark:text-muted-foreground">
+                                    <span className="mm-diagnose-body font-medium text-[#6B7280] dark:text-muted-foreground">
                                       {s("dosageLabel")}:
                                     </span>
-                                    <span className="mm-diagnose-mono text-[13px] font-medium text-[#14532D] break-words">
+                                    <span className="mm-diagnose-mono text-[13px] font-medium text-[#14532D] break-words dark:text-emerald-400">
                                       {cleanDosage}
                                     </span>
                                   </p>
@@ -1520,21 +1540,23 @@ export function DiagnosePage() {
                     ) : treatmentGuidance.data?.organicBiological?.length ? (
                       renderTreatmentOptions(treatmentGuidance.data.organicBiological)
                     ) : treatmentGuidance.isError ? (
-                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">
+                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280] dark:text-muted-foreground">
                         {s("noInfo")}
                       </p>
                     ) : treatmentGuidance.isFetching ? (
-                      <p className="mm-diagnose-body text-[13.5px] text-[#6B7280]">{s("treatmentLoading")}</p>
+                      <p className="mm-diagnose-body text-[13.5px] text-[#6B7280] dark:text-muted-foreground">
+                        {s("treatmentLoading")}
+                      </p>
                     ) : (
-                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">
+                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280] dark:text-muted-foreground">
                         {s("noSpraysFound")}
                       </p>
                     )}
                   </div>
                 </section>
               ) : (
-                <section className="diagnose-block diagnose-chemical mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-3.5 sm:p-4">
-                  <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#111827]">
+                <section className="diagnose-block diagnose-chemical mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-3.5 dark:border-white/10 dark:bg-card sm:p-4">
+                  <h3 className="mm-diagnose-heading text-[15px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-foreground">
                     {s("treatmentChemical")}
                   </h3>
                   <div className="mt-2.5">
@@ -1546,18 +1568,18 @@ export function DiagnosePage() {
                           return (
                             <article
                               key={`${idx}-${spray.name}`}
-                              className="overflow-visible rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)]"
+                              className="overflow-visible rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] duration-150 hover:border-[#D1D5DB] hover:shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-background/60 dark:hover:border-white/20"
                             >
                               <div className="min-w-0 flex-1">
-                                <h4 className="mm-diagnose-heading text-[14.5px] font-semibold leading-snug text-[#111827] break-words">
+                                <h4 className="mm-diagnose-heading text-[14.5px] font-semibold leading-snug text-[#111827] break-words dark:text-foreground">
                                   {cleanName}
                                 </h4>
                                 {cleanDosage && (
-                                  <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12.5px] leading-snug text-[#6B7280]">
-                                    <span className="mm-diagnose-body font-medium text-[#6B7280]">
+                                  <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12.5px] leading-snug text-[#6B7280] dark:text-muted-foreground">
+                                    <span className="mm-diagnose-body font-medium text-[#6B7280] dark:text-muted-foreground">
                                       {s("dosageLabel")}:
                                     </span>
-                                    <span className="mm-diagnose-mono text-[13px] font-medium text-[#14532D] break-words">
+                                    <span className="mm-diagnose-mono text-[13px] font-medium text-[#14532D] break-words dark:text-emerald-400">
                                       {cleanDosage}
                                     </span>
                                   </p>
@@ -1570,13 +1592,15 @@ export function DiagnosePage() {
                     ) : treatmentGuidance.data?.chemical?.length ? (
                       renderTreatmentOptions(treatmentGuidance.data.chemical)
                     ) : treatmentGuidance.isError ? (
-                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">
+                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280] dark:text-muted-foreground">
                         {s("noInfo")}
                       </p>
                     ) : treatmentGuidance.isFetching ? (
-                      <p className="mm-diagnose-body text-[13.5px] text-[#6B7280]">{s("treatmentLoading")}</p>
+                      <p className="mm-diagnose-body text-[13.5px] text-[#6B7280] dark:text-muted-foreground">
+                        {s("treatmentLoading")}
+                      </p>
                     ) : (
-                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280]">
+                      <p className="mm-diagnose-body text-[14px] leading-[1.55] text-[#6B7280] dark:text-muted-foreground">
                         {s("noSpraysFound")}
                       </p>
                     )}
@@ -1672,25 +1696,27 @@ export function DiagnosePage() {
         />
 
         {/* Desktop workspace header matching other MarketMitra screens */}
-        <header className="mb-6 hidden items-end justify-between gap-6 border-b border-[#E5E7EB] pb-5 lg:flex">
+        <header className="mb-6 hidden items-end justify-between gap-6 border-b border-[#E5E7EB] pb-5 dark:border-white/10 lg:flex">
           <div className="min-w-0">
-            <p className="mm-diagnose-heading text-[11px] font-bold uppercase tracking-[0.16em] text-[#14532D]">
+            <p className="mm-diagnose-heading text-[11px] font-bold uppercase tracking-[0.16em] text-[#14532D] dark:text-emerald-400">
               {s("workspace")}
             </p>
-            <h1 className="mm-diagnose-heading mt-1 text-3xl font-bold tracking-[-0.02em] text-[#0F172A]">
+            <h1 className="mm-diagnose-heading mt-1 text-3xl font-bold tracking-[-0.02em] text-[#0F172A] dark:text-foreground">
               {s("title")}
             </h1>
-            <p className="mt-1 text-sm text-[#6B7280]">{s("deskSubtitle")}</p>
+            <p className="mt-1 text-sm text-[#6B7280] dark:text-muted-foreground">
+              {s("deskSubtitle")}
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-2.5">
-            <span className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#6B7280]">
+            <span className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#6B7280] dark:border-white/10 dark:bg-card dark:text-muted-foreground">
               {langLabel[lang]}
             </span>
             {(preview || result) && (
               <button
                 type="button"
                 onClick={reset}
-                className="press flex items-center gap-2 rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-2 text-sm font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB]"
+                className="press flex items-center gap-2 rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-2 text-sm font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB] dark:border-white/12 dark:bg-card dark:text-foreground dark:hover:bg-muted"
               >
                 <RefreshCw className="size-4" />
                 {s("again")}
@@ -1706,20 +1732,20 @@ export function DiagnosePage() {
             <div
               role="status"
               aria-live="polite"
-              className="mm-diagnose-card-3d animate-fade-in grid place-items-center rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center"
+              className="mm-diagnose-card-3d animate-fade-in grid place-items-center rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center dark:border-white/10 dark:bg-card"
             >
               <div className="flex flex-col items-center gap-3.5">
                 <span className="mm-mitra-loader-orb shrink-0">
                   <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
                   <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
                   <span aria-hidden="true" className="mm-mitra-aura-core" />
-                  <span className="mm-mitra-loader-leaf">
-                    <LeafInsightMark size={19} color="#14532D" />
+                  <span className="mm-mitra-loader-leaf text-[#14532D] dark:text-emerald-400">
+                    <LeafInsightMark size={19} color="currentColor" />
                   </span>
                 </span>
                 <p
                   key={loadStep}
-                  className="mm-diagnose-heading mm-mitra-status-shimmer mm-mitra-stage-text text-[14.5px] font-semibold tracking-[-0.01em]"
+                  className="mm-diagnose-heading mm-mitra-status-shimmer mm-mitra-stage-text text-[14.5px] font-semibold tracking-[-0.01em] dark:text-foreground"
                 >
                   {[s("loading1"), s("loading2"), s("loading3"), s("loading4"), s("loading5")][loadStep]}
                 </p>
@@ -1728,7 +1754,7 @@ export function DiagnosePage() {
           )}
 
           {!busy && error && (
-            <div className="mm-diagnose-card-3d animate-fade-in flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/70 p-4 text-sm font-medium text-red-700">
+            <div className="mm-diagnose-card-3d animate-fade-in flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/70 p-4 text-sm font-medium text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div className="space-y-2">
                 <p>{error}</p>
@@ -1736,7 +1762,7 @@ export function DiagnosePage() {
                   <button
                     type="button"
                     onClick={() => void run()}
-                    className="font-semibold text-[#14532D] underline underline-offset-2"
+                    className="font-semibold text-[#14532D] underline underline-offset-2 dark:text-emerald-400"
                   >
                     {s("retry")}
                   </button>
@@ -1746,8 +1772,8 @@ export function DiagnosePage() {
           )}
 
           {!busy && result?.ok && !result.usable && (
-            <div className="mm-diagnose-card-3d animate-fade-in rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5">
-              <p className="mm-diagnose-heading flex items-center gap-2 text-sm font-semibold text-amber-800">
+            <div className="mm-diagnose-card-3d animate-fade-in rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-500/30 dark:bg-amber-950/35 sm:p-5">
+              <p className="mm-diagnose-heading flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
                 <AlertTriangle className="size-4 shrink-0" />
                 {result.issueType === "not_crop"
                   ? s("unusableNotCrop")
@@ -1759,18 +1785,20 @@ export function DiagnosePage() {
                 {result.imageIssues.map((issue) => (
                   <li
                     key={issue}
-                    className="flex gap-2 text-sm leading-relaxed text-[#4B5563]"
+                    className="flex gap-2 text-sm leading-relaxed text-[#4B5563] dark:text-slate-300"
                   >
                     <span className="mt-2 size-1.5 shrink-0 rounded-full bg-amber-500" />
                     <span>{issue}</span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-sm leading-relaxed text-[#4B5563]">{result.advice}</p>
+              <p className="mt-2 text-sm leading-relaxed text-[#4B5563] dark:text-slate-300">
+                {result.advice}
+              </p>
               <button
                 type="button"
                 onClick={reset}
-                className="press mt-3.5 inline-flex h-10 items-center gap-2 rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB]"
+                className="press mt-3.5 inline-flex h-10 items-center gap-2 rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB] dark:border-white/15 dark:bg-card dark:text-foreground dark:hover:bg-muted"
               >
                 <RefreshCw className="size-3.5" />
                 {s("again")}
@@ -1781,7 +1809,7 @@ export function DiagnosePage() {
           {showingDiagnosis && diagnosis && (
             <div className="diagnose-results animate-fade-in space-y-3.5">
               {/* Compact single-row 3D Summary Card (zero severity clutter, immediate access to treatments) */}
-              <div className="diagnose-summary mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-3.5 sm:p-4">
+              <div className="diagnose-summary mm-diagnose-card-3d rounded-2xl border border-[#E5E7EB] bg-white p-3.5 dark:border-white/10 dark:bg-card sm:p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     {preview ? (
@@ -1789,7 +1817,7 @@ export function DiagnosePage() {
                         type="button"
                         onClick={() => setPhotoModalOpen(true)}
                         aria-label="Preview crop photo"
-                        className="group relative size-14 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] shadow-xs transition-transform hover:scale-[1.03] active:scale-[0.98] sm:size-16"
+                        className="group relative size-14 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] shadow-xs transition-transform hover:scale-[1.03] active:scale-[0.98] dark:border-white/10 dark:bg-muted/40 sm:size-16"
                       >
                         <img
                           src={preview}
@@ -1819,16 +1847,16 @@ export function DiagnosePage() {
                         />
                       </button>
                     ) : (
-                      <span className="grid size-14 shrink-0 place-items-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] sm:size-16">
-                        <LeafInsightMark size={22} color="#14532D" />
+                      <span className="grid size-14 shrink-0 place-items-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] text-[#14532D] dark:border-white/10 dark:bg-muted/40 dark:text-emerald-400 sm:size-16">
+                        <LeafInsightMark size={22} color="currentColor" />
                       </span>
                     )}
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12px] font-medium text-[#6B7280]">
+                      <p className="truncate text-[12px] font-medium text-[#6B7280] dark:text-muted-foreground">
                         {diagnosis.crop}
                       </p>
-                      <p className="mm-diagnose-heading mt-0.5 line-clamp-2 text-[16.5px] font-bold leading-snug tracking-[-0.015em] text-[#0F172A] sm:text-[18.5px]">
+                      <p className="mm-diagnose-heading mt-0.5 line-clamp-2 text-[16.5px] font-bold leading-snug tracking-[-0.015em] text-[#0F172A] dark:text-foreground sm:text-[18.5px]">
                         {diagnosis.condition}
                       </p>
                     </div>
@@ -1842,21 +1870,21 @@ export function DiagnosePage() {
                 </div>
 
                 {/* Compact quick-action bar inside summary card */}
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#F1F3F5] pt-2.5">
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#F1F3F5] pt-2.5 dark:border-white/10">
                   <button
                     type="button"
                     onClick={() => galleryRef.current?.click()}
-                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[12px] font-semibold text-[#374151] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB]"
+                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[12px] font-semibold text-[#374151] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB] dark:border-white/12 dark:bg-background/60 dark:text-foreground dark:hover:bg-muted"
                   >
-                    <ImageIcon className="size-3.5 text-[#14532D]" />
+                    <ImageIcon className="size-3.5 text-[#14532D] dark:text-emerald-400" />
                     <span>{s("change")}</span>
                   </button>
                   <button
                     type="button"
                     onClick={reset}
-                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[12px] font-semibold text-[#374151] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB]"
+                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[12px] font-semibold text-[#374151] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB] dark:border-white/12 dark:bg-background/60 dark:text-foreground dark:hover:bg-muted"
                   >
-                    <RefreshCw className="size-3.5 text-[#14532D]" />
+                    <RefreshCw className="size-3.5 text-[#14532D] dark:text-emerald-400" />
                     <span>{s("again")}</span>
                   </button>
                 </div>
@@ -1903,8 +1931,8 @@ export function DiagnosePage() {
                       onClick={() => setTab(id)}
                       className={`mm-diagnose-heading flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-[13px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 sm:px-3.5 sm:text-[13.5px] ${
                         active
-                          ? "border-[#14532D] bg-[#14532D] text-white shadow-[0_4px_12px_-4px_rgba(20,83,45,0.35)]"
-                          : "border-[#E5E7EB] bg-white text-[#4B5563] shadow-[0_2px_6px_-2px_rgba(15,23,42,0.05)] hover:border-[#D1D5DB] hover:bg-[#F9FAFB] hover:text-[#111827]"
+                          ? "border-[#14532D] bg-[#14532D] text-white shadow-[0_4px_12px_-4px_rgba(20,83,45,0.35)] dark:border-primary dark:bg-primary dark:text-primary-foreground"
+                          : "border-[#E5E7EB] bg-white text-[#4B5563] shadow-[0_2px_6px_-2px_rgba(15,23,42,0.05)] hover:border-[#D1D5DB] hover:bg-[#F9FAFB] hover:text-[#111827] dark:border-white/10 dark:bg-card dark:text-muted-foreground dark:hover:bg-muted dark:hover:text-foreground"
                       }`}
                     >
                       <Icon className="size-3.5 shrink-0" strokeWidth={1.9} />
@@ -1928,11 +1956,11 @@ export function DiagnosePage() {
         </div>
 
         {/* ---------------------------------------------- saved history */}
-        <section className="diagnose-history mx-auto mt-6 w-full border-t border-[#E5E7EB] pt-5">
+        <section className="diagnose-history mx-auto mt-6 w-full border-t border-[#E5E7EB] pt-5 dark:border-white/10">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <HistoryIcon className="size-4 text-[#14532D]" strokeWidth={2} />
-              <h2 className="mm-diagnose-heading text-base font-bold text-[#0F172A]">
+              <HistoryIcon className="size-4 text-[#14532D] dark:text-emerald-400" strokeWidth={2} />
+              <h2 className="mm-diagnose-heading text-base font-bold text-[#0F172A] dark:text-foreground">
                 {s("historyTitle")}
               </h2>
             </div>
@@ -1954,7 +1982,7 @@ export function DiagnosePage() {
                       type="button"
                       disabled={clearingAll}
                       onClick={() => setConfirmClearAll(false)}
-                      className="press inline-flex h-8 items-center rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-xs font-semibold text-[#374151] transition-colors hover:bg-[#F9FAFB]"
+                      className="press inline-flex h-8 items-center rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-xs font-semibold text-[#374151] transition-colors hover:bg-[#F9FAFB] dark:border-white/15 dark:bg-card dark:text-foreground dark:hover:bg-muted"
                     >
                       {s("cancel")}
                     </button>
@@ -1964,7 +1992,7 @@ export function DiagnosePage() {
                     type="button"
                     disabled={clearingAll}
                     onClick={() => setConfirmClearAll(true)}
-                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-semibold text-[#6B7280] transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                    className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-semibold text-[#6B7280] transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 dark:border-white/12 dark:bg-card dark:text-muted-foreground dark:hover:border-red-500/40 dark:hover:bg-red-950/40 dark:hover:text-red-300"
                   >
                     <Trash2 className="size-3.5" />
                     <span>{s("clearHistory")}</span>
@@ -1975,7 +2003,7 @@ export function DiagnosePage() {
           </div>
 
           {historyActionError && (
-            <p className="mt-2.5 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-xs font-semibold text-red-700">
+            <p className="mt-2.5 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300">
               {historyActionError}
             </p>
           )}
@@ -1983,18 +2011,20 @@ export function DiagnosePage() {
           {history.isLoading ? (
             <DiagnosisHistorySkeleton count={3} />
           ) : history.isError ? (
-            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-sm text-red-700">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-300">
               <span>{s("historyError")}</span>
               <button
                 type="button"
                 onClick={() => void history.refetch()}
-                className="font-bold text-[#14532D] underline underline-offset-2"
+                className="font-bold text-[#14532D] underline underline-offset-2 dark:text-emerald-400"
               >
                 {s("retry")}
               </button>
             </div>
           ) : (history.data?.length ?? 0) === 0 ? (
-            <p className="mt-2 text-sm leading-relaxed text-[#6B7280]">{s("historyEmpty")}</p>
+            <p className="mt-2 text-sm leading-relaxed text-[#6B7280] dark:text-muted-foreground">
+              {s("historyEmpty")}
+            </p>
           ) : (
             <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {history.data?.map((h) => {
@@ -2002,7 +2032,7 @@ export function DiagnosePage() {
                 return (
                   <li
                     key={h.id}
-                    className={`mm-diagnose-card-3d mm-diagnose-card-3d-interactive group flex min-w-0 items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 ${
+                    className={`mm-diagnose-card-3d mm-diagnose-card-3d-interactive group flex min-w-0 items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 dark:border-white/10 dark:bg-card ${
                       isDeleting ? "opacity-50" : ""
                     }`}
                   >
@@ -2018,23 +2048,23 @@ export function DiagnosePage() {
                           alt={h.condition ?? s("historyTitle")}
                           loading="lazy"
                           decoding="async"
-                          className="size-14 shrink-0 rounded-xl border border-[#E5E7EB] object-cover"
+                          className="size-14 shrink-0 rounded-xl border border-[#E5E7EB] object-cover dark:border-white/10"
                         />
                       ) : (
-                        <span className="grid size-14 shrink-0 place-items-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]">
-                          <Leaf className="size-5 text-[#14532D]/70" />
+                        <span className="grid size-14 shrink-0 place-items-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] dark:border-white/10 dark:bg-muted/40">
+                          <Leaf className="size-5 text-[#14532D]/70 dark:text-emerald-400/80" />
                         </span>
                       )}
                       <span className="min-w-0 flex-1">
-                        <span className="mm-diagnose-heading line-clamp-2 break-words text-[14px] font-semibold leading-snug text-[#111827] group-hover:text-[#14532D]">
+                        <span className="mm-diagnose-heading line-clamp-2 break-words text-[14px] font-semibold leading-snug text-[#111827] group-hover:text-[#14532D] dark:text-foreground dark:group-hover:text-emerald-400">
                           {h.condition || s("condition")}
                         </span>
-                        <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-[#6B7280]">
-                          <span className="truncate font-medium text-[#4B5563]">
+                        <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-[#6B7280] dark:text-muted-foreground">
+                          <span className="truncate font-medium text-[#4B5563] dark:text-slate-300">
                             {h.crop || s("notSure")}
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="mm-diagnose-mono text-[11.5px] text-[#6B7280]">
+                          <span className="mm-diagnose-mono text-[11.5px] text-[#6B7280] dark:text-muted-foreground">
                             {new Date(h.createdAt).toLocaleString("en-IN", {
                               timeZone: "Asia/Kolkata",
                               dateStyle: "medium",
@@ -2044,7 +2074,7 @@ export function DiagnosePage() {
                           {h.confidence ? (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="mm-diagnose-mono text-[11.5px] font-medium text-[#14532D]">
+                              <span className="mm-diagnose-mono text-[11.5px] font-medium text-[#14532D] dark:text-emerald-400">
                                 {h.confidence}%
                               </span>
                             </>
@@ -2058,7 +2088,7 @@ export function DiagnosePage() {
                       aria-label={s("historyDelete")}
                       title={s("historyDelete")}
                       onClick={() => void handleDeleteSaved(h.id)}
-                      className="press grid size-9 shrink-0 place-items-center rounded-xl text-[#6B7280] transition-colors hover:bg-red-50 hover:text-red-600 disabled:pointer-events-none"
+                      className="press grid size-9 shrink-0 place-items-center rounded-xl text-[#6B7280] transition-colors hover:bg-red-50 hover:text-red-600 disabled:pointer-events-none dark:text-muted-foreground dark:hover:bg-red-950/40 dark:hover:text-red-400"
                     >
                       {isDeleting ? (
                         <Loader2 className="size-4 animate-spin" />
@@ -2084,13 +2114,13 @@ export function DiagnosePage() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white p-2 shadow-2xl"
+              className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white p-2 shadow-2xl dark:border-white/12 dark:bg-card"
             >
               <button
                 type="button"
                 onClick={() => setPhotoModalOpen(false)}
                 aria-label="Close photo preview"
-                className="press absolute right-4 top-4 z-10 grid size-9 place-items-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#111827] shadow-sm hover:bg-white"
+                className="press absolute right-4 top-4 z-10 grid size-9 place-items-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#111827] shadow-sm hover:bg-white dark:border-white/15 dark:bg-card/95 dark:text-foreground dark:hover:bg-card"
               >
                 <X className="size-4" />
               </button>
@@ -2098,7 +2128,7 @@ export function DiagnosePage() {
                 src={preview}
                 alt="Full crop photo"
                 decoding="async"
-                className="max-h-[75vh] w-full rounded-xl object-contain bg-[#F8FAFC]"
+                className="max-h-[75vh] w-full rounded-xl bg-[#F8FAFC] object-contain dark:bg-background"
               />
             </div>
           </div>

@@ -552,23 +552,47 @@ function SettingsPage() {
       await updateProfile({ language: next });
       toast.success(langNames[next]);
     } catch {
-      toast.error("Language preference could not be saved.");
+      toast.error(
+        lang === "mr"
+          ? "भाषा सेटिंग सेव्ह होऊ शकली नाही."
+          : lang === "hi"
+            ? "भाषा सेटिंग सेव नहीं हो सकी।"
+            : "Language preference could not be saved.",
+      );
     }
   };
 
   const handleReset = () => {
-    if (!window.confirm("Reset app settings to defaults? Your profile data will be kept.")) {
+    const msg =
+      lang === "mr"
+        ? "अ‍ॅप सेटिंग्ज मूळ स्थितीत आणायच्या का? तुमची प्रोफाइल माहिती सुरक्षित राहील."
+        : lang === "hi"
+          ? "ऐप सेटिंग्स पहले जैसी कर दें? आपकी प्रोफ़ाइल जानकारी सुरक्षित रहेगी।"
+          : "Reset app settings to defaults? Your profile data will be kept.";
+    if (!window.confirm(msg)) {
       return;
     }
     reset();
     setTheme("emerald");
     persistAlerts(DEFAULT_ESSENTIAL_ALERTS);
-    toast.success("Settings reset.");
+    toast.success(
+      lang === "mr"
+        ? "सेटिंग्ज रीसेट झाल्या."
+        : lang === "hi"
+          ? "सेटिंग्स रीसेट हो गईं।"
+          : "Settings reset.",
+    );
   };
 
   const handleSignOut = async () => {
     await signOut();
-    toast.success("Signed out successfully");
+    toast.success(
+      lang === "mr"
+        ? "तुम्ही यशस्वीरित्या साइन आउट झालात"
+        : lang === "hi"
+          ? "आप सफलतापूर्वक साइन आउट हो गए"
+          : "Signed out successfully",
+    );
   };
 
   const alertsBlocked =
@@ -898,7 +922,13 @@ function SettingsPage() {
             <button
               type="button"
               onClick={() => {
-                if (!window.confirm("Sign out of MarketMitra?")) {
+                const confirmMsg =
+                  lang === "mr"
+                    ? "MarketMitra मधून साइन आउट करायचे का?"
+                    : lang === "hi"
+                      ? "क्या आप MarketMitra से साइन आउट करना चाहते हैं?"
+                      : "Sign out of MarketMitra?";
+                if (!window.confirm(confirmMsg)) {
                   return;
                 }
                 void handleSignOut();

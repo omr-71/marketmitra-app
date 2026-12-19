@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useState } from "react";
 import { MapPin, Crosshair, Loader2 } from "lucide-react";
 import { useLocationContext } from "@/lib/location";
 import { useLang } from "@/lib/i18n";
+import { localizeLocationLine } from "@/lib/market-locale";
 import { Button } from "@/components/ui/button";
 
 const LazyLocationDialog = lazy(() =>
@@ -11,21 +12,27 @@ const LazyLocationDialog = lazy(() =>
 );
 
 export const LocationCard = memo(function LocationCard({ className = "" }: { className?: string }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { location, status, error, detect, setManual } = useLocationContext();
   const [dialogOpen, setDialogOpen] = useState(false);
 
   // Format primary place (city / village / place) and secondary line (district, state)
-  const primaryPlace =
-    location?.city || location?.place || location?.district || t("locationNeeded");
-  const subPlace =
-    location?.district && location?.state
-      ? `${location.district}, ${location.state}`
-      : location?.state || location?.district || "";
+  const localized = location
+    ? localizeLocationLine(
+        {
+          place: location.city || location.place || location.district,
+          district: location.district,
+          state: location.state,
+        },
+        lang,
+      )
+    : null;
+  const primaryPlace = localized?.primary || t("locationNeeded");
+  const subPlace = localized?.secondary || "";
 
   return (
     <div
-      className={`group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 md:p-6 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] ${className}`}
+      className={`group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-border dark:bg-card md:p-6 ${className}`}
     >
       <div>
         {/* Top Header Row: Label & Source Badge + Dedicated GPS Refresh Icon */}
