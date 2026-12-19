@@ -13,6 +13,7 @@ import { useSession } from "@/lib/session";
 import { useLocationContext } from "@/lib/location";
 import { crops } from "@/lib/crops";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
+import { startWhatsAppVerification } from "@/lib/phone-verify.functions";
 import { readDeviceAlertPreferences } from "@/lib/web-push";
 import {
   Bug,
@@ -20,8 +21,10 @@ import {
   CheckCircle2,
   ChevronRight,
   Crosshair,
+  ExternalLink,
   Loader2,
   MapPin,
+  MessageCircle,
   MessageSquareHeart,
   MessageSquareText,
   PenLine,
@@ -38,7 +41,6 @@ const LazyLocationDialog = lazy(() =>
 
 const AVATAR_SIZE_PX = 256;
 const AVATAR_CACHE_PREFIX = "mm-avatar:";
-const OTP_RESEND_SECONDS = 45;
 
 function readCachedAvatar(userId?: string | null): string | null {
   if (!userId || typeof window === "undefined") return null;
@@ -71,38 +73,10 @@ function extractIndianTenDigits(raw: string | null | undefined): string {
   return digits.slice(0, 10);
 }
 
-function isValidIndianMobile(digits: string): boolean {
-  return /^[6-9]\d{9}$/.test(digits);
-}
-
 function formatIndianPhoneDisplay(raw: string | null | undefined): string {
   const digits = extractIndianTenDigits(raw);
   if (digits.length !== 10) return raw?.trim() || "";
   return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
-}
-
-function friendlyOtpErrorMessage(rawMessage: string | undefined, stage: "send" | "verify"): string {
-  const lower = (rawMessage ?? "").toLowerCase();
-  if (
-    lower.includes("provider") ||
-    lower.includes("sms") ||
-    lower.includes("twilio") ||
-    lower.includes("not enabled") ||
-    lower.includes("unsupported phone") ||
-    lower.includes("not configured")
-  ) {
-    return "SMS OTP service is not enabled yet. Please try again later.";
-  }
-  if (lower.includes("rate limit") || lower.includes("too many") || lower.includes("60 seconds")) {
-    return "Please wait a moment before requesting another OTP.";
-  }
-  if (stage === "verify") {
-    if (lower.includes("expired")) {
-      return "This OTP has expired. Tap Resend OTP to get a new code.";
-    }
-    return "Invalid OTP. Please check the 6-digit code and try again.";
-  }
-  return "Could not send OTP right now. Please check the number and try again.";
 }
 
 /** Center-crops and compresses a chosen image to a lightweight 256×256 JPEG. */
@@ -156,7 +130,7 @@ export const Route = createFileRoute("/_authenticated/profile")({
 function ProfilePage() {
   const { t, lang } = useLang();
   const { user } = useAuth();
-  const { profile, loading, updateProfile } = useSession();
+  const { profile, loading, updateProfile, applyPersistedProfile } = useSession();
   const { location, status, detect, setManual } = useLocationContext();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -166,14 +140,16 @@ function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  // Mobile number + OTP verification state
-  const [phoneDigits, setPhoneDigits] = useState("");
-  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
-  const [otpCode, setOtpCode] = useState("");
-  const [sendingOtp, setSendingOtp] = useState(false);
-  const [verifyingOtp, setVerifyingOtp] = useState(false);
-  const [otpError, setOtpError] = useState<string | null>(null);
-  const [resendCooldown, setResendCooldown] = useState(0);
+  // WhatsApp click-to-verify state (₹0 incoming webhook)
+  const [waStarting, setWaStarting] = useState(false);
+  const [waError, setWaError] = useState<string | null>(null);
+  const [changingPhone, setChangingPhone] = useState(false);
+  const [waPending, setWaPending] = useState<{
+    code: string;
+    url: string;
+    expiresAt: string;
+    baselineVerifiedAt: string | null;
+  } | null>(null);
 
   const metaAvatar =
     (typeof user?.user_metadata?.["avatar_url"] === "string"
@@ -199,9 +175,11 @@ function ProfilePage() {
 
   const displayName = profile.full_name?.trim() || "";
   const saved = useMemo(() => profile.saved_crops ?? [], [profile.saved_crops]);
-  const storedPhoneDigits = extractIndianTenDigits(profile.phone || user?.phone);
-  const formattedStoredPhone = formatIndianPhoneDisplay(profile.phone || user?.phone);
-  const isStoredPhoneVerified = Boolean(profile.phone_verified && storedPhoneDigits.length === 10);
+  const storedPhoneRaw = profile.phone || user?.phone || "";
+  const formattedStoredPhone = formatIndianPhoneDisplay(storedPhoneRaw);
+  const isStoredPhoneVerified = Boolean(
+    profile.phone_verified && storedPhoneRaw.replace(/\D/g, "").length >= 10,
+  );
 
   const locationText =
     [profile.village, profile.district, profile.state]
@@ -217,88 +195,156 @@ function ProfilePage() {
 
   // Hydrate modal form state when opening
   useEffect(() => {
-    if (!editing) return;
-    setName(profile.full_name ?? "");
-    setPhoneDigits(extractIndianTenDigits(profile.phone || user?.phone));
-    setOtpSentTo(null);
-    setOtpCode("");
-    setOtpError(null);
-    setResendCooldown(0);
-  }, [editing, profile.full_name, profile.phone, user?.phone]);
-
-  // Resend OTP cooldown countdown
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [resendCooldown]);
-
-  const isCurrentInputVerified =
-    isStoredPhoneVerified && phoneDigits === storedPhoneDigits;
-  const phoneValid = isValidIndianMobile(phoneDigits);
-  const showOtpInput = otpSentTo === phoneDigits && !isCurrentInputVerified;
-
-  const handleSendOtp = async () => {
-    if (!phoneValid || sendingOtp || resendCooldown > 0) return;
-    setOtpError(null);
-    setSendingOtp(true);
-
-    const e164Phone = `+91${phoneDigits}`;
-    try {
-      const { error } = await supabase.auth.updateUser({ phone: e164Phone });
-      if (error) {
-        setOtpError(friendlyOtpErrorMessage(error.message, "send"));
-        return;
-      }
-
-      setOtpSentTo(phoneDigits);
-      setOtpCode("");
-      setResendCooldown(OTP_RESEND_SECONDS);
-      toast.success(`OTP sent to ${formatIndianPhoneDisplay(e164Phone)}`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : undefined;
-      setOtpError(friendlyOtpErrorMessage(msg, "send"));
-    } finally {
-      setSendingOtp(false);
+    if (!editing) {
+      setWaPending(null);
+      setWaError(null);
+      setChangingPhone(false);
+      return;
     }
-  };
+    setName(profile.full_name ?? "");
+    setWaError(null);
+  }, [editing, profile.full_name]);
 
-  const handleVerifyOtp = async () => {
-    const cleanToken = otpCode.replace(/\D/g, "");
-    if (!phoneValid || cleanToken.length !== 6 || verifyingOtp) return;
+  // Poll + subscribe to Realtime while waiting for incoming WhatsApp verification message
+  useEffect(() => {
+    if (!editing || !waPending || !user?.id) return;
 
-    setOtpError(null);
-    setVerifyingOtp(true);
-    const e164Phone = `+91${phoneDigits}`;
+    let stopped = false;
+
+    const handleVerifiedRow = (row: {
+      phone: string | null;
+      phone_verified: boolean;
+      phone_verified_at: string | null;
+    }) => {
+      if (stopped) return;
+      const hasPhone = Boolean(row.phone && row.phone.replace(/\D/g, "").length >= 10);
+      const isFreshVerification =
+        row.phone_verified &&
+        hasPhone &&
+        (!waPending.baselineVerifiedAt ||
+          row.phone_verified_at !== waPending.baselineVerifiedAt);
+
+      if (!isFreshVerification) return;
+
+      stopped = true;
+      applyPersistedProfile({
+        phone: row.phone,
+        phone_verified: true,
+        phone_verified_at: row.phone_verified_at ?? new Date().toISOString(),
+      });
+      setWaPending(null);
+      setChangingPhone(false);
+      setWaError(null);
+      toast.success("WhatsApp number verified");
+    };
+
+    const pollStatus = async () => {
+      if (stopped) return;
+      if (Date.now() > new Date(waPending.expiresAt).getTime()) {
+        setWaPending(null);
+        setWaError("Verification code expired. Tap Verify on WhatsApp to get a fresh code.");
+        return;
+      }
+      const { data } = await supabase
+        .from("profiles")
+        .select("phone, phone_verified, phone_verified_at")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (data) {
+        handleVerifiedRow(
+          data as {
+            phone: string | null;
+            phone_verified: boolean;
+            phone_verified_at: string | null;
+          },
+        );
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void pollStatus();
+    }, 3000);
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        void pollStatus();
+      }
+    };
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+
+    const channel = supabase
+      .channel(`wa-verify-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${user.id}`,
+        },
+        (payload) => {
+          const next = payload.new as {
+            phone?: string | null;
+            phone_verified?: boolean;
+            phone_verified_at?: string | null;
+          };
+          handleVerifiedRow({
+            phone: next.phone ?? null,
+            phone_verified: Boolean(next.phone_verified),
+            phone_verified_at: next.phone_verified_at ?? null,
+          });
+        },
+      )
+      .subscribe();
+
+    return () => {
+      stopped = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      void supabase.removeChannel(channel);
+    };
+  }, [editing, waPending, user?.id, applyPersistedProfile]);
+
+  const handleStartWhatsAppVerify = async () => {
+    if (waStarting) return;
+    setWaError(null);
+    setWaStarting(true);
 
     try {
-      const { error } = await supabase.auth.verifyOtp({
-        phone: e164Phone,
-        token: cleanToken,
-        type: "phone_change",
-      });
-      if (error) {
-        setOtpError(friendlyOtpErrorMessage(error.message, "verify"));
+      const result = await startWhatsAppVerification();
+      const clientEnvNumber = (
+        (import.meta.env["VITE_WHATSAPP_VERIFY_NUMBER"] as string | undefined) ?? ""
+      ).replace(/\D/g, "");
+      const targetNumber = clientEnvNumber || result.whatsappNumber;
+
+      if (!targetNumber) {
+        setWaError(
+          "WhatsApp verification number is not configured yet. Please contact support.",
+        );
         return;
       }
 
-      await updateProfile({
-        phone: e164Phone,
-        phone_verified: true,
-        phone_verified_at: new Date().toISOString(),
+      const message = `Verify MarketMitra ${result.code}`;
+      const waUrl = `https://wa.me/${targetNumber}?text=${encodeURIComponent(message)}`;
+
+      setWaPending({
+        code: result.code,
+        url: waUrl,
+        expiresAt: result.expiresAt,
+        baselineVerifiedAt: profile.phone_verified_at ?? null,
       });
 
-      setOtpSentTo(null);
-      setOtpCode("");
-      setResendCooldown(0);
-      toast.success("Mobile number verified");
+      window.open(waUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : undefined;
-      setOtpError(friendlyOtpErrorMessage(msg, "verify"));
+      setWaError(
+        err instanceof Error
+          ? err.message
+          : "Could not start WhatsApp verification right now. Please try again.",
+      );
     } finally {
-      setVerifyingOtp(false);
+      setWaStarting(false);
     }
   };
 
@@ -666,7 +712,7 @@ function ProfilePage() {
           createPortal(
             <div
               className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4"
-              onClick={() => !saving && !sendingOtp && !verifyingOtp && setEditing(false)}
+              onClick={() => !saving && !waStarting && setEditing(false)}
             >
               <div
                 role="dialog"
@@ -712,121 +758,121 @@ function ProfilePage() {
                   </div>
                 </label>
 
-                {/* MOBILE NUMBER + OTP VERIFICATION */}
+                {/* MOBILE NUMBER — ₹0 WHATSAPP CLICK-TO-VERIFY */}
                 <div className="mt-5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-sans text-xs font-medium text-muted-foreground">
                       Mobile number
                     </span>
-                    {isCurrentInputVerified && (
+                    {isStoredPhoneVerified && !changingPhone && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-sans text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                         <CheckCircle2 className="size-3" />
                         Verified
                       </span>
                     )}
-                  </div>
-
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-primary/20">
-                      <span className="shrink-0 font-sans text-sm font-semibold text-muted-foreground tabular-nums">
-                        +91
-                      </span>
-                      <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={10}
-                        value={phoneDigits}
-                        onChange={(event) => {
-                          const next = event.target.value.replace(/\D/g, "").slice(0, 10);
-                          setPhoneDigits(next);
-                          setOtpError(null);
-                          if (otpSentTo && otpSentTo !== next) {
-                            setOtpSentTo(null);
-                            setOtpCode("");
-                          }
-                        }}
-                        placeholder="9876543210"
-                        aria-label="10-digit Indian mobile number"
-                        className="h-11 w-full bg-transparent font-sans text-sm font-semibold tabular-nums outline-none"
-                      />
-                    </div>
-
-                    {!isCurrentInputVerified && (
+                    {changingPhone && (
                       <button
                         type="button"
-                        onClick={() => void handleSendOtp()}
-                        disabled={!phoneValid || sendingOtp || resendCooldown > 0}
-                        className="press inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-primary/30 bg-primary/10 px-3.5 font-sans text-xs font-semibold text-primary transition-colors hover:bg-primary/15 disabled:opacity-45"
+                        onClick={() => {
+                          setChangingPhone(false);
+                          setWaPending(null);
+                          setWaError(null);
+                        }}
+                        className="font-sans text-[11px] font-semibold text-muted-foreground hover:text-foreground"
                       >
-                        {sendingOtp && <Loader2 className="size-3.5 animate-spin" />}
-                        <span>
-                          {otpSentTo === phoneDigits
-                            ? resendCooldown > 0
-                              ? `${resendCooldown}s`
-                              : "Resend OTP"
-                            : "Send OTP"}
-                        </span>
+                        Cancel
                       </button>
                     )}
                   </div>
 
-                  {/* 6-DIGIT OTP INPUT + VERIFY BUTTON */}
-                  {showOtpInput && (
-                    <div className="mt-3 rounded-2xl border border-border/80 bg-muted/35 p-3">
-                      <p className="font-sans text-xs font-medium text-muted-foreground">
-                        Enter the 6-digit OTP sent to{" "}
-                        <strong className="font-semibold text-foreground tabular-nums">
-                          +91 {phoneDigits}
-                        </strong>
-                      </p>
-
-                      <div className="mt-2.5 flex items-center gap-2">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={6}
-                          value={otpCode}
-                          onChange={(event) => {
-                            setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6));
-                            setOtpError(null);
-                          }}
-                          placeholder="••••••"
-                          aria-label="6-digit OTP code"
-                          className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-center font-sans text-base font-bold tracking-[0.35em] tabular-nums outline-none focus:border-primary"
-                        />
-
-                        <button
-                          type="button"
-                          onClick={() => void handleVerifyOtp()}
-                          disabled={otpCode.length !== 6 || verifyingOtp}
-                          className="press inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 font-sans text-xs font-semibold text-white shadow-2xs transition-opacity hover:opacity-95 disabled:opacity-45"
-                        >
-                          {verifyingOtp && <Loader2 className="size-3.5 animate-spin" />}
-                          <span>Verify OTP</span>
-                        </button>
+                  {isStoredPhoneVerified && !changingPhone ? (
+                    <div className="mt-1.5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Phone className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span className="truncate font-sans text-sm font-semibold text-foreground tabular-nums">
+                          {formattedStoredPhone}
+                        </span>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-                        <span>Didn&apos;t receive it?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChangingPhone(true);
+                          setWaPending(null);
+                          setWaError(null);
+                        }}
+                        className="press shrink-0 rounded-xl border border-border bg-background px-2.5 py-1 font-sans text-[11px] font-semibold text-foreground"
+                      >
+                        Change
+                      </button>
+                    </div>
+                  ) : !waPending ? (
+                    <div className="mt-1.5 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleStartWhatsAppVerify()}
+                        disabled={waStarting}
+                        className="press flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 font-sans text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
+                      >
+                        {waStarting ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <MessageCircle className="size-4" />
+                        )}
+                        <span>
+                          {waStarting ? "Opening WhatsApp…" : "Verify on WhatsApp"}
+                        </span>
+                      </button>
+
+                      <p className="font-sans text-[11.5px] leading-snug text-muted-foreground">
+                        Opens WhatsApp with a pre-filled verification code — just tap Send.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="mt-1.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 font-sans text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                          <Loader2 className="size-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
+                          <span>Waiting for WhatsApp message…</span>
+                        </span>
+
+                        <span className="rounded-lg bg-background px-2 py-0.5 font-sans text-xs font-bold tracking-wide text-foreground tabular-nums">
+                          {waPending.code}
+                        </span>
+                      </div>
+
+                      <p className="mt-1.5 font-sans text-[11.5px] leading-snug text-muted-foreground">
+                        Send the pre-filled message in WhatsApp. This page will automatically
+                        update as soon as it arrives.
+                      </p>
+
+                      <div className="mt-3 flex items-center gap-2">
+                        <a
+                          href={waPending.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                        >
+                          <MessageCircle className="size-3.5" />
+                          <span>Open WhatsApp</span>
+                          <ExternalLink className="size-3 opacity-80" />
+                        </a>
+
                         <button
                           type="button"
-                          disabled={resendCooldown > 0 || sendingOtp}
-                          onClick={() => void handleSendOtp()}
-                          className="font-semibold text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
+                          onClick={() => void handleStartWhatsAppVerify()}
+                          disabled={waStarting}
+                          className="press inline-flex h-9.5 shrink-0 items-center justify-center rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold text-foreground disabled:opacity-50"
                         >
-                          {resendCooldown > 0
-                            ? `Resend OTP in ${resendCooldown}s`
-                            : "Resend OTP"}
+                          New code
                         </button>
                       </div>
                     </div>
                   )}
 
-                  {otpError && (
+                  {waError && (
                     <p className="mt-2 font-sans text-xs font-medium text-destructive">
-                      {otpError}
+                      {waError}
                     </p>
                   )}
                 </div>

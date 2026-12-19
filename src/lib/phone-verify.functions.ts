@@ -120,3 +120,72 @@ export const confirmPhoneVerificationCode = createServerFn({ method: "POST" })
 
     return updatedProfile;
   });
+
+const WHATSAPP_CODE_TTL_MS = 15 * 60 * 1000;
+
+function generateWhatsAppCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  const digits = 1000 + ((buf[0] ?? 0) % 9000);
+  return `MM-${digits}`;
+}
+
+/**
+ * Generates a short-lived `MM-XXXX` verification code (15 min expiry) for the signed-in user
+ * so they can send it via WhatsApp to the incoming Meta webhook at ₹0 cost.
+ */
+export const startWhatsAppVerification = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + WHATSAPP_CODE_TTL_MS).toISOString();
+
+    // Clear any previous unused codes for this user
+    const { error: invalidateError } = await supabaseAdmin
+      .from("phone_verification_codes")
+      .update({ consumed_at: nowIso } as never)
+      .eq("user_id", userId)
+      .is("consumed_at", null);
+    if (invalidateError) throw new Error(invalidateError.message);
+
+    // Pick a fresh MM-XXXX code and ensure no active collision
+    let code = generateWhatsAppCode();
+    let codeHash = await hashCode(code);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const { data: existing } = await supabaseAdmin
+        .from("phone_verification_codes")
+        .select("id")
+        .eq("code_hash", codeHash)
+        .is("consumed_at", null)
+        .gt("expires_at", nowIso)
+        .limit(1);
+      if (!existing?.length) break;
+      code = generateWhatsAppCode();
+      codeHash = await hashCode(code);
+    }
+
+    const { error: insertError } = await supabaseAdmin
+      .from("phone_verification_codes")
+      .insert({
+        user_id: userId,
+        phone: "whatsapp-pending",
+        code_hash: codeHash,
+        expires_at: expiresAt,
+      } as never);
+    if (insertError) throw new Error(insertError.message);
+
+    const whatsappNumber = (
+      process.env["VITE_WHATSAPP_VERIFY_NUMBER"] ??
+      process.env["WHATSAPP_VERIFY_NUMBER"] ??
+      ""
+    ).replace(/\D/g, "");
+
+    return {
+      code,
+      expiresAt,
+      whatsappNumber,
+    };
+  });

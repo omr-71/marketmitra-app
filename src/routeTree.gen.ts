@@ -31,6 +31,7 @@ import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedWeatherRouteImport } from './routes/_authenticated/weather'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
+import { Route as ApiWhatsappWebhookRouteImport } from './routes/api/whatsapp-webhook'
 import { Route as AuthenticatedMarketMarketIdRouteImport } from './routes/_authenticated/market.$marketId'
 import { Route as AuthenticatedSchemesIndexRouteImport } from './routes/_authenticated/schemes.index'
 import { Route as AuthenticatedSchemesSchemeIdRouteImport } from './routes/_authenticated/schemes.$schemeId'
@@ -149,6 +150,11 @@ const ApiTtsRoute = ApiTtsRouteImport.update({
   path: '/api/tts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWhatsappWebhookRoute = ApiWhatsappWebhookRouteImport.update({
+  id: '/api/whatsapp-webhook',
+  path: '/api/whatsapp-webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedMarketMarketIdRoute =
   AuthenticatedMarketMarketIdRouteImport.update({
     id: '/market/$marketId',
@@ -206,6 +212,7 @@ export interface FileRoutesByFullPath {
   '/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
   '/api/tts': typeof ApiTtsRoute
+  '/api/whatsapp-webhook': typeof ApiWhatsappWebhookRoute
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
@@ -234,6 +241,7 @@ export interface FileRoutesByTo {
   '/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
   '/api/tts': typeof ApiTtsRoute
+  '/api/whatsapp-webhook': typeof ApiWhatsappWebhookRoute
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
@@ -265,6 +273,7 @@ export interface FileRoutesById {
   '/_authenticated/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
   '/api/tts': typeof ApiTtsRoute
+  '/api/whatsapp-webhook': typeof ApiWhatsappWebhookRoute
   '/_authenticated/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/_authenticated/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
@@ -296,6 +305,7 @@ export interface FileRouteTypes {
     | '/weather'
     | '/api/chat'
     | '/api/tts'
+    | '/api/whatsapp-webhook'
     | '/market/$marketId'
     | '/schemes/$schemeId'
     | '/api/notifications/run'
@@ -324,6 +334,7 @@ export interface FileRouteTypes {
     | '/weather'
     | '/api/chat'
     | '/api/tts'
+    | '/api/whatsapp-webhook'
     | '/market/$marketId'
     | '/schemes/$schemeId'
     | '/api/notifications/run'
@@ -354,6 +365,7 @@ export interface FileRouteTypes {
     | '/_authenticated/weather'
     | '/api/chat'
     | '/api/tts'
+    | '/api/whatsapp-webhook'
     | '/_authenticated/market/$marketId'
     | '/_authenticated/schemes/$schemeId'
     | '/api/notifications/run'
@@ -373,6 +385,7 @@ export interface RootRouteChildren {
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiTtsRoute: typeof ApiTtsRoute
+  ApiWhatsappWebhookRoute: typeof ApiWhatsappWebhookRoute
   ApiNotificationsRunRoute: typeof ApiNotificationsRunRoute
   ApiVionlyKnowledgeSyncRoute: typeof ApiVionlyKnowledgeSyncRoute
   LovableEmailTransactionalPreviewRoute: typeof LovableEmailTransactionalPreviewRoute
@@ -534,6 +547,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTtsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/whatsapp-webhook': {
+      id: '/api/whatsapp-webhook'
+      path: '/api/whatsapp-webhook'
+      fullPath: '/api/whatsapp-webhook'
+      preLoaderRoute: typeof ApiWhatsappWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/market/$marketId': {
       id: '/_authenticated/market/$marketId'
       path: '/market/$marketId'
@@ -638,6 +658,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiChatRoute: ApiChatRoute,
   ApiTtsRoute: ApiTtsRoute,
+  ApiWhatsappWebhookRoute: ApiWhatsappWebhookRoute,
   ApiNotificationsRunRoute: ApiNotificationsRunRoute,
   ApiVionlyKnowledgeSyncRoute: ApiVionlyKnowledgeSyncRoute,
   LovableEmailTransactionalPreviewRoute: LovableEmailTransactionalPreviewRoute,
