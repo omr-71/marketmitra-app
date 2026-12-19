@@ -7554,8 +7554,10 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
 .mm-tab-track {
   display: flex;
   gap: 0;
+  touch-action: pan-y;
   will-change: transform;
   backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   transition: none;
   scroll-behavior: auto;
 }
@@ -7565,7 +7567,7 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
   width: 100%;
   min-width: 100%;
   max-width: 100%;
-  contain: layout style;
+  contain: layout style paint;
   scroll-behavior: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -7573,6 +7575,8 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
 /* Promote ONLY the pager track and sliding bottom pill to GPU compositor layers */
 .liquid-glass-capsule {
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   transition: none;
 }
 
@@ -7593,6 +7597,13 @@ html[data-capacitor="true"] [class*="backdrop-blur"] {
   -webkit-backdrop-filter: none !important;
 }
 
+.cap-native [class*="blur-"],
+.cap-native .mm-ambient-orb,
+html[data-capacitor="true"] [class*="blur-"],
+html[data-capacitor="true"] .mm-ambient-orb {
+  filter: none !important;
+}
+
 .cap-native .liquid-glass-dock,
 .cap-native .app-topbar.mobile-glass,
 html[data-capacitor="true"] .liquid-glass-dock,
@@ -7611,10 +7622,14 @@ html[data-capacitor="true"].dark .app-topbar.mobile-glass {
 .cap-native .shadow-xl,
 .cap-native .shadow-2xl,
 .cap-native .card-surface,
+.cap-native [class*="shadow-["],
+.cap-native .liquid-glass-capsule,
 html[data-capacitor="true"] .shadow-lg,
 html[data-capacitor="true"] .shadow-xl,
 html[data-capacitor="true"] .shadow-2xl,
-html[data-capacitor="true"] .card-surface {
+html[data-capacitor="true"] .card-surface,
+html[data-capacitor="true"] [class*="shadow-["],
+html[data-capacitor="true"] .liquid-glass-capsule {
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
 }
 
@@ -7622,26 +7637,40 @@ html[data-capacitor="true"] .card-surface {
 .cap-native.dark .shadow-xl,
 .cap-native.dark .shadow-2xl,
 .cap-native.dark .card-surface,
+.cap-native.dark [class*="shadow-["],
+.cap-native.dark .liquid-glass-capsule,
 html[data-capacitor="true"].dark .shadow-lg,
 html[data-capacitor="true"].dark .shadow-xl,
 html[data-capacitor="true"].dark .shadow-2xl,
-html[data-capacitor="true"].dark .card-surface {
+html[data-capacitor="true"].dark .card-surface,
+html[data-capacitor="true"].dark [class*="shadow-["],
+html[data-capacitor="true"].dark .liquid-glass-capsule {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32) !important;
 }
 
-/* Pause idle infinite pulse/breathe/shimmer animations inside Capacitor WebView to eliminate frame drops */
+/* Pause idle infinite pulse/bounce/breathe/shimmer animations inside Capacitor WebView to eliminate frame drops */
 .cap-native .animate-pulse,
+.cap-native .animate-bounce,
+.cap-native .animate-ping,
 .cap-native .animate-breathe,
 .cap-native .animate-subtle-float,
 .cap-native .shimmer,
 .cap-native .mm-live-pulse,
 .cap-native .mm-mitra-halo-breathe,
+.cap-native .weather-float-1,
+.cap-native .weather-float-2,
+.cap-native .weather-float-3,
 html[data-capacitor="true"] .animate-pulse,
+html[data-capacitor="true"] .animate-bounce,
+html[data-capacitor="true"] .animate-ping,
 html[data-capacitor="true"] .animate-breathe,
 html[data-capacitor="true"] .animate-subtle-float,
 html[data-capacitor="true"] .shimmer,
 html[data-capacitor="true"] .mm-live-pulse,
-html[data-capacitor="true"] .mm-mitra-halo-breathe {
+html[data-capacitor="true"] .mm-mitra-halo-breathe,
+html[data-capacitor="true"] .weather-float-1,
+html[data-capacitor="true"] .weather-float-2,
+html[data-capacitor="true"] .weather-float-3 {
   animation: none !important;
 }
 

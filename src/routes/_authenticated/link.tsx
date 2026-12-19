@@ -1659,6 +1659,7 @@ export function LinkPage() {
             <div role="tabpanel" className="space-y-4">
               {/* QUICK CATEGORY CHIPS — Visible ONLY on Nearby Tab */}
               <div
+                data-no-tab-swipe="true"
                 className="no-scrollbar -mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5"
                 role="tablist"
                 aria-label="Filter by category"

@@ -42,8 +42,8 @@ const MOBILE_NAV_ITEMS: readonly MobileNavItem[] = [
 
 const TAB_COUNT = MOBILE_NAV_ITEMS.length;
 const DRAG_THRESHOLD_PX = 6;
-const PILL_RELEASE_EASING = "cubic-bezier(0.2, 0.9, 0.25, 1)";
-const DEFAULT_PILL_DURATION_MS = 165;
+const PILL_GLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+const PILL_TAP_DURATION_MS = 280;
 const preloadedTabRoutes = new Set<string>();
 
 function getActiveIndex(pathname: string): number {
@@ -67,14 +67,18 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
-  const activeIndex =
-    activePagerTabIndex !== null && activePagerTabIndex !== undefined
-      ? activePagerTabIndex
-      : getActiveIndex(pathname);
+  const isInPager = activePagerTabIndex !== null && activePagerTabIndex !== undefined;
+  const activeIndex = isInPager ? activePagerTabIndex : getActiveIndex(pathname);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const slotWidthRef = useRef<number>(0);
+  const pillTransitionIsNoneRef = useRef<boolean>(true);
+  const activeIndexRef = useRef<number>(activeIndex);
+  const isInPagerRef = useRef<boolean>(isInPager);
+  activeIndexRef.current = activeIndex;
+  isInPagerRef.current = isInPager;
+
   const [slotWidth, setSlotWidth] = useState(0);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
@@ -91,23 +95,33 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
 
   const suppressNextClickRef = useRef(false);
 
+  /**
+   * Single GPU-composited pill controller shared between 5-tab swipes and icon taps.
+   * Flushes style ONCE whenever transitioning from `transition: none` to an animated
+   * glide so Chromium Android WebView always smoothly animates instead of teleporting.
+   */
   const applyPillProgress = useCallback(
-    (floatIndex: number, animate: boolean, durationMs: number = DEFAULT_PILL_DURATION_MS) => {
+    (floatIndex: number, animate: boolean, durationMs: number = PILL_TAP_DURATION_MS) => {
       const pill = pillRef.current;
       const width = slotWidthRef.current;
       if (!pill || width <= 0) return;
 
+      if (animate && pillTransitionIsNoneRef.current) {
+        void pill.offsetWidth;
+      }
+
       const clamped = clamp(floatIndex, 0, TAB_COUNT - 1);
       const pillOffsetPx = clamped * width;
       pill.style.transition = animate
-        ? `transform ${durationMs}ms ${PILL_RELEASE_EASING}`
+        ? `transform ${durationMs}ms ${PILL_GLIDE_EASING}`
         : "none";
       pill.style.transform = `translate3d(${pillOffsetPx}px, 0, 0)`;
+      pillTransitionIsNoneRef.current = !animate;
     },
     [],
   );
 
-  // Register direct DOM pill driver so 5-tab pager drives BOTH track & pill from the same offset
+  // Register direct DOM pill driver so 5-tab pager drives BOTH track & pill from one controller
   useEffect(() => {
     registerBottomPillDriver({
       setProgress: applyPillProgress,
@@ -117,7 +131,8 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     };
   }, [applyPillProgress]);
 
-  // Measure the inner glass track accurately across viewport & orientation changes
+  // Measure the inner glass track ONCE on mount + ResizeObserver (NEVER re-runs on tab switches,
+  // so changing activeIndex never tears down the observer or cancels an active pill glide!).
   useIsomorphicLayoutEffect(() => {
     const el = trackRef.current;
     if (!el) return;
@@ -129,13 +144,12 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
         if (Math.abs(slotWidthRef.current - nextSlot) >= 0.25) {
           slotWidthRef.current = nextSlot;
           setSlotWidth(nextSlot);
-        }
-        const liveIdx =
-          activePagerTabIndex !== null && activePagerTabIndex !== undefined
+          const liveIdx = isInPagerRef.current
             ? getCurrentPagerIndex()
-            : activeIndex;
-        if (liveIdx >= 0) {
-          applyPillProgress(liveIdx, false);
+            : activeIndexRef.current;
+          if (liveIdx >= 0) {
+            applyPillProgress(liveIdx, false);
+          }
         }
       }
     };
@@ -146,16 +160,15 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [activeIndex, activePagerTabIndex, applyPillProgress]);
+  }, [applyPillProgress]);
 
-  // Only sync pill from route pathname when OUTSIDE the 5-tab pager (e.g. sub-routes like /markets, /settings).
-  // Inside the 5-tab pager, useNativeTabPager's applyPagerOffset is the single source of truth for pill transform
-  // so deferred React activeTabIndex commits can NEVER fight an active chained swipe!
+  // Sync pill softly when navigating outside the 5-tab pager (e.g., /markets, /settings).
+  // Inside the 5-tab pager, useNativeTabPager is the sole controller of pill transform.
   useIsomorphicLayoutEffect(() => {
-    if (activePagerTabIndex !== null && activePagerTabIndex !== undefined) return;
+    if (isInPager) return;
     if (activeIndex < 0 || slotWidthRef.current <= 0 || gestureRef.current.active) return;
-    applyPillProgress(activeIndex, false);
-  }, [activeIndex, activePagerTabIndex, slotWidth, applyPillProgress]);
+    applyPillProgress(activeIndex, true, PILL_TAP_DURATION_MS);
+  }, [activeIndex, isInPager, slotWidth, applyPillProgress]);
 
   const preloadTab = useCallback(
     (index: number) => {
@@ -174,10 +187,14 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
       const item = MOBILE_NAV_ITEMS[index];
       if (!item) return;
       if (goToTab?.(index)) return;
-      if (index === activeIndex && pathname === item.to) return;
+      if (index === activeIndex && pathname === item.to) {
+        applyPillProgress(index, true, PILL_TAP_DURATION_MS);
+        return;
+      }
+      applyPillProgress(index, true, PILL_TAP_DURATION_MS);
       void router.navigate({ to: item.to });
     },
-    [activeIndex, goToTab, pathname, router],
+    [activeIndex, applyPillProgress, goToTab, pathname, router],
   );
 
   const getIndexFromClientX = useCallback((clientX: number, rectLeft: number, rectWidth: number) => {
@@ -282,12 +299,15 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
 
       setDragIndex(null);
 
-      // Instant jump on tap (transition: none) — zero sliding through middle tabs
-      if (finalIndex >= 0) {
-        applyPillProgress(finalIndex, false);
+      if (cancelled) {
+        if (finalIndex >= 0) {
+          applyPillProgress(finalIndex, true, PILL_TAP_DURATION_MS);
+        }
+        return;
       }
 
-      if (!cancelled && finalIndex >= 0) {
+      if (finalIndex >= 0) {
+        // Softly glides the pill (280ms cubic-bezier(0.22, 1, 0.36, 1)) via goToTab / navigateToTab
         navigateToTab(finalIndex);
       }
     },
@@ -313,7 +333,7 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
           ref={trackRef}
           className="relative grid h-full w-full grid-cols-5 items-center"
         >
-          {/* Single shared GPU-composited active pill synced 1:1 with the 5-tab pager */}
+          {/* Single shared GPU-composited active pill synced 1:1 with the 5-tab pager & icon taps */}
           <div
             ref={pillRef}
             aria-hidden="true"
@@ -347,14 +367,14 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
                     event.preventDefault();
                   }
                 }}
-                className={`relative z-10 flex h-full min-w-0 flex-col items-center justify-center gap-[3px] rounded-full px-1 text-center outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-emerald-700/40 dark:focus-visible:ring-emerald-400/60 ${
+                className={`relative z-10 flex h-full min-w-0 flex-col items-center justify-center gap-[3px] rounded-full px-1 text-center outline-none transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-emerald-700/40 dark:focus-visible:ring-emerald-400/60 ${
                   isHighlighted
                     ? "text-[#14532d] dark:text-emerald-400"
                     : "text-[#334155] hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
                 }`}
               >
                 <span
-                  className={`relative grid size-5 shrink-0 place-items-center transition-transform duration-150 ${
+                  className={`relative grid size-5 shrink-0 place-items-center transition-transform duration-200 ease-out ${
                     isHighlighted ? "scale-105" : "scale-100"
                   }`}
                 >
@@ -365,7 +385,7 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
                 </span>
 
                 <span
-                  className={`max-w-full whitespace-nowrap text-[10px] leading-none tracking-[-0.01em] transition-colors duration-150 ${
+                  className={`max-w-full whitespace-nowrap text-[10px] leading-none tracking-[-0.01em] transition-colors duration-200 ease-out ${
                     isHighlighted
                       ? "font-semibold text-[#14532d] dark:text-emerald-400"
                       : "font-medium text-[#334155] dark:text-slate-300"
