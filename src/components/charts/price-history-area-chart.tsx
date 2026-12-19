@@ -21,13 +21,14 @@ export default function PriceHistoryAreaChart({
   formatPrice,
 }: PriceHistoryAreaChartProps) {
   const showDirectLabels = data.length <= 7;
+  const lastIndex = data.length - 1;
 
   return (
     <div className="mt-3 h-52 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart
           data={data}
-          margin={{ top: showDirectLabels ? 24 : 10, right: 12, left: 0, bottom: 0 }}
+          margin={{ top: showDirectLabels ? 24 : 10, right: 24, left: 0, bottom: 0 }}
         >
           <defs>
             <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1">
@@ -46,6 +47,7 @@ export default function PriceHistoryAreaChart({
             tickLine={false}
             axisLine={false}
             minTickGap={16}
+            padding={{ left: 6, right: 6 }}
             tick={{
               fontSize: 11,
               fill: "var(--color-muted-foreground)",
@@ -87,15 +89,32 @@ export default function PriceHistoryAreaChart({
             {showDirectLabels && (
               <LabelList
                 dataKey="price"
-                position="top"
-                offset={8}
-                formatter={(v: unknown) => (typeof v === "number" ? formatPrice(v) : "")}
-                style={{
-                  fontSize: 11,
-                  fontWeight: 600,
-                  fill: "var(--color-foreground)",
-                  fontFamily: "var(--font-sans, sans-serif)",
-                  fontVariantNumeric: "tabular-nums",
+                content={(props) => {
+                  const x = Number(props.x);
+                  const y = Number(props.y);
+                  const value = typeof props.value === "number" ? props.value : Number(props.value);
+                  const index = typeof props.index === "number" ? props.index : -1;
+                  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(value)) {
+                    return null;
+                  }
+                  const textAnchor =
+                    index === 0 ? "start" : index === lastIndex ? "end" : "middle";
+                  return (
+                    <text
+                      x={x}
+                      y={y - 10}
+                      textAnchor={textAnchor}
+                      fill="var(--color-foreground)"
+                      fontSize={11}
+                      fontWeight={600}
+                      style={{
+                        fontFamily: "var(--font-sans, sans-serif)",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {formatPrice(value)}
+                    </text>
+                  );
                 }}
               />
             )}
