@@ -1,12 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  lazy,
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
+  useState,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -17,16 +16,12 @@ import { LocationCard } from "@/components/location-card";
 import { UnavailableState } from "@/components/market-meta";
 import { Reveal } from "@/components/reveal";
 import { AnimatedNumber } from "@/components/motion/animated-number";
-import { ChartSkeleton, RowSkeleton, Shimmer } from "@/components/skeletons";
+import { RowSkeleton, Shimmer } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { AndroidAppDownload } from "@/components/android-app-download";
 import { LogoMark } from "@/components/brand";
 import { openMitraAI, preloadMitraAI } from "@/components/mitra-ai-launcher";
 import { MitraAiLogo } from "@/components/mitra-ai-logo";
-
-const DistrictMarketPulseChart = lazy(
-  () => import("@/components/charts/district-market-pulse-chart"),
-);
 
 import { useLang, type DictKey } from "@/lib/i18n";
 import { useFeature } from "@/lib/features";
@@ -52,12 +47,13 @@ import {
   uvLabel,
 } from "@/lib/farm-insights";
 import {
-  formatApmcCount,
+  formatSimpleMarketCount,
   localizeDistrict,
   localizeLocationLine,
   localizeMarketName,
   localizeUnit,
   localizeVariety,
+  shortMandiChartLabel,
 } from "@/lib/market-locale";
 
 import {
@@ -945,28 +941,27 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
 
           {/* District Market Pulse Side (Right) */}
           <div className="min-w-0 lg:col-span-7">
-            <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h3 className="font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
+                <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
                   {t("districtMarketPulse")}
                 </h3>
-                <p className="mt-0.5 font-sans text-xs font-normal leading-snug text-muted-foreground">
-                  {t("modalRatesAcross")} {localizeDistrict(location.district, lang)}
+                <p className="mt-0.5 truncate font-sans text-xs font-normal leading-snug text-muted-foreground">
+                  {localizeDistrict(location.district, lang)} ·{" "}
+                  {lang === "mr" ? "आजचे दर" : lang === "hi" ? "आज के भाव" : "Today's rates"}
                 </p>
               </div>
 
               {records.length > 0 && (
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
-                    <span>{formatApmcCount(marketCount, lang)}</span>
-                  </span>
-                </div>
+                <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+                  {formatSimpleMarketCount(marketCount, lang)}
+                </span>
               )}
             </div>
 
             {records.length > 1 ? (
               <div className="mt-3 min-w-0 md:mt-4">
-                <MarketPulse records={records} lang={lang} t={t} />
+                <MarketPulse records={records} lang={lang} />
               </div>
             ) : records.length === 1 ? (
               <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3.5 text-xs text-muted-foreground md:mt-4 md:p-4">
@@ -1016,18 +1011,18 @@ const PriceRange = memo(function PriceRange({
 });
 
 /* =========================================================
-   VERTICAL COLUMN CHART — DISTRICT MARKET PULSE
+   PURE CSS GRID COLUMN CHART — DISTRICT MARKET PULSE (ZERO LAG)
 ========================================================= */
 
 const MarketPulse = memo(function MarketPulse({
   records,
   lang,
-  t,
 }: {
   records: PriceRecord[];
   lang: Lang;
-  t: (key: DictKey) => string;
 }) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
   const validRecords = useMemo(
     () =>
       records
@@ -1041,124 +1036,218 @@ const MarketPulse = memo(function MarketPulse({
     [records],
   );
 
-  const chartData = useMemo(() => {
+  const columns = useMemo(() => {
     if (validRecords.length < 2) return [];
-    const selected =
-      validRecords.length <= 5
+    const picked =
+      validRecords.length <= 4
         ? validRecords
-        : [...validRecords.slice(0, 4), validRecords[validRecords.length - 1]!];
+        : [...validRecords.slice(0, 3), validRecords[validRecords.length - 1]!];
 
-    return selected.map((record, idx) => {
+    const values = picked.map((r) => Math.round(r.modalPrice));
+    const minShown = Math.min(...values);
+    const maxShown = Math.max(...values);
+    const span = maxShown - minShown;
+
+    return picked.map((record, idx) => {
+      const price = Math.round(record.modalPrice);
+      const heightPct =
+        span <= 0 ? 76 : Math.round(54 + ((price - minShown) / span) * 40);
       const fullLabel = localizeMarketName(record.market, lang);
+      const shortLabel = shortMandiChartLabel(record.market, lang);
       const variety = record.variety ? localizeVariety(record.variety, lang) : "";
+      const key = `${record.market}-${record.variety || "std"}-${idx}`;
       return {
-        market: record.market,
-        shortLabel: fullLabel,
+        key,
         fullLabel,
-        ...(variety ? { variety } : {}),
-        modalPrice: Math.round(record.modalPrice),
+        shortLabel,
+        variety,
+        price,
         minPrice: Math.round(record.minPrice),
         maxPrice: Math.round(record.maxPrice),
+        heightPct,
         isHighest: idx === 0,
       };
     });
   }, [validRecords, lang]);
 
-  if (validRecords.length < 2) return null;
+  if (validRecords.length < 2 || columns.length < 2) return null;
 
-  const modalValues = validRecords.map((r) => Math.round(r.modalPrice));
-  const minModal = Math.min(...modalValues);
-  const maxModal = Math.max(...modalValues);
-  const avgModal = Math.round(modalValues.reduce((sum, v) => sum + v, 0) / modalValues.length);
-  const modalGap = Math.max(0, maxModal - minModal);
+  const allValues = validRecords.map((r) => Math.round(r.modalPrice));
+  const minPrice = Math.min(...allValues);
+  const maxPrice = Math.max(...allValues);
+  const avgPrice = Math.round(allValues.reduce((sum, v) => sum + v, 0) / allValues.length);
 
-  const minGrades = validRecords.map((r) => r.minPrice).filter((v) => Number.isFinite(v) && v > 0);
-  const maxGrades = validRecords.map((r) => r.maxPrice).filter((v) => Number.isFinite(v) && v > 0);
-  const overallMinGrade = minGrades.length ? Math.round(Math.min(...minGrades)) : null;
-  const overallMaxGrade = maxGrades.length ? Math.round(Math.max(...maxGrades)) : null;
+  const shownPrices = columns.map((c) => c.price);
+  const minShown = Math.min(...shownPrices);
+  const maxShown = Math.max(...shownPrices);
+  const shownSpan = maxShown - minShown;
+  const avgLinePct =
+    shownSpan <= 0
+      ? 76
+      : Math.max(44, Math.min(95, Math.round(54 + ((avgPrice - minShown) / shownSpan) * 40)));
 
-  const lowestLabel =
-    lang === "mr"
-      ? "किमान सर्व."
-      : lang === "hi"
-        ? "न्यूनतम मॉडल"
-        : "Lowest modal";
-  const avgLabel =
-    lang === "mr"
-      ? "जिल्हा सरासरी"
-      : lang === "hi"
-        ? "ज़िला औसत"
-        : "District avg";
-  const highestLabel =
-    lang === "mr"
-      ? "कमाल सर्व."
-      : lang === "hi"
-        ? "अधिकतम मॉडल"
-        : "Highest modal";
-  const rangeLabel =
-    lang === "mr"
-      ? "दर श्रेणी"
-      : lang === "hi"
-        ? "भाव सीमा"
-        : "Range";
+  const selectedCol = selectedKey ? columns.find((c) => c.key === selectedKey) ?? null : null;
 
-  const helperLine =
-    overallMinGrade != null && overallMaxGrade != null && overallMaxGrade > overallMinGrade
-      ? lang === "mr"
-        ? `सर्वसाधारण फरक: ${inr(modalGap)} · एकूण दर श्रेणी: ${inr(overallMinGrade)}–${inr(overallMaxGrade)}`
-        : lang === "hi"
-          ? `मॉडल अंतर: ${inr(modalGap)} · कुल भाव सीमा: ${inr(overallMinGrade)}–${inr(overallMaxGrade)}`
-          : `Modal gap: ${inr(modalGap)} · Full grade range: ${inr(overallMinGrade)}–${inr(overallMaxGrade)}`
-      : lang === "mr"
-        ? `सर्वसाधारण फरक: ${inr(modalGap)}`
-        : lang === "hi"
-          ? `मॉडल अंतर: ${inr(modalGap)}`
-          : `Modal gap: ${inr(modalGap)}`;
+  const avgPillText =
+    lang === "mr"
+      ? `सरासरी ${inr(avgPrice)}`
+      : lang === "hi"
+        ? `औसत ${inr(avgPrice)}`
+        : `Avg ${inr(avgPrice)}`;
+  const lowestLabel = lang === "mr" ? "कमीत कमी" : lang === "hi" ? "न्यूनतम" : "Lowest";
+  const avgLabel = lang === "mr" ? "सरासरी" : lang === "hi" ? "औसत" : "Average";
+  const highestLabel = lang === "mr" ? "जास्त" : lang === "hi" ? "अधिकतम" : "Highest";
+
+  const gridColsClass =
+    columns.length === 2
+      ? "grid-cols-2"
+      : columns.length === 3
+        ? "grid-cols-3"
+        : "grid-cols-4";
 
   return (
-    <div className="relative min-w-0 max-w-full overflow-hidden rounded-xl border border-border/80 bg-muted/15 p-3 dark:border-white/[0.08] dark:bg-[#1C2420]/45">
-      <Suspense fallback={<ChartSkeleton variant="bar" />}>
-        <DistrictMarketPulseChart
-          data={chartData}
-          avgModal={avgModal}
-          lang={lang}
-          modalLabel={t("modalPrice")}
-          rangeLabel={rangeLabel}
-          formatPrice={inr}
-        />
-      </Suspense>
+    <div className="min-w-0 max-w-full rounded-xl bg-[#F8FAF9] px-3 pt-2.5 pb-3 dark:bg-[#1C2420]/45">
+      {/* Compact Average Legend Pill above the plot (never collides with bar values) */}
+      <div className="mb-1.5 flex items-center justify-end">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-white px-2 py-0.5 font-sans text-[10.5px] font-semibold tabular-nums text-muted-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]">
+          <span
+            aria-hidden="true"
+            className="inline-block w-3 border-t border-dashed border-slate-500/80 dark:border-[#9AA8A0]"
+          />
+          <span>{avgPillText}</span>
+        </span>
+      </div>
 
-      {/* Single unified 3-column summary row (no duplicate avg / no confusing spread) */}
-      <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-border/60 pt-2.5 text-center dark:border-white/[0.08]">
-        <div className="min-w-0 px-0.5">
-          <p className="font-sans text-[10.5px] font-medium leading-tight text-muted-foreground">
-            {lowestLabel}
-          </p>
-          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground">
-            {inr(minModal)}
-          </p>
+      {/* Pure CSS Grid Vertical Column Plot (zero SVG / zero ResizeObserver) */}
+      <div className="pt-5">
+        <div className="relative h-[108px] w-full">
+          {/* Single subtle dashed horizontal average line at exact proportional height */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 z-0 border-t border-dashed border-slate-400/55 dark:border-[#9AA8A0]/35"
+            style={{ bottom: `${avgLinePct}%` }}
+          />
+
+          <div className={`relative z-10 grid h-full ${gridColsClass} gap-2`}>
+            {columns.map((col) => {
+              const isSelected = selectedCol?.key === col.key;
+              return (
+                <button
+                  key={col.key}
+                  type="button"
+                  onClick={() =>
+                    setSelectedKey((prev) => (prev === col.key ? null : col.key))
+                  }
+                  aria-pressed={isSelected}
+                  className="group relative flex h-full min-w-0 flex-col items-center justify-end overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <span
+                    className={`mb-1 shrink-0 whitespace-nowrap font-sans text-[11px] font-bold leading-none tabular-nums ${
+                      col.isHighest
+                        ? "text-[#15803D] dark:text-[#34D399]"
+                        : isSelected
+                          ? "text-foreground"
+                          : "text-foreground/75 dark:text-[#F2F5F3]/80"
+                    }`}
+                  >
+                    {inr(col.price)}
+                  </span>
+                  <div
+                    className={`w-8 shrink-0 rounded-t-lg transition-opacity sm:w-9 ${
+                      col.isHighest
+                        ? "bg-[#15803D] dark:bg-[#10B981]"
+                        : isSelected
+                          ? "bg-[#15803D]/45 dark:bg-[#10B981]/45"
+                          : "bg-[#15803D]/22 dark:bg-[#10B981]/24"
+                    } ${isSelected ? "ring-2 ring-[#15803D]/35 ring-offset-1 ring-offset-[#F8FAF9] dark:ring-[#34D399]/40 dark:ring-offset-[#141A17]" : ""}`}
+                    style={{ height: `${Math.round((col.heightPct / 100) * 108)}px` }}
+                  />
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="min-w-0 border-x border-border/60 px-1 dark:border-white/[0.08]">
-          <p className="font-sans text-[10.5px] font-medium leading-tight text-muted-foreground">
-            {avgLabel}
-          </p>
-          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground">
-            {inr(avgModal)}
-          </p>
-        </div>
-        <div className="min-w-0 px-0.5">
-          <p className="font-sans text-[10.5px] font-medium leading-tight text-muted-foreground">
-            {highestLabel}
-          </p>
-          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-primary dark:text-[#34D399]">
-            {inr(maxModal)}
-          </p>
+
+        {/* Baseline + Concise 2-Line X-Axis Labels */}
+        <div
+          className={`grid ${gridColsClass} gap-2 border-t border-border/60 pt-2 dark:border-white/[0.08]`}
+        >
+          {columns.map((col) => {
+            const isSelected = selectedCol?.key === col.key;
+            return (
+              <button
+                key={`${col.key}-label`}
+                type="button"
+                onClick={() =>
+                  setSelectedKey((prev) => (prev === col.key ? null : col.key))
+                }
+                className="min-w-0 text-center outline-none"
+              >
+                <span
+                  className={`line-clamp-2 block break-words font-sans text-[11px] leading-tight ${
+                    col.isHighest || isSelected
+                      ? "font-semibold text-foreground"
+                      : "font-medium text-muted-foreground"
+                  }`}
+                >
+                  {col.shortLabel}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      <p className="mt-2 text-center font-sans text-[10.5px] font-medium leading-snug text-muted-foreground tabular-nums">
-        {helperLine}
-      </p>
+      {/* Inline tap-to-inspect micro-detail line (full mandi name + variety + min–max range) */}
+      {selectedCol && (
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg border border-border/60 bg-white px-2.5 py-1.5 text-center font-sans text-[11px] text-muted-foreground dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#9AA8A0]">
+          <span className="font-semibold text-foreground dark:text-[#F2F5F3]">
+            {selectedCol.fullLabel}
+          </span>
+          {selectedCol.variety && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{selectedCol.variety}</span>
+            </>
+          )}
+          {selectedCol.minPrice > 0 && selectedCol.maxPrice > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {inr(selectedCol.minPrice)}–{inr(selectedCol.maxPrice)}
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Single Clean 3-Column Summary Row (Zero Jargon) */}
+      <div className="mt-3 grid grid-cols-3 gap-1.5 border-t border-border/60 pt-2.5 text-center dark:border-white/[0.08]">
+        <div className="min-w-0 px-0.5">
+          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground">
+            {lowestLabel}
+          </p>
+          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground">
+            {inr(minPrice)}
+          </p>
+        </div>
+        <div className="min-w-0 border-x border-border/60 px-1 dark:border-white/[0.08]">
+          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground">
+            {avgLabel}
+          </p>
+          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground">
+            {inr(avgPrice)}
+          </p>
+        </div>
+        <div className="min-w-0 px-0.5">
+          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground">
+            {highestLabel}
+          </p>
+          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-[#15803D] dark:text-[#34D399]">
+            {inr(maxPrice)}
+          </p>
+        </div>
+      </div>
     </div>
   );
 });
@@ -1485,39 +1574,38 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
 }) {
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
+          <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
             {t("districtMarketPulse")}
           </h3>
-          <p className="mt-0.5 font-sans text-xs font-normal leading-snug text-muted-foreground">
-            {t("modalRatesAcross")} {localizeDistrict(district, lang)}
+          <p className="mt-0.5 truncate font-sans text-xs font-normal leading-snug text-muted-foreground">
+            {localizeDistrict(district, lang)} ·{" "}
+            {lang === "mr" ? "आजचे दर" : lang === "hi" ? "आज के भाव" : "Today's rates"}
           </p>
         </div>
 
         {records.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
-              <span>{formatApmcCount(marketCount, lang)}</span>
-            </span>
-          </div>
+          <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+            {formatSimpleMarketCount(marketCount, lang)}
+          </span>
         )}
       </div>
 
       {pricePending ? (
         <div className="mt-3 space-y-3" role="status" aria-busy="true">
-          <Shimmer className="h-32 w-full rounded-xl" />
+          <Shimmer className="h-36 w-full rounded-xl" />
           <div className="grid grid-cols-3 gap-2">
-            <Shimmer className="h-14 rounded-xl" />
-            <Shimmer className="h-14 rounded-xl" />
-            <Shimmer className="h-14 rounded-xl" />
+            <Shimmer className="h-12 rounded-xl" />
+            <Shimmer className="h-12 rounded-xl" />
+            <Shimmer className="h-12 rounded-xl" />
           </div>
         </div>
       ) : (
         <>
           {records.length > 1 ? (
             <div className="mt-3 min-w-0">
-              <MarketPulse records={records} lang={lang} t={t} />
+              <MarketPulse records={records} lang={lang} />
             </div>
           ) : records.length === 1 ? (
             <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3 text-xs text-muted-foreground">

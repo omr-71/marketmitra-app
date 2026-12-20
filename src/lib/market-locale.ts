@@ -646,6 +646,43 @@ export function formatApmcCount(count: number, lang: Lang, compact = false): str
     : `${count} ${count === 1 ? "APMC market" : "APMC markets"}`;
 }
 
+/** Clean farmer-friendly market count without "APMC" clutter ("13 markets" / "13 बाजार" / "13 मंडियां"). */
+export function formatSimpleMarketCount(count: number, lang: Lang): string {
+  if (lang === "mr") return `${count} बाजार`;
+  if (lang === "hi") return `${count} ${count === 1 ? "मंडी" : "मंडियां"}`;
+  return `${count} ${count === 1 ? "market" : "markets"}`;
+}
+
+/**
+ * Concise, farmer-recognizable short mandi name for narrow 4-column bar labels.
+ * Strips redundant parent prefix on sub-yards (e.g. "Lasalgaon (Vinchur)" -> "Vinchur")
+ * and shortens long 2-word names ("Pimpalgaon Baswant" -> "Pimpalgaon") while preserving
+ * full names on tap.
+ */
+export function shortMandiChartLabel(market: string | null | undefined, lang: Lang): string {
+  const full = localizeMarketName(market, lang);
+  if (!full) return "";
+
+  // Extract concise sub-yard inside parentheses when full label is long (e.g. "Lasalgaon (Vinchur)" -> "Vinchur")
+  const parenMatch = /^(.+?)\s*\(([^)]+)\)\s*$/.exec(full);
+  if (parenMatch && full.length > 11) {
+    const subYard = parenMatch[2]?.trim();
+    if (subYard) return subYard;
+  }
+
+  // Shorten well-known long two-word mandi names cleanly
+  if (full === "Pimpalgaon Baswant") return "Pimpalgaon";
+  if (full === "पिंपळगाव बसवंत") return "पिंपळगाव";
+  if (full === "पिंपलगांव बसवंत") return "पिंपलगांव";
+
+  // Allow clean 2-line wrap on hyphenated names like "Yeola-Andarsul" / "येवला-अंदरसूल"
+  if (full.includes("-")) {
+    return full.replace(/-/g, "-\u200B");
+  }
+
+  return full;
+}
+
 const SHORT_MONTHS: Record<Lang, readonly string[]> = {
   en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   mr: ["जाने", "फेब्रु", "मार्च", "एप्रि", "मे", "जून", "जुलै", "ऑग", "सप्टें", "ऑक्टो", "नोव्हें", "डिसें"],
