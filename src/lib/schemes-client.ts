@@ -155,7 +155,18 @@ export function useSchemeDocChecklist(slug: string) {
     [storageKey],
   );
 
-  return { checkedIds, toggleDoc };
+  const resetDocs = useCallback(() => {
+    setCheckedIds([]);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(storageKey);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [storageKey]);
+
+  return { checkedIds, toggleDoc, resetDocs };
 }
 
 export function useUnreadSchemeUpdates(schemes: readonly FarmerScheme[]) {

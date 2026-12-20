@@ -2,22 +2,19 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight,
   Banknote,
   Bookmark,
-  Building2,
   Check,
   ChevronDown,
+  ChevronRight,
   Droplets,
   IndianRupee,
-  Landmark,
   Leaf,
   MapPin,
   PawPrint,
+  Phone,
   Search,
-  Share2,
   Shield,
-  Sparkles,
   Store,
   Sun,
   Tractor,
@@ -41,14 +38,14 @@ import { useSession } from "@/lib/session";
 import {
   ALL_SEED_SCHEMES,
   INDIA_STATES_UTS,
-  QUICK_NEEDS,
   SCHEME_CATEGORIES,
-  buildSchemeWhatsAppUrl,
+  extractSchemeShortMetric,
+  formatCompactSyncLabel,
   formatSchemeCount,
-  formatSchemeLevelBadge,
-  formatSyncUpdatedLabel,
   getStateNameByCode,
+  isHelplineEntry,
   isRecentlyAddedScheme,
+  isStubStateScheme,
   resolveStateCode,
   type FarmerScheme,
   type SchemeCategoryId,
@@ -73,10 +70,10 @@ export const Route = createFileRoute("/_authenticated/schemes/")({
 type ScopeMode = "all" | "central" | "state";
 type CategoryFilter = "all" | "saved" | SchemeCategoryId;
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 14;
 
 function CategoryIcon({ id, className }: { id: SchemeCategoryId; className?: string }) {
-  const cls = className ?? "size-3.5";
+  const cls = className ?? "size-4";
   switch (id) {
     case "cash":
       return <IndianRupee className={cls} />;
@@ -101,167 +98,290 @@ function CategoryIcon({ id, className }: { id: SchemeCategoryId; className?: str
   }
 }
 
+function getCategoryIconTint(id: SchemeCategoryId): string {
+  switch (id) {
+    case "cash":
+      return "bg-[#15803D]/10 text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]";
+    case "insurance":
+      return "bg-sky-500/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300";
+    case "loans":
+      return "bg-indigo-500/10 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300";
+    case "solar":
+      return "bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300";
+    case "irrigation":
+      return "bg-cyan-500/10 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300";
+    case "machinery":
+      return "bg-orange-500/10 text-orange-700 dark:bg-orange-400/15 dark:text-orange-300";
+    case "organic":
+      return "bg-lime-600/10 text-lime-700 dark:bg-lime-400/15 dark:text-lime-300";
+    case "livestock":
+      return "bg-rose-500/10 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300";
+    case "storage":
+      return "bg-violet-500/10 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300";
+    case "market":
+      return "bg-teal-500/10 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300";
+  }
+}
+
 const UI_COPY: Record<
   Lang,
   {
     title: string;
+    liveMeta: (count: number, syncLabel: string) => string;
     searchPlaceholder: string;
-    allIndia: string;
-    central: string;
-    changeState: string;
+    allScope: string;
+    centralScope: string;
+    changeStateLabel: string;
     selectStateTitle: string;
     searchStatePlaceholder: string;
     statesHeading: string;
     utsHeading: string;
-    whatDoYouNeed: string;
     allCat: string;
     savedCat: string;
-    showingOf: (shown: number, total: number) => string;
-    newBadge: string;
-    openBadge: string;
-    seasonalBadge: string;
-    whoCanGet: string;
-    save: string;
-    saved: string;
-    whatsapp: string;
-    viewDetails: string;
+    centralMeta: string;
+    newWord: string;
+    seasonalWord: string;
+    saveAria: string;
+    unsaveAria: string;
     loadMore: (remaining: number) => string;
+    moreStatePortals: (count: number) => string;
     noMatchesTitle: string;
     noMatchesBody: string;
     noSavedTitle: string;
     noSavedBody: string;
     resetFilters: string;
-    newUpdatesBanner: string;
-    verifiedBadge: string;
+    helplinePrompt: string;
+    helplineCta: string;
   }
 > = {
   en: {
-    title: "Government Schemes",
-    searchPlaceholder: "Search scheme, crop, subsidy, e.g. solar, loan, onion...",
-    allIndia: "All India",
-    central: "Central",
-    changeState: "Switch state",
+    title: "Schemes",
+    liveMeta: (count, sync) => `${count} live · ${sync}`,
+    searchPlaceholder: "Search scheme, crop, subsidy...",
+    allScope: "All",
+    centralScope: "Central",
+    changeStateLabel: "Change state",
     selectStateTitle: "Choose State or UT",
     searchStatePlaceholder: "Search state or UT...",
     statesHeading: "States (28)",
     utsHeading: "Union Territories (8)",
-    whatDoYouNeed: "What do you need?",
     allCat: "All",
     savedCat: "Saved",
-    showingOf: (shown, total) =>
-      shown === total
-        ? `${formatSchemeCount(total, "en")}`
-        : `Showing ${formatSchemeCount(shown, "en")} of ${total}`,
-    newBadge: "NEW",
-    openBadge: "OPEN",
-    seasonalBadge: "SEASONAL",
-    whoCanGet: "Who can get it",
-    save: "Save",
-    saved: "Saved",
-    whatsapp: "WhatsApp",
-    viewDetails: "View details",
-    loadMore: (rem) => `Load more (${rem} remaining)`,
-    noMatchesTitle: "No matching schemes found",
-    noMatchesBody: "Try clearing a filter or switching to All India to see Central schemes too.",
+    centralMeta: "Central",
+    newWord: "New",
+    seasonalWord: "Seasonal",
+    saveAria: "Save scheme",
+    unsaveAria: "Remove from saved",
+    loadMore: (rem) => `Show ${rem} more`,
+    moreStatePortals: (count) => `More state portals (${count})`,
+    noMatchesTitle: "No matching schemes",
+    noMatchesBody: "Try another keyword or switch to All to see Central schemes too.",
     noSavedTitle: "No saved schemes yet",
-    noSavedBody: "Tap Save on any scheme card to keep it handy for CSC or bank visits.",
+    noSavedBody: "Tap the bookmark icon on any scheme to keep it ready for CSC or bank visits.",
     resetFilters: "Reset filters",
-    newUpdatesBanner: "New verified schemes added",
-    verifiedBadge: "verified schemes",
+    helplinePrompt: "Need help? Free Kisan Helpline",
+    helplineCta: "Call 1800-180-1551",
   },
   mr: {
     title: "सरकारी योजना",
-    searchPlaceholder: "योजना, पीक किंवा अनुदान शोधा (उदा. सौर पंप, कर्ज, ठिबक)...",
-    allIndia: "संपूर्ण भारत",
-    central: "केंद्र",
-    changeState: "राज्य बदला",
+    liveMeta: (count, sync) => `${count} योजना · ${sync}`,
+    searchPlaceholder: "योजना, पीक किंवा अनुदान शोधा...",
+    allScope: "सर्व",
+    centralScope: "केंद्र",
+    changeStateLabel: "राज्य बदला",
     selectStateTitle: "राज्य किंवा केंद्रशासित प्रदेश निवडा",
     searchStatePlaceholder: "राज्य शोधा...",
     statesHeading: "राज्ये (28)",
     utsHeading: "केंद्रशासित प्रदेश (8)",
-    whatDoYouNeed: "तुम्हाला काय हवे आहे?",
     allCat: "सर्व",
     savedCat: "जतन",
-    showingOf: (shown, total) =>
-      shown === total
-        ? `${formatSchemeCount(total, "mr")}`
-        : `${total} पैकी ${formatSchemeCount(shown, "mr")}`,
-    newBadge: "नवीन",
-    openBadge: "सुरू",
-    seasonalBadge: "हंगामी",
-    whoCanGet: "कोणाला मिळेल",
-    save: "जतन",
-    saved: "जतन केले",
-    whatsapp: "WhatsApp",
-    viewDetails: "तपशील पहा",
-    loadMore: (rem) => `आणखी पहा (${rem} बाकी)`,
-    noMatchesTitle: "कोणतीही जुळणारी योजना सापडली नाही",
-    noMatchesBody: "फिल्टर काढा किंवा संपूर्ण भारत निवडून केंद्राच्या योजना पहा.",
-    noSavedTitle: "अजून कोणतीही योजना जतन केलेली नाही",
-    noSavedBody: "CSC किंवा बँकेत जाण्यासाठी कोणत्याही योजनेवर 'जतन' दाबून ठेवा.",
+    centralMeta: "केंद्र",
+    newWord: "नवीन",
+    seasonalWord: "हंगामी",
+    saveAria: "योजना जतन करा",
+    unsaveAria: "जतन मधून काढा",
+    loadMore: (rem) => `आणखी ${rem} पहा`,
+    moreStatePortals: (count) => `इतर राज्य पोर्टल्स (${count})`,
+    noMatchesTitle: "कोणतीही योजना सापडली नाही",
+    noMatchesBody: "दुसरा शब्द शोधा किंवा 'सर्व' निवडून केंद्राच्या योजना पहा.",
+    noSavedTitle: "जतन केलेल्या योजना नाहीत",
+    noSavedBody: "CSC किंवा बँकेसाठी कोणत्याही योजनेवर बुकमार्क चिन्ह दाबून ठेवा.",
     resetFilters: "फिल्टर काढा",
-    newUpdatesBanner: "नवीन सत्यापित योजना जोडल्या आहेत",
-    verifiedBadge: "सत्यापित योजना",
+    helplinePrompt: "मदत हवी? मोफत किसान हेल्पलाइन",
+    helplineCta: "कॉल 1800-180-1551",
   },
   hi: {
     title: "सरकारी योजनाएँ",
-    searchPlaceholder: "योजना, फसल या सब्सिडी खोजें (जैसे सोलर, कर्ज़, ड्रिप)...",
-    allIndia: "अखिल भारत",
-    central: "केंद्र",
-    changeState: "राज्य बदलें",
+    liveMeta: (count, sync) => `${count} लाइव · ${sync}`,
+    searchPlaceholder: "योजना, फसल या सब्सिडी खोजें...",
+    allScope: "सभी",
+    centralScope: "केंद्र",
+    changeStateLabel: "राज्य बदलें",
     selectStateTitle: "राज्य या केंद्रशासित प्रदेश चुनें",
     searchStatePlaceholder: "राज्य खोजें...",
     statesHeading: "राज्य (28)",
     utsHeading: "केंद्रशासित प्रदेश (8)",
-    whatDoYouNeed: "आपको क्या चाहिए?",
     allCat: "सभी",
-    savedCat: "सेव की गई",
-    showingOf: (shown, total) =>
-      shown === total
-        ? `${formatSchemeCount(total, "hi")}`
-        : `${total} में से ${formatSchemeCount(shown, "hi")}`,
-    newBadge: "नई",
-    openBadge: "खुली",
-    seasonalBadge: "मौसमी",
-    whoCanGet: "किसे मिलेगा",
-    save: "सेव",
-    saved: "सेव है",
-    whatsapp: "WhatsApp",
-    viewDetails: "विवरण देखें",
-    loadMore: (rem) => `और देखें (${rem} बाकी)`,
-    noMatchesTitle: "कोई मिलती योजना नहीं मिली",
-    noMatchesBody: "फ़िल्टर हटाएँ या अखिल भारत चुनकर केंद्रीय योजनाएँ देखें।",
-    noSavedTitle: "अभी कोई योजना सेव नहीं है",
-    noSavedBody: "CSC या बैंक जाने से पहले किसी भी योजना को 'सेव' कर रखें।",
+    savedCat: "सेव",
+    centralMeta: "केंद्र",
+    newWord: "नई",
+    seasonalWord: "मौसमी",
+    saveAria: "योजना सेव करें",
+    unsaveAria: "सेव से हटाएँ",
+    loadMore: (rem) => `${rem} और देखें`,
+    moreStatePortals: (count) => `अन्य राज्य पोर्टल (${count})`,
+    noMatchesTitle: "कोई योजना नहीं मिली",
+    noMatchesBody: "कोई और शब्द खोजें या 'सभी' चुनकर केंद्र की योजनाएँ देखें।",
+    noSavedTitle: "कोई सेव योजना नहीं है",
+    noSavedBody: "CSC या बैंक जाने के लिए किसी भी योजना का बुकमार्क आइकन दबाएँ।",
     resetFilters: "फ़िल्टर हटाएँ",
-    newUpdatesBanner: "नई सत्यापित योजनाएँ जुड़ी हैं",
-    verifiedBadge: "सत्यापित योजनाएँ",
+    helplinePrompt: "मदद चाहिए? मुफ़्त किसान हेल्पलाइन",
+    helplineCta: "कॉल 1800-180-1551",
   },
 };
 
-function SchemesPage() {
+function cleanCardTitle(raw: string): string {
+  // Strip parenthetical benefit/acronym tail if the metric pill already shows it cleanly
+  return raw.replace(/\s*\((?:₹[^)]+|\d+%[^)]*)\)\s*$/u, "").trim();
+}
+
+const CompactSchemeCard = memo(function CompactSchemeCard({
+  scheme,
+  lang,
+  saved,
+  onToggleSave,
+}: {
+  scheme: FarmerScheme;
+  lang: Lang;
+  saved: boolean;
+  onToggleSave: (slug: string) => void;
+}) {
+  const copy = UI_COPY[lang];
+  const isNew = scheme.status === "new" || isRecentlyAddedScheme(scheme.publishedAt);
+  const isSeasonal = !isNew && scheme.status === "seasonal";
+  const displayTitle = cleanCardTitle(scheme.shortTitle[lang] || scheme.title[lang]);
+  const shortMetric = extractSchemeShortMetric(scheme, lang);
+  const originLabel =
+    scheme.level === "central"
+      ? copy.centralMeta
+      : getStateNameByCode(scheme.stateCode, lang);
+  const plainLine = scheme.summary[lang] || scheme.benefitHeadline[lang];
+
+  return (
+    <div
+      className="group relative rounded-2xl border border-border/75 bg-card transition-transform duration-150 ease-out active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17]"
+      style={{ WebkitTapHighlightColor: "transparent" }}
+    >
+      <Link
+        to="/schemes/$schemeId"
+        params={{ schemeId: scheme.slug }}
+        onClick={() => track("scheme_viewed", { label: scheme.slug })}
+        className="flex items-start gap-3 px-3.5 py-3 pr-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/50 rounded-2xl"
+        style={{ WebkitTapHighlightColor: "transparent" }}
+      >
+        {/* 36px tinted category icon */}
+        <div
+          className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl ${getCategoryIconTint(scheme.category)}`}
+        >
+          <CategoryIcon id={scheme.category} className="size-4" />
+        </div>
+
+        {/* Center content */}
+        <div className="min-w-0 flex-1">
+          {/* Top line: short title + crisp emerald metric badge */}
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="min-w-0 truncate text-[15px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
+              {displayTitle}
+            </h3>
+            <span className="shrink-0 whitespace-nowrap rounded-md bg-[#15803D]/10 px-2 py-0.5 text-[11.5px] font-bold tabular-nums text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]">
+              {shortMetric}
+            </span>
+          </div>
+
+          {/* Quiet meta line: Origin · Status */}
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
+            <span className="truncate">{originLabel}</span>
+            {isNew && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 font-semibold text-[#15803D] dark:text-[#34D399]">
+                  <span className="size-1.5 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
+                  {copy.newWord}
+                </span>
+              </>
+            )}
+            {isSeasonal && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-700 dark:text-amber-300">{copy.seasonalWord}</span>
+              </>
+            )}
+          </div>
+
+          {/* One crisp summary line */}
+          <p className="mt-1 line-clamp-1 text-[12.5px] leading-snug text-muted-foreground dark:text-[#9AA8A0]">
+            {plainLine}
+          </p>
+        </div>
+      </Link>
+
+      {/* Right single-tap bookmark + subtle chevron */}
+      <div className="pointer-events-none absolute right-2.5 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onToggleSave(scheme.slug);
+          }}
+          aria-label={saved ? copy.unsaveAria : copy.saveAria}
+          aria-pressed={saved}
+          className={`pointer-events-auto flex size-8 items-center justify-center rounded-full transition-transform duration-150 active:scale-90 ${
+            saved
+              ? "bg-[#15803D]/12 text-[#15803D] dark:bg-emerald-500/18 dark:text-[#34D399]"
+              : "text-muted-foreground/70 hover:bg-muted/70 dark:text-[#9AA8A0] dark:hover:bg-white/[0.06]"
+          }`}
+          style={{ WebkitTapHighlightColor: "transparent" }}
+        >
+          <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} />
+        </button>
+        <ChevronRight className="size-3.5 text-muted-foreground/45 dark:text-[#9AA8A0]/50" />
+      </div>
+    </div>
+  );
+});
+
+export function SchemesPage() {
   const { lang } = useLang();
   const { profile } = useSession();
   const { location } = useLocationContext();
   const copy = UI_COPY[lang];
 
   const defaultStateCode = useMemo(() => {
-    const code = resolveStateCode(profile?.state || location?.state || "Maharashtra");
+    const raw = profile?.state || location?.state || "Maharashtra";
+    const code = resolveStateCode(raw);
     return code === "IN" ? "MH" : code;
   }, [profile?.state, location?.state]);
 
   const schemesQuery = useQuery(publishedSchemesQueryOptions());
-  const allSchemes = schemesQuery.data?.schemes ?? [...ALL_SEED_SCHEMES];
+  const rawSchemes = schemesQuery.data?.schemes ?? [...ALL_SEED_SCHEMES];
   const lastSyncedAt = schemesQuery.data?.lastSyncedAt ?? null;
 
+  // Exclude helpline-only entries from the scheme catalog (rendered as sleek 1-line call strip at bottom)
+  const catalogSchemes = useMemo(
+    () => rawSchemes.filter((s) => !isHelplineEntry(s)),
+    [rawSchemes],
+  );
+
   const { savedSlugs, isSaved, toggleSaved } = useSavedSchemes();
-  const { hasUnread, markSeen } = useUnreadSchemeUpdates(allSchemes);
+  const { hasUnread, markSeen } = useUnreadSchemeUpdates(catalogSchemes);
 
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<ScopeMode>("all");
   const [selectedStateCode, setSelectedStateCode] = useState<string>(defaultStateCode);
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [showStubs, setShowStubs] = useState(false);
   const [stateDialogOpen, setStateDialogOpen] = useState(false);
   const [stateSearch, setStateSearch] = useState("");
 
@@ -273,12 +393,12 @@ function SchemesPage() {
 
   const selectedStateName = getStateNameByCode(selectedStateCode, lang);
 
-  // Single source of truth for BOTH header counts and visible list
-  const filteredSchemes = useMemo(() => {
+  // Single source of truth for filtered schemes + smart ranking (concrete & matching state first)
+  const { primarySchemes, stubSchemes } = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const savedLookup = new Set(savedSlugs);
 
-    const list = allSchemes.filter((scheme) => {
+    const matched = catalogSchemes.filter((scheme) => {
       if (category === "saved" && !savedLookup.has(scheme.slug)) return false;
       if (category !== "all" && category !== "saved" && scheme.category !== category) return false;
 
@@ -301,112 +421,105 @@ function SchemesPage() {
           scheme.summary.en,
           scheme.summary.mr,
           scheme.summary.hi,
-          scheme.dept.en,
           getStateNameByCode(scheme.stateCode, "en"),
           getStateNameByCode(scheme.stateCode, lang),
-          ...scheme.whoEligible.en,
-          ...scheme.whoEligible[lang],
         ]
           .join(" ")
           .toLowerCase();
         if (!hay.includes(needle)) return false;
       }
-
       return true;
     });
 
-    // Prioritize NEW schemes, then user's state schemes (when in All India), then Central flagship order
-    return [...list].sort((a, b) => {
-      const aNew = a.status === "new" || isRecentlyAddedScheme(a.publishedAt) ? 1 : 0;
-      const bNew = b.status === "new" || isRecentlyAddedScheme(b.publishedAt) ? 1 : 0;
-      if (aNew !== bNew) return bNew - aNew;
-      if (scope === "all") {
-        const aBoost = a.level === "central" ? 2 : a.stateCode === selectedStateCode ? 1 : 0;
-        const bBoost = b.level === "central" ? 2 : b.stateCode === selectedStateCode ? 1 : 0;
-        if (aBoost !== bBoost) return bBoost - aBoost;
+    const primary: FarmerScheme[] = [];
+    const stubs: FarmerScheme[] = [];
+
+    for (const s of matched) {
+      if (isStubStateScheme(s)) {
+        stubs.push(s);
+      } else {
+        primary.push(s);
       }
-      return 0;
-    });
-  }, [allSchemes, category, lang, query, savedSlugs, scope, selectedStateCode]);
+    }
 
-  const visibleSchemes = useMemo(
-    () => filteredSchemes.slice(0, visibleCount),
-    [filteredSchemes, visibleCount],
+    const scoreScheme = (s: FarmerScheme) => {
+      let score = 0;
+      if (s.level === "state" && s.stateCode === selectedStateCode) score += 40;
+      if (s.level === "central") score += 25;
+      if (s.status === "new" || isRecentlyAddedScheme(s.publishedAt)) score += 18;
+      if (
+        s.slug === "pm-kisan" ||
+        s.slug === "namo-shetkari-mahasanman" ||
+        s.slug === "pmfby" ||
+        s.slug === "kcc"
+      ) {
+        score += 30;
+      }
+      return score;
+    };
+
+    primary.sort((a, b) => scoreScheme(b) - scoreScheme(a));
+
+    return { primarySchemes: primary, stubSchemes: stubs };
+  }, [catalogSchemes, category, lang, query, savedSlugs, scope, selectedStateCode]);
+
+  const totalFilteredCount = primarySchemes.length + stubSchemes.length;
+  const visiblePrimary = useMemo(
+    () => primarySchemes.slice(0, visibleCount),
+    [primarySchemes, visibleCount],
   );
-  const remainingCount = Math.max(0, filteredSchemes.length - visibleSchemes.length);
+  const remainingPrimary = Math.max(0, primarySchemes.length - visiblePrimary.length);
 
-  const handleResetFilters = useCallback(() => {
+  const handleToggleSave = useCallback(
+    (slug: string) => {
+      toggleSaved(slug);
+    },
+    [toggleSaved],
+  );
+
+  const handleResetFilters = () => {
     setQuery("");
     setScope("all");
     setCategory("all");
     setVisibleCount(PAGE_SIZE);
-  }, []);
+  };
 
-  const handleQuickNeed = useCallback((cat: SchemeCategoryId) => {
-    setCategory(cat);
-    setScope("all");
-    setVisibleCount(PAGE_SIZE);
-  }, []);
-
-  const filteredStatesAndUts = useMemo(() => {
+  const filteredStates = useMemo(() => {
     const q = stateSearch.trim().toLowerCase();
-    const list = INDIA_STATES_UTS.filter(
-      (s) =>
-        !q ||
-        s.name.en.toLowerCase().includes(q) ||
-        s.name.mr.toLowerCase().includes(q) ||
-        s.name.hi.toLowerCase().includes(q) ||
-        s.code.toLowerCase() === q,
-    );
-    return {
-      states: list.filter((s) => !s.isUt),
-      uts: list.filter((s) => s.isUt),
-    };
+    return INDIA_STATES_UTS.filter((item) => {
+      if (!q) return true;
+      return (
+        item.name.en.toLowerCase().includes(q) ||
+        item.name.mr.toLowerCase().includes(q) ||
+        item.name.hi.toLowerCase().includes(q) ||
+        item.code.toLowerCase().includes(q) ||
+        item.aliases?.some((a) => a.toLowerCase().includes(q))
+      );
+    });
   }, [stateSearch]);
 
-  const stateSchemeCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const s of allSchemes) {
-      if (s.level === "state") {
-        counts.set(s.stateCode, (counts.get(s.stateCode) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [allSchemes]);
-
-  const syncLabel = formatSyncUpdatedLabel(lastSyncedAt, lang);
-  const hasActiveFilter = Boolean(query.trim()) || scope !== "all" || category !== "all";
+  const statesList = filteredStates.filter((s) => !s.isUt);
+  const utsList = filteredStates.filter((s) => Boolean(s.isUt));
+  const compactSync = formatCompactSyncLabel(lastSyncedAt, lang);
+  const hasActiveFilter = scope !== "all" || category !== "all" || query.trim().length > 0;
 
   return (
-    <Screen>
-      <TopBar title={copy.title} back="/home" settings={false} />
-      <main className="select-none pb-12 pt-2 [-webkit-tap-highlight-color:transparent]">
-        {/* Compact Crisp Header */}
-        <header className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_14px_-6px_rgba(15,23,42,0.06)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="font-display text-xl font-black tracking-tight text-foreground dark:text-[#F2F5F3] sm:text-2xl">
-                  {copy.title}
-                </h1>
-                {hasUnread && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#15803D]/12 px-2 py-0.5 text-[10px] font-bold text-[#15803D] dark:bg-[#10B981]/20 dark:text-[#34D399]">
-                    <span className="size-1.5 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
-                    {copy.newBadge}
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 font-sans text-xs font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-                {allSchemes.length} {copy.verifiedBadge} · {syncLabel}
-              </p>
-            </div>
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]">
-              <Landmark className="size-5" />
-            </span>
-          </div>
+    <Screen className="bg-background dark:bg-[#0B0F0D]">
+      <TopBar
+        title={copy.title}
+        back="/home"
+        action={
+          <span className="whitespace-nowrap text-[11.5px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
+            {copy.liveMeta(catalogSchemes.length, compactSync)}
+          </span>
+        }
+      />
 
+      <div className="space-y-3 pb-6">
+        {/* Compact Slim Control Block: Search + 3-Way Scope Toggle + Single-Row Category Strip */}
+        <div className="space-y-2.5">
           {/* Search Input */}
-          <div className="relative mt-3.5">
+          <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground dark:text-[#9AA8A0]" />
             <input
               type="search"
@@ -416,123 +529,134 @@ function SchemesPage() {
                 setVisibleCount(PAGE_SIZE);
               }}
               placeholder={copy.searchPlaceholder}
-              className="h-11 w-full rounded-xl border border-border bg-muted/35 pl-10 pr-9 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/80 focus:border-primary/50 focus:bg-background dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
+              className="h-10 w-full rounded-xl border border-border/80 bg-card pl-10 pr-9 text-[13.5px] text-foreground placeholder:text-muted-foreground/75 focus:border-[#15803D] focus:outline-none dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0] dark:focus:border-[#34D399]"
             />
             {query && (
               <button
                 type="button"
-                aria-label="Clear search"
                 onClick={() => setQuery("")}
-                className="absolute right-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:text-foreground dark:text-[#9AA8A0]"
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted dark:text-[#9AA8A0]"
               >
                 <X className="size-3.5" />
               </button>
             )}
           </div>
 
-          {/* Smart 3-Way Scope Switcher + State Picker */}
-          <div className="mt-3 flex items-center gap-2">
-            <div className="grid flex-1 grid-cols-3 rounded-xl border border-border/80 bg-muted/45 p-1 dark:border-white/10 dark:bg-[#1C2420]">
+          {/* 3-Way Scope Toggle (flex-auto so State name NEVER truncates to Maharash...) + State Picker */}
+          <div className="flex items-center gap-1.5">
+            <div
+              role="tablist"
+              aria-label="Scheme scope"
+              className="flex min-w-0 flex-1 items-center gap-1 rounded-xl border border-border/75 bg-muted/55 p-1 dark:border-white/[0.08] dark:bg-[#141A17]"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={scope === "all"}
                 onClick={() => {
                   setScope("all");
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className={`h-8.5 rounded-lg px-2 text-xs font-bold transition-[transform,opacity] duration-150 active:scale-[0.98] ${
+                className={`h-8 flex-1 whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
                   scope === "all"
-                    ? "bg-white text-foreground shadow-xs dark:bg-[#10261B] dark:text-[#34D399] dark:ring-1 dark:ring-[#22C55E]/40"
-                    : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0]"
+                    ? "bg-card text-foreground shadow-xs dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                    : "text-muted-foreground dark:text-[#9AA8A0]"
                 }`}
+                style={{ WebkitTapHighlightColor: "transparent" }}
               >
-                {copy.allIndia}
+                {copy.allScope}
               </button>
+
               <button
                 type="button"
+                role="tab"
+                aria-selected={scope === "central"}
                 onClick={() => {
                   setScope("central");
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className={`h-8.5 rounded-lg px-2 text-xs font-bold transition-[transform,opacity] duration-150 active:scale-[0.98] ${
+                className={`h-8 flex-1 whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
                   scope === "central"
-                    ? "bg-white text-foreground shadow-xs dark:bg-[#10261B] dark:text-[#34D399] dark:ring-1 dark:ring-[#22C55E]/40"
-                    : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0]"
+                    ? "bg-card text-foreground shadow-xs dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                    : "text-muted-foreground dark:text-[#9AA8A0]"
                 }`}
+                style={{ WebkitTapHighlightColor: "transparent" }}
               >
-                {copy.central}
+                {copy.centralScope}
               </button>
+
               <button
                 type="button"
+                role="tab"
+                aria-selected={scope === "state"}
                 onClick={() => {
                   setScope("state");
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className={`flex h-8.5 items-center justify-center gap-1 truncate rounded-lg px-2 text-xs font-bold transition-[transform,opacity] duration-150 active:scale-[0.98] ${
+                className={`h-8 shrink-0 whitespace-nowrap rounded-lg px-3 text-[12.5px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
                   scope === "state"
-                    ? "bg-white text-foreground shadow-xs dark:bg-[#10261B] dark:text-[#34D399] dark:ring-1 dark:ring-[#22C55E]/40"
-                    : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0]"
+                    ? "bg-[#15803D] text-white dark:bg-[#10B981] dark:text-[#04140B]"
+                    : "text-muted-foreground dark:text-[#9AA8A0]"
                 }`}
+                style={{ WebkitTapHighlightColor: "transparent" }}
               >
-                <span className="truncate">{selectedStateName}</span>
+                {selectedStateName}
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => setStateDialogOpen(true)}
-              aria-label={copy.changeState}
-              className="inline-flex h-10.5 shrink-0 items-center gap-1 rounded-xl border border-border/80 bg-white px-2.5 text-xs font-semibold text-foreground transition-transform duration-150 active:scale-[0.97] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+              aria-label={copy.changeStateLabel}
+              title={copy.changeStateLabel}
+              className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-border/80 bg-card px-2.5 text-muted-foreground transition-transform duration-150 active:scale-95 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#9AA8A0]"
+              style={{ WebkitTapHighlightColor: "transparent" }}
             >
               <MapPin className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-              <ChevronDown className="size-3.5 text-muted-foreground" />
+              <ChevronDown className="size-3.5" />
             </button>
           </div>
-        </header>
 
-        {/* Compact "What do you need?" Quick-Finder Row */}
-        <section aria-label={copy.whatDoYouNeed} className="mt-3">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-            <Sparkles className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-            <span>{copy.whatDoYouNeed}</span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {QUICK_NEEDS.map((need) => {
-              const active = category === need.category;
-              return (
-                <button
-                  key={need.id}
-                  type="button"
-                  onClick={() => handleQuickNeed(need.category)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-transform duration-150 active:scale-[0.97] ${
-                    active
-                      ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#34D399]"
-                      : "border-slate-200/90 bg-white text-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#F2F5F3]"
-                  }`}
-                >
-                  <CategoryIcon id={need.category} className="size-3.5 shrink-0" />
-                  <span>{need.label[lang]}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Compact Wrapped Icon-Pill Category Bar (NO awkward long horizontal scroll drag!) */}
-        <section aria-label="Categories" className="mt-3.5">
-          <div className="flex flex-wrap gap-1.5">
+          {/* Single-Line Horizontal Scrollable Category Chip Strip (Zero vertical wall!) */}
+          <div
+            data-no-tab-swipe
+            className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             <button
               type="button"
               onClick={() => {
                 setCategory("all");
                 setVisibleCount(PAGE_SIZE);
               }}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11.5px] font-bold transition-transform duration-150 active:scale-[0.97] ${
+              className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
                 category === "all"
-                  ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#34D399]"
-                  : "border-border/80 bg-white text-muted-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]"
+                  ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
+                  : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
               }`}
+              style={{ WebkitTapHighlightColor: "transparent" }}
             >
               {copy.allCat}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCategory("saved");
+                setVisibleCount(PAGE_SIZE);
+              }}
+              className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
+                category === "saved"
+                  ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
+                  : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
+              }`}
+              style={{ WebkitTapHighlightColor: "transparent" }}
+            >
+              <Bookmark className={`size-3 ${category === "saved" ? "fill-current" : ""}`} />
+              <span>{copy.savedCat}</span>
+              {savedSlugs.length > 0 && (
+                <span className="tabular-nums opacity-80">({savedSlugs.length})</span>
+              )}
             </button>
 
             {SCHEME_CATEGORIES.map((cat) => {
@@ -545,135 +669,154 @@ function SchemesPage() {
                     setCategory(cat.id);
                     setVisibleCount(PAGE_SIZE);
                   }}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11.5px] font-bold transition-transform duration-150 active:scale-[0.97] ${
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
                     active
-                      ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#34D399]"
-                      : "border-border/80 bg-white text-muted-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]"
+                      ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
+                      : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
                   }`}
+                  style={{ WebkitTapHighlightColor: "transparent" }}
                 >
-                  <CategoryIcon id={cat.id} className="size-3 shrink-0" />
+                  <CategoryIcon id={cat.id} className="size-3.5" />
                   <span>{cat.label[lang]}</span>
                 </button>
               );
             })}
-
-            <button
-              type="button"
-              onClick={() => {
-                setCategory("saved");
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11.5px] font-bold transition-transform duration-150 active:scale-[0.97] ${
-                category === "saved"
-                  ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#34D399]"
-                  : "border-border/80 bg-white text-muted-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]"
-              }`}
-            >
-              <Bookmark className="size-3 shrink-0" />
-              <span>
-                {copy.savedCat}
-                {savedSlugs.length > 0 ? ` (${savedSlugs.length})` : ""}
-              </span>
-            </button>
           </div>
-        </section>
+        </div>
 
-        {/* Synced Results Count + Quick Reset */}
-        <div className="mt-4 flex items-center justify-between gap-2">
-          <p className="font-sans text-xs font-bold tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-            {copy.showingOf(filteredSchemes.length, allSchemes.length)}
-          </p>
-          {hasActiveFilter && (
+        {/* Quiet inline filter count bar ONLY when a filter/search is active */}
+        {hasActiveFilter && (
+          <div className="flex items-center justify-between px-0.5 text-[12px]">
+            <span className="font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
+              {formatSchemeCount(totalFilteredCount, lang)}
+            </span>
             <button
               type="button"
               onClick={handleResetFilters}
-              className="text-xs font-bold text-[#15803D] underline underline-offset-4 dark:text-[#34D399]"
+              className="font-semibold text-[#15803D] dark:text-[#34D399]"
             >
               {copy.resetFilters}
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Schemes Grid */}
-        {visibleSchemes.length === 0 ? (
-          <div className="mt-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-10 text-center dark:border-white/[0.08] dark:bg-[#141A17]">
-            <Building2 className="mx-auto size-9 text-muted-foreground/60 dark:text-[#9AA8A0]/60" />
-            <h2 className="mt-3 font-display text-base font-extrabold text-foreground dark:text-[#F2F5F3]">
+        {/* Primary Scheme Feed (Immediately Above the Fold!) */}
+        {primarySchemes.length === 0 && stubSchemes.length === 0 ? (
+          <div className="rounded-2xl border border-border/75 bg-card px-5 py-9 text-center dark:border-white/[0.08] dark:bg-[#141A17]">
+            <p className="text-[15px] font-semibold text-foreground dark:text-[#F2F5F3]">
               {category === "saved" ? copy.noSavedTitle : copy.noMatchesTitle}
-            </h2>
-            <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground dark:text-[#9AA8A0]">
+            </p>
+            <p className="mt-1 text-[13px] text-muted-foreground dark:text-[#9AA8A0]">
               {category === "saved" ? copy.noSavedBody : copy.noMatchesBody}
             </p>
             <button
               type="button"
               onClick={handleResetFilters}
-              className="mt-4 inline-flex h-9 items-center rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition-transform duration-150 active:scale-[0.98]"
+              className="mt-4 inline-flex h-9 items-center rounded-xl bg-[#15803D] px-4 text-[13px] font-semibold text-white transition-transform duration-150 active:scale-[0.98] dark:bg-[#10B981] dark:text-[#04140B]"
             >
               {copy.resetFilters}
             </button>
           </div>
         ) : (
-          <>
-            <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {visibleSchemes.map((scheme) => (
-                <SchemeListCard
-                  key={scheme.slug}
-                  scheme={scheme}
-                  lang={lang}
-                  saved={isSaved(scheme.slug)}
-                  onToggleSave={toggleSaved}
-                  copy={copy}
-                />
-              ))}
-            </div>
+          <div className="space-y-2">
+            {visiblePrimary.map((scheme) => (
+              <CompactSchemeCard
+                key={scheme.slug}
+                scheme={scheme}
+                lang={lang}
+                saved={isSaved(scheme.slug)}
+                onToggleSave={handleToggleSave}
+              />
+            ))}
 
-            {remainingCount > 0 && (
-              <div className="mt-5 text-center">
+            {remainingPrimary > 0 && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                className="flex h-10 w-full items-center justify-center rounded-xl border border-border/80 bg-card text-[13px] font-semibold text-foreground transition-transform duration-150 active:scale-[0.985] dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
+                style={{ WebkitTapHighlightColor: "transparent" }}
+              >
+                {copy.loadMore(remainingPrimary)}
+              </button>
+            )}
+
+            {/* Collapsible "More state portals (N)" section for stub/check-portal state rows */}
+            {stubSchemes.length > 0 && (
+              <div className="pt-1">
                 <button
                   type="button"
-                  onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                  className="inline-flex h-11 items-center justify-center rounded-xl border border-border bg-white px-6 text-xs font-extrabold text-foreground shadow-xs transition-transform duration-150 active:scale-[0.98] dark:border-white/10 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:shadow-none"
+                  onClick={() => setShowStubs((prev) => !prev)}
+                  className="flex h-10 w-full items-center justify-between rounded-xl border border-border/70 bg-muted/45 px-3.5 text-[12.5px] font-semibold text-muted-foreground dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#9AA8A0]"
+                  style={{ WebkitTapHighlightColor: "transparent" }}
                 >
-                  {copy.loadMore(remainingCount)}
+                  <span>{copy.moreStatePortals(stubSchemes.length)}</span>
+                  <ChevronDown
+                    className={`size-4 transition-transform duration-150 ${showStubs ? "rotate-180" : ""}`}
+                  />
                 </button>
+                {showStubs && (
+                  <div className="mt-2 space-y-2">
+                    {stubSchemes.map((scheme) => (
+                      <CompactSchemeCard
+                        key={scheme.slug}
+                        scheme={scheme}
+                        lang={lang}
+                        saved={isSaved(scheme.slug)}
+                        onToggleSave={handleToggleSave}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
             )}
-          </>
+          </div>
         )}
-      </main>
 
-      {/* Clean State / UT Selector Sheet (All 28 States + 8 UTs) */}
-      <Dialog open={stateDialogOpen} onOpenChange={setStateDialogOpen}>
-        <DialogContent
-          data-no-tab-swipe="true"
-          className="bottom-0 top-auto max-h-[82vh] translate-y-0 overflow-hidden rounded-t-[24px] border-x-0 border-b-0 bg-white p-0 dark:border-white/10 dark:bg-[#141A17] sm:bottom-auto sm:top-[50%] sm:max-w-md sm:translate-y-[-50%] sm:rounded-2xl sm:border"
+        {/* Sleek 1-Line Kisan Helpline Call Strip (Never disguised as a scheme card!) */}
+        <a
+          href="tel:18001801551"
+          onClick={() => track("scheme_portal_clicked", { label: "kisan-helpline-18001801551" })}
+          className="flex items-center justify-between gap-2 rounded-xl border border-border/75 bg-card px-3.5 py-2.5 text-[12.5px] transition-transform duration-150 active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17]"
+          style={{ WebkitTapHighlightColor: "transparent" }}
         >
-          <DialogHeader className="border-b border-border/70 px-5 py-4 text-left dark:border-white/[0.08]">
-            <DialogTitle className="font-display text-base font-extrabold text-foreground dark:text-[#F2F5F3]">
+          <span className="truncate text-muted-foreground dark:text-[#9AA8A0]">
+            {copy.helplinePrompt}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 font-semibold tabular-nums text-[#15803D] dark:text-[#34D399]">
+            <Phone className="size-3.5" />
+            {copy.helplineCta}
+          </span>
+        </a>
+      </div>
+
+      {/* All-India 28 States + 8 UTs Picker Sheet */}
+      <Dialog open={stateDialogOpen} onOpenChange={setStateDialogOpen}>
+        <DialogContent className="max-h-[82vh] max-w-md overflow-hidden rounded-2xl border-border/80 bg-card p-0 dark:border-white/[0.10] dark:bg-[#141A17]">
+          <DialogHeader className="border-b border-border/70 px-4 py-3.5 dark:border-white/[0.08]">
+            <DialogTitle className="text-left text-[15px] font-bold text-foreground dark:text-[#F2F5F3]">
               {copy.selectStateTitle}
             </DialogTitle>
             <div className="relative mt-2.5">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="search"
                 value={stateSearch}
                 onChange={(e) => setStateSearch(e.target.value)}
                 placeholder={copy.searchStatePlaceholder}
-                className="h-9.5 w-full rounded-xl border border-border bg-muted/35 pl-8.5 pr-3 text-xs text-foreground outline-none dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                className="h-9 w-full rounded-xl border border-border/80 bg-background pl-9 pr-3 text-[13px] text-foreground focus:border-[#15803D] focus:outline-none dark:border-white/[0.10] dark:bg-[#1C2420] dark:text-[#F2F5F3]"
               />
             </div>
           </DialogHeader>
 
-          <div className="max-h-[58vh] overflow-y-auto px-4 py-3">
-            {filteredStatesAndUts.states.length > 0 && (
+          <div className="max-h-[58vh] space-y-4 overflow-y-auto px-4 py-3">
+            {statesList.length > 0 && (
               <div>
-                <p className="px-1.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
                   {copy.statesHeading}
                 </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {filteredStatesAndUts.states.map((st) => {
-                    const selected = selectedStateCode === st.code;
-                    const count = stateSchemeCounts.get(st.code) ?? 0;
+                <div className="grid grid-cols-1 gap-1">
+                  {statesList.map((st) => {
+                    const active = st.code === selectedStateCode;
                     return (
                       <button
                         key={st.code}
@@ -685,21 +828,14 @@ function SchemesPage() {
                           setStateDialogOpen(false);
                           setStateSearch("");
                         }}
-                        className={`flex items-center justify-between gap-1 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-transform duration-150 active:scale-[0.98] ${
-                          selected
-                            ? "border-[#22C55E] bg-[#15803D]/10 text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]"
-                            : "border-border/70 bg-background text-foreground dark:border-white/[0.08] dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                        className={`flex items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-medium transition-colors ${
+                          active
+                            ? "bg-[#15803D]/12 font-semibold text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]"
+                            : "text-foreground hover:bg-muted/60 dark:text-[#F2F5F3] dark:hover:bg-[#1C2420]"
                         }`}
                       >
-                        <span className="truncate">{st.name[lang]}</span>
-                        <span className="flex shrink-0 items-center gap-1">
-                          {count > 0 && (
-                            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground dark:bg-white/10 dark:text-[#9AA8A0]">
-                              {count}
-                            </span>
-                          )}
-                          {selected && <Check className="size-3.5 shrink-0" />}
-                        </span>
+                        <span>{st.name[lang]}</span>
+                        {active && <Check className="size-4 shrink-0" />}
                       </button>
                     );
                   })}
@@ -707,14 +843,14 @@ function SchemesPage() {
               </div>
             )}
 
-            {filteredStatesAndUts.uts.length > 0 && (
-              <div className="mt-4">
-                <p className="px-1.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
+            {utsList.length > 0 && (
+              <div>
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
                   {copy.utsHeading}
                 </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {filteredStatesAndUts.uts.map((ut) => {
-                    const selected = selectedStateCode === ut.code;
+                <div className="grid grid-cols-1 gap-1">
+                  {utsList.map((ut) => {
+                    const active = ut.code === selectedStateCode;
                     return (
                       <button
                         key={ut.code}
@@ -726,14 +862,14 @@ function SchemesPage() {
                           setStateDialogOpen(false);
                           setStateSearch("");
                         }}
-                        className={`flex items-center justify-between gap-1 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-transform duration-150 active:scale-[0.98] ${
-                          selected
-                            ? "border-[#22C55E] bg-[#15803D]/10 text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]"
-                            : "border-border/70 bg-background text-foreground dark:border-white/[0.08] dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                        className={`flex items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-medium transition-colors ${
+                          active
+                            ? "bg-[#15803D]/12 font-semibold text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]"
+                            : "text-foreground hover:bg-muted/60 dark:text-[#F2F5F3] dark:hover:bg-[#1C2420]"
                         }`}
                       >
-                        <span className="truncate">{ut.name[lang]}</span>
-                        {selected && <Check className="size-3.5 shrink-0" />}
+                        <span>{ut.name[lang]}</span>
+                        {active && <Check className="size-4 shrink-0" />}
                       </button>
                     );
                   })}
@@ -746,120 +882,3 @@ function SchemesPage() {
     </Screen>
   );
 }
-
-const SchemeListCard = memo(function SchemeListCard({
-  scheme,
-  lang,
-  saved,
-  onToggleSave,
-  copy,
-}: {
-  scheme: FarmerScheme;
-  lang: Lang;
-  saved: boolean;
-  onToggleSave: (slug: string) => void;
-  copy: (typeof UI_COPY)[Lang];
-}) {
-  const isNew = scheme.status === "new" || isRecentlyAddedScheme(scheme.publishedAt);
-  const levelBadge = formatSchemeLevelBadge(scheme, lang);
-  const primaryWho = scheme.whoEligible[lang][0] ?? "";
-  const whatsappUrl = buildSchemeWhatsAppUrl(scheme, lang);
-
-  return (
-    <article className="flex min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_12px_-6px_rgba(15,23,42,0.06)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
-      {/* Top badges row */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]">
-            <CategoryIcon id={scheme.category} className="size-3.5" />
-          </span>
-          <span className="rounded-full border border-border/80 bg-muted/50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]">
-            {levelBadge}
-          </span>
-          {isNew && (
-            <span className="rounded-full bg-[#15803D] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white dark:bg-[#10B981] dark:text-[#051A11]">
-              {copy.newBadge}
-            </span>
-          )}
-          {!isNew && scheme.status === "seasonal" && (
-            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
-              {copy.seasonalBadge}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Plain-name Title + Official Subtitle */}
-      <Link
-        to="/schemes/$schemeId"
-        params={{ schemeId: scheme.slug }}
-        onClick={() => track("scheme_viewed", { label: scheme.title.en })}
-        className="group mt-2.5 block min-w-0"
-      >
-        <h2 className="font-display text-[16px] font-extrabold leading-snug tracking-tight text-foreground group-hover:text-[#15803D] dark:text-[#F2F5F3] dark:group-hover:text-[#34D399]">
-          {scheme.shortTitle[lang]}
-        </h2>
-        {scheme.title[lang] !== scheme.shortTitle[lang] && (
-          <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
-            {scheme.title[lang]}
-          </p>
-        )}
-
-        {/* Highlighted Benefit Line — real ₹ first! */}
-        <p className="mt-2.5 line-clamp-2 text-[13.5px] font-bold leading-snug text-[#15803D] dark:text-[#34D399]">
-          {scheme.benefitHeadline[lang]}
-        </p>
-
-        {/* Short "Who can get it" line */}
-        {primaryWho && (
-          <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground dark:text-[#9AA8A0]">
-            <span className="font-semibold text-foreground/80 dark:text-[#F2F5F3]/85">
-              {copy.whoCanGet}:{" "}
-            </span>
-            {primaryWho}
-          </p>
-        )}
-      </Link>
-
-      {/* Bottom Action Row */}
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/70 pt-3 mt-3.5 dark:border-white/[0.08]">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onToggleSave(scheme.slug)}
-            aria-label={saved ? copy.saved : copy.save}
-            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition-transform duration-150 active:scale-[0.96] ${
-              saved
-                ? "border-[#22C55E] bg-[#15803D]/10 text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]"
-                : "border-border/80 bg-muted/35 text-muted-foreground hover:text-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]"
-            }`}
-          >
-            <Bookmark className={`size-3.5 ${saved ? "fill-current" : ""}`} />
-            <span>{saved ? copy.saved : copy.save}</span>
-          </button>
-
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={copy.whatsapp}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-border/80 bg-muted/35 px-2.5 text-[11px] font-bold text-muted-foreground transition-transform duration-150 hover:text-foreground active:scale-[0.96] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]"
-          >
-            <Share2 className="size-3.5" />
-            <span className="hidden sm:inline">{copy.whatsapp}</span>
-          </a>
-        </div>
-
-        <Link
-          to="/schemes/$schemeId"
-          params={{ schemeId: scheme.slug }}
-          onClick={() => track("scheme_viewed", { label: scheme.title.en })}
-          className="group inline-flex items-center gap-1 text-xs font-extrabold text-[#15803D] transition-transform duration-150 active:scale-[0.97] dark:text-[#34D399]"
-        >
-          <span>{copy.viewDetails}</span>
-          <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-        </Link>
-      </div>
-    </article>
-  );
-});

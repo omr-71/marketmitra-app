@@ -2,22 +2,21 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
-  ArrowRight,
+  ArrowUpRight,
   BadgeCheck,
   Bookmark,
   Calendar,
   Check,
   CheckCircle2,
-  CircleHelp,
+  ChevronRight,
   ExternalLink,
   FileCheck2,
   Globe,
-  IndianRupee,
-  Landmark,
-  ListChecks,
   Phone,
+  RotateCcw,
   Share2,
   Smartphone,
+  Sparkles,
   Users,
   XCircle,
 } from "lucide-react";
@@ -32,15 +31,25 @@ import {
 import { track } from "@/lib/analytics";
 import type { Lang } from "@/lib/crops";
 import { useLang } from "@/lib/i18n";
+import { useLocationContext } from "@/lib/location";
 import { buildPageHead } from "@/lib/seo";
+import { useSession } from "@/lib/session";
 import {
   ALL_SEED_SCHEMES,
+  buildMissingDocsWhatsAppUrl,
   buildSchemeWhatsAppUrl,
+  extractCleanDomain,
+  extractSchemeShortMetric,
   findSeedSchemeBySlug,
   formatSchemeHumanDate,
-  formatSchemeLevelBadge,
+  getDocumentMicroTip,
+  getRelatedSchemesWithReason,
+  getStateNameByCode,
+  isMacroPackageScheme,
   isRecentlyAddedScheme,
+  resolveStateCode,
   type FarmerScheme,
+  type RelatedSchemeItem,
 } from "@/lib/schemes";
 import {
   publishedSchemesQueryOptions,
@@ -72,179 +81,212 @@ const DETAIL_COPY: Record<
     backTitle: string;
     notFound: string;
     backToSchemes: string;
+    centralLabel: string;
     newBadge: string;
     seasonalBadge: string;
-    benefitTile: string;
+    benefitLabel: string;
+    districtPackageLabel: string;
     whoTile: string;
     whenTile: string;
     modeTile: string;
-    checkPortal: string;
-    lastChecked: string;
-    sourceLabel: string;
-    howItWorks: string;
+    verifiedTile: string;
+    howItHelps: string;
     amIEligible: string;
-    canApplyIf: string;
-    notEligibleIf: string;
-    verifyRuleNote: string;
+    canApply: string;
+    notEligible: string;
     documentsTitle: string;
     docsReady: (done: number, total: number) => string;
-    docsHint: string;
+    allReady: string;
+    shareMissing: string;
+    shareReady: string;
+    reset: string;
     howToApply: string;
     officialApp: string;
     helplineLabel: string;
-    callNow: string;
     faqTitle: string;
     relatedTitle: string;
     save: string;
     saved: string;
-    whatsapp: string;
+    share: string;
     applyOfficially: string;
+    sourceNote: (source: string) => string;
   }
 > = {
   en: {
-    backTitle: "Scheme Details",
+    backTitle: "Scheme Guide",
     notFound: "We could not find this scheme.",
     backToSchemes: "Back to all schemes",
-    newBadge: "NEW",
-    seasonalBadge: "SEASONAL",
-    benefitTile: "Benefit",
+    centralLabel: "Central",
+    newBadge: "New",
+    seasonalBadge: "Seasonal",
+    benefitLabel: "Key benefit",
+    districtPackageLabel: "District package",
     whoTile: "Who gets it",
     whenTile: "When to apply",
     modeTile: "Apply mode",
-    checkPortal: "Check Portal",
-    lastChecked: "Last checked",
-    sourceLabel: "Source",
-    howItWorks: "How this scheme helps",
+    verifiedTile: "Verified",
+    howItHelps: "How it helps",
     amIEligible: "Am I eligible?",
-    canApplyIf: "You can apply if",
-    notEligibleIf: "Not eligible if",
-    verifyRuleNote: "Final approval follows the latest official circular on the government portal.",
+    canApply: "You can apply",
+    notEligible: "Not eligible",
     documentsTitle: "Documents Checklist",
     docsReady: (done, total) => `${done}/${total} ready`,
-    docsHint: "Tap each item as you pack it for CSC, bank, or online upload.",
+    allReady: "All ready!",
+    shareMissing: "Share missing",
+    shareReady: "Share ready status",
+    reset: "Reset",
     howToApply: "How to apply",
-    officialApp: "Official app",
-    helplineLabel: "Toll-free helpline",
-    callNow: "Call",
-    faqTitle: "Common Questions",
+    officialApp: "App",
+    helplineLabel: "Helpline",
+    faqTitle: "Common questions",
     relatedTitle: "Related Schemes",
     save: "Save",
     saved: "Saved",
-    whatsapp: "WhatsApp",
+    share: "Share",
     applyOfficially: "Apply Officially",
+    sourceNote: (src) => `Source: ${src} · Final approval follows the official portal circular.`,
   },
   mr: {
-    backTitle: "योजनेचा तपशील",
+    backTitle: "योजनेची माहिती",
     notFound: "ही योजना सापडली नाही.",
     backToSchemes: "सर्व योजनांवर परत जा",
+    centralLabel: "केंद्र",
     newBadge: "नवीन",
     seasonalBadge: "हंगामी",
-    benefitTile: "फायदा",
+    benefitLabel: "मुख्य फायदा",
+    districtPackageLabel: "जिल्हा पॅकेज",
     whoTile: "कोणाला मिळेल",
     whenTile: "कधी अर्ज कराल",
     modeTile: "अर्ज पद्धत",
-    checkPortal: "पोर्टल उघडा",
-    lastChecked: "शेवटची तपासणी",
-    sourceLabel: "स्रोत",
-    howItWorks: "योजनेबद्दल थोडक्यात",
+    verifiedTile: "तपासले",
+    howItHelps: "ही योजना कशी मदत करते",
     amIEligible: "मी पात्र आहे का?",
-    canApplyIf: "तुम्ही अर्ज करू शकता जर",
-    notEligibleIf: "पात्र नाही जर",
-    verifyRuleNote: "अंतिम मंजुरी शासकीय पोर्टलवरील अद्ययावत शासन निर्णयानुसार होते.",
-    documentsTitle: "लागणारी कागदपत्रे (चेकलिस्ट)",
+    canApply: "तुम्ही अर्ज करू शकता",
+    notEligible: "पात्र नाही",
+    documentsTitle: "कागदपत्रांची चेकलिस्ट",
     docsReady: (done, total) => `${done}/${total} तयार`,
-    docsHint: "CSC किंवा बँकेत जाताना तयार असलेली कागदपत्रे टिक करून ठेवा.",
-    howToApply: "कुठे व कसा अर्ज कराल?",
-    officialApp: "अधिकृत अ‍ॅप",
-    helplineLabel: "हेल्पलाइन क्रमांक",
-    callNow: "कॉल करा",
-    faqTitle: "शेतकऱ्यांचे सामान्य प्रश्न",
+    allReady: "सर्व तयार!",
+    shareMissing: "बाकी शेअर करा",
+    shareReady: "तयार स्थिती शेअर करा",
+    reset: "रीसेट",
+    howToApply: "अर्ज कसा कराल",
+    officialApp: "अ‍ॅप",
+    helplineLabel: "हेल्पलाइन",
+    faqTitle: "सामान्य प्रश्न",
     relatedTitle: "संबंधित योजना",
     save: "जतन",
-    saved: "जतन केले",
-    whatsapp: "WhatsApp",
-    applyOfficially: "अधिकृत अर्ज करा",
+    saved: "जतन",
+    share: "शेअर",
+    applyOfficially: "अधिकृत अर्ज",
+    sourceNote: (src) => `स्रोत: ${src} · अंतिम मंजुरी अधिकृत शासन निर्णयानुसार होते.`,
   },
   hi: {
-    backTitle: "योजना विवरण",
+    backTitle: "योजना गाइड",
     notFound: "यह योजना नहीं मिल सकी।",
     backToSchemes: "सभी योजनाओं पर वापस जाएँ",
+    centralLabel: "केंद्र",
     newBadge: "नई",
     seasonalBadge: "मौसमी",
-    benefitTile: "लाभ",
+    benefitLabel: "मुख्य लाभ",
+    districtPackageLabel: "ज़िला पैकेज",
     whoTile: "किसे मिलेगा",
     whenTile: "कब आवेदन करें",
     modeTile: "आवेदन का तरीका",
-    checkPortal: "पोर्टल खोलें",
-    lastChecked: "आखिरी जाँच",
-    sourceLabel: "स्रोत",
-    howItWorks: "योजना कैसे मदद करती है",
+    verifiedTile: "सत्यापित",
+    howItHelps: "यह कैसे मदद करती है",
     amIEligible: "क्या मैं पात्र हूँ?",
-    canApplyIf: "आप आवेदन कर सकते हैं यदि",
-    notEligibleIf: "पात्र नहीं यदि",
-    verifyRuleNote: "अंतिम स्वीकृति सरकारी पोर्टल के नवीनतम आदेश के अनुसार होती है।",
-    documentsTitle: "ज़रूरी कागज़ात (चेकलिस्ट)",
+    canApply: "आप आवेदन कर सकते हैं",
+    notEligible: "पात्र नहीं",
+    documentsTitle: "कागज़ात चेकलिस्ट",
     docsReady: (done, total) => `${done}/${total} तैयार`,
-    docsHint: "CSC या बैंक जाने से पहले तैयार कागज़ात पर टिक लगा लें।",
+    allReady: "सब तैयार!",
+    shareMissing: "बाकी शेयर करें",
+    shareReady: "तैयार स्टेटस शेयर करें",
+    reset: "रीसेट",
     howToApply: "आवेदन कैसे करें",
-    officialApp: "आधिकारिक ऐप",
-    helplineLabel: "हेल्पलाइन नंबर",
-    callNow: "कॉल करें",
+    officialApp: "ऐप",
+    helplineLabel: "हेल्पलाइन",
     faqTitle: "अक्सर पूछे जाने वाले सवाल",
     relatedTitle: "मिलती-जुलती योजनाएँ",
     save: "सेव",
-    saved: "सेव है",
-    whatsapp: "WhatsApp",
+    saved: "सेव",
+    share: "शेयर",
     applyOfficially: "आधिकारिक आवेदन",
+    sourceNote: (src) => `स्रोत: ${src} · अंतिम स्वीकृति आधिकारिक पोर्टल आदेश के अनुसार होती है।`,
   },
 };
 
+function getReasonPillClasses(tone: RelatedSchemeItem["reasonTone"]): string {
+  switch (tone) {
+    case "emerald":
+      return "bg-[#15803D]/10 text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]";
+    case "amber":
+      return "bg-amber-500/12 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300";
+    case "blue":
+      return "bg-sky-500/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300";
+    default:
+      return "bg-muted text-muted-foreground dark:bg-[#1C2420] dark:text-[#9AA8A0]";
+  }
+}
+
+function summarizeWhoBrief(raw: string): string {
+  // Keep 2x2 tile value crisp (first clause / <= 52 chars)
+  const firstClause = raw.split(/[.;(]/)[0]?.trim() || raw;
+  return firstClause.length > 56 ? `${firstClause.slice(0, 53).trim()}…` : firstClause;
+}
+
+function cleanRelatedTitle(raw: string): string {
+  return raw.replace(/\s*\((?:₹[^)]+|\d+%[^)]*)\)\s*$/u, "").trim();
+}
+
 function SchemeDetailsPage() {
-  const { lang } = useLang();
   const { schemeId } = Route.useParams();
+  const { lang } = useLang();
+  const { profile } = useSession();
+  const { location } = useLocationContext();
   const copy = DETAIL_COPY[lang];
+
+  const userStateCode = useMemo(() => {
+    const raw = profile?.state || location?.state || "Maharashtra";
+    const code = resolveStateCode(raw);
+    return code === "IN" ? "MH" : code;
+  }, [profile?.state, location?.state]);
 
   const schemesQuery = useQuery(publishedSchemesQueryOptions());
   const allSchemes = schemesQuery.data?.schemes ?? [...ALL_SEED_SCHEMES];
 
-  const scheme = useMemo(
-    () =>
-      allSchemes.find(
-        (item) =>
-          item.slug.toLowerCase() === schemeId.toLowerCase() ||
-          item.id.toLowerCase() === schemeId.toLowerCase(),
-      ) ?? findSeedSchemeBySlug(schemeId),
-    [allSchemes, schemeId],
-  );
+  const scheme: FarmerScheme | undefined = useMemo(() => {
+    const clean = schemeId.trim().toLowerCase();
+    return (
+      allSchemes.find((s) => s.slug.toLowerCase() === clean || s.id.toLowerCase() === clean) ??
+      findSeedSchemeBySlug(schemeId)
+    );
+  }, [allSchemes, schemeId]);
 
   const { isSaved, toggleSaved } = useSavedSchemes();
-  const { checkedIds, toggleDoc } = useSchemeDocChecklist(scheme?.slug ?? schemeId);
+  const { checkedIds, toggleDoc, resetDocs } = useSchemeDocChecklist(scheme?.slug ?? schemeId);
 
-  const relatedSchemes = useMemo<FarmerScheme[]>(() => {
+  const hasAgristackInCatalog = useMemo(
+    () => allSchemes.some((s) => s.slug.toLowerCase() === "agristack-farmer-id"),
+    [allSchemes],
+  );
+
+  const relatedItems = useMemo(() => {
     if (!scheme) return [];
-    const bySlug = new Map(allSchemes.map((s) => [s.slug, s]));
-    const explicit = (scheme.relatedSlugs ?? [])
-      .map((slug) => bySlug.get(slug))
-      .filter((s): s is FarmerScheme => Boolean(s && s.slug !== scheme.slug));
-    if (explicit.length >= 2) return explicit.slice(0, 4);
-    const sameCategory = allSchemes.filter(
-      (s) =>
-        s.slug !== scheme.slug &&
-        !explicit.some((e) => e.slug === s.slug) &&
-        (s.category === scheme.category || (scheme.level === "state" && s.stateCode === scheme.stateCode)),
-    );
-    return [...explicit, ...sameCategory].slice(0, 4);
-  }, [allSchemes, scheme]);
+    return getRelatedSchemesWithReason(scheme, allSchemes, userStateCode, lang, 4);
+  }, [allSchemes, lang, scheme, userStateCode]);
 
   if (!scheme) {
     return (
-      <Screen>
-        <TopBar title={copy.backTitle} back="/schemes" settings={false} />
-        <div className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-6 text-center dark:border-white/[0.08] dark:bg-[#141A17]">
-          <p className="text-sm font-bold text-foreground dark:text-[#F2F5F3]">{copy.notFound}</p>
+      <Screen className="bg-background dark:bg-[#0B0F0D]">
+        <TopBar title={copy.backTitle} back="/schemes" />
+        <div className="rounded-2xl border border-border/75 bg-card p-6 text-center dark:border-white/[0.08] dark:bg-[#141A17]">
+          <p className="text-[15px] font-semibold text-foreground dark:text-[#F2F5F3]">
+            {copy.notFound}
+          </p>
           <Link
             to="/schemes"
-            className="mt-4 inline-flex h-10 items-center rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
+            className="mt-4 inline-flex h-10 items-center rounded-xl bg-[#15803D] px-4 text-[13.5px] font-semibold text-white dark:bg-[#10B981] dark:text-[#04140B]"
           >
             {copy.backToSchemes}
           </Link>
@@ -255,313 +297,397 @@ function SchemeDetailsPage() {
 
   const saved = isSaved(scheme.slug);
   const isNew = scheme.status === "new" || isRecentlyAddedScheme(scheme.publishedAt);
-  const levelBadge = formatSchemeLevelBadge(scheme, lang);
-  const verifiedDate = formatSchemeHumanDate(scheme.verifiedAt, lang);
-  const whatsappUrl = buildSchemeWhatsAppUrl(scheme, lang);
-  const docsTotal = scheme.documents.length;
-  const docsDone = scheme.documents.filter((d) => checkedIds.includes(d.id)).length;
-  const docsPct = docsTotal > 0 ? Math.round((docsDone / docsTotal) * 100) : 0;
+  const isSeasonal = !isNew && scheme.status === "seasonal";
+  const isMacro = isMacroPackageScheme(scheme);
 
-  const onPortalClick = () => track("scheme_portal_clicked", { label: scheme.title.en });
+  const originLabel =
+    scheme.level === "central"
+      ? copy.centralLabel
+      : getStateNameByCode(scheme.stateCode, lang);
+
+  const shortHeading = scheme.shortTitle[lang] || scheme.title[lang];
+  const fullOfficialName = scheme.title[lang];
+  const showOfficialSubtitle =
+    fullOfficialName.trim().toLowerCase() !== shortHeading.trim().toLowerCase();
+
+  const totalDocs = scheme.documents.length;
+  const doneDocs = scheme.documents.filter((d) => checkedIds.includes(d.id)).length;
+  const missingDocs = scheme.documents.filter((d) => !checkedIds.includes(d.id));
+  const allDocsReady = totalDocs > 0 && doneDocs === totalDocs;
+  const docProgressPct = totalDocs > 0 ? Math.round((doneDocs / totalDocs) * 100) : 0;
+
+  const eligibleList = scheme.whoEligible[lang];
+  const excludedList = scheme.whoExcluded[lang];
+  const applySteps = scheme.applySteps[lang];
+  const cleanDomain = extractCleanDomain(scheme.portalUrl);
+
+  const whatsappShareUrl = buildSchemeWhatsAppUrl(scheme, lang);
+  const missingDocsShareUrl = buildMissingDocsWhatsAppUrl(scheme, missingDocs, lang);
 
   return (
-    <Screen>
-      <TopBar title={scheme.shortTitle[lang]} back="/schemes" settings={false} />
-      <main className="select-none pb-28 pt-2 [-webkit-tap-highlight-color:transparent] lg:pb-12">
-        {/* 1. HERO SUMMARY CARD + 4-TILE QUICK FACTS */}
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_18px_-8px_rgba(15,23,42,0.08)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full border border-border/80 bg-muted/60 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]">
-              {levelBadge}
+    <Screen className="bg-background dark:bg-[#0B0F0D]">
+      <TopBar title={copy.backTitle} back="/schemes" />
+
+      {/* Generous bottom padding for the single floating bottom action bar */}
+      <div className="space-y-3.5 pb-28">
+        {/* 1. Compact Hero Card + Strict 2×2 Quick Facts Grid (No redundant Check Portal CTA!) */}
+        <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
+          {/* Single-line clean meta header */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-foreground/85 dark:bg-[#1C2420] dark:text-[#F2F5F3]">
+              <span>{originLabel}</span>
+              {isNew && (
+                <>
+                  <span aria-hidden="true" className="opacity-40">
+                    ·
+                  </span>
+                  <span className="text-[#15803D] dark:text-[#34D399]">{copy.newBadge}</span>
+                </>
+              )}
+              {isSeasonal && (
+                <>
+                  <span aria-hidden="true" className="opacity-40">
+                    ·
+                  </span>
+                  <span className="text-amber-700 dark:text-amber-300">{copy.seasonalBadge}</span>
+                </>
+              )}
             </span>
-            {isNew && (
-              <span className="rounded-full bg-[#15803D] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white dark:bg-[#10B981] dark:text-[#051A11]">
-                {copy.newBadge}
-              </span>
-            )}
-            {!isNew && scheme.status === "seasonal" && (
-              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
-                {copy.seasonalBadge}
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-[#10261B] dark:text-[#34D399]">
-              <BadgeCheck className="size-3" />
-              {scheme.sourceName}
+            <span className="min-w-0 truncate font-normal text-muted-foreground dark:text-[#9AA8A0]">
+              {scheme.dept[lang]}
             </span>
           </div>
 
-          <h1 className="mt-3 font-display text-2xl font-black leading-tight tracking-tight text-foreground dark:text-[#F2F5F3] sm:text-3xl">
-            {scheme.shortTitle[lang]}
+          <h1 className="mt-2.5 text-[19px] font-bold leading-snug tracking-tight text-foreground dark:text-[#F2F5F3]">
+            {shortHeading}
           </h1>
-          {scheme.title[lang] !== scheme.shortTitle[lang] && (
-            <p className="mt-1 text-xs font-medium text-muted-foreground dark:text-[#9AA8A0]">
-              {scheme.title[lang]} · {scheme.dept[lang]}
+          {showOfficialSubtitle && (
+            <p className="mt-0.5 text-[12.5px] leading-snug text-muted-foreground dark:text-[#9AA8A0]">
+              {fullOfficialName}
             </p>
           )}
 
-          {/* 4-Tile Quick Facts Grid */}
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="rounded-xl border border-[#15803D]/20 bg-[#15803D]/[0.05] p-3 dark:border-[#22C55E]/25 dark:bg-[#10261B]">
-              <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#15803D] dark:text-[#34D399]">
-                <IndianRupee className="size-3.5" />
-                <span>{copy.benefitTile}</span>
-              </div>
-              <p className="mt-1 text-sm font-bold leading-snug text-foreground dark:text-[#F2F5F3]">
-                {scheme.benefitHeadline[lang]}
-              </p>
-            </div>
+          {/* ONE crisp emerald benefit callout (labelled clearly as District package for macro schemes) */}
+          <div className="mt-3 rounded-xl border border-[#15803D]/20 bg-[#15803D]/[0.06] px-3.5 py-2.5 dark:border-[#22C55E]/25 dark:bg-[#10261B]">
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#15803D] dark:text-[#34D399]">
+              {isMacro ? copy.districtPackageLabel : copy.benefitLabel}
+            </p>
+            <p className="mt-0.5 text-[14.5px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
+              {scheme.benefitHeadline[lang]}
+            </p>
+          </div>
 
-            <div className="rounded-xl border border-border/80 bg-muted/30 p-3 dark:border-white/[0.08] dark:bg-[#1C2420]">
-              <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-                <Users className="size-3.5" />
+          {/* Strict 2×2 Compact Quick Facts Grid */}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="rounded-xl border border-border/65 bg-muted/35 p-2.5 dark:border-white/[0.08] dark:bg-[#1C2420]">
+              <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground dark:text-[#9AA8A0]">
+                <Users className="size-3 shrink-0 text-[#15803D] dark:text-[#34D399]" />
                 <span>{copy.whoTile}</span>
               </div>
-              <p className="mt-1 line-clamp-2 text-xs font-semibold leading-relaxed text-foreground dark:text-[#F2F5F3]">
-                {scheme.whoEligible[lang][0] ?? "—"}
+              <p className="mt-1 line-clamp-2 text-[12px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
+                {summarizeWhoBrief(eligibleList[0] ?? "—")}
               </p>
             </div>
 
-            <div className="rounded-xl border border-border/80 bg-muted/30 p-3 dark:border-white/[0.08] dark:bg-[#1C2420]">
-              <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-                <Calendar className="size-3.5" />
+            <div className="rounded-xl border border-border/65 bg-muted/35 p-2.5 dark:border-white/[0.08] dark:bg-[#1C2420]">
+              <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground dark:text-[#9AA8A0]">
+                <Calendar className="size-3 shrink-0 text-[#15803D] dark:text-[#34D399]" />
                 <span>{copy.whenTile}</span>
               </div>
-              <p className="mt-1 text-xs font-bold text-foreground dark:text-[#F2F5F3]">
+              <p className="mt-1 line-clamp-2 text-[12px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
                 {scheme.deadlineText[lang]}
               </p>
             </div>
 
-            <div className="rounded-xl border border-border/80 bg-muted/30 p-3 dark:border-white/[0.08] dark:bg-[#1C2420]">
-              <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-                <Globe className="size-3.5" />
+            <div className="rounded-xl border border-border/65 bg-muted/35 p-2.5 dark:border-white/[0.08] dark:bg-[#1C2420]">
+              <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground dark:text-[#9AA8A0]">
+                <Globe className="size-3 shrink-0 text-[#15803D] dark:text-[#34D399]" />
                 <span>{copy.modeTile}</span>
               </div>
-              <p className="mt-1 text-xs font-bold text-foreground dark:text-[#F2F5F3]">
+              <p className="mt-1 line-clamp-2 text-[12px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
                 {scheme.applyMode[lang]}
               </p>
             </div>
-          </div>
 
-          {/* Primary Portal CTA + Last Checked Date */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4 dark:border-white/[0.08]">
-            <a
-              href={scheme.portalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={onPortalClick}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-extrabold text-primary-foreground shadow-xs transition-transform duration-150 active:scale-[0.98]"
-            >
-              <span>{copy.checkPortal}</span>
-              <ExternalLink className="size-3.5" />
-            </a>
-
-            <p className="text-[11px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-              {copy.lastChecked}: {verifiedDate}
-            </p>
+            <div className="rounded-xl border border-border/65 bg-muted/35 p-2.5 dark:border-white/[0.08] dark:bg-[#1C2420]">
+              <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground dark:text-[#9AA8A0]">
+                <BadgeCheck className="size-3 shrink-0 text-[#15803D] dark:text-[#34D399]" />
+                <span>{copy.verifiedTile}</span>
+              </div>
+              <p className="mt-1 text-[12px] font-semibold tabular-nums leading-snug text-foreground dark:text-[#F2F5F3]">
+                {formatSchemeHumanDate(scheme.verifiedAt, lang)}
+              </p>
+            </div>
           </div>
         </section>
 
-        {/* 2. PRACTICAL BREAKDOWN (distinct info — no repeating benefit headline!) */}
-        <section className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-[#141A17] sm:p-5">
-          <div className="flex items-center gap-2">
-            <Landmark className="size-4 text-[#15803D] dark:text-[#34D399]" />
-            <h2 className="font-display text-base font-extrabold text-foreground dark:text-[#F2F5F3]">
-              {copy.howItWorks}
-            </h2>
-          </div>
-          <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground dark:text-[#9AA8A0]">
+        {/* 2. Concise "How it helps" (Zero repetition with Hero headline) */}
+        <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
+          <h2 className="text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
+            {copy.howItHelps}
+          </h2>
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-foreground/85 dark:text-[#F2F5F3]/85">
             {scheme.summary[lang]}
           </p>
         </section>
 
-        {/* 3. AM I ELIGIBLE? (Two clear sections: You can apply / Not eligible) */}
-        <section className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-[#141A17] sm:p-5">
-          <h2 className="font-display text-base font-extrabold text-foreground dark:text-[#F2F5F3]">
-            {copy.amIEligible}
-          </h2>
+        {/* 3. Compact "Am I eligible?" */}
+        {eligibleList.length > 0 && (
+          <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
+            <h2 className="text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
+              {copy.amIEligible}
+            </h2>
 
-          <div className={`mt-3 grid gap-3 ${scheme.whoExcluded[lang].length > 0 ? "md:grid-cols-2" : ""}`}>
-            <div className="rounded-xl border border-emerald-600/20 bg-emerald-50/50 p-3.5 dark:border-[#22C55E]/25 dark:bg-[#10261B]/70">
-              <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#15803D] dark:text-[#34D399]">
-                <CheckCircle2 className="size-4 shrink-0" />
-                <span>{copy.canApplyIf}</span>
+            <div className="mt-2.5 space-y-2">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-[#15803D] dark:text-[#34D399]">
+                <CheckCircle2 className="size-3.5" />
+                <span>{copy.canApply}</span>
               </p>
-              <ul className="mt-2.5 space-y-2">
-                {scheme.whoEligible[lang].map((line) => (
+              <ul className="space-y-1.5 pl-0.5">
+                {eligibleList.map((point, idx) => (
                   <li
-                    key={line}
-                    className="flex gap-2 text-xs leading-relaxed text-foreground dark:text-[#F2F5F3]"
+                    key={idx}
+                    className="flex items-start gap-2 text-[13px] leading-snug text-foreground/90 dark:text-[#F2F5F3]/90"
                   >
-                    <Check className="mt-0.5 size-3.5 shrink-0 text-[#15803D] dark:text-[#34D399]" />
-                    <span>{line}</span>
+                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
+                    <span>{point}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            {scheme.whoExcluded[lang].length > 0 && (
-              <div className="rounded-xl border border-rose-500/20 bg-rose-50/50 p-3.5 dark:border-rose-400/20 dark:bg-rose-950/25">
-                <p className="flex items-center gap-1.5 text-xs font-extrabold text-rose-700 dark:text-rose-300">
-                  <XCircle className="size-4 shrink-0" />
-                  <span>{copy.notEligibleIf}</span>
+            {excludedList.length > 0 && (
+              <div className="mt-3.5 space-y-2 border-t border-border/65 pt-3 dark:border-white/[0.08]">
+                <p className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-rose-700 dark:text-rose-400">
+                  <XCircle className="size-3.5" />
+                  <span>{copy.notEligible}</span>
                 </p>
-                <ul className="mt-2.5 space-y-2">
-                  {scheme.whoExcluded[lang].map((line) => (
+                <ul className="space-y-1.5 pl-0.5">
+                  {excludedList.map((point, idx) => (
                     <li
-                      key={line}
-                      className="flex gap-2 text-xs leading-relaxed text-foreground dark:text-[#F2F5F3]"
+                      key={idx}
+                      className="flex items-start gap-2 text-[13px] leading-snug text-foreground/85 dark:text-[#F2F5F3]/85"
                     >
-                      <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-rose-500 dark:bg-rose-400" />
-                      <span>{line}</span>
+                      <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-rose-500" />
+                      <span>{point}</span>
                     </li>
                   ))}
                 </ul>
               </div>
             )}
-          </div>
+          </section>
+        )}
 
-          <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground dark:text-[#9AA8A0]">
-            {copy.verifyRuleNote}
-          </p>
-        </section>
-
-        {/* 4. INTERACTIVE DOCUMENTS CHECKLIST (persisted in localStorage) */}
-        {docsTotal > 0 && (
-          <section className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-[#141A17] sm:p-5">
+        {/* 4. STAR FEATURE: Upgraded Documents Checklist (Micro-tips + AgriStack Link + Share Missing + Reset) */}
+        {totalDocs > 0 && (
+          <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FileCheck2 className="size-4 text-[#15803D] dark:text-[#34D399]" />
-                <h2 className="font-display text-base font-extrabold text-foreground dark:text-[#F2F5F3]">
+                <h2 className="text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
                   {copy.documentsTitle}
                 </h2>
               </div>
-              <span className="rounded-full bg-[#15803D]/10 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]">
-                {copy.docsReady(docsDone, docsTotal)}
+
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-bold tabular-nums transition-colors duration-200 ${
+                  allDocsReady
+                    ? "bg-[#15803D] text-white dark:bg-[#10B981] dark:text-[#04140B]"
+                    : "bg-[#15803D]/10 text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]"
+                }`}
+              >
+                {allDocsReady && <Sparkles className="size-3" />}
+                <span>{allDocsReady ? copy.allReady : copy.docsReady(doneDocs, totalDocs)}</span>
               </span>
             </div>
 
-            {/* Mini Progress Bar */}
+            {/* Smooth animated progress bar */}
             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-muted dark:bg-[#1C2420]">
               <div
-                className="h-full rounded-full bg-[#15803D] transition-all duration-200 dark:bg-[#10B981]"
-                style={{ width: `${docsPct}%` }}
+                className="h-full rounded-full bg-[#15803D] transition-all duration-300 ease-out dark:bg-[#34D399]"
+                style={{ width: `${docProgressPct}%` }}
               />
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
-              {copy.docsHint}
-            </p>
 
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {/* Interactive Document Rows with Smart Micro-Tips */}
+            <div className="mt-3 space-y-2">
               {scheme.documents.map((doc) => {
                 const checked = checkedIds.includes(doc.id);
+                const tipInfo = getDocumentMicroTip(doc, lang);
+                const showAgriLink =
+                  Boolean(tipInfo?.linkSlug) &&
+                  hasAgristackInCatalog &&
+                  scheme.slug.toLowerCase() !== tipInfo?.linkSlug;
+
                 return (
-                  <button
+                  <div
                     key={doc.id}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    onClick={() => toggleDoc(doc.id)}
-                    className={`flex items-center gap-2.5 rounded-xl border p-3 text-left text-xs font-semibold transition-transform duration-150 active:scale-[0.985] ${
+                    className={`rounded-xl border transition-colors duration-150 ${
                       checked
-                        ? "border-[#22C55E] bg-[#15803D]/[0.07] text-foreground dark:bg-[#10261B] dark:text-[#F2F5F3]"
-                        : "border-border/80 bg-muted/25 text-foreground dark:border-white/[0.08] dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                        ? "border-[#15803D]/35 bg-[#15803D]/[0.06] dark:border-[#22C55E]/40 dark:bg-[#10261B]"
+                        : "border-border/70 bg-muted/25 dark:border-white/[0.08] dark:bg-[#1C2420]"
                     }`}
                   >
-                    <span
-                      className={`grid size-5 shrink-0 place-items-center rounded-md border ${
-                        checked
-                          ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#051A11]"
-                          : "border-border bg-white dark:border-white/20 dark:bg-[#141A17]"
-                      }`}
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={checked}
+                      onClick={() => toggleDoc(doc.id)}
+                      className="flex w-full items-start gap-3 px-3 py-2.5 text-left transition-transform duration-150 active:scale-[0.99]"
+                      style={{ WebkitTapHighlightColor: "transparent" }}
                     >
-                      {checked && <Check className="size-3.5" strokeWidth={3} />}
-                    </span>
-                    <span className={checked ? "line-through opacity-75" : ""}>
-                      {doc.label[lang]}
-                    </span>
-                  </button>
+                      <span
+                        className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors duration-150 ${
+                          checked
+                            ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
+                            : "border-border bg-card dark:border-white/25 dark:bg-[#141A17]"
+                        }`}
+                      >
+                        {checked && <Check className="size-3.5 stroke-[3]" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`text-[13.5px] font-medium leading-snug ${
+                            checked
+                              ? "text-muted-foreground line-through dark:text-[#9AA8A0]"
+                              : "text-foreground dark:text-[#F2F5F3]"
+                          }`}
+                        >
+                          {doc.label[lang]}
+                        </p>
+                        {tipInfo && (
+                          <p className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground dark:text-[#9AA8A0]">
+                            {tipInfo.tip}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+
+                    {/* 1-Tap AgriStack Farmer ID Helper Link */}
+                    {showAgriLink && tipInfo?.linkSlug && (
+                      <div className="border-t border-border/50 px-3 py-1.5 pl-11 dark:border-white/[0.06]">
+                        <Link
+                          to="/schemes/$schemeId"
+                          params={{ schemeId: tipInfo.linkSlug }}
+                          className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#15803D] dark:text-[#34D399]"
+                        >
+                          <span>{tipInfo.linkLabel}</span>
+                          <ArrowUpRight className="size-3" />
+                        </Link>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
+            </div>
+
+            {/* Checklist Action Row: Share Missing on WhatsApp + Reset */}
+            <div className="mt-3 flex items-center justify-between gap-2 pt-0.5">
+              <a
+                href={missingDocsShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => track("scheme_portal_clicked", { label: `${scheme.slug}:missing-docs` })}
+                className="inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-[#15803D]/30 bg-[#15803D]/[0.06] px-3 text-[12px] font-semibold text-[#15803D] transition-transform duration-150 active:scale-[0.97] dark:border-[#22C55E]/30 dark:bg-[#10261B] dark:text-[#34D399]"
+                style={{ WebkitTapHighlightColor: "transparent" }}
+              >
+                <Share2 className="size-3.5" />
+                <span>{allDocsReady ? copy.shareReady : copy.shareMissing}</span>
+              </a>
+
+              {doneDocs > 0 && (
+                <button
+                  type="button"
+                  onClick={resetDocs}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[12px] font-semibold text-muted-foreground transition-colors hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
+                  style={{ WebkitTapHighlightColor: "transparent" }}
+                >
+                  <RotateCcw className="size-3" />
+                  <span>{copy.reset}</span>
+                </button>
+              )}
             </div>
           </section>
         )}
 
-        {/* 5. HOW TO APPLY + HELPLINE + OFFICIAL APP */}
-        <section className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-[#141A17] sm:p-5">
-          <div className="flex items-center gap-2">
-            <ListChecks className="size-4 text-[#15803D] dark:text-[#34D399]" />
-            <h2 className="font-display text-base font-extrabold text-foreground dark:text-[#F2F5F3]">
+        {/* 5. Crisp Numbered "How to apply" + Domain & Helpline Chips */}
+        {applySteps.length > 0 && (
+          <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
+            <h2 className="text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
               {copy.howToApply}
             </h2>
-          </div>
 
-          <ol className="mt-3.5 space-y-3">
-            {scheme.applySteps[lang].map((step, idx) => (
-              <li
-                key={step}
-                className="flex items-start gap-3 text-xs leading-relaxed text-foreground dark:text-[#F2F5F3] sm:text-sm"
-              >
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-extrabold tabular-nums text-primary-foreground">
-                  {idx + 1}
-                </span>
-                <span className="pt-0.5">{step}</span>
-              </li>
-            ))}
-          </ol>
+            <ol className="mt-3 space-y-2.5">
+              {applySteps.map((step, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-[#15803D]/12 text-[11px] font-bold tabular-nums text-[#15803D] dark:bg-emerald-500/18 dark:text-[#34D399]">
+                    {idx + 1}
+                  </span>
+                  <p className="text-[13px] leading-snug text-foreground/90 dark:text-[#F2F5F3]/90">
+                    {step}
+                  </p>
+                </li>
+              ))}
+            </ol>
 
-          {/* Direct Portal, Official App & Click-to-Call Helpline Chips */}
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-border/70 pt-3.5 dark:border-white/[0.08]">
-            <a
-              href={scheme.portalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={onPortalClick}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/35 px-3 py-2 text-xs font-bold text-[#15803D] transition-transform duration-150 active:scale-[0.97] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#34D399]"
-            >
-              <Globe className="size-3.5" />
-              <span className="max-w-[200px] truncate">{scheme.portalUrl.replace(/^https?:\/\//, "")}</span>
-              <ExternalLink className="size-3" />
-            </a>
-
-            {scheme.appName && (
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/35 px-3 py-2 text-xs font-semibold text-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]">
-                <Smartphone className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-                <span>
-                  {copy.officialApp}: {scheme.appName}
-                </span>
-              </span>
-            )}
-
-            {scheme.helpline && (
+            {/* Clean inline action chips: Domain + Helpline + Official App */}
+            <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-border/65 pt-3 dark:border-white/[0.08]">
               <a
-                href={`tel:${scheme.helpline.replace(/[^0-9+]/g, "")}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#15803D]/30 bg-[#15803D]/10 px-3 py-2 text-xs font-extrabold tabular-nums text-[#15803D] transition-transform duration-150 active:scale-[0.97] dark:border-[#22C55E]/35 dark:bg-[#10261B] dark:text-[#34D399]"
+                href={scheme.portalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => track("scheme_portal_clicked", { label: scheme.slug })}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-muted/40 px-2.5 text-[12px] font-semibold text-foreground transition-transform duration-150 active:scale-95 dark:border-white/[0.10] dark:bg-[#1C2420] dark:text-[#F2F5F3]"
               >
-                <Phone className="size-3.5" />
-                <span>
-                  {copy.callNow} {scheme.helpline}
-                </span>
+                <Globe className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
+                <span>{cleanDomain}</span>
+                <ArrowUpRight className="size-3 opacity-70" />
               </a>
-            )}
-          </div>
-        </section>
 
-        {/* 6. REAL PRACTICAL FAQs (hidden completely if scheme has no verified FAQs) */}
-        {scheme.faqs.length > 0 && (
-          <section className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-[#141A17] sm:p-5">
-            <div className="flex items-center gap-2">
-              <CircleHelp className="size-4 text-[#15803D] dark:text-[#34D399]" />
-              <h2 className="font-display text-base font-extrabold text-foreground dark:text-[#F2F5F3]">
-                {copy.faqTitle}
-              </h2>
+              {scheme.helpline && (
+                <a
+                  href={`tel:${scheme.helpline.replace(/[^0-9+]/g, "")}`}
+                  onClick={() =>
+                    track("scheme_portal_clicked", { label: `${scheme.slug}:helpline` })
+                  }
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#15803D]/30 bg-[#15803D]/[0.06] px-2.5 text-[12px] font-semibold tabular-nums text-[#15803D] transition-transform duration-150 active:scale-95 dark:border-[#22C55E]/30 dark:bg-[#10261B] dark:text-[#34D399]"
+                >
+                  <Phone className="size-3.5" />
+                  <span>
+                    {copy.helplineLabel}: {scheme.helpline}
+                  </span>
+                </a>
+              )}
+
+              {scheme.appName && (
+                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/75 bg-muted/35 px-2.5 text-[12px] font-medium text-muted-foreground dark:border-white/[0.08] dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+                  <Smartphone className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
+                  <span>
+                    {copy.officialApp}: {scheme.appName}
+                  </span>
+                </span>
+              )}
             </div>
-            <Accordion type="single" collapsible className="mt-2">
+          </section>
+        )}
+
+        {/* 6. Real Verified FAQs (Collapsed by default; hidden completely if empty) */}
+        {scheme.faqs.length > 0 && (
+          <section className="rounded-2xl border border-border/75 bg-card px-4 py-3 dark:border-white/[0.08] dark:bg-[#141A17]">
+            <h2 className="text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
+              {copy.faqTitle}
+            </h2>
+            <Accordion type="single" collapsible className="mt-1">
               {scheme.faqs.map((faq, idx) => (
-                <AccordionItem key={idx} value={`faq-${idx}`} className="border-border/70 dark:border-white/[0.08]">
-                  <AccordionTrigger className="text-left text-xs font-bold leading-snug text-foreground dark:text-[#F2F5F3] sm:text-sm">
+                <AccordionItem
+                  key={idx}
+                  value={`faq-${idx}`}
+                  className="border-border/65 last:border-b-0 dark:border-white/[0.08]"
+                >
+                  <AccordionTrigger className="py-3 text-left text-[13px] font-semibold leading-snug text-foreground hover:no-underline dark:text-[#F2F5F3]">
                     {faq.q[lang]}
                   </AccordionTrigger>
-                  <AccordionContent className="text-xs leading-relaxed text-muted-foreground dark:text-[#9AA8A0] sm:text-sm">
+                  <AccordionContent className="pb-3 text-[13px] leading-relaxed text-muted-foreground dark:text-[#9AA8A0]">
                     {faq.a[lang]}
                   </AccordionContent>
                 </AccordionItem>
@@ -570,76 +696,101 @@ function SchemeDetailsPage() {
           </section>
         )}
 
-        {/* 7. RELATED SCHEMES ROW */}
-        {relatedSchemes.length > 0 && (
-          <section className="mt-4">
-            <h2 className="font-display text-sm font-extrabold text-foreground dark:text-[#F2F5F3]">
+        {/* 7. STAR FEATURE: Smart Related Schemes (Relationship Pills + Short Metric Badges, Zero Truncation) */}
+        {relatedItems.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="px-0.5 text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
               {copy.relatedTitle}
             </h2>
-            <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
-              {relatedSchemes.map((rel) => (
+            <div className="space-y-2">
+              {relatedItems.map(({ scheme: rel, reasonLabel, reasonTone }) => (
                 <Link
                   key={rel.slug}
                   to="/schemes/$schemeId"
                   params={{ schemeId: rel.slug }}
-                  className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 transition-transform duration-150 active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17]"
+                  onClick={() => track("scheme_viewed", { label: rel.slug })}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-border/75 bg-card px-3.5 py-3 transition-transform duration-150 ease-out active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17]"
+                  style={{ WebkitTapHighlightColor: "transparent" }}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-display text-xs font-extrabold text-foreground dark:text-[#F2F5F3]">
-                      {rel.shortTitle[lang]}
-                    </p>
-                    <p className="mt-0.5 line-clamp-1 text-[11px] font-semibold text-[#15803D] dark:text-[#34D399]">
-                      {rel.benefitHeadline[lang]}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-bold ${getReasonPillClasses(reasonTone)}`}
+                      >
+                        {reasonLabel}
+                      </span>
+                      <span className="truncate text-[11px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
+                        {rel.level === "central"
+                          ? copy.centralLabel
+                          : getStateNameByCode(rel.stateCode, lang)}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-[14px] font-semibold text-foreground dark:text-[#F2F5F3]">
+                      {cleanRelatedTitle(rel.shortTitle[lang] || rel.title[lang])}
                     </p>
                   </div>
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="whitespace-nowrap rounded-md bg-[#15803D]/10 px-2 py-0.5 text-[11.5px] font-bold tabular-nums text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]">
+                      {extractSchemeShortMetric(rel, lang)}
+                    </span>
+                    <ChevronRight className="size-4 text-muted-foreground/60 dark:text-[#9AA8A0]" />
+                  </div>
                 </Link>
               ))}
             </div>
           </section>
         )}
-      </main>
 
-      {/* 8. COMPACT STICKY BOTTOM ACTION BAR (positioned cleanly above bottom nav on mobile) */}
+        {/* Quiet source footer */}
+        <p className="px-1 text-center text-[11px] leading-relaxed text-muted-foreground dark:text-[#9AA8A0]">
+          {copy.sourceNote(scheme.sourceName)}
+        </p>
+      </div>
+
+      {/* SINGLE Sleek Floating Bottom Action Bar (Global BottomNav hidden on /schemes/$schemeId) */}
       <div
-        data-no-tab-swipe="true"
-        className="fixed inset-x-0 bottom-[calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+76px)] z-30 mx-auto w-full max-w-[520px] px-3.5 lg:bottom-4 lg:left-[18rem] lg:right-4 lg:max-w-2xl"
+        data-no-tab-swipe
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border/75 bg-background/95 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-white/[0.08] dark:bg-[#0B0F0D]/95 lg:left-[18rem]"
       >
-        <div className="flex items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/96 p-2 shadow-[0_10px_28px_-10px_rgba(15,23,42,0.22)] dark:border-white/12 dark:bg-[#141A17]/96 dark:shadow-none">
+        <div className="mx-auto flex max-w-2xl items-center gap-2">
           <button
             type="button"
             onClick={() => toggleSaved(scheme.slug)}
-            aria-label={saved ? copy.saved : copy.save}
-            className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-transform duration-150 active:scale-[0.97] ${
+            aria-pressed={saved}
+            className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-[13px] font-semibold transition-transform duration-150 active:scale-[0.97] ${
               saved
-                ? "border-[#22C55E] bg-[#15803D]/10 text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]"
-                : "border-border bg-muted/40 text-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                ? "border-[#15803D]/40 bg-[#15803D]/10 text-[#15803D] dark:border-[#22C55E]/40 dark:bg-[#10261B] dark:text-[#34D399]"
+                : "border-border/80 bg-card text-foreground dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
             }`}
+            style={{ WebkitTapHighlightColor: "transparent" }}
           >
             <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} />
-            <span className="hidden sm:inline">{saved ? copy.saved : copy.save}</span>
+            <span>{saved ? copy.saved : copy.save}</span>
           </button>
 
           <a
-            href={whatsappUrl}
+            href={whatsappShareUrl}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={copy.whatsapp}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-3 text-xs font-bold text-foreground transition-transform duration-150 active:scale-[0.97] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+            onClick={() => track("scheme_portal_clicked", { label: `${scheme.slug}:whatsapp` })}
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-card px-3.5 text-[13px] font-semibold text-foreground transition-transform duration-150 active:scale-[0.97] dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
+            style={{ WebkitTapHighlightColor: "transparent" }}
           >
             <Share2 className="size-4 text-[#15803D] dark:text-[#34D399]" />
-            <span className="hidden sm:inline">{copy.whatsapp}</span>
+            <span>{copy.share}</span>
           </a>
 
           <a
             href={scheme.portalUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={onPortalClick}
-            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-extrabold text-primary-foreground transition-transform duration-150 active:scale-[0.98]"
+            onClick={() => track("scheme_portal_clicked", { label: scheme.slug })}
+            className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#15803D] px-4 text-[13.5px] font-semibold text-white transition-transform duration-150 active:scale-[0.98] dark:bg-[#10B981] dark:text-[#04140B]"
+            style={{ WebkitTapHighlightColor: "transparent" }}
           >
-            <span>{copy.applyOfficially}</span>
-            <ExternalLink className="size-3.5" />
+            <span className="truncate">{copy.applyOfficially}</span>
+            <ExternalLink className="size-4 shrink-0" />
           </a>
         </div>
       </div>

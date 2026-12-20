@@ -63,12 +63,12 @@ export const SCHEME_CATEGORIES: readonly {
   id: SchemeCategoryId;
   label: SchemeLocalizedText;
 }[] = [
-  { id: "cash", label: { en: "Cash Help", mr: "थेट मदत", hi: "नकद मदद" } },
-  { id: "insurance", label: { en: "Crop Insurance", mr: "पीक विमा", hi: "फसल बीमा" } },
+  { id: "cash", label: { en: "Cash", mr: "थेट मदत", hi: "नकद" } },
+  { id: "insurance", label: { en: "Insurance", mr: "पीक विमा", hi: "बीमा" } },
   { id: "loans", label: { en: "Loans", mr: "कर्ज", hi: "कर्ज़" } },
+  { id: "solar", label: { en: "Solar", mr: "सौर पंप", hi: "सोलर" } },
   { id: "irrigation", label: { en: "Irrigation", mr: "सिंचन", hi: "सिंचाई" } },
-  { id: "machinery", label: { en: "Machinery", mr: "यंत्रसामग्री", hi: "मशीनरी" } },
-  { id: "solar", label: { en: "Solar", mr: "सौर पंप", hi: "सोलर पंप" } },
+  { id: "machinery", label: { en: "Machinery", mr: "यंत्रे", hi: "मशीनरी" } },
   { id: "organic", label: { en: "Organic", mr: "सेंद्रिय", hi: "जैविक" } },
   { id: "livestock", label: { en: "Livestock", mr: "पशुपालन", hi: "पशुपालन" } },
   { id: "storage", label: { en: "Storage", mr: "साठवणूक", hi: "भंडारण" } },
@@ -197,6 +197,482 @@ export function buildSchemeWhatsAppUrl(scheme: FarmerScheme, lang: Lang): string
           ];
 
   return `https://wa.me/?text=${encodeURIComponent(lines.filter(Boolean).join("\n"))}`;
+}
+
+export function formatCompactSyncLabel(iso: string | null | undefined, lang: Lang): string {
+  if (!iso) {
+    return lang === "mr" ? "आज" : lang === "hi" ? "आज" : "Today";
+  }
+  const parsed = new Date(iso);
+  if (!Number.isNaN(parsed.getTime())) {
+    const now = new Date();
+    const sameDay =
+      parsed.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) ===
+      now.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    if (sameDay) {
+      return lang === "mr" ? "आज" : lang === "hi" ? "आज" : "Today";
+    }
+  }
+  return formatSchemeHumanDate(iso, lang);
+}
+
+/** Detects Kisan Helpline / Call Centre entries so they render as a sleek 1-line call strip, not a scheme card. */
+export function isHelplineEntry(scheme: Pick<FarmerScheme, "slug" | "title" | "shortTitle">): boolean {
+  const hay = `${scheme.slug} ${scheme.title.en} ${scheme.shortTitle.en}`.toLowerCase();
+  return (
+    hay.includes("kisan-helpline") ||
+    hay.includes("kisan helpline") ||
+    hay.includes("kisan call centre") ||
+    hay.includes("kisan-call-centre") ||
+    hay.includes("1800-180-1551")
+  );
+}
+
+/**
+ * Detects generic state-portal stub entries (no concrete ₹/%/loan/card benefit verified yet)
+ * so they collapse cleanly under "More state portals" instead of diluting the main feed.
+ */
+export function isStubStateScheme(scheme: FarmerScheme): boolean {
+  if (scheme.level !== "state") return false;
+  const benefitEn = scheme.benefitHeadline.en.toLowerCase();
+  const hasConcreteFigure =
+    /₹|\d+\s*%|lakh|crore|free|0%|1\.5%|2%|4%|pension|insurance|loan|card|id\b|subsidy|instalment/i.test(
+      benefitEn,
+    );
+  const saysCheckPortal =
+    /check\s+(?:the\s+)?(?:state|official)\s+portal|verify\s+on\s+(?:state|official)\s+portal|portal\s+for\s+exact/i.test(
+      benefitEn,
+    );
+  return saysCheckPortal && !hasConcreteFigure;
+}
+
+/**
+ * Macro programme/district outlay schemes where the big ₹ number is a government
+ * district/national package rather than an individual cash payout.
+ */
+export function isMacroPackageScheme(scheme: Pick<FarmerScheme, "slug" | "benefitHeadline">): boolean {
+  const slug = scheme.slug.toLowerCase();
+  if (slug === "pm-dhan-dhaanya" || slug === "pm-dhan-dhaanya-krishi-yojana" || slug === "pm-ddky") {
+    return true;
+  }
+  return /\b100\s+(?:low-yield|agri|focus)?\s*districts\b|\b₹\s*[\d,]+\s*crore\s+(?:outlay|package|mission)\b/i.test(
+    scheme.benefitHeadline.en,
+  );
+}
+
+const FLAGSHIP_SHORT_METRICS: Record<string, SchemeLocalizedText> = {
+  "pm-kisan": { en: "₹6,000/yr", mr: "₹6,000/वर्ष", hi: "₹6,000/वर्ष" },
+  "namo-shetkari-mahasanman": { en: "₹6,000/yr", mr: "₹6,000/वर्ष", hi: "₹6,000/वर्ष" },
+  pmfby: { en: "1.5%–2%", mr: "1.5%–2%", hi: "1.5%–2%" },
+  kcc: { en: "4% loan", mr: "4% कर्ज", hi: "4% कर्ज़" },
+  kusum: { en: "60%+ off", mr: "60%+ सूट", hi: "60%+ छूट" },
+  "pm-kusum": { en: "60%+ off", mr: "60%+ सूट", hi: "60%+ छूट" },
+  "magel-tyala-saur-krishi-pump": { en: "90–95% off", mr: "90–95% सूट", hi: "90–95% छूट" },
+  "agristack-farmer-id": { en: "Free ID", mr: "मोफत ID", hi: "मुफ़्त ID" },
+  "pm-dhan-dhaanya": { en: "100 dists", mr: "100 जिल्हे", hi: "100 ज़िले" },
+  "pm-dhan-dhaanya-krishi-yojana": { en: "100 dists", mr: "100 जिल्हे", hi: "100 ज़िले" },
+  "pmksy-pdmc": { en: "Up to 55%", mr: "55% सूट", hi: "55% छूट" },
+  pmksy: { en: "Up to 55%", mr: "55% सूट", hi: "55% छूट" },
+  "mahadbt-micro-irrigation": { en: "Up to 80%", mr: "80% सूट", hi: "80% छूट" },
+  smam: { en: "40–50% off", mr: "40–50% सूट", hi: "40–50% छूट" },
+  "mahadbt-farm-machinery": { en: "40–50% off", mr: "40–50% सूट", hi: "40–50% छूट" },
+  aif: { en: "₹2 cr loan", mr: "₹2 को. कर्ज", hi: "₹2 क. कर्ज़" },
+  "pm-kmy": { en: "₹3,000/mo", mr: "₹3,000/माह", hi: "₹3,000/माह" },
+  pkvy: { en: "₹31.5k/ha", mr: "₹31.5k/हे.", hi: "₹31.5k/हे." },
+  "natural-farming": { en: "₹4,000/ac", mr: "₹4,000/एकर", hi: "₹4,000/एकड़" },
+  "namo-drone-didi": { en: "80% off", mr: "80% सूट", hi: "80% छूट" },
+  "soil-health-card": { en: "Free test", mr: "मोफत तपासणी", hi: "मुफ़्त जाँच" },
+  enam: { en: "Online sell", mr: "ऑनलाइन विक्री", hi: "ऑनलाइन बिक्री" },
+  pmfme: { en: "35% off", mr: "35% सूट", hi: "35% छूट" },
+  rkvy: { en: "State grant", mr: "राज्य अनुदान", hi: "राज्य अनुदान" },
+  "panjabrao-deshmukh-vyaj-savalat": { en: "0% loan", mr: "0% व्याज", hi: "0% ब्याज" },
+  "pocra-maharashtra": { en: "Up to 75%", mr: "75% सूट", hi: "75% छूट" },
+  "mahadbt-horticulture": { en: "Up to 50%", mr: "50% सूट", hi: "50% छूट" },
+  nlm: { en: "50% off", mr: "50% सूट", hi: "50% छूट" },
+  pmmsy: { en: "40–60% off", mr: "40–60% सूट", hi: "40–60% छूट" },
+  midh: { en: "40–50% off", mr: "40–50% सूट", hi: "40–50% छूट" },
+  "fpo-10000": { en: "₹18L grant", mr: "₹18L अनुदान", hi: "₹18L अनुदान" },
+  "pm-aasha": { en: "MSP cover", mr: "MSP संरक्षण", hi: "MSP सुरक्षा" },
+};
+
+/**
+ * Extracts a crisp, scannable emerald metric badge (<= 12 chars, Western digits `0-9`)
+ * for compact list cards and Related Schemes pills — never wraps or truncates mid-word.
+ */
+export function extractSchemeShortMetric(scheme: FarmerScheme, lang: Lang): string {
+  const override = FLAGSHIP_SHORT_METRICS[scheme.slug.toLowerCase()];
+  if (override) return override[lang];
+
+  const text = scheme.benefitHeadline.en;
+  const offWord = lang === "mr" ? "सूट" : lang === "hi" ? "छूट" : "off";
+  const loanWord = lang === "mr" ? "कर्ज" : lang === "hi" ? "कर्ज़" : "loan";
+  const yrWord = lang === "mr" ? "वर्ष" : lang === "hi" ? "वर्ष" : "yr";
+  const moWord = lang === "mr" ? "माह" : lang === "hi" ? "माह" : "mo";
+
+  const perYr = /₹\s*([\d,]+)\s*(?:\/\s*year|\/\s*yr|per\s*year)/i.exec(text);
+  if (perYr?.[1]) return `₹${perYr[1]}/${yrWord}`;
+
+  const perAcre = /₹\s*([\d,]+)\s*(?:\/\s*acre|per\s*acre)/i.exec(text);
+  if (perAcre?.[1]) {
+    const unit = lang === "mr" ? "एकर" : lang === "hi" ? "एकड़" : "ac";
+    return `₹${perAcre[1]}/${unit}`;
+  }
+
+  const perHa = /₹\s*([\d,]+)\s*(?:\/\s*hectare|\/\s*ha|per\s*hectare)/i.exec(text);
+  if (perHa?.[1]) {
+    const rawNum = Number(perHa[1].replace(/,/g, ""));
+    const compact = Number.isFinite(rawNum) && rawNum >= 10000 ? `${(rawNum / 1000).toFixed(rawNum % 1000 === 0 ? 0 : 1)}k` : perHa[1];
+    return `₹${compact}/ha`;
+  }
+
+  const perMo = /₹\s*([\d,]+)\s*(?:\/\s*month|\/\s*mo|per\s*month)/i.exec(text);
+  if (perMo?.[1]) return `₹${perMo[1]}/${moWord}`;
+
+  const pctRange = /(\d{1,2})\s*%?\s*[–-]\s*(\d{1,2})\s*%/i.exec(text);
+  if (pctRange?.[1] && pctRange[2]) {
+    return `${pctRange[1]}–${pctRange[2]}% ${offWord}`;
+  }
+
+  const interestPct = /(\d(?:\.\d)?)\s*%\s*(?:effective\s+)?(?:interest|loan|p\.a)/i.exec(text);
+  if (interestPct?.[1]) return `${interestPct[1]}% ${loanWord}`;
+
+  const singlePct = /(\d{2})\s*%\s*(?:subsidy|grant|off|assistance|rebate)/i.exec(text);
+  if (singlePct?.[1]) return `${singlePct[1]}% ${offWord}`;
+
+  const croreAmt = /₹\s*([\d,.]+)\s*(?:crore|cr)/i.exec(text);
+  if (croreAmt?.[1]) {
+    return lang === "en" ? `₹${croreAmt[1]} cr` : `₹${croreAmt[1]} cr`;
+  }
+
+  const lakhAmt = /₹\s*([\d,.]+)\s*lakh/i.exec(text);
+  if (lakhAmt?.[1]) {
+    return `₹${lakhAmt[1]}L`;
+  }
+
+  const rupeeAmt = /₹\s*([\d,]+)/.exec(text);
+  if (rupeeAmt?.[1]) return `₹${rupeeAmt[1]}`;
+
+  if (/\b0%\s*interest|interest[- ]free\b/i.test(text)) {
+    return `0% ${loanWord}`;
+  }
+  if (/\bfree\b/i.test(text)) {
+    return lang === "mr" ? "मोफत" : lang === "hi" ? "मुफ़्त" : "Free";
+  }
+  if (/\bmsp\b/i.test(text)) {
+    return lang === "mr" ? "MSP हमी" : lang === "hi" ? "MSP मदद" : "MSP cover";
+  }
+
+  return lang === "mr" ? "तपशील" : lang === "hi" ? "विवरण" : "Check";
+}
+
+export function extractCleanDomain(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return url;
+  }
+}
+
+export type DocumentMicroTip = {
+  tip: string;
+  linkSlug?: string;
+  linkLabel?: string;
+};
+
+/** Returns a concise, practical 1-line farmer tip (and optional 1-tap AgriStack deep link) for a document item. */
+export function getDocumentMicroTip(doc: SchemeDocItem, lang: Lang): DocumentMicroTip | null {
+  const hay = `${doc.id} ${doc.label.en}`.toLowerCase();
+
+  if (hay.includes("agristack") || hay.includes("farmer-id") || hay.includes("farmer id")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "नवीन योजनांसाठी ओळखपत्र आवश्यक"
+          : lang === "hi"
+            ? "नई योजनाओं के लिए किसान पहचान ज़रूरी"
+            : "Required for faster DBT verification",
+      linkSlug: "agristack-farmer-id",
+      linkLabel:
+        lang === "mr" ? "शेतकरी ID काढा" : lang === "hi" ? "किसान ID बनवाएँ" : "Get Farmer ID",
+    };
+  }
+  if (hay.includes("aadhaar") || hay.includes("aadhar")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "OTP साठी मोबाईल नंबर लिंक ठेवा"
+          : lang === "hi"
+            ? "OTP के लिए मोबाइल नंबर लिंक रखें"
+            : "Keep mobile linked for OTP",
+    };
+  }
+  if (hay.includes("7/12") || hay.includes("8a") || hay.includes("land") || hay.includes("khatauni") || hay.includes("ror")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "महाभूलेख / राज्य पोर्टलवरून ताजा उतारा"
+          : lang === "hi"
+            ? "राज्य भूलेख पोर्टल से ताज़ा नकल"
+            : "Latest extract from state land portal",
+    };
+  }
+  if (hay.includes("bank") || hay.includes("passbook") || hay.includes("dbt")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "खाते आधार-DBT सीडेड असणे आवश्यक"
+          : lang === "hi"
+            ? "खाता आधार/DBT से सीडेड होना चाहिए"
+            : "Must be Aadhaar/DBT seeded",
+    };
+  }
+  if (hay.includes("e-kyc") || hay.includes("ekyc")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "OTP किंवा जवळच्या CSC मध्ये 2 मिनिटांत होते"
+          : lang === "hi"
+            ? "OTP या नज़दीकी CSC में 2 मिनट में पूरा"
+            : "2-min OTP check online or at CSC",
+    };
+  }
+  if (hay.includes("water") || hay.includes("borewell") || hay.includes("well")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "7/12 वर नोंद किंवा ग्रामपंचायत दाखला"
+          : lang === "hi"
+            ? "खतौनी में दर्ज या ग्राम पंचायत प्रमाण"
+            : "Land entry or Gram Panchayat NOC",
+    };
+  }
+  if (hay.includes("sowing") || hay.includes("peek") || hay.includes("crop")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "ताजी ई-पीक पाहणी किंवा तलाठी नोंद"
+          : lang === "hi"
+            ? "ताज़ा फसल बुवाई / पटवारी दर्ज"
+            : "Current season sowing / e-Peek entry",
+    };
+  }
+  if (hay.includes("caste")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "फक्त SC/ST वाढीव अनुदानासाठी लागू"
+          : lang === "hi"
+            ? "केवल SC/ST अतिरिक्त सब्सिडी के लिए"
+            : "Only for SC/ST higher subsidy slab",
+    };
+  }
+  if (hay.includes("photo")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "अलीकडील स्पष्ट पासपोर्ट फोटो ठेवा"
+          : lang === "hi"
+            ? "हालिया साफ पासपोर्ट फोटो साथ रखें"
+            : "Recent clear passport photo",
+    };
+  }
+  if (hay.includes("dpr") || hay.includes("quotation") || hay.includes("project")) {
+    return {
+      tip:
+        lang === "mr"
+          ? "अधिकृत डीलरकडून GST कोटेशन घ्या"
+          : lang === "hi"
+            ? "अधिकृत डीलर से GST कोटेशन लें"
+            : "Get GST quote from an authorised dealer",
+    };
+  }
+  return null;
+}
+
+/** Builds a WhatsApp share link containing ONLY unchecked/missing documents (or an "All ready" message). */
+export function buildMissingDocsWhatsAppUrl(
+  scheme: FarmerScheme,
+  missingDocs: readonly SchemeDocItem[],
+  lang: Lang,
+): string {
+  const title = scheme.shortTitle[lang] || scheme.title[lang];
+  const link = `https://www.marketmitra.app/schemes/${scheme.slug}`;
+
+  if (missingDocs.length === 0) {
+    const readyText =
+      lang === "mr"
+        ? `✅ *${title}* साठी सर्व आवश्यक कागदपत्रे तयार आहेत!\nतपशील: ${link}`
+        : lang === "hi"
+          ? `✅ *${title}* के लिए सभी ज़रूरी कागज़ात तैयार हैं!\nविवरण: ${link}`
+          : `✅ All documents ready for *${title}*!\nDetails: ${link}`;
+    return `https://wa.me/?text=${encodeURIComponent(readyText)}`;
+  }
+
+  const header =
+    lang === "mr"
+      ? `*${title}* — बाकी कागदपत्रे (${missingDocs.length}):`
+      : lang === "hi"
+        ? `*${title}* — बचे हुए कागज़ात (${missingDocs.length}):`
+        : `*${title}* — Missing documents (${missingDocs.length}):`;
+  const bullets = missingDocs.map((d) => `☐ ${d.label[lang]}`);
+  const footer =
+    lang === "mr"
+      ? `MarketMitra वर पूर्ण यादी: ${link}`
+      : lang === "hi"
+        ? `MarketMitra पर पूरी सूची: ${link}`
+        : `Full checklist on MarketMitra: ${link}`;
+
+  return `https://wa.me/?text=${encodeURIComponent([header, ...bullets, footer].join("\n"))}`;
+}
+
+export type RelatedSchemeItem = {
+  scheme: FarmerScheme;
+  reasonLabel: string;
+  reasonTone: "emerald" | "amber" | "blue" | "neutral";
+};
+
+function getRelationshipBadge(
+  current: FarmerScheme,
+  candidate: FarmerScheme,
+  userStateCode: string,
+  lang: Lang,
+): { label: string; tone: RelatedSchemeItem["reasonTone"] } {
+  const slug = candidate.slug.toLowerCase();
+  const curSlug = current.slug.toLowerCase();
+
+  if (slug === "agristack-farmer-id" && curSlug !== "agristack-farmer-id") {
+    return {
+      label: lang === "mr" ? "आधी आवश्यक" : lang === "hi" ? "पहले ज़रूरी" : "Needed first",
+      tone: "amber",
+    };
+  }
+  if (
+    (curSlug === "pm-kisan" && slug === "namo-shetkari-mahasanman") ||
+    (curSlug === "namo-shetkari-mahasanman" && slug === "pm-kisan") ||
+    (current.category === "cash" && candidate.category === "cash" && current.level !== candidate.level)
+  ) {
+    return {
+      label: lang === "mr" ? "एकत्र फायदा" : lang === "hi" ? "साथ में लाभ" : "Stack together",
+      tone: "emerald",
+    };
+  }
+  if (candidate.category === "loans" || slug === "kcc") {
+    return {
+      label: lang === "mr" ? "स्वस्त कर्ज" : lang === "hi" ? "सस्ता कर्ज़" : "Low-cost loan",
+      tone: "blue",
+    };
+  }
+  if (candidate.category === "irrigation") {
+    return {
+      label: lang === "mr" ? "पाणी वाचवा" : lang === "hi" ? "पानी बचाएँ" : "Save water",
+      tone: "blue",
+    };
+  }
+  if (candidate.category === "solar") {
+    return {
+      label: lang === "mr" ? "सौर ऊर्जा" : lang === "hi" ? "सोलर बिजली" : "Solar power",
+      tone: "amber",
+    };
+  }
+  if (candidate.category === "insurance") {
+    return {
+      label: lang === "mr" ? "पीक संरक्षण" : lang === "hi" ? "फसल सुरक्षा" : "Crop cover",
+      tone: "emerald",
+    };
+  }
+  if (candidate.level === "state" && candidate.stateCode === userStateCode) {
+    return {
+      label: lang === "mr" ? "तुमचे राज्य" : lang === "hi" ? "आपका राज्य" : "Your state",
+      tone: "emerald",
+    };
+  }
+  return {
+    label: lang === "mr" ? "संबंधित" : lang === "hi" ? "संबंधित" : "Related",
+    tone: "neutral",
+  };
+}
+
+const SMART_PAIR_SLUGS: Record<string, readonly string[]> = {
+  "pm-kisan": ["namo-shetkari-mahasanman", "agristack-farmer-id", "kcc", "pmfby"],
+  "namo-shetkari-mahasanman": ["pm-kisan", "agristack-farmer-id", "mahadbt-micro-irrigation", "magel-tyala-saur-krishi-pump"],
+  "pm-dhan-dhaanya": ["pmksy-pdmc", "kcc", "aif", "agristack-farmer-id"],
+  "pm-dhan-dhaanya-krishi-yojana": ["pmksy-pdmc", "kcc", "aif", "agristack-farmer-id"],
+  "magel-tyala-saur-krishi-pump": ["agristack-farmer-id", "mahadbt-micro-irrigation", "kusum", "pocra-maharashtra"],
+  "mahadbt-micro-irrigation": ["agristack-farmer-id", "magel-tyala-saur-krishi-pump", "pmksy-pdmc", "pocra-maharashtra"],
+  "mahadbt-farm-machinery": ["agristack-farmer-id", "smam", "kcc", "pocra-maharashtra"],
+  pmfby: ["kcc", "pm-kisan", "agristack-farmer-id", "enam"],
+  kcc: ["panjabrao-deshmukh-vyaj-savalat", "pmfby", "pm-kisan", "aif"],
+  "agristack-farmer-id": ["pm-kisan", "namo-shetkari-mahasanman", "pmfby", "kcc"],
+};
+
+/** Picks up to 4 high-value companion schemes with localized relationship pills (excluding stubs/helplines). */
+export function getRelatedSchemesWithReason(
+  current: FarmerScheme,
+  allSchemes: readonly FarmerScheme[],
+  userStateCode: string,
+  lang: Lang,
+  maxItems = 4,
+): RelatedSchemeItem[] {
+  const bySlug = new Map(allSchemes.map((s) => [s.slug.toLowerCase(), s]));
+  const picked: FarmerScheme[] = [];
+  const seen = new Set<string>([current.slug.toLowerCase()]);
+
+  const tryAdd = (cand: FarmerScheme | undefined) => {
+    if (!cand) return;
+    const key = cand.slug.toLowerCase();
+    if (seen.has(key)) return;
+    if (isHelplineEntry(cand) || isStubStateScheme(cand)) return;
+    // Don't recommend another state's scheme unless it matches user's state or current scheme's state
+    if (
+      cand.level === "state" &&
+      cand.stateCode !== userStateCode &&
+      cand.stateCode !== current.stateCode
+    ) {
+      return;
+    }
+    seen.add(key);
+    picked.push(cand);
+  };
+
+  // 1. Explicit smart pairs + scheme's own relatedSlugs
+  const preferredSlugs = [
+    ...(SMART_PAIR_SLUGS[current.slug.toLowerCase()] ?? []),
+    ...(current.relatedSlugs ?? []),
+  ];
+  for (const slug of preferredSlugs) {
+    if (picked.length >= maxItems) break;
+    tryAdd(bySlug.get(slug.toLowerCase()));
+  }
+
+  // 2. Same-state companion schemes
+  if (picked.length < maxItems && userStateCode !== "IN") {
+    for (const s of allSchemes) {
+      if (picked.length >= maxItems) break;
+      if (s.level === "state" && s.stateCode === userStateCode) {
+        tryAdd(s);
+      }
+    }
+  }
+
+  // 3. Same-category or AgriStack fallback
+  if (picked.length < maxItems) {
+    tryAdd(bySlug.get("agristack-farmer-id"));
+    for (const s of allSchemes) {
+      if (picked.length >= maxItems) break;
+      if (s.category === current.category) {
+        tryAdd(s);
+      }
+    }
+  }
+
+  return picked.slice(0, maxItems).map((cand) => {
+    const badge = getRelationshipBadge(current, cand, userStateCode, lang);
+    return {
+      scheme: cand,
+      reasonLabel: badge.label,
+      reasonTone: badge.tone,
+    };
+  });
 }
 
 export type FarmerSchemeDbRow = {

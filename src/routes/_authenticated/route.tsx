@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, type ComponentType } from "react";
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useLocation } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
@@ -155,6 +155,8 @@ export const Route = createFileRoute("/_authenticated")({
 
 function AuthenticatedLayout() {
   const { profile, loading: profileLoading } = useSession();
+  const { pathname } = useLocation();
+  const hideBottomNavForSchemeDetail = /^\/schemes\/[^/]+\/?$/.test(pathname);
   usePageTracking();
   const { viewportRef, trackRef, isMainTabRoute, activeTabIndex, mountedTabs, goToTab } =
     useNativeTabPager();
@@ -301,10 +303,14 @@ function AuthenticatedLayout() {
           </div>
         )}
 
-        <div aria-hidden="true" className="bottom-nav-scroll-glass" />
-        <TabNavContext.Provider value={tabNavValue}>
-          <BottomNav />
-        </TabNavContext.Provider>
+        {!hideBottomNavForSchemeDetail && (
+          <>
+            <div aria-hidden="true" className="bottom-nav-scroll-glass" />
+            <TabNavContext.Provider value={tabNavValue}>
+              <BottomNav />
+            </TabNavContext.Provider>
+          </>
+        )}
       </div>
       <MitraAILauncher />
     </ShellContext.Provider>
