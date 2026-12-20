@@ -252,19 +252,36 @@ export function MitraAILauncher() {
       <Suspense
         fallback={
           <>
+            {/* Instant theme-aware chat shell (zero foggy white flash in Light or Dark mode) */}
             <div
-              aria-hidden="true"
+              role="status"
+              aria-label="Opening Mitra AI"
               data-no-tab-swipe="true"
-              className="fixed inset-0 z-[70] bg-white/85 backdrop-blur-xl transition-opacity duration-200 dark:bg-[#0B0F0D]/92 md:hidden"
-            />
-            <LauncherOrb
-              position={position}
-              hideOrb={keyboardInset > 0}
-              onPointerDown={() => {}}
-              onPointerMove={() => {}}
-              onPointerUp={() => {}}
-              onClick={() => {}}
-            />
+              className="fixed inset-0 z-[70] flex flex-col bg-white text-[#111827] dark:bg-[#0B0F0D] dark:text-[#F2F5F3] md:inset-auto md:bottom-6 md:right-6 md:h-[min(640px,82vh)] md:w-[400px] md:overflow-hidden md:rounded-3xl md:border md:border-[#EAECEB] md:shadow-2xl dark:md:border-white/[0.08] dark:md:shadow-none"
+            >
+              <div className="flex items-center gap-3 border-b border-[#EAECEB] px-4 py-3.5 pt-[calc(0.875rem+var(--mm-safe-top,env(safe-area-inset-top,0px)))] dark:border-white/[0.08] md:pt-3.5">
+                <MitraAiLogo size="sm" active={true} pulse={false} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-sm font-bold leading-tight">Mitra AI</p>
+                  <div className="mt-1 h-2.5 w-24 rounded-full bg-[#ECEFED] dark:bg-[#1C2420]" />
+                </div>
+              </div>
+
+              <div className="flex flex-1 flex-col justify-end gap-3 p-4">
+                <div className="max-w-[78%] space-y-2 rounded-2xl border border-[#EAECEB] bg-[#F7F9F8] p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
+                  <div className="h-3 w-44 rounded-full bg-[#E3E8E5] dark:bg-[#1C2420]" />
+                  <div className="h-3 w-32 rounded-full bg-[#E3E8E5] dark:bg-[#1C2420]" />
+                </div>
+                <div className="flex gap-2">
+                  <div className="h-8 w-28 rounded-full bg-[#F1F5F3] dark:bg-[#1C2420]" />
+                  <div className="h-8 w-32 rounded-full bg-[#F1F5F3] dark:bg-[#1C2420]" />
+                </div>
+              </div>
+
+              <div className="border-t border-[#EAECEB] p-3 pb-[calc(0.75rem+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] dark:border-white/[0.08] md:pb-3">
+                <div className="h-11 w-full rounded-full border border-[#E5E7EB] bg-[#F8FAF9] dark:border-white/10 dark:bg-[#1C2420]" />
+              </div>
+            </div>
             <span className="sr-only" role="status">
               Preparing your AI agriculture assistant
             </span>

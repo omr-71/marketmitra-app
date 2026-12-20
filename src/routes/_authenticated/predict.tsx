@@ -468,17 +468,72 @@ function PredictPage() {
               1. ELEVATED HERO VERDICT CARD WITH VISUAL PRICE RANGE BAR
           ===================================================== */}
           {predictionQuery.isPending && !prediction ? (
-            <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
-              <div className="animate-pulse space-y-3.5">
-                <div className="h-7 w-36 rounded-full bg-muted/70" />
-                <div className="h-10 w-64 rounded-xl bg-muted/70" />
-                <div className="h-2.5 w-full rounded-full bg-muted/60" />
-                <div className="h-4 w-4/5 rounded-lg bg-muted/50" />
+            <>
+              <section
+                className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]"
+                role="status"
+                aria-busy="true"
+              >
+                <div className="animate-pulse space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="h-7 w-32 rounded-full bg-muted/70" />
+                    <div className="h-6 w-28 rounded-full bg-muted/60" />
+                  </div>
+                  <div className="space-y-2 pt-1">
+                    <div className="h-3.5 w-36 rounded-md bg-muted/60" />
+                    <div className="h-10 w-60 rounded-xl bg-muted/70" />
+                  </div>
+                  <div className="space-y-2 pt-2">
+                    <div className="h-2.5 w-full rounded-full bg-muted/60" />
+                    <div className="flex justify-between">
+                      <div className="h-3.5 w-20 rounded-md bg-muted/55" />
+                      <div className="h-3.5 w-20 rounded-md bg-muted/55" />
+                    </div>
+                  </div>
+                  <div className="border-t border-border/40 pt-4">
+                    <div className="h-4 w-5/6 rounded-lg bg-muted/55" />
+                  </div>
+                </div>
+                <p className="mt-3 font-sans text-xs font-medium text-muted-foreground">
+                  {copy.checkingOutlook[lang]}
+                </p>
+              </section>
+
+              {/* Reserved Why Moving + Action skeletons matching resolved heights to prevent layout shift */}
+              <div className="space-y-3" aria-hidden="true">
+                <div className="h-5 w-44 rounded-lg bg-muted/60" />
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-[#141A17]"
+                    >
+                      <div className="animate-pulse space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <div className="h-8 w-32 rounded-xl bg-muted/65" />
+                          <div className="h-5 w-16 rounded-full bg-muted/55" />
+                        </div>
+                        <div className="h-3.5 w-full rounded-md bg-muted/50" />
+                        <div className="h-3.5 w-3/4 rounded-md bg-muted/45" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <p className="mt-4 font-sans text-xs font-medium text-muted-foreground">
-                {copy.checkingOutlook[lang]}
-              </p>
-            </section>
+
+              <div
+                className="rounded-3xl border border-emerald-500/20 bg-white p-5 dark:border-[#22C55E]/20 dark:bg-[#141A17] sm:p-6"
+                aria-hidden="true"
+              >
+                <div className="flex items-start gap-3.5 animate-pulse">
+                  <div className="size-10 shrink-0 rounded-2xl bg-muted/70" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3.5 w-28 rounded-md bg-muted/60" />
+                    <div className="h-4 w-5/6 rounded-md bg-muted/55" />
+                  </div>
+                </div>
+              </div>
+            </>
           ) : prediction ? (
             <>
               <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.06)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">

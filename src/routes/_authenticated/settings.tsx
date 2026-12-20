@@ -546,18 +546,27 @@ function SettingsPage() {
     }
   };
 
+  const langSwitchReqRef = useRef(0);
+
   const changeLanguage = async (next: Lang) => {
+    const reqId = ++langSwitchReqRef.current;
     setLang(next);
+    // Immediately replace any prior language toast so quick switching never leaves a stale language name on screen
+    toast.success(langNames[next], {
+      id: "marketmitra-lang-switch",
+      duration: 1800,
+    });
     try {
       await updateProfile({ language: next });
-      toast.success(langNames[next]);
     } catch {
+      if (reqId !== langSwitchReqRef.current) return;
       toast.error(
-        lang === "mr"
+        next === "mr"
           ? "भाषा सेटिंग सेव्ह होऊ शकली नाही."
-          : lang === "hi"
+          : next === "hi"
             ? "भाषा सेटिंग सेव नहीं हो सकी।"
             : "Language preference could not be saved.",
+        { id: "marketmitra-lang-switch" },
       );
     }
   };
@@ -915,6 +924,20 @@ function SettingsPage() {
               className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28]"
             >
               <span>{t("termsAndConditions")}</span>
+              <ChevronRight className="size-4 text-muted-foreground" />
+            </Link>
+
+            <Link
+              to="/privacy"
+              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28]"
+            >
+              <span>
+                {lang === "mr"
+                  ? "गोपनीयता धोरण"
+                  : lang === "hi"
+                    ? "गोपनीयता नीति"
+                    : "Privacy Policy"}
+              </span>
               <ChevronRight className="size-4 text-muted-foreground" />
             </Link>
 

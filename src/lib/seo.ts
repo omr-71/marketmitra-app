@@ -4,9 +4,25 @@ export const SITE_LOGO_URL = `${SITE_URL}/icon-512.png`;
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/icon-512.png`;
 export const DEFAULT_TITLE = "MarketMitra | Agriculture Intelligence Platform";
 export const DEFAULT_DESCRIPTION =
-  "MarketMitra brings agricultural information, market prices, weather updates, and useful tools together to help farmers make informed decisions.";
+  "MarketMitra brings official APMC market prices, net payout transport estimates, local farm weather, AI crop help, and farmer resource sharing together for Indian farmers.";
 
-export const VIONLY_AI_NAME = "viONLY AI";
+export const CONTACT_EMAIL = "hello.marketmitra@gmail.com";
+export const LEGAL_PUBLISHED_DATE = "2026-04-01";
+export const LEGAL_LAST_UPDATED = "2026-12-20";
+
+/**
+ * Configurable Grievance Officer name (IT Rules, 2021 Rule 3(2)).
+ * Set `VITE_GRIEVANCE_OFFICER_NAME` in deployment env when a named individual is appointed;
+ * defaults cleanly to the institutional designation without inventing a personal name.
+ */
+export const GRIEVANCE_OFFICER_NAME =
+  (typeof import.meta !== "undefined" &&
+    (import.meta as { env?: Record<string, string | undefined> }).env?.[
+      "VITE_GRIEVANCE_OFFICER_NAME"
+    ]?.trim()) ||
+  "Grievance Officer, MarketMitra";
+
+export const VIONLY_AI_NAME = "ViONLY AI";
 export const VIONLY_AI_URL = "https://vionly-ai.web.app";
 export const VIONLY_AI_LOGO_PATH = "/vionly-ai-logo.jpg";
 export const VIONLY_AI_LOGO_URL = `${SITE_URL}${VIONLY_AI_LOGO_PATH}`;
@@ -105,7 +121,8 @@ export function buildSiteStructuredData() {
           "@type": "ImageObject",
           url: SITE_LOGO_URL,
         },
-        email: "hello.marketmitra@gmail.com",
+        email: CONTACT_EMAIL,
+        areaServed: "IN",
         description: DEFAULT_DESCRIPTION,
         parentOrganization: {
           "@id": `${SITE_URL}/#vionly-ai`,
@@ -126,5 +143,102 @@ export function buildSiteStructuredData() {
         },
       },
     ],
+  };
+}
+
+export function jsonLdScript(data: unknown): { type: string; children: string } {
+  return {
+    type: "application/ld+json",
+    children: JSON.stringify(data),
+  };
+}
+
+export type BreadcrumbEntry = {
+  name: string;
+  path: string;
+};
+
+export function buildWebPageJsonLd({
+  name,
+  path,
+  description,
+  datePublished = LEGAL_PUBLISHED_DATE,
+  dateModified = LEGAL_LAST_UPDATED,
+  inLanguage = ["en", "mr", "hi"],
+  breadcrumbs,
+  includeSoftwareApp = false,
+}: {
+  name: string;
+  path: string;
+  description: string;
+  datePublished?: string;
+  dateModified?: string;
+  inLanguage?: string[];
+  breadcrumbs?: BreadcrumbEntry[];
+  includeSoftwareApp?: boolean;
+}) {
+  const url = canonicalUrl(path);
+  const graph: Array<Record<string, unknown>> = [
+    {
+      "@type": "WebPage",
+      "@id": `${url}#webpage`,
+      name,
+      url,
+      description,
+      datePublished,
+      dateModified,
+      inLanguage,
+      isPartOf: { "@id": `${SITE_URL}/#website` },
+      about: { "@id": `${SITE_URL}/#organization` },
+    },
+  ];
+
+  if (breadcrumbs && breadcrumbs.length > 0) {
+    graph.push({
+      "@type": "BreadcrumbList",
+      "@id": `${url}#breadcrumb`,
+      itemListElement: breadcrumbs.map((crumb, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: crumb.name,
+        item: canonicalUrl(crumb.path),
+      })),
+    });
+  }
+
+  if (includeSoftwareApp) {
+    graph.push(buildSoftwareApplicationNode());
+  }
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": graph,
+  };
+}
+
+export function buildSoftwareApplicationNode(): Record<string, unknown> {
+  return {
+    "@type": "SoftwareApplication",
+    "@id": `${SITE_URL}/#app`,
+    name: SITE_NAME,
+    url: `${SITE_URL}/`,
+    description: DEFAULT_DESCRIPTION,
+    operatingSystem: "Android, Web",
+    applicationCategory: "BusinessApplication",
+    inLanguage: ["en", "mr", "hi"],
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "INR",
+    },
+    publisher: { "@id": `${SITE_URL}/#organization` },
+    creator: { "@id": `${SITE_URL}/#vionly-ai` },
+  };
+}
+
+export function buildSoftwareApplicationJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    ...buildSoftwareApplicationNode(),
   };
 }

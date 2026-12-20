@@ -6,7 +6,13 @@ import { LogoMark } from "@/components/brand";
 import { isCapacitorNative } from "@/lib/capacitor-bridge";
 import { useLang } from "@/lib/i18n";
 import { hasLocalSupabaseSession, isApkEnvironment } from "@/lib/native-surface";
-import { buildPageHead, DEFAULT_DESCRIPTION, DEFAULT_TITLE } from "@/lib/seo";
+import {
+  buildPageHead,
+  buildSoftwareApplicationJsonLd,
+  DEFAULT_DESCRIPTION,
+  DEFAULT_TITLE,
+  jsonLdScript,
+} from "@/lib/seo";
 import { ArrowRight, BarChart3, CloudSun, Landmark } from "lucide-react";
 
 function isInstalledMobileApp(): boolean {
@@ -27,6 +33,7 @@ export const Route = createFileRoute("/")({
       title: DEFAULT_TITLE,
       description: DEFAULT_DESCRIPTION,
       path: "/",
+      scripts: [jsonLdScript(buildSoftwareApplicationJsonLd())],
     }),
   component: Splash,
 });
@@ -148,6 +155,10 @@ function Splash() {
           <span aria-hidden="true">·</span>
           <Link to="/terms" className="underline-offset-4 transition-colors hover:text-white hover:underline">
             Terms &amp; Conditions
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link to="/privacy" className="underline-offset-4 transition-colors hover:text-white hover:underline">
+            Privacy Policy
           </Link>
         </div>
       </div>

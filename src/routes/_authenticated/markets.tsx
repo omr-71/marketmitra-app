@@ -756,7 +756,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
           </h3>
 
           {displayVariety && (
-            <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+            <span className="inline-flex max-w-full items-center truncate rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 font-sans text-[11px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
               {displayVariety}
             </span>
           )}

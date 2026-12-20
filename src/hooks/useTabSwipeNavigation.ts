@@ -52,9 +52,17 @@ let activePagerPath: MainPagerRoute | null = null;
 let authoritativeTabIndex = 0;
 let activeGoToTabHandler: ((index: number) => boolean) | null = null;
 let bottomPillDriver: BottomPillDriver | null = null;
+let pagerAnimating = false;
 
 export function registerBottomPillDriver(driver: BottomPillDriver | null): void {
   bottomPillDriver = driver;
+  if (driver && activePagerPath !== null) {
+    driver.setProgress(authoritativeTabIndex, false);
+  }
+}
+
+export function isPagerAnimating(): boolean {
+  return pagerAnimating;
 }
 
 export function getCurrentPagerIndex(): number {
@@ -252,6 +260,7 @@ export function useNativeTabPager() {
       activeTransitionEndRef.current = null;
     }
     isAnimatingRef.current = false;
+    pagerAnimating = false;
   }, [clearTrackFade]);
 
   /**
@@ -321,6 +330,7 @@ export function useNativeTabPager() {
       const syncReactState = options?.syncReactState ?? true;
       const gen = ++transitionGenRef.current;
       isAnimatingRef.current = true;
+      pagerAnimating = true;
 
       const commitSettled = () => {
         if (gen !== transitionGenRef.current) return;
@@ -333,6 +343,7 @@ export function useNativeTabPager() {
           activeTransitionEndRef.current = null;
         }
         isAnimatingRef.current = false;
+        pagerAnimating = false;
 
         const width = containerWidthRef.current;
         if (width > 0) {
@@ -368,10 +379,32 @@ export function useNativeTabPager() {
     [applyPagerOffset, syncUrlToTab],
   );
 
+  // Track previous route state so returning from a sub-route (e.g. /settings -> /home)
+  // resolves synchronously to the exact target route without a stale tab highlight frame.
+  const prevIsMainTabRef = useRef(isMainTabRoute);
+  const prevRouteTabIndexRef = useRef(routeTabIndex);
+  let effectiveActiveTabIndex = activeTabIndex;
+  if (
+    isMainTabRoute &&
+    (!prevIsMainTabRef.current || prevRouteTabIndexRef.current !== routeTabIndex)
+  ) {
+    const browserIdx =
+      typeof window !== "undefined" ? getExactMainTabIndex(window.location.pathname) : -1;
+    const syncIdx = routeTabIndex >= 0 ? routeTabIndex : browserIdx >= 0 ? browserIdx : 0;
+    effectiveActiveTabIndex = syncIdx;
+    currentIndexRef.current = syncIdx;
+    authoritativeTabIndex = syncIdx;
+    activePagerPath = MAIN_PAGER_TABS[syncIdx] ?? "/home";
+  }
+
   // Align track + bottom pill instantaneously on initial mount, return from sub-route, or external route change
   useIsomorphicLayoutEffect(() => {
+    prevIsMainTabRef.current = isMainTabRoute;
+    prevRouteTabIndexRef.current = routeTabIndex;
+
     if (!isMainTabRoute) {
       activePagerPath = null;
+      pagerAnimating = false;
       return;
     }
 
@@ -379,7 +412,7 @@ export function useNativeTabPager() {
       typeof window !== "undefined"
         ? getExactMainTabIndex(window.location.pathname)
         : routeTabIndex;
-    const resolvedIndex = actualBrowserIndex >= 0 ? actualBrowserIndex : routeTabIndex;
+    const resolvedIndex = routeTabIndex >= 0 ? routeTabIndex : actualBrowserIndex >= 0 ? actualBrowserIndex : 0;
 
     cancelPendingSettle();
     currentIndexRef.current = resolvedIndex;
@@ -819,7 +852,7 @@ export function useNativeTabPager() {
     viewportRef,
     trackRef,
     isMainTabRoute,
-    activeTabIndex: isMainTabRoute ? activeTabIndex : null,
+    activeTabIndex: isMainTabRoute ? effectiveActiveTabIndex : null,
     mountedTabs,
     goToTab,
   };

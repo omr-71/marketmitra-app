@@ -135,11 +135,11 @@ const PriceHistoryAreaChart = memo(function PriceHistoryAreaChart({
   if (cleanData.length < 2) return null;
 
   return (
-    <div className="mt-3 h-52 w-full">
+    <div className="mt-3 h-56 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart
           data={cleanData}
-          margin={{ top: 24, right: 20, left: 0, bottom: 8 }}
+          margin={{ top: 26, right: 26, left: 0, bottom: 16 }}
         >
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -243,10 +243,11 @@ const PriceHistoryAreaChart = memo(function PriceHistoryAreaChart({
                 }
                 const textAnchor =
                   index === 0 ? "start" : index === lastIndex ? "end" : "middle";
-                const dy = spec.placement === "below" ? 16 : -10;
+                const dx = index === lastIndex ? -2 : index === 0 ? 2 : 0;
+                const dy = spec.placement === "below" ? 18 : -12;
                 return (
                   <text
-                    x={x}
+                    x={x + dx}
                     y={y + dy}
                     textAnchor={textAnchor}
                     fill="var(--color-foreground)"

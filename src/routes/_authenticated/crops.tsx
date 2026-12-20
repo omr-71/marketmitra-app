@@ -315,7 +315,7 @@ export function CropsPage() {
           })}
         </div>
 
-        <div className="card-surface hover-lift mt-4 p-3.5 md:mt-6 md:p-5">
+        <div className="card-surface hover-lift mt-4 mb-10 p-3.5 md:mt-6 md:mb-0 md:p-5">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <div className="min-w-0">
               <p className="text-sm font-bold">{t("quantity")}</p>
@@ -381,7 +381,7 @@ export function CropsPage() {
         </div>
 
         {/* Compact sticky bottom CTA above floating bottom nav on mobile so users never have to scroll past all crops */}
-        <div className="sticky bottom-[calc(86px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] z-20 -mx-5 mt-5 bg-gradient-to-t from-background via-background/95 to-transparent px-5 pt-3 pb-1 dark:from-[#0B0F0D] dark:via-[#0B0F0D]/95 md:static md:mx-0 md:mt-6 md:bg-none md:p-0">
+        <div className="sticky bottom-[calc(86px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] z-20 -mx-5 mt-6 bg-gradient-to-t from-background via-background/95 to-transparent px-5 pt-4 pb-2 dark:from-[#0B0F0D] dark:via-[#0B0F0D]/95 md:static md:mx-0 md:mt-6 md:bg-none md:p-0">
           <button
             onClick={() => navigate({ to: "/markets", search: { crop: selected, qty } })}
             disabled={!location?.district}

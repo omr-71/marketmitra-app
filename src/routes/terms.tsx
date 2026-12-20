@@ -2,473 +2,722 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   BarChart3,
+  BookOpen,
   Calendar,
+  ChevronRight,
   CloudSun,
   FileText,
   Handshake,
+  Lock,
   Mail,
+  Scale,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 
 import { Screen, TopBar } from "@/components/app-shell";
 import { useLang, type Lang } from "@/lib/i18n";
-import { buildPageHead } from "@/lib/seo";
+import {
+  buildPageHead,
+  buildWebPageJsonLd,
+  CONTACT_EMAIL,
+  GRIEVANCE_OFFICER_NAME,
+  jsonLdScript,
+  LEGAL_LAST_UPDATED,
+  LEGAL_PUBLISHED_DATE,
+  VIONLY_AI_NAME,
+} from "@/lib/seo";
 
-const TITLE = "Terms of Use | MarketMitra";
-const DESC =
-  "Plain-English Terms of Use for MarketMitra covering APMC market rates, farm weather guidance, crop checks, Mitra Link community rules, and account usage.";
+const PAGE_TITLE = "Terms & Conditions | MarketMitra";
+const PAGE_DESC =
+  "Official Terms and Conditions for MarketMitra covering APMC mandi prices, net payout transport estimates, farm weather, AI tools (Mitra AI & crop checks), Mitra Link intermediary rules (India IT Rules 2021), DPDP Act 2023 data rights, and grievance redressal.";
 
-const TACTILE_CARD_CLASS =
-  "w-full rounded-2xl border border-slate-900/[0.08] bg-white shadow-[0_6px_18px_-6px_rgba(15,23,42,0.07)] transition-transform duration-200 md:hover:-translate-y-0.5 active:scale-[0.99] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:border-white/15";
+const LEGAL_CARD =
+  "w-full rounded-2xl border border-slate-200/85 bg-white shadow-[0_6px_18px_-8px_rgba(15,23,42,0.06)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none";
 
 export const Route = createFileRoute("/terms")({
   head: () =>
     buildPageHead({
-      title: TITLE,
-      description: DESC,
+      title: PAGE_TITLE,
+      description: PAGE_DESC,
       path: "/terms",
+      scripts: [
+        jsonLdScript(
+          buildWebPageJsonLd({
+            name: "Terms & Conditions — MarketMitra",
+            path: "/terms",
+            description: PAGE_DESC,
+            datePublished: LEGAL_PUBLISHED_DATE,
+            dateModified: LEGAL_LAST_UPDATED,
+            breadcrumbs: [
+              { name: "Home", path: "/" },
+              { name: "Terms & Conditions", path: "/terms" },
+            ],
+          }),
+        ),
+      ],
     }),
   component: TermsPage,
 });
 
-type TermsCopy = {
-  topTitle: string;
-  lastUpdatedLine: string;
-  legalEyebrow: string;
-  effectiveLine: string;
+type LegalClause = {
+  number: string;
+  id: string;
+  shortLabel: string;
   heading: string;
+  body: readonly string[];
+  bullets?: readonly string[];
+  linkToPrivacy?: boolean;
+  isGrievance?: boolean;
+};
+
+type TermsCopy = {
+  topBarTitle: string;
+  crumbHome: string;
+  crumbCurrent: string;
+  eyebrow: string;
+  heading: string;
+  effectiveLabel: string;
+  complianceBadge: string;
   intro: string;
-  principles: readonly { icon: typeof BarChart3; title: string; body: string }[];
-  sections: readonly {
-    number: string;
-    shortLabel: string;
-    heading: string;
-    body: readonly string[];
+  summaryCards: readonly {
+    icon: typeof BarChart3;
+    title: string;
+    body: string;
   }[];
-  closingEyebrow: string;
-  closingHeading: string;
-  closingBody: string;
+  tocHeading: string;
+  sections: readonly LegalClause[];
+  privacyLinkLabel: string;
+  grievanceOfficerLabel: string;
+  grievanceEmailLabel: string;
+  grievanceAckLabel: string;
+  grievanceAckValue: string;
+  grievanceResolveLabel: string;
+  grievanceResolveValue: string;
+  footerTitle: string;
+  footerBody: string;
   aboutCta: string;
+  privacyCta: string;
+  homeCta: string;
 };
 
 const TERMS_COPY: Record<Lang, TermsCopy> = {
   en: {
-    topTitle: "Terms of Use",
-    lastUpdatedLine: "Last updated 23 September 2026",
-    legalEyebrow: "Legal · MarketMitra",
-    effectiveLine: "Effective: 23 September 2026",
-    heading: "Terms of Use",
+    topBarTitle: "Legal",
+    crumbHome: "Home",
+    crumbCurrent: "Terms & Conditions",
+    eyebrow: "MarketMitra Legal & Platform Terms",
+    heading: "Terms & Conditions",
+    effectiveLabel: "Effective: 20 Dec 2026",
+    complianceBadge: "India IT Rules 2021 · DPDP Act 2023 Ready",
     intro:
-      "Clear, plain-English terms explaining how MarketMitra works, where market and weather data comes from, what automated crop guidance can and cannot do, and how farmers coordinate safely on Mitra Link.",
-    principles: [
+      "Welcome to MarketMitra, an agricultural intelligence platform built by ViONLY AI for Indian farmers. By opening or using MarketMitra on the web or Android app, you agree to these plain-language Terms & Conditions. Please also read our Privacy Policy to understand how your information is handled.",
+    summaryCards: [
       {
         icon: BarChart3,
-        title: "Reported rates, not offers",
-        body: "Published APMC figures reflect reported market conditions—not a guaranteed price at the market.",
-      },
-      {
-        icon: CloudSun,
-        title: "Guidance is advisory",
-        body: "Weather forecasts and crop checks assist planning and should always be checked against real field conditions.",
+        title: "Free Informational Platform",
+        body: "APMC rates, net payout estimates, weather forecasts, schemes, and Mitra AI are provided free for planning — always verify locally before selling or spraying.",
       },
       {
         icon: Handshake,
-        title: "Farmer-to-farmer agreements",
-        body: "Mitra Link helps neighbours connect; pricing, payments, and safety stay between the farmers involved.",
+        title: "Peer-to-Peer Mitra Link",
+        body: "Mitra Link connects nearby farmers and equipment owners directly. MarketMitra is an intermediary board and does not handle payments or guarantees.",
+      },
+      {
+        icon: ShieldCheck,
+        title: "Data Rights & Redressal",
+        body: "Designed around India's IT Rules 2021 and DPDP Act 2023 principles, with 24-hour grievance acknowledgment and 15-day resolution.",
       },
     ],
+    tocHeading: "Jump to section",
+    privacyLinkLabel: "Read full Privacy Policy",
+    grievanceOfficerLabel: "Grievance Officer",
+    grievanceEmailLabel: "Official Grievance Email",
+    grievanceAckLabel: "Acknowledgment",
+    grievanceAckValue: "Within 24 hours",
+    grievanceResolveLabel: "Resolution",
+    grievanceResolveValue: "Within 15 days of receipt",
     sections: [
       {
         number: "01",
-        shortLabel: "Purpose",
-        heading: "Platform purpose",
+        id: "overview",
+        shortLabel: "Overview",
+        heading: "Overview & About MarketMitra",
         body: [
-          "MarketMitra is an agricultural information and local coordination platform built for Indian farmers. By creating an account or using MarketMitra, you agree to use the service responsibly and in accordance with these Terms of Use.",
-          "MarketMitra brings together published market rates, farm weather updates, crop health guidance, government scheme details, and local equipment sharing in one place. It is an information and coordination tool—not a broker, buyer, or guarantee of any agricultural or financial outcome.",
+          "MarketMitra (developed and operated under ViONLY AI) is a free digital agricultural information platform built in India. It brings together published APMC mandi prices, net-payout transport calculators, localized farm weather guidance, AI-assisted crop health checks, Mitra AI voice/chat help, Mitra Link local farm-resource sharing, and summaries of government agricultural schemes.",
+          "MarketMitra is strictly an informational and discovery platform. We are not a mandi commission agent, commodity broker, financial advisor, licensed agronomist, insurer, or equipment rental operator.",
         ],
       },
       {
         number: "02",
-        shortLabel: "APMC Rates",
-        heading: "APMC market rate information",
+        id: "eligibility",
+        shortLabel: "Eligibility",
+        heading: "Eligibility & Account Rules",
         body: [
-          "MarketMitra displays market price records sourced from public agricultural reporting networks such as AGMARKNET and government-published datasets where available. Always review the market name, commodity variety, reporting date, and freshness status shown alongside each rate.",
-          "A displayed rate is a reported historical or daily figure, not a binding offer or guaranteed selling price. Actual market realizations vary based on crop quality, variety, grade, moisture, daily arrivals, local demand, commissions, and negotiation.",
-          "MarketMitra does not promise that a listed rate will be available when you reach a market or that acting on published figures will result in a specific profit or income.",
+          "You may browse public pages without signing in. Creating an account lets you save preferred crops, location, disease check history, feedback replies, and Mitra Link listings.",
+          "You agree to provide accurate phone, district, and profile details and to keep your account credentials and device secure. You are responsible for activity carried out through your signed-in account.",
+          "In line with India's Digital Personal Data Protection (DPDP) Act, 2023 principles, users under 18 years of age should only create accounts or share personal data with verifiable parental or guardian consent and supervision.",
         ],
       },
       {
         number: "03",
-        shortLabel: "Weather",
-        heading: "Weather and farming guidance",
+        id: "mandi-prices",
+        shortLabel: "Mandi Prices",
+        heading: "APMC Mandi Prices, Transport & Profit Estimates",
         body: [
-          "Local weather data and field-window indicators are provided to support day-to-day farm planning. Weather patterns can shift rapidly, and micro-climate conditions on your farm may differ from regional forecasts.",
-          "Any spraying, irrigation, harvesting, or field-planning suggestions are strictly advisory. Before making major crop or input decisions, weigh real field observations, crop growth stage, and advice from a qualified local agricultural specialist.",
+          "Mandi minimum, modal, and maximum rates shown in MarketMitra are sourced from publicly available official market reporting feeds such as AGMARKNET and state APMC reporting committees.",
+          "Auction prices change rapidly by quality grade, moisture, variety, lot size, and daily arrival volume. Transport fuel costs, road distances, mileage, and mandi commission fees in our Net-in-Hand calculator are estimates for planning only.",
+          "MarketMitra does not guarantee that you will receive any displayed price or net return at a market yard. Always confirm live auction rates and mandi fees directly with the APMC committee or buyer before dispatching produce.",
         ],
       },
       {
         number: "04",
-        shortLabel: "Crop Checks",
-        heading: "Crop diagnosis and automated guidance",
+        id: "weather",
+        shortLabel: "Weather",
+        heading: "Weather Forecasts & Farming Advisories",
         body: [
-          "Photo-based crop checks and chat assistance generate automated suggestions from the photos and details you provide. Automated guidance can be incomplete or inaccurate and must never be treated as a confirmed agronomic diagnosis.",
-          "Automated tools inside MarketMitra are meant to help you ask better questions—not replace a qualified agronomist, Krishi Vigyan Kendra (KVK) specialist, or local agriculture officer.",
-          "Never rely on an automated suggestion to override an official product label, legal restriction, or expert recommendation. Always follow registered product labels, approved doses, protective safety directions, and pre-harvest waiting periods.",
+          "Local temperature, rain probability, humidity, wind gusts, sea-level pressure, UV index, and 7-day outlooks are derived from regional meteorological models including Open-Meteo (with MET Norway fallback).",
+          "Automated farming windows, irrigation tips, and harvest suggestions are rule-based guidance generated from forecast values. Micro-climate conditions vary across villages and plots — verify sky, soil, and wind conditions locally before spraying, harvesting, or transporting produce.",
         ],
       },
       {
         number: "05",
-        shortLabel: "Mitra Link",
-        heading: "Mitra Link community rules",
+        id: "ai-disclaimer",
+        shortLabel: "AI Tools",
+        heading: "AI Tools Disclaimer (Mitra AI, Crop Diagnosis & Price Forecast)",
         body: [
-          "Mitra Link helps farmers discover and coordinate tractors, harvesters, crates, and other farm resources with nearby neighbours. MarketMitra only provides the discovery and matching tool; it does not create a rental contract or guarantee the condition, safety, or availability of any listed item.",
-          "The farmers involved are solely responsible for agreeing on rental pricing, schedules, payments, machine condition, operation, and safety. MarketMitra is not a party to private arrangements made through Mitra Link.",
-          "You must only list resources that you genuinely own or are authorized to share, keep pricing and availability accurate, and provide truthful contact details. Unsafe, misleading, or prohibited listings may be removed.",
-          "Contact numbers shared through Mitra Link may only be used for the legitimate farming request for which they were shared. Harassment, spam, fraud, or misuse of another farmer's details is strictly prohibited.",
+          "MarketMitra provides automated AI-assisted features including Mitra AI chat/voice guidance, photo-based crop disease checks, and 3–7 day market price outlooks.",
+          "Automated AI models can make mistakes, misread blurry or poorly lit crop photos, or miss local pests, nutrient deficiencies, and sudden policy/supply shocks.",
+          "AI responses are strictly informational and are NOT a substitute for certified agronomists, Krishi Vigyan Kendra (KVK) experts, state agriculture officers, approved pesticide product labels, or licensed financial advisors. Always read chemical safety labels and dosage instructions before applying any crop treatment.",
         ],
       },
       {
         number: "06",
-        shortLabel: "Account",
-        heading: "Account usage and permissions",
+        id: "mitra-link",
+        shortLabel: "Mitra Link",
+        heading: "Mitra Link — User Listings & Intermediary Rules (IT Rules, 2021)",
         body: [
-          "You are responsible for keeping your profile information accurate and safeguarding your login credentials. Do not allow another person to use your account in a way that misrepresents your identity on the platform.",
-          "If you notice unauthorized access or incorrect account details, contact us promptly so we can review and help secure your account.",
-          "Device permissions such as location or notifications are requested only for features that rely on them. You may change or revoke permissions at any time through your phone or browser settings, though location-based prices and weather may require manual district selection instead.",
+          "Mitra Link is a peer-to-peer local discovery board where farmers can post equipment availability (tractors, sprayers, rotavators, harvesters, transport) or submit service requests.",
+          "MarketMitra acts solely as a neutral intermediary under the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021. We do not verify machinery ownership, inspect equipment safety, hold or process payments, or guarantee performance between users. All rates, timing, safety, and payments are agreed directly between farmers.",
+          "Under Rule 3(1)(b) of the IT Rules, 2021, you must NOT post, upload, or share any content that:",
+        ],
+        bullets: [
+          "Is fraudulent, misleading, deceptive, spam, or impersonates another person or APMC official;",
+          "Infringes copyright, trademark, privacy, or other legal rights of any third party;",
+          "Is obscene, defamatory, hateful, harassing, abusive, or harms minors;",
+          "Promotes illegal activity, banned chemicals, malware, or violates any Indian law.",
         ],
       },
       {
         number: "07",
-        shortLabel: "Acceptable Use",
-        heading: "Acceptable use",
+        id: "privacy-dpdp",
+        shortLabel: "Data & DPDP",
+        heading: "Data Protection, Privacy & User Rights (DPDP Act 2023 & Rules 2025 Ready)",
         body: [
-          "Use MarketMitra only for lawful agricultural information and community coordination. Do not attempt to bypass access controls, disrupt service availability, upload malicious files, or overload platform infrastructure.",
-          "Do not scrape, copy, resell, or republish MarketMitra data or original software in violation of applicable laws or rights. Do not impersonate another farmer, market official, government agency, or MarketMitra representative.",
-          "Accounts or listings that violate these rules or pose a safety or fraud risk to other users may be restricted or removed without prior notice.",
+          "We collect only the personal data needed to operate MarketMitra features you choose to use — such as phone OTP authentication, district/location preferences, saved crops, leaf photos uploaded for diagnosis, Mitra Link listing details you publish, and Firebase Cloud Messaging (FCM) push tokens when alerts are enabled.",
+          "We apply purpose limitation and never sell your personal information to data brokers. Security and diagnostic logs may be retained for up to 1 year (or longer if required by applicable Indian law) to protect accounts and prevent abuse.",
+          "Aligned with India's Digital Personal Data Protection (DPDP) Act, 2023 and DPDP Rules, 2025 principles, you have the right to withdraw consent, access and correct your profile data, and request erasure/account deletion at any time via Settings or by emailing hello.marketmitra@gmail.com.",
         ],
+        linkToPrivacy: true,
       },
       {
         number: "08",
-        shortLabel: "Liability",
-        heading: "Service availability and limitation of liability",
+        id: "ip-acceptable-use",
+        shortLabel: "IP & Use",
+        heading: "Intellectual Property & Acceptable Use",
         body: [
-          "MarketMitra relies on third-party market feeds, weather services, mobile networks, and device permissions. Data may occasionally be delayed, incomplete, or temporarily unavailable.",
-          'MarketMitra is provided on an "as-is" and "as-available" basis. To the fullest extent permitted by applicable law, MarketMitra is not liable for direct or indirect losses arising from reliance on reported market rates, weather forecasts, automated crop suggestions, farmer-to-farmer rentals, equipment use, or service interruptions.',
-          "You remain responsible for evaluating decisions in light of your own farm conditions and independently verifying information whenever significant financial, crop-health, or safety consequences are involved.",
+          "The MarketMitra brand name, logo, interface design, custom icons, software code, and curated content are protected intellectual property of MarketMitra / ViONLY AI. Official government market data and third-party weather feeds remain the property of their respective providers.",
+          "You may use MarketMitra for personal agricultural planning and lawful community sharing. You must not scrape, bulk-harvest, clone, resell, reverse-engineer, bypass security controls, or disrupt our servers or APIs.",
         ],
       },
       {
         number: "09",
-        shortLabel: "Contact",
-        heading: "Updates, intellectual property, and contact",
+        id: "liability",
+        shortLabel: "Liability",
+        heading: "Limitation of Liability & Platform Availability",
         body: [
-          "We may update these Terms of Use as MarketMitra adds new tools, datasets, or workflows. Whenever material updates are made, we will publish the revised terms and update the effective date at the top of this page.",
-          "MarketMitra's name, logo, interface design, software, and original content remain protected under applicable intellectual-property laws. You may use the app as intended, but you may not copy or present MarketMitra's materials as your own.",
-          "For questions, corrections, or grievances regarding MarketMitra or these Terms of Use, write to hello.marketmitra@gmail.com.",
+          "MarketMitra is provided on an “as is” and “as available” basis. Third-party APMC feeds, weather APIs, telecom networks, or AI gateways may experience delays, gaps, or temporary downtime.",
+          "To the maximum extent permitted by applicable Indian law, MarketMitra and ViONLY AI shall not be liable for any direct, indirect, incidental, or consequential agricultural, trading, crop-loss, or rental-dispute damages arising from reliance on estimates, forecasts, AI outputs, or peer-to-peer Mitra Link arrangements.",
+        ],
+      },
+      {
+        number: "10",
+        id: "grievance",
+        shortLabel: "Grievance",
+        heading: "Grievance Redressal Mechanism (IT Rules, 2021 Rule 3(2))",
+        body: [
+          "If you have any complaint regarding platform content, Mitra Link listings, account access, privacy, or suspected misuse, please write to our designated Grievance Officer. Include your registered email/district (never share passwords or OTPs) and clear details of the issue.",
+        ],
+        isGrievance: true,
+      },
+      {
+        number: "11",
+        id: "governing-law",
+        shortLabel: "Law & Updates",
+        heading: "Changes, Annual Notice & Governing Law",
+        body: [
+          "We may update these Terms as MarketMitra adds features or as Indian digital regulations evolve. When material updates are made, we update the effective date at the top of this page and follow periodic user-notice practices consistent with Indian intermediary rules. Continued use after an update means you accept the revised Terms.",
+          "These Terms & Conditions are governed by and construed in accordance with the laws of India. Any disputes arising out of or relating to MarketMitra shall be subject to the exclusive jurisdiction of the competent courts in Maharashtra, India.",
         ],
       },
     ],
-    closingEyebrow: "Honest by design",
-    closingHeading: "Sell smarter. Earn better.",
-    closingBody:
-      "Market rates, weather forecasts, and crop guidance are here to support your planning—not replace your judgment. Always confirm critical selling, input, and safety decisions against local market and field conditions.",
+    footerTitle: "Clear terms, built for Indian farmers.",
+    footerBody:
+      "Have a question about these Terms, privacy, or a listing? Reach our team anytime at hello.marketmitra@gmail.com.",
     aboutCta: "About MarketMitra",
+    privacyCta: "Privacy Policy",
+    homeCta: "Back to Home",
   },
   mr: {
-    topTitle: "अटी आणि शर्ती",
-    lastUpdatedLine: "शेवटचे अपडेट: 23 सप्टेंबर 2026",
-    legalEyebrow: "नियम व अटी · MarketMitra",
-    effectiveLine: "लागू दिनांक: 23 सप्टेंबर 2026",
+    topBarTitle: "कायदेशीर माहिती",
+    crumbHome: "मुख्यपृष्ठ",
+    crumbCurrent: "अटी आणि शर्ती",
+    eyebrow: "MarketMitra कायदेशीर व वापर अटी",
     heading: "अटी आणि शर्ती",
+    effectiveLabel: "लागू दिनांक: 20 डिसेंबर 2026",
+    complianceBadge: "भारत IT Rules 2021 · DPDP Act 2023 सुसंगत",
     intro:
-      "MarketMitra कसे काम करते, बाजारभाव व हवामानाची माहिती कुठून येते, पीक रोग तपासणीची मर्यादा काय आहे आणि मित्र लिंकवर सुरक्षित व्यवहार कसे करावेत याची सोप्या भाषेत माहिती खाली दिली आहे.",
-    principles: [
+      "ViONLY AI ने भारतीय शेतकऱ्यांसाठी बनवलेल्या MarketMitra कृषी व्यासपीठावर आपले स्वागत आहे. वेब किंवा Android अ‍ॅप वापरताना तुम्ही या सोप्या व पारदर्शक अटी व शर्तींना सहमती देता. तुमची माहिती कशी जतन केली जाते हे समजून घेण्यासाठी कृपया आमचे गोपनीयता धोरणही वाचा.",
+    summaryCards: [
       {
         icon: BarChart3,
-        title: "प्रसिद्ध भाव, हमीभाव नाहीत",
-        body: "दिसणारे बाजारभाव अधिकृत नोंदींवर आधारित असतात — बाजारात प्रत्यक्ष विक्रीचा हमीभाव नसतो.",
-      },
-      {
-        icon: CloudSun,
-        title: "सल्ला केवळ मार्गदर्शनासाठी",
-        body: "हवामान अंदाज व पीक तपासणी नियोजनासाठी आहे; प्रत्यक्ष शेतातील स्थिती पाहूनच निर्णय घ्यावा.",
+        title: "मोफत माहिती व्यासपीठ",
+        body: "बाजारभाव, वाहतूक खर्च अंदाज, हवामान, योजना व Mitra AI हे फक्त नियोजनासाठी आहेत — विक्री किंवा फवारणीपूर्वी स्थानिक खात्री नक्की करा.",
       },
       {
         icon: Handshake,
-        title: "शेतकऱ्यांमधील थेट व्यवहार",
-        body: "मित्र लिंक फक्त जोडण्याचे काम करते; भाडे, पैसे आणि सुरक्षितता संबंधित शेतकऱ्यांची जबाबदारी आहे.",
+        title: "शेतकरी-ते-शेतकरी Mitra Link",
+        body: "Mitra Link जवळच्या शेतकऱ्यांना व यंत्रमालकांना जोडतो. MarketMitra फक्त मध्यस्थ व्यासपीठ आहे — पैसे किंवा यंत्राची हमी आम्ही घेत नाही.",
+      },
+      {
+        icon: ShieldCheck,
+        title: "डेटा हक्क व तक्रार निवारण",
+        body: "भारताच्या IT Rules 2021 व DPDP Act 2023 तत्त्वांनुसार रचलेले — तक्रारीची पोच 24 तासांत व निवारण 15 दिवसांत.",
       },
     ],
+    tocHeading: "विभागावर जा",
+    privacyLinkLabel: "संपूर्ण गोपनीयता धोरण वाचा",
+    grievanceOfficerLabel: "तक्रार निवारण अधिकारी",
+    grievanceEmailLabel: "अधिकृत तक्रार ईमेल",
+    grievanceAckLabel: "तक्रार पोच",
+    grievanceAckValue: "24 तासांच्या आत",
+    grievanceResolveLabel: "निवारण कालावधी",
+    grievanceResolveValue: "प्राप्तीपासून 15 दिवसांच्या आत",
     sections: [
       {
         number: "01",
-        shortLabel: "उद्देश",
-        heading: "व्यासपीठाचा उद्देश",
+        id: "overview",
+        shortLabel: "ओळख",
+        heading: "ओळख आणि MarketMitra बद्दल",
         body: [
-          "MarketMitra हे भारतीय शेतकऱ्यांसाठी बनवलेले शेती माहिती आणि स्थानिक समन्वयाचे व्यासपीठ आहे. खाते तयार करून किंवा अ‍ॅप वापरून तुम्ही या अटी व शर्तींशी सहमत होता.",
-          "अ‍ॅपमध्ये बाजार समितीचे भाव, हवामान, पीक मार्गदर्शन, सरकारी योजना आणि शेती साधनांची माहिती एकाच ठिकाणी दिली जाते. MarketMitra हे केवळ माहितीचे साधन आहे — कोणताही दलाल, खरेदीदार किंवा नफ्याची हमी देणारी संस्था नाही.",
+          "MarketMitra (ViONLY AI द्वारे विकसित व संचालित) हे भारतीय शेतकऱ्यांसाठी मोफत डिजिटल कृषी माहिती व्यासपीठ आहे. यात अधिकृत APMC बाजारभाव, वाहतूक व नफा अंदाज, स्थानिक हवामान, AI पीक रोग तपासणी, Mitra AI सहाय्यक, Mitra Link शेती साधने शेअरिंग आणि शासकीय योजनांची माहिती एकाच ठिकाणी मिळते.",
+          "MarketMitra हे केवळ माहिती व संपर्क व्यासपीठ आहे. आम्ही अडते, दलाल, आर्थिक सल्लागार, प्रमाणित कृषी तज्ज्ञ किंवा भाडेतत्त्वावर यंत्रे देणारी कंपनी नाही.",
         ],
       },
       {
         number: "02",
-        shortLabel: "बाजारभाव",
-        heading: "बाजार समिती भावांची माहिती",
+        id: "eligibility",
+        shortLabel: "पात्रता व खाते",
+        heading: "पात्रता आणि खात्याचे नियम",
         body: [
-          "MarketMitra वर दाखवलेले बाजारभाव AGMARKNET, MSAMB आणि शासकीय स्रोतांवरून घेतले जातात. भाव पाहताना बाजार समितीचे नाव, पिकाचा वाण आणि तारीख नक्की तपासा.",
-          "दिसणारा दर हा नोंदवलेला दैनंदिन बाजारभाव असतो, प्रत्यक्ष विक्रीची हमी नसते. मालाचा दर्जा, ओलावा, आवक, मागणी आणि लिलावाच्या वेळेनुसार प्रत्यक्ष पट्टीचा भाव बदलू शकतो.",
-          "बाजारात पोहोचल्यावर तोच दर मिळेल किंवा ठराविक नफा होईल याची हमी MarketMitra देत नाही.",
+          "सार्वजनिक माहिती तुम्ही लॉगिन न करता पाहू शकता. खाते तयार केल्यास तुमची पिके, जिल्हा, पीक तपासणी इतिहास, अभिप्राय आणि Mitra Link पोस्ट सेव्ह राहतात.",
+          "तुम्ही अचूक फोन नंबर, जिल्हा व प्रोफाइल माहिती देण्यास आणि तुमचे खाते व डिव्हाइस सुरक्षित ठेवण्यास सहमत आहात.",
+          "भारताच्या DPDP Act 2023 च्या तत्त्वांनुसार 18 वर्षांखालील वापरकर्त्यांनी पालकांच्या संमती व मार्गदर्शनाखालीच खाते किंवा वैयक्तिक माहिती वापरावी.",
         ],
       },
       {
         number: "03",
-        shortLabel: "हवामान",
-        heading: "हवामान आणि शेती मार्गदर्शन",
+        id: "mandi-prices",
+        shortLabel: "बाजारभाव",
+        heading: "APMC बाजारभाव, वाहतूक आणि नफा अंदाज",
         body: [
-          "स्थानिक हवामान व कामाच्या योग्य वेळेचे अंदाज रोजच्या नियोजनासाठी दिले जातात. हवामान अचानक बदलू शकते आणि तुमच्या शेतातील परिस्थिती थोडी वेगळी असू शकते.",
-          "फवारणी, पाणी देणे किंवा कापणीचे सल्ले केवळ मार्गदर्शक आहेत. मोठा निर्णय घेताना शेतातील प्रत्यक्ष अवस्था आणि स्थानिक कृषी तज्ज्ञांचा सल्ला लक्षात घ्या.",
+          "MarketMitra मधील किमान, सर्वसाधारण व कमाल भाव AGMARKNET व अधिकृत APMC बाजार समित्यांच्या सार्वजनिक डेटावरून दाखवले जातात.",
+          "लिलावाचे प्रत्यक्ष भाव मालाचा दर्जा, ओलावा, वाण आणि आवकेनुसार बदलतात. हातात येणारी रक्कम, अंतर, इंधन खर्च व बाजार शुल्क हे केवळ नियोजनाचे अंदाज आहेत.",
+          "कोणत्याही बाजार समितीत तोच ठराविक भाव मिळेल याची हमी MarketMitra देत नाही. माल पाठवण्यापूर्वी प्रत्यक्ष बाजारभाव व शुल्क बाजार समितीत खात्री करून घ्या.",
         ],
       },
       {
         number: "04",
-        shortLabel: "पीक तपासणी",
-        heading: "फोटोवरून पीक तपासणी आणि सल्ला",
+        id: "weather",
+        shortLabel: "हवामान",
+        heading: "हवामान अंदाज आणि शेती सल्ला",
         body: [
-          "फोटोवरून रोग तपासणी आणि चॅट मार्गदर्शन हे स्वयंचलित प्रणालीद्वारे तयार केले जाते. ते नेहमी 100% अचूक असेलच असे नाही, त्यामुळे त्याला अंतिम निदान समजू नये.",
-          "ही सुविधा तुम्हाला योग्य माहिती शोधण्यासाठी मदत करते — कृषी विज्ञान केंद्र (KVK) किंवा कृषी अधिकाऱ्यांचा पर्याय नाही.",
-          "कोणतेही औषध किंवा फवारणी करताना उत्पादनावरील अधिकृत लेबल, शिफारस केलेली मात्रा आणि सुरक्षिततेचे नियम नेहमी पाळा.",
+          "तापमान, पावसाची शक्यता, आर्द्रता, वाऱ्याचा झोत, समुद्रसपाटीचा दाब, UV व 7 दिवसांचा अंदाज Open-Meteo (व MET Norway बॅकअप) या प्रादेशिक हवामान मॉडेलवरून दिला जातो.",
+          "फवारणी, पाणी देणे किंवा कापणीचा सल्ला स्वयंचलित नियमांवर आधारित असतो. गावोगावी प्रत्यक्ष हवामान वेगळे असू शकते — शेतातील कामापूर्वी स्थानिक परिस्थिती स्वतः तपासा.",
         ],
       },
       {
         number: "05",
-        shortLabel: "मित्र लिंक",
-        heading: "मित्र लिंक वापरण्याचे नियम",
+        id: "ai-disclaimer",
+        shortLabel: "AI सूचना",
+        heading: "AI साधनांबद्दल महत्त्वाची सूचना (Mitra AI, पीक तपासणी व भाव अंदाज)",
         body: [
-          "मित्र लिंकमुळे तालुक्यातील शेतकऱ्यांना ट्रॅक्टर, फवारणी पंप, वाहतूक किंवा इतर साधने शोधणे व शेअर करणे सोपे होते. MarketMitra फक्त संपर्काचे माध्यम आहे; यंत्राची अवस्था, उपलब्धता किंवा सुरक्षिततेची हमी देत नाही.",
-          "भाडे ठरवणे, कामाची वेळ, पैसे देवाणघेवाण आणि यंत्राची सुरक्षितता ही दोन्ही शेतकऱ्यांची वैयक्तिक जबाबदारी राहील.",
-          "फक्त स्वतःच्या मालकीची किंवा परवानगी असलेली साधनेच लिस्ट करा आणि खरी माहिती द्या. चुकीच्या किंवा दिशाभूल करणाऱ्या पोस्ट काढून टाकल्या जाऊ शकतात.",
-          "मित्र लिंकवर मिळालेला मोबाइल नंबर फक्त त्या शेतीकामापुरताच वापरावा. त्रास देणे, स्पॅम किंवा फसवणूक पूर्णपणे निषिद्ध आहे.",
+          "Mitra AI संवाद/आवाज मदत, फोटोवरून पीक रोग तपासणी आणि 3–7 दिवसांचा भाव अंदाज ही स्वयंचलित AI साधने आहेत.",
+          "AI प्रणालीकडून चुका होऊ शकतात, धूसर फोटो चुकीचा ओळखला जाऊ शकतो किंवा स्थानिक कीड, अन्नद्रव्याची कमतरता व अचानक बदलणारी बाजार स्थिती लक्षात न येण्याची शक्यता असते.",
+          "AI सल्ला हा प्रमाणित कृषी तज्ज्ञ, कृषी विज्ञान केंद्र (KVK), कृषी अधिकारी किंवा औषधाच्या लेबलवरील सूचनांचा पर्याय नाही. कोणतीही फवारणी करण्यापूर्वी औषधाचे लेबल व तज्ज्ञांचा सल्ला अवश्य घ्या.",
         ],
       },
       {
         number: "06",
-        shortLabel: "खाते",
-        heading: "खाते वापर आणि परवानग्या",
+        id: "mitra-link",
+        shortLabel: "Mitra Link",
+        heading: "Mitra Link — वापरकर्ता पोस्ट व मध्यस्थ नियम (IT Rules, 2021)",
         body: [
-          "तुमची प्रोफाइल माहिती अचूक ठेवणे आणि लॉगिन सुरक्षित ठेवणे ही तुमची जबाबदारी आहे. चुकीच्या ओळखीने खाते वापरू नये.",
-          "खात्याचा अनधिकृत वापर आढळल्यास कृपया तात्काळ आमच्याशी संपर्क साधा.",
-          "लोकेशन आणि नोटिफिकेशन परवानग्या फक्त अचूक भाव, हवामान व अलर्टसाठी घेतल्या जातात. तुम्ही फोनच्या सेटिंग्जमधून कधीही या परवानग्या बदलू शकता.",
+          "Mitra Link हे जवळच्या शेतकऱ्यांना ट्रॅक्टर, फवारणी यंत्र, रोटाव्हेटर किंवा वाहतुकीसाठी एकमेकांशी जोडणारे व्यासपीठ आहे.",
+          "भारत सरकारच्या IT Rules, 2021 अंतर्गत MarketMitra केवळ एक तटस्थ मध्यस्थ (Intermediary) म्हणून कार्य करते. आम्ही यंत्राची मालकी, सुरक्षितता, दर किंवा आर्थिक व्यवहारांची हमी घेत नाही. भाडे, वेळ आणि पैसे थेट दोन्ही पक्षांनी ठरवावेत.",
+          "IT Rules, 2021 नियम 3(1)(b) नुसार तुम्ही पुढील प्रकारचा मजकूर पोस्ट करू नये:",
+        ],
+        bullets: [
+          "फसवे, खोटे, स्पॅम किंवा दुसऱ्या व्यक्तीची / बाजार समितीची खोटी ओळख सांगणारे मजकूर;",
+          "इतरांचे कॉपीराइट, ट्रेडमार्क किंवा गोपनीयतेचे उल्लंघन करणारी माहिती;",
+          "अश्लील, बदनामीकारक, द्वेषपूर्ण, त्रासदायक किंवा लहान मुलांना हानी पोहोचवणारा मजकूर;",
+          "बेकायदेशीर कृत्ये, बंदी असलेली औषधे, मालवेअर किंवा भारतीय कायद्याचे उल्लंघन करणारी माहिती.",
         ],
       },
       {
         number: "07",
-        shortLabel: "योग्य वापर",
-        heading: "अ‍ॅपचा योग्य वापर",
+        id: "privacy-dpdp",
+        shortLabel: "डेटा व DPDP",
+        heading: "डेटा संरक्षण, गोपनीयता व वापरकर्ता हक्क (DPDP Act 2023 व Rules 2025)",
         body: [
-          "MarketMitra फक्त कायदेशीर शेती माहिती व शेतकरी समन्वयासाठी वापरावे. सुरक्षा प्रणालीला धक्का पोहोचवणे किंवा चुकीच्या फाइल्स अपलोड करणे निषिद्ध आहे.",
-          "अ‍ॅपमधील माहितीची बेकायदेशीर नक्कल, विक्री किंवा दुसऱ्या व्यक्तीची खोटी ओळख वापरणे गुन्हा आहे.",
-          "नियमांचे उल्लंघन करणाऱ्या खात्यांवर किंवा पोस्टवर पूर्वसूचनेशिवाय कारवाई केली जाऊ शकते.",
+          "आम्ही फक्त तुम्ही वापरत असलेल्या सुविधांसाठी आवश्यक माहितीच गोळा करतो — जसे की फोन OTP लॉगिन, जिल्हा/स्थान निवड, निवडलेली पिके, रोग तपासणीसाठी अपलोड केलेले पानांचे फोटो, Mitra Link वर प्रकाशित पोस्ट आणि सूचना चालू असल्यास FCM पुश टोकन.",
+          "आम्ही तुमचा वैयक्तिक डेटा कधीही विकत नाही. खात्याच्या सुरक्षिततेसाठी व गैरवापर रोखण्यासाठी सुरक्षा लॉग जास्तीत जास्त 1 वर्ष (किंवा कायद्यानुसार आवश्यक कालावधी) ठेवले जाऊ शकतात.",
+          "DPDP Act 2023 च्या तत्त्वांनुसार तुम्हाला संमती मागे घेण्याचा, तुमचा डेटा पाहण्याचा व दुरुस्त करण्याचा, तसेच खाते व डेटा कायमचा हटवण्याची विनंती करण्याचा पूर्ण हक्क आहे.",
         ],
+        linkToPrivacy: true,
       },
       {
         number: "08",
-        shortLabel: "जबाबदारी",
-        heading: "सेवा उपलब्धता आणि मर्यादा",
+        id: "ip-acceptable-use",
+        shortLabel: "हक्क व वापर",
+        heading: "बौद्धिक संपदा आणि योग्य वापर",
         body: [
-          "MarketMitra शासकीय बाजार नोंदी, हवामान सेवा आणि मोबाईल नेटवर्कवर अवलंबून असते. काही वेळा माहिती येण्यास उशीर होऊ शकतो किंवा तात्पुरती खंडित होऊ शकते.",
-          "ही सेवा उपलब्धतेनुसार दिली जाते. बाजारभाव, हवामान अंदाज, पीक सल्ला किंवा मित्र लिंकमधील खाजगी व्यवहारातून होणाऱ्या कोणत्याही आर्थिक किंवा शेती नुकसानीसाठी MarketMitra जबाबदार राहणार नाही.",
-          "मोठ्या आर्थिक किंवा शेती निर्णयांपूर्वी स्थानिक पातळीवर स्वतः खात्री करून घ्यावी.",
+          "MarketMitra चे नाव, लोगो, डिझाइन, आयकॉन आणि सॉफ्टवेअर हे MarketMitra / ViONLY AI चे कायदेशीर हक्क आहेत. अधिकृत बाजारभाव व हवामान डेटा त्यांच्या मूळ स्रोतांचा राहतो.",
+          "तुम्ही वैयक्तिक शेती नियोजनासाठी अ‍ॅप वापरू शकता. परवानगीशिवाय डेटा स्क्रॅपिंग, क्लोनिंग, रिव्हर्स-इंजिनिअरिंग किंवा सुरक्षा यंत्रणा तोडण्यास सक्त मनाई आहे.",
         ],
       },
       {
         number: "09",
-        shortLabel: "संपर्क",
-        heading: "बदल, हक्क आणि संपर्क",
+        id: "liability",
+        shortLabel: "जबाबदारी",
+        heading: "जबाबदारीची मर्यादा आणि सेवा उपलब्धता",
         body: [
-          "नवीन सुविधा जोडताना या अटींमध्ये वेळोवेळी बदल केला जाऊ शकतो. नवीन बदल केल्यावर वरील तारीख अपडेट केली जाईल.",
-          "MarketMitra चे नाव, लोगो, डिझाइन आणि सॉफ्टवेअर हे कायदेशीर हक्कांनी संरक्षित आहेत.",
-          "कोणत्याही प्रश्नासाठी, दुरुस्तीसाठी किंवा तक्रारीसाठी आम्हाला hello.marketmitra@gmail.com वर ईमेल करा.",
+          "ही सेवा उपलब्धतेनुसार (“as is”) दिली जाते. बाह्य बाजारभाव फीड, हवामान सर्व्हर, नेटवर्क किंवा AI सेवांमध्ये तात्पुरता व्यत्यय येऊ शकतो.",
+          "भारतीय कायद्यानुसार अनुमत मर्यादेपर्यंत, भाव अंदाज, हवामान माहिती, AI सल्ला किंवा Mitra Link मधील खाजगी व्यवहारातून होणाऱ्या कोणत्याही प्रत्यक्ष किंवा अप्रत्यक्ष नुकसानीस MarketMitra व ViONLY AI जबाबदार राहणार नाहीत.",
+        ],
+      },
+      {
+        number: "10",
+        id: "grievance",
+        shortLabel: "तक्रार निवारण",
+        heading: "तक्रार निवारण यंत्रणा (IT Rules, 2021 नियम 3(2))",
+        body: [
+          "अ‍ॅपमधील मजकूर, Mitra Link पोस्ट, खाते, गोपनीयता किंवा गैरवापराबाबत कोणतीही तक्रार असल्यास आमच्या तक्रार निवारण अधिकाऱ्याला ईमेल करा. कृपया ईमेलमध्ये तुमचा जिल्हा व तक्रारीचा तपशील द्या (पासवर्ड किंवा OTP कधीही पाठवू नका).",
+        ],
+        isGrievance: true,
+      },
+      {
+        number: "11",
+        id: "governing-law",
+        shortLabel: "कायदा व बदल",
+        heading: "अटींमधील बदल, वार्षिक सूचना आणि लागू कायदा",
+        body: [
+          "नवीन सुविधा जोडताना किंवा कायदेशीर बदलांनुसार या अटी अद्ययावत केल्या जाऊ शकतात. बदल झाल्यावर वरील लागू दिनांक अद्ययावत केला जाईल व नियमानुसार वापरकर्त्यांना वेळोवेळी कळवले जाईल.",
+          "या अटी आणि शर्ती भारताच्या कायद्यांनुसार लागू होतील. MarketMitra शी संबंधित कोणत्याही वादाचे न्यायक्षेत्र महाराष्ट्र, भारत येथील सक्षम न्यायालयांच्या अखत्यारीत राहील.",
         ],
       },
     ],
-    closingEyebrow: "पारदर्शक आणि विश्वासार्ह",
-    closingHeading: "योग्य भावात विका. जास्त कमवा.",
-    closingBody:
-      "बाजारभाव, हवामान आणि पीक मार्गदर्शन हे तुमच्या निर्णयाला मदत करण्यासाठी आहेत. विक्री व शेतीचे महत्त्वाचे निर्णय नेहमी प्रत्यक्ष परिस्थिती पाहूनच घ्या.",
+    footerTitle: "भारतीय शेतकऱ्यांसाठी स्पष्ट व पारदर्शक अटी.",
+    footerBody:
+      "अटी, गोपनीयता किंवा कोणत्याही पोस्टबद्दल प्रश्न असल्यास hello.marketmitra@gmail.com वर संपर्क साधा.",
     aboutCta: "MarketMitra बद्दल",
+    privacyCta: "गोपनीयता धोरण",
+    homeCta: "मुख्यपृष्ठावर जा",
   },
   hi: {
-    topTitle: "नियम और शर्तें",
-    lastUpdatedLine: "आखिरी अपडेट: 23 सितंबर 2026",
-    legalEyebrow: "नियम और शर्तें · MarketMitra",
-    effectiveLine: "लागू तिथि: 23 सितंबर 2026",
+    topBarTitle: "कानूनी जानकारी",
+    crumbHome: "होम",
+    crumbCurrent: "नियम और शर्तें",
+    eyebrow: "MarketMitra कानूनी एवं उपयोग की शर्तें",
     heading: "नियम और शर्तें",
+    effectiveLabel: "प्रभावी तिथि: 20 दिसंबर 2026",
+    complianceBadge: "भारत IT Rules 2021 · DPDP Act 2023 अनुरूप",
     intro:
-      "सरल भाषा में वे नियम जो बताते हैं कि MarketMitra कैसे काम करता है, मंडी भाव और मौसम की जानकारी कहाँ से आती है, फसल जाँच की सीमाएँ क्या हैं और मित्र लिंक पर सुरक्षित तालमेल कैसे करें।",
-    principles: [
+      "ViONLY AI द्वारा भारतीय किसानों के लिए बनाए गए MarketMitra कृषि मंच पर आपका स्वागत है। वेब या Android ऐप का उपयोग करके आप इन सरल और पारदर्शी नियम व शर्तों से सहमत होते हैं। आपका डेटा कैसे सुरक्षित रखा जाता है, यह जानने के लिए हमारी गोपनीयता नीति भी पढ़ें।",
+    summaryCards: [
       {
         icon: BarChart3,
-        title: "रिपोर्ट किए गए भाव, पक्का ऑफर नहीं",
-        body: "दिखाए गए मंडी भाव सरकारी रिपोर्ट पर आधारित हैं — मंडी में पक्की खरीद की गारंटी नहीं।",
-      },
-      {
-        icon: CloudSun,
-        title: "सलाह केवल मार्गदर्शन के लिए",
-        body: "मौसम अनुमान और फसल जाँच योजना बनाने में मदद करते हैं; खेत की असली स्थिति देखकर ही फ़ैसला लें।",
+        title: "निःशुल्क जानकारी मंच",
+        body: "APMC मंडी भाव, ढुलाई-मुनाफा अनुमान, मौसम, योजनाएँ और Mitra AI योजना बनाने के लिए हैं — बिक्री या छिड़काव से पहले स्थानीय पुष्टि ज़रूर करें।",
       },
       {
         icon: Handshake,
-        title: "किसानों के बीच सीधा समझौता",
-        body: "मित्र लिंक सिर्फ़ जोड़ने का माध्यम है; किराया, भुगतान और सुरक्षा संबंधित किसानों के बीच ही तय होती है।",
+        title: "किसान-से-किसान Mitra Link",
+        body: "Mitra Link आसपास के किसानों और मशीन मालिकों को जोड़ता है। MarketMitra केवल मध्यस्थ मंच है — भुगतान या मशीन की गारंटी हम नहीं देते।",
+      },
+      {
+        icon: ShieldCheck,
+        title: "डेटा अधिकार और शिकायत निवारण",
+        body: "भारत के IT Rules 2021 और DPDP Act 2023 सिद्धांतों पर आधारित — शिकायत की पावती 24 घंटे में और समाधान 15 दिनों में।",
       },
     ],
+    tocHeading: "सीधे सेक्शन पर जाएँ",
+    privacyLinkLabel: "पूरी गोपनीयता नीति पढ़ें",
+    grievanceOfficerLabel: "शिकायत अधिकारी",
+    grievanceEmailLabel: "आधिकारिक शिकायत ईमेल",
+    grievanceAckLabel: "पावती समय",
+    grievanceAckValue: "24 घंटे के भीतर",
+    grievanceResolveLabel: "समाधान समय",
+    grievanceResolveValue: "प्राप्ति के 15 दिनों के भीतर",
     sections: [
       {
         number: "01",
-        shortLabel: "उद्देश्य",
-        heading: "प्लेटफ़ॉर्म का उद्देश्य",
+        id: "overview",
+        shortLabel: "परिचय",
+        heading: "परिचय और MarketMitra के बारे में",
         body: [
-          "MarketMitra भारतीय किसानों के लिए बनाया गया कृषि जानकारी और स्थानीय समन्वय मंच है। अकाउंट बनाकर या ऐप का उपयोग करके आप इन नियम और शर्तों से सहमत होते हैं।",
-          "यहाँ मंडी भाव, मौसम, फसल स्वास्थ्य सलाह, सरकारी योजनाएँ और स्थानीय कृषि मशीनें एक ही जगह मिलती हैं। यह केवल जानकारी और तालमेल का माध्यम है — कोई दलाल, खरीदार या मुनाफे की गारंटी देने वाली संस्था नहीं।",
+          "MarketMitra (ViONLY AI द्वारा निर्मित एवं संचालित) भारत में किसानों के लिए एक निःशुल्क डिजिटल कृषि सूचना मंच है। यह प्रकाशित APMC मंडी भाव, ढुलाई व शुद्ध आय अनुमान, स्थानीय मौसम, AI फसल रोग जाँच, Mitra AI सहायक, Mitra Link कृषि संसाधन साझाकरण और सरकारी योजनाओं की जानकारी एक जगह देता है।",
+          "MarketMitra केवल सूचना और संपर्क मंच है। हम मंडी आढ़ती, ब्रोकर, वित्तीय सलाहकार, प्रमाणित कृषि वैज्ञानिक या मशीन किराए पर देने वाली कंपनी नहीं हैं।",
         ],
       },
       {
         number: "02",
-        shortLabel: "मंडी भाव",
-        heading: "कृषि उपज मंडी भाव की जानकारी",
+        id: "eligibility",
+        shortLabel: "पात्रता व खाता",
+        heading: "पात्रता और खाते के नियम",
         body: [
-          "MarketMitra पर मंडी भाव AGMARKNET व सरकारी कृषि पोर्टल से लिए जाते हैं। भाव देखते समय मंडी का नाम, फसल की किस्म और तारीख ज़रूर जाँचें।",
-          "दिखाया गया भाव दर्ज किया गया दैनिक भाव है, बिक्री की पक्की गारंटी नहीं। फसल की गुणवत्ता, नमी, आवक, स्थानीय मांग और बोली के हिसाब से असली दाम अलग हो सकता है।",
-          "MarketMitra यह गारंटी नहीं देता कि मंडी पहुँचने पर वही भाव मिलेगा या किसी तय मुनाफे की प्राप्ति होगी।",
+          "आप बिना लॉगिन किए सार्वजनिक पृष्ठ देख सकते हैं। खाता बनाने पर आपकी फसलें, ज़िला, फसल जाँच इतिहास, फ़ीडबैक और Mitra Link पोस्ट सहेजी रहती हैं।",
+          "आप सही फ़ोन नंबर, ज़िला व प्रोफ़ाइल जानकारी देने और अपने खाते व डिवाइस को सुरक्षित रखने के लिए सहमत हैं।",
+          "भारत के DPDP Act 2023 के सिद्धांतों के अनुसार 18 वर्ष से कम उम्र के उपयोगकर्ताओं को केवल माता-पिता या अभिभावक की सहमति और देखरेख में ही खाता या व्यक्तिगत डेटा साझा करना चाहिए।",
         ],
       },
       {
         number: "03",
-        shortLabel: "मौसम",
-        heading: "मौसम और खेती की सलाह",
+        id: "mandi-prices",
+        shortLabel: "मंडी भाव",
+        heading: "APMC मंडी भाव, ढुलाई और मुनाफ़ा अनुमान",
         body: [
-          "स्थानीय मौसम और काम के सही समय के संकेत रोज़मर्रा की योजना के लिए दिए जाते हैं। मौसम तेज़ी से बदल सकता है और आपके खेत की स्थिति क्षेत्रीय अनुमान से अलग हो सकती है।",
-          "छिड़काव, सिंचाई या कटाई के सुझाव केवल सलाह हैं। बड़े फ़ैसलों से पहले खेत की प्रत्यक्ष स्थिति और स्थानीय कृषि विशेषज्ञ की राय ज़रूर लें।",
+          "MarketMitra पर दिखाए जाने वाले न्यूनतम, मॉडल और अधिकतम भाव AGMARKNET व राज्य APMC समितियों की सार्वजनिक रिपोर्ट से लिए जाते हैं।",
+          "नीलामी के असली भाव फसल की गुणवत्ता, नमी, किस्म और दैनिक आवक के अनुसार बदलते रहते हैं। किराया, दूरी और मंडी शुल्क का हिसाब केवल योजना बनाने का अनुमान है।",
+          "MarketMitra किसी भी मंडी में वही भाव मिलने की गारंटी नहीं देता। माल भेजने से पहले मंडी समिति या खरीदार से ताज़ा भाव और शुल्क की पुष्टि ज़रूर करें।",
         ],
       },
       {
         number: "04",
-        shortLabel: "फसल जाँच",
-        heading: "फसल रोग जाँच और स्वचालित मार्गदर्शन",
+        id: "weather",
+        shortLabel: "मौसम",
+        heading: "मौसम पूर्वानुमान और खेती की सलाह",
         body: [
-          "फ़ोटो आधारित फसल जाँच और चैट सहायता आपकी दी गई तस्वीर और जानकारी के आधार पर स्वचालित सुझाव देती है। यह अधूरा या अलग हो सकता है, इसलिए इसे पक्का निदान न मानें।",
-          "यह सुविधा सही सवाल पूछने में मदद करती है — कृषि विज्ञान केंद्र (KVK) या कृषि अधिकारी का विकल्प नहीं है।",
-          "दवा या छिड़काव करते समय हमेशा आधिकारिक उत्पाद लेबल, तय मात्रा और सुरक्षा निर्देशों का पालन करें।",
+          "तापमान, बारिश के आसार, नमी, हवा के झोंके, समुद्र-तल दबाव, UV और 7 दिन का अनुमान Open-Meteo (व MET Norway बैकअप) के क्षेत्रीय मॉडल से दिया जाता है।",
+          "खेती के समय, सिंचाई और कटाई की सलाह स्वचालित नियमों पर आधारित होती है। गाँव-गाँव में मौसम अलग हो सकता है — छिड़काव या कटाई से पहले स्थानीय स्थिति खुद जाँचें।",
         ],
       },
       {
         number: "05",
-        shortLabel: "मित्र लिंक",
-        heading: "मित्र लिंक समुदाय के नियम",
+        id: "ai-disclaimer",
+        shortLabel: "AI सूचना",
+        heading: "AI सुविधाओं का अस्वीकरण (Mitra AI, फसल जाँच और भाव अनुमान)",
         body: [
-          "मित्र लिंक किसानों को अपने तालुका में ट्रैक्टर, स्प्रेयर, ट्रांसपोर्ट और अन्य साधन खोजने व साझा करने में मदद करता है। MarketMitra केवल संपर्क का साधन है; मशीन की हालत, सुरक्षा या उपलब्धता की गारंटी नहीं लेता।",
-          "किराया, समय, भुगतान और मशीन संचालन की सुरक्षा पूरी तरह संबंधित किसानों की जिम्मेदारी होगी।",
-          "केवल वही साधन लिस्ट करें जो आपके अपने हों या जिन्हें साझा करने का अधिकार आपके पास हो। गलत या भ्रामक पोस्ट हटाई जा सकती है।",
-          "मित्र लिंक पर मिला मोबाइल नंबर केवल उसी खेती के काम के लिए उपयोग करें। परेशान करना, स्पैम या धोखाधड़ी सख्त मना है।",
+          "Mitra AI चैट/आवाज़ सहायता, फ़ोटो से फसल रोग जाँच और 3–7 दिन का भाव अनुमान स्वचालित AI तकनीक पर आधारित हैं।",
+          "AI मॉडल से गलती हो सकती है, धुंधली फ़ोटो गलत पढ़ी जा सकती है या स्थानीय कीट, पोषक तत्वों की कमी और अचानक बाज़ार बदलाव छूट सकते हैं।",
+          "AI जवाब केवल जानकारी के लिए हैं और प्रमाणित कृषि विशेषज्ञ, कृषि विज्ञान केंद्र (KVK), कृषि अधिकारी, दवा के लेबल या वित्तीय सलाहकार का विकल्प नहीं हैं। किसी भी दवा के उपयोग से पहले लेबल और विशेषज्ञ सलाह ज़रूर लें।",
         ],
       },
       {
         number: "06",
-        shortLabel: "खाता",
-        heading: "अकाउंट उपयोग और अनुमतियाँ",
+        id: "mitra-link",
+        shortLabel: "Mitra Link",
+        heading: "Mitra Link — उपयोगकर्ता पोस्ट व मध्यस्थ नियम (IT Rules, 2021)",
         body: [
-          "अपनी प्रोफ़ाइल की जानकारी सही रखना और लॉगिन सुरक्षित रखना आपकी जिम्मेदारी है। किसी दूसरे की गलत पहचान से अकाउंट न चलाएँ।",
-          "यदि अनधिकृत उपयोग दिखे तो तुरंत हमें ईमेल द्वारा सूचित करें।",
-          "लोकेशन और नोटिफिकेशन की अनुमति केवल सही भाव, मौसम और अलर्ट देने के लिए ली जाती है। आप फ़ोन सेटिंग्स से कभी भी इसे बदल सकते हैं।",
+          "Mitra Link आसपास के किसानों को ट्रैक्टर, स्प्रेयर, रोटावेटर या ढुलाई के लिए आपस में जोड़ने वाला बोर्ड है।",
+          "भारत के IT Rules, 2021 के अंतर्गत MarketMitra केवल एक तटस्थ मध्यस्थ (Intermediary) है। हम मशीन के स्वामित्व, सुरक्षा, किराए या भुगतान की गारंटी नहीं देते। सभी शर्तें और भुगतान दोनों पक्ष आपस में तय करें।",
+          "IT Rules, 2021 नियम 3(1)(b) के तहत आप निम्नलिखित सामग्री पोस्ट नहीं कर सकते:",
+        ],
+        bullets: [
+          "धोखाधड़ी, भ्रामक, स्पैम या किसी अन्य व्यक्ति / मंडी अधिकारी की झूठी पहचान वाली पोस्ट;",
+          "किसी तीसरे पक्ष के कॉपीराइट, ट्रेडमार्क या निजता का उल्लंघन करने वाली सामग्री;",
+          "अश्लील, मानहानिकारक, नफ़रत फैलाने वाली, परेशान करने वाली या बच्चों को नुकसान पहुँचाने वाली सामग्री;",
+          "गैर-कानूनी गतिविधि, प्रतिबंधित रसायन, मैलवेयर या भारतीय कानून का उल्लंघन करने वाली पोस्ट।",
         ],
       },
       {
         number: "07",
-        shortLabel: "सही उपयोग",
-        heading: "स्वीकार्य उपयोग",
+        id: "privacy-dpdp",
+        shortLabel: "डेटा व DPDP",
+        heading: "डेटा सुरक्षा, निजता और उपयोगकर्ता अधिकार (DPDP Act 2023 व Rules 2025)",
         body: [
-          "MarketMitra का उपयोग केवल कानूनी कृषि जानकारी और किसान समन्वय के लिए करें। सुरक्षा प्रणाली को नुकसान पहुँचाना या हानिकारक फ़ाइलें अपलोड करना प्रतिबंधित है।",
-          "ऐप के डेटा या सॉफ़्टवेयर की बिना अनुमति नकल या बिक्री करना मना है। किसी अन्य किसान या अधिकारी का रूप धारण न करें।",
-          "नियम तोड़ने वाले अकाउंट या लिस्टिंग को बिना पूर्व सूचना के रोका या हटाया जा सकता है।",
+          "हम केवल वही जानकारी एकत्र करते हैं जो आपकी चुनी हुई सेवाओं के लिए ज़रूरी है — जैसे फ़ोन OTP लॉगिन, ज़िला/स्थान पसंद, चुनी हुई फसलें, रोग जाँच के लिए अपलोड की गई पत्ते की फ़ोटो, Mitra Link पर प्रकाशित लिस्टिंग और अलर्ट चालू होने पर FCM पुश टोकन।",
+          "हम आपका व्यक्तिगत डेटा कभी नहीं बेचते। खाते की सुरक्षा और दुरुपयोग रोकने के लिए सुरक्षा लॉग 1 वर्ष तक (या भारतीय कानून के अनुसार आवश्यक अवधि) रखे जा सकते हैं।",
+          "DPDP Act 2023 के सिद्धांतों के अनुरूप आपको सहमति वापस लेने, अपना डेटा देखने व सुधारने तथा खाता व डेटा हटाने का अनुरोध करने का पूरा अधिकार है।",
         ],
+        linkToPrivacy: true,
       },
       {
         number: "08",
-        shortLabel: "सीमाएँ",
-        heading: "सेवा उपलब्धता और दायित्व की सीमा",
+        id: "ip-acceptable-use",
+        shortLabel: "बौद्धिक संपदा",
+        heading: "बौद्धिक संपदा और स्वीकार्य उपयोग",
         body: [
-          "MarketMitra बाहरी मंडी डेटा, मौसम सेवाओं और मोबाइल नेटवर्क पर निर्भर करता है। कभी-कभी डेटा में देरी या अस्थायी रुकावट हो सकती है।",
-          "यह सेवा उपलब्धता के आधार पर दी जाती है। मंडी भाव, मौसम अनुमान, फसल सुझाव या किसानों के बीच निजी किराए के लेन-देन से होने वाले किसी भी नुकसान के लिए MarketMitra उत्तरदायी नहीं होगा।",
-          "बड़े आर्थिक या फसल संबंधी फ़ैसले से पहले स्थानीय स्तर पर स्वयं पुष्टि अवश्य करें।",
+          "MarketMitra का नाम, लोगो, डिज़ाइन, आइकन और सॉफ़्टवेयर MarketMitra / ViONLY AI की संरक्षित संपत्ति हैं। सरकारी मंडी डेटा और मौसम फ़ीड उनके मूल प्रदाताओं की संपत्ति रहते हैं।",
+          "आप व्यक्तिगत कृषि योजना के लिए ऐप का उपयोग कर सकते हैं। बिना अनुमति स्क्रैपिंग, क्लोनिंग, रिवर्स-इंजीनियरिंग या सुरक्षा प्रणाली से छेड़छाड़ सख़्त मना है।",
         ],
       },
       {
         number: "09",
-        shortLabel: "संपर्क",
-        heading: "अपडेट, बौद्धिक संपदा और संपर्क",
+        id: "liability",
+        shortLabel: "दायित्व सीमा",
+        heading: "दायित्व की सीमा और सेवा उपलब्धता",
         body: [
-          "नई सुविधाएँ जोड़ने पर इन नियमों में बदलाव किया जा सकता है। बदलाव होने पर ऊपर दी गई तारीख अपडेट कर दी जाएगी।",
-          "MarketMitra का नाम, लोगो, डिज़ाइन और सॉफ़्टवेयर कानूनी रूप से सुरक्षित हैं।",
-          "किसी भी प्रश्न, सुधार या शिकायत के लिए hello.marketmitra@gmail.com पर लिखें।",
+          "MarketMitra “जैसा है” और “उपलब्धता के आधार पर” प्रदान किया जाता है। बाहरी मंडी फ़ीड, मौसम API, नेटवर्क या AI सेवाओं में अस्थायी बाधा आ सकती है।",
+          "भारतीय कानून द्वारा अनुमत अधिकतम सीमा तक, भाव अनुमान, मौसम, AI सलाह या Mitra Link के निजी लेन-देन से होने वाले किसी भी प्रत्यक्ष या अप्रत्यक्ष नुकसान के लिए MarketMitra और ViONLY AI उत्तरदायी नहीं होंगे।",
+        ],
+      },
+      {
+        number: "10",
+        id: "grievance",
+        shortLabel: "शिकायत निवारण",
+        heading: "शिकायत निवारण तंत्र (IT Rules, 2021 नियम 3(2))",
+        body: [
+          "सामग्री, Mitra Link लिस्टिंग, खाता, निजता या दुरुपयोग से जुड़ी किसी भी शिकायत के लिए हमारे नामित शिकायत अधिकारी को ईमेल करें। कृपया अपना ज़िला व समस्या का स्पष्ट विवरण लिखें (पासवर्ड या OTP कभी साझा न करें)।",
+        ],
+        isGrievance: true,
+      },
+      {
+        number: "11",
+        id: "governing-law",
+        shortLabel: "कानून व अपडेट",
+        heading: "बदलाव, वार्षिक सूचना और लागू कानून",
+        body: [
+          "नई सुविधाएँ जुड़ने या भारतीय डिजिटल नियमों के अनुसार इन शर्तों को अपडेट किया जा सकता है। अपडेट होने पर ऊपर दी गई प्रभावी तिथि बदली जाएगी और नियमानुसार समय-समय पर सूचना दी जाएगी।",
+          "ये नियम और शर्तें भारत के कानूनों द्वारा शासित होंगी। MarketMitra से जुड़े किसी भी विवाद का विशेष न्यायक्षेत्र महाराष्ट्र, भारत के सक्षम न्यायालयों के अधीन होगा।",
         ],
       },
     ],
-    closingEyebrow: "ईमानदार और पारदर्शी",
-    closingHeading: "सही भाव पर बेचें। ज़्यादा कमाएँ।",
-    closingBody:
-      "मंडी भाव, मौसम और फसल सलाह आपकी योजना में मदद के लिए हैं। बिक्री और खेती के ज़रूरी फ़ैसले हमेशा स्थानीय मंडी और खेत की स्थिति देखकर लें।",
+    footerTitle: "भारतीय किसानों के लिए साफ़ और पारदर्शी शर्तें।",
+    footerBody:
+      "इन शर्तों, गोपनीयता या किसी पोस्ट से जुड़े सवाल के लिए hello.marketmitra@gmail.com पर लिखें।",
     aboutCta: "MarketMitra के बारे में",
+    privacyCta: "गोपनीयता नीति",
+    homeCta: "होम पर जाएँ",
   },
 };
 
 function TermsPage() {
-  const { lang } = useLang();
+  const { lang, setLang } = useLang();
   const c = TERMS_COPY[lang];
 
   return (
     <Screen className="!px-3 sm:!px-6 lg:!px-4">
-      <TopBar title={c.topTitle} back="/settings" />
+      <TopBar title={c.topBarTitle} back="/settings" />
 
-      <main className="mx-auto w-full max-w-4xl space-y-4 pb-6 pt-3 md:space-y-6 md:pb-12 md:pt-8">
-        {/* DOCUMENT HEADER CARD (single effective-date & intro — no duplicate title under TopBar) */}
-        <header className={`${TACTILE_CARD_CLASS} p-4 sm:p-5 md:p-7`}>
-          <h1 className="sr-only">{c.heading}</h1>
+      <main className="mx-auto w-full max-w-4xl space-y-5 pb-10 pt-3 md:space-y-6 md:pb-14 md:pt-6">
+        {/* Visible Semantic Breadcrumb Navigation */}
+        <nav
+          aria-label="Breadcrumb"
+          className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs font-medium text-muted-foreground"
+        >
+          <ol className="flex flex-wrap items-center gap-1.5">
+            <li>
+              <Link
+                to="/"
+                className="transition-colors hover:text-foreground hover:underline underline-offset-4"
+              >
+                {c.crumbHome}
+              </Link>
+            </li>
+            <li aria-hidden="true">
+              <ChevronRight className="size-3.5 opacity-60" />
+            </li>
+            <li aria-current="page" className="font-semibold text-foreground">
+              {c.crumbCurrent}
+            </li>
+          </ol>
+
+          <div
+            className="inline-flex items-center rounded-full border border-border/70 bg-white p-0.5 dark:border-white/10 dark:bg-[#141A17]"
+            role="group"
+            aria-label="Language"
+          >
+            {(
+              [
+                ["en", "EN"],
+                ["mr", "मराठी"],
+                ["hi", "हिंदी"],
+              ] as const
+            ).map(([code, label]) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setLang(code)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                  lang === code
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </nav>
+
+        {/* AUTHORITATIVE DOCUMENT HERO (Single H1 + Effective Date + Compliance Badge) */}
+        <header className={`${LEGAL_CARD} p-5 sm:p-6 md:p-8`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#14532d] dark:text-emerald-400">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-primary dark:text-[#34D399]">
               <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-              {c.legalEyebrow}
+              {c.eyebrow}
             </span>
 
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-800/15 bg-emerald-50/90 px-2.5 py-1 text-[11px] font-semibold text-[#14532d] dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-800/15 bg-emerald-50/90 px-2.5 py-1 text-[11px] font-semibold text-[#14532d] dark:border-[#22C55E]/25 dark:bg-[#10261B] dark:text-[#34D399]">
               <Calendar className="size-3 shrink-0" aria-hidden="true" />
-              {c.effectiveLine}
+              {c.effectiveLabel}
             </span>
           </div>
 
-          <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-muted-foreground md:text-[15px] md:leading-7">
+          <h1 className="mt-3 font-display text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl md:text-4xl">
+            {c.heading}
+          </h1>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/60 px-2.5 py-0.5 font-medium text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+              <Scale className="size-3 shrink-0 text-primary dark:text-[#34D399]" aria-hidden="true" />
+              {c.complianceBadge}
+            </span>
+            <Link
+              to="/privacy"
+              className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/8 px-2.5 py-0.5 font-semibold text-primary transition-colors hover:bg-primary/14 dark:border-[#22C55E]/30 dark:bg-[#10261B] dark:text-[#34D399]"
+            >
+              <Lock className="size-3 shrink-0" aria-hidden="true" />
+              {c.privacyCta}
+            </Link>
+          </div>
+
+          <p className="mt-4 text-sm leading-relaxed text-muted-foreground md:text-[15px] md:leading-7">
             {c.intro}
           </p>
         </header>
 
-        {/* KEY PRINCIPLES — 3 TACTILE 3D CARDS */}
+        {/* EXECUTIVE SUMMARY CARDS */}
         <section
           aria-label={c.heading}
           className="grid grid-cols-1 gap-3 md:grid-cols-3"
         >
-          {c.principles.map((item) => {
+          {c.summaryCards.map((item) => {
             const Icon = item.icon;
             return (
               <div
                 key={item.title}
-                className={`${TACTILE_CARD_CLASS} flex items-start gap-3 p-4 md:flex-col md:gap-2.5 md:p-5`}
+                className={`${LEGAL_CARD} flex items-start gap-3 p-4 md:flex-col md:gap-2.5 md:p-5`}
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-emerald-800/15 bg-emerald-50 text-[#14532d] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:shadow-none">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-emerald-800/15 bg-emerald-50 text-[#14532d] dark:border-[#22C55E]/25 dark:bg-[#10261B] dark:text-[#34D399]">
                   <Icon className="size-4.5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h2 className="font-display text-sm font-extrabold leading-snug text-slate-900 dark:text-foreground">
+                  <h2 className="font-display text-sm font-extrabold leading-snug text-foreground">
                     {item.title}
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-muted-foreground">
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     {item.body}
                   </p>
                 </div>
@@ -477,19 +726,23 @@ function TermsPage() {
           })}
         </section>
 
-        {/* COMPACT HORIZONTAL SCROLLABLE CONTENTS RAIL */}
-        <nav aria-label={c.topTitle} className="w-full">
-          <div
-            data-no-tab-swipe="true"
-            className="no-scrollbar flex items-center gap-2 overflow-x-auto py-1 md:flex-wrap md:overflow-visible"
-          >
+        {/* CLEAN WRAPPED TABLE OF CONTENTS (No Clipped Horizontal Scroll) */}
+        <nav
+          aria-label="Table of Contents"
+          className={`${LEGAL_CARD} p-4 sm:p-5`}
+        >
+          <p className="mb-2.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+            <BookOpen className="size-3.5 text-primary dark:text-[#34D399]" aria-hidden="true" />
+            {c.tocHeading}
+          </p>
+          <div className="flex flex-wrap gap-2">
             {c.sections.map((section) => (
               <a
                 key={section.number}
-                href={`#terms-${section.number}`}
-                className="press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-900/[0.08] bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-[0_3px_10px_-3px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-800/30 hover:bg-emerald-50/70 hover:text-[#14532d] dark:border-white/10 dark:bg-card dark:text-slate-200 dark:shadow-none dark:hover:border-emerald-400/35 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300"
+                href={`#terms-${section.id}`}
+                className="press inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-primary/8 hover:text-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:border-[#22C55E]/40 dark:hover:text-[#34D399]"
               >
-                <span className="font-mono text-[10.5px] font-bold text-[#14532d] dark:text-emerald-400">
+                <span className="font-mono text-[10.5px] font-bold text-primary dark:text-[#34D399]">
                   {section.number}
                 </span>
                 <span>{section.shortLabel}</span>
@@ -498,75 +751,132 @@ function TermsPage() {
           </div>
         </nav>
 
-        {/* NUMBERED LEGAL SECTIONS — FULL-WIDTH TACTILE 3D CARDS */}
-        <div className="space-y-3 md:space-y-4">
+        {/* ALL 11 LEGAL CLAUSES VISIBLY RENDERED IN SEMANTIC ARTICLE */}
+        <article className="space-y-3.5 md:space-y-4">
           {c.sections.map((section) => (
             <section
               key={section.number}
-              id={`terms-${section.number}`}
-              className={`${TACTILE_CARD_CLASS} scroll-mt-24 p-4 sm:p-5 md:p-6`}
+              id={`terms-${section.id}`}
+              className={`${LEGAL_CARD} scroll-mt-24 p-4 sm:p-5 md:p-6`}
             >
-              <div className="flex items-center gap-3">
-                <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-emerald-800/15 bg-emerald-50 font-mono text-xs font-extrabold text-[#14532d] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:shadow-none">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-emerald-800/15 bg-emerald-50 font-mono text-xs font-extrabold text-[#14532d] dark:border-[#22C55E]/25 dark:bg-[#10261B] dark:text-[#34D399]">
                   {section.number}
                 </span>
-                <h2 className="min-w-0 font-display text-base font-extrabold leading-snug tracking-tight text-slate-900 dark:text-foreground md:text-lg">
+                <h2 className="min-w-0 font-display text-base font-extrabold leading-snug tracking-tight text-foreground md:text-lg">
                   {section.heading}
                 </h2>
               </div>
 
-              <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 text-sm leading-relaxed text-slate-600 dark:border-white/10 dark:text-muted-foreground md:text-[15px] md:leading-7">
-                {section.body.map((paragraph) => (
-                  <p key={paragraph}>{paragraph}</p>
+              <div className="mt-3 space-y-2.5 pl-0 sm:pl-11">
+                {section.body.map((paragraph, idx) => (
+                  <p
+                    key={idx}
+                    className="text-[13.5px] leading-relaxed text-muted-foreground md:text-[14.5px] md:leading-7"
+                  >
+                    {paragraph}
+                  </p>
                 ))}
+
+                {section.bullets && section.bullets.length > 0 && (
+                  <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13.5px] leading-relaxed text-muted-foreground md:text-[14px]">
+                    {section.bullets.map((bullet, idx) => (
+                      <li key={idx}>{bullet}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {section.linkToPrivacy && (
+                  <div className="pt-1.5">
+                    <Link
+                      to="/privacy"
+                      className="press inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3.5 py-2 text-xs font-bold text-primary transition-colors hover:bg-primary/14 dark:border-[#22C55E]/30 dark:bg-[#10261B] dark:text-[#34D399]"
+                    >
+                      <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>{c.privacyLinkLabel}</span>
+                      <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
+                    </Link>
+                  </div>
+                )}
+
+                {section.isGrievance && (
+                  <div className="mt-3 grid grid-cols-1 gap-2.5 rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs dark:border-white/10 dark:bg-[#1C2420] sm:grid-cols-2">
+                    <div>
+                      <p className="font-semibold text-muted-foreground">
+                        {c.grievanceOfficerLabel}
+                      </p>
+                      <p className="mt-0.5 font-display text-sm font-bold text-foreground">
+                        {GRIEVANCE_OFFICER_NAME} ({VIONLY_AI_NAME})
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-muted-foreground">
+                        {c.grievanceEmailLabel}
+                      </p>
+                      <a
+                        href={`mailto:${CONTACT_EMAIL}?subject=MarketMitra%20Grievance`}
+                        className="mt-0.5 inline-flex items-center gap-1.5 font-display text-sm font-bold text-primary hover:underline dark:text-[#34D399]"
+                      >
+                        <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{CONTACT_EMAIL}</span>
+                      </a>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-muted-foreground">{c.grievanceAckLabel}</p>
+                      <p className="mt-0.5 font-semibold text-foreground">{c.grievanceAckValue}</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-muted-foreground">
+                        {c.grievanceResolveLabel}
+                      </p>
+                      <p className="mt-0.5 font-semibold text-foreground">
+                        {c.grievanceResolveValue}
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
           ))}
-        </div>
+        </article>
 
-        {/* GROUNDED DEEP-EMERALD 3D CLOSING CARD */}
-        <section className="relative w-full overflow-hidden rounded-2xl border border-emerald-950/20 bg-gradient-to-br from-[#14532d] via-[#114526] to-[#0b2e1b] p-5 text-white shadow-[0_18px_38px_-12px_rgba(20,83,45,0.45),0_6px_16px_-6px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] dark:border-emerald-400/20 md:p-7">
-          {/* Subtle top specular glass sheen */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-white/[0.08] to-transparent"
-          />
-
-          <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-6">
-            <div className="min-w-0 flex-1">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-200">
-                <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
-                {c.closingEyebrow}
-              </span>
-
-              <h2 className="mt-1.5 font-display text-xl font-extrabold tracking-tight text-white md:text-2xl">
-                {c.closingHeading}
+        {/* INTERLINKED LEGAL FOOTER */}
+        <footer className={`${LEGAL_CARD} p-5 sm:p-6`}>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-1">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-primary dark:text-[#34D399]">
+                <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+                MarketMitra · {VIONLY_AI_NAME}
+              </p>
+              <h2 className="font-display text-base font-extrabold text-foreground">
+                {c.footerTitle}
               </h2>
-
-              <p className="mt-1.5 text-xs leading-relaxed text-emerald-50/85 md:text-sm">
-                {c.closingBody}
-              </p>
-
-              <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-emerald-100/80">
-                <Mail className="size-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
-                <a
-                  href="mailto:hello.marketmitra@gmail.com"
-                  className="underline decoration-emerald-200/40 underline-offset-4 transition-colors hover:text-white"
-                >
-                  hello.marketmitra@gmail.com
-                </a>
-              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground">{c.footerBody}</p>
             </div>
 
-            <Link
-              to="/about"
-              className="press inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 text-xs font-extrabold text-[#14532d] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.25),inset_0_1px_0_rgba(255,255,255,1)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-50 dark:bg-emerald-500 dark:text-emerald-950 dark:shadow-none dark:hover:bg-emerald-400 md:h-11 md:px-5 md:text-sm"
-            >
-              <span>{c.aboutCta}</span>
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                to="/privacy"
+                className="press inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground"
+              >
+                <Lock className="size-3.5" aria-hidden="true" />
+                <span>{c.privacyCta}</span>
+              </Link>
+              <Link
+                to="/about"
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-muted/50 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
+              >
+                <span>{c.aboutCta}</span>
+              </Link>
+              <Link
+                to="/"
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-muted/50 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
+              >
+                <span>{c.homeCta}</span>
+              </Link>
+            </div>
           </div>
-        </section>
+        </footer>
       </main>
     </Screen>
   );

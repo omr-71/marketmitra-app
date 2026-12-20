@@ -3,7 +3,13 @@ import { Screen, TopBar } from "@/components/app-shell";
 import { LogoMark, PoweredByViOnly } from "@/components/brand";
 import { Reveal } from "@/components/reveal";
 import { useLang, type Lang } from "@/lib/i18n";
-import { buildPageHead } from "@/lib/seo";
+import {
+  buildPageHead,
+  buildWebPageJsonLd,
+  jsonLdScript,
+  LEGAL_LAST_UPDATED,
+  LEGAL_PUBLISHED_DATE,
+} from "@/lib/seo";
 import {
   ArrowRight,
   BarChart3,
@@ -17,13 +23,31 @@ import {
   Wallet,
 } from "lucide-react";
 
+const ABOUT_DESC =
+  "Learn about MarketMitra, powered by ViONLY AI — bringing official APMC market prices, local farm weather, crop disease guidance, and farmer-to-farmer sharing together for Indian farmers.";
+
 export const Route = createFileRoute("/about")({
   head: () =>
     buildPageHead({
       title: "About MarketMitra | Official Market Prices & Farm Guidance",
-      description:
-        "Learn about MarketMitra, powered by viONLY AI — bringing market prices, weather updates, crop guidance, and agricultural tools together for farmers.",
+      description: ABOUT_DESC,
       path: "/about",
+      scripts: [
+        jsonLdScript(
+          buildWebPageJsonLd({
+            name: "About MarketMitra",
+            path: "/about",
+            description: ABOUT_DESC,
+            datePublished: LEGAL_PUBLISHED_DATE,
+            dateModified: LEGAL_LAST_UPDATED,
+            breadcrumbs: [
+              { name: "Home", path: "/" },
+              { name: "About MarketMitra", path: "/about" },
+            ],
+            includeSoftwareApp: true,
+          }),
+        ),
+      ],
     }),
   component: AboutPage,
 });
@@ -763,6 +787,32 @@ function AboutPage() {
                 {c.finalCta}
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
+
+              <nav
+                aria-label="Legal & platform links"
+                className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-medium text-muted-foreground"
+              >
+                <Link
+                  to="/terms"
+                  className="transition-colors hover:text-foreground hover:underline underline-offset-4"
+                >
+                  {lang === "mr" ? "अटी आणि शर्ती" : lang === "hi" ? "नियम और शर्तें" : "Terms & Conditions"}
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link
+                  to="/privacy"
+                  className="transition-colors hover:text-foreground hover:underline underline-offset-4"
+                >
+                  {lang === "mr" ? "गोपनीयता धोरण" : lang === "hi" ? "गोपनीयता नीति" : "Privacy Policy"}
+                </Link>
+                <span aria-hidden="true">·</span>
+                <a
+                  href="mailto:hello.marketmitra@gmail.com"
+                  className="transition-colors hover:text-foreground hover:underline underline-offset-4"
+                >
+                  hello.marketmitra@gmail.com
+                </a>
+              </nav>
             </div>
           </section>
         </Reveal>

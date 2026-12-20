@@ -14,6 +14,7 @@ import { useLang } from "@/lib/i18n";
 import { useShell, useTabNav } from "@/components/app-shell";
 import {
   getCurrentPagerIndex,
+  isPagerAnimating,
   registerBottomPillDriver,
 } from "@/hooks/useTabSwipeNavigation";
 
@@ -77,7 +78,7 @@ function supportsFineHover(): boolean {
 }
 
 export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { goToTab } = useShell();
   const { activePagerTabIndex } = useTabNav();
   const router = useRouter();
@@ -274,10 +275,9 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     };
   }, [measureTrack]);
 
-  // Sync pill softly when navigating outside the 5-tab pager (e.g., /markets, /settings).
-  // Inside the 5-tab pager, useNativeTabPager is the sole controller of pill transform.
+  // Keep pill strictly aligned with the real active tab on route switches,
+  // returning from sub-routes (e.g. Settings -> Home), and language changes.
   useIsomorphicLayoutEffect(() => {
-    if (isInPager) return;
     if (
       activeIndex < 0 ||
       trackMetricsRef.current.slotWidth <= 0 ||
@@ -286,8 +286,14 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     ) {
       return;
     }
+    if (isInPager) {
+      if (!isPagerAnimating()) {
+        applyPillPosition(activeIndex, false);
+      }
+      return;
+    }
     applyPillPosition(activeIndex, true, PILL_TAP_DURATION_MS);
-  }, [activeIndex, isInPager, slotWidth, applyPillPosition]);
+  }, [activeIndex, isInPager, slotWidth, lang, applyPillPosition]);
 
   const preloadTab = useCallback(
     (index: number) => {

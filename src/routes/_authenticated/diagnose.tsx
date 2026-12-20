@@ -1190,19 +1190,19 @@ export function DiagnosePage() {
       )}
 
       {/* Prominent Camera (clean surface + dynamic glow) & Gallery tiles */}
-      <div className="mt-4 grid grid-cols-2 gap-3.5">
-        <div className="mm-diagnose-photo-glow">
+      <div className="mt-4 grid grid-cols-2 items-stretch gap-3.5">
+        <div className="mm-diagnose-photo-glow flex h-full">
           <span aria-hidden="true" className="mm-diagnose-photo-glow-aura" />
           <span aria-hidden="true" className="mm-diagnose-photo-glow-ring" />
           <button
             type="button"
             onClick={() => cameraRef.current?.click()}
-            className="press relative z-10 flex h-full min-h-[110px] w-full flex-col items-center justify-center gap-2.5 rounded-[15px] bg-white px-3 py-4 text-center text-[#0F172A] transition-[background-color,transform] duration-150 hover:bg-[#FAFDFB] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:hover:bg-[#1C2420] sm:min-h-[120px] sm:px-4"
+            className="press relative z-10 flex h-full min-h-[122px] w-full flex-col items-center justify-center gap-2.5 rounded-[15px] bg-white px-3 py-4 text-center text-[#0F172A] transition-[background-color,transform] duration-150 hover:bg-[#FAFDFB] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:hover:bg-[#1C2420] sm:min-h-[128px] sm:px-4"
           >
-            <span className="grid size-11 place-items-center rounded-full bg-[#14532D]/10 text-[#14532D] dark:bg-[#10261B] dark:text-[#34D399]">
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#14532D]/10 text-[#14532D] dark:bg-[#10261B] dark:text-[#34D399]">
               <Camera className="size-5" strokeWidth={2} />
             </span>
-            <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#0F172A] dark:text-[#F2F5F3] sm:text-[15px]">
+            <span className="mm-diagnose-heading flex min-h-[2.4em] items-center justify-center text-[14px] font-semibold leading-snug text-[#0F172A] dark:text-[#F2F5F3] sm:text-[15px]">
               {s("camera")}
             </span>
           </button>
@@ -1211,12 +1211,12 @@ export function DiagnosePage() {
         <button
           type="button"
           onClick={() => galleryRef.current?.click()}
-          className="mm-diagnose-card-3d mm-diagnose-card-3d-interactive press flex min-h-[114px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E5E7EB] bg-white px-3 py-4 text-center text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3] sm:min-h-[124px] sm:px-4"
+          className="mm-diagnose-card-3d mm-diagnose-card-3d-interactive press flex h-full min-h-[122px] w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E5E7EB] bg-white px-3 py-4 text-center text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3] sm:min-h-[128px] sm:px-4"
         >
-          <span className="grid size-11 place-items-center rounded-full bg-[#F3F4F6] text-[#374151] dark:bg-[#1C2420] dark:text-[#F2F5F3]">
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#F3F4F6] text-[#374151] dark:bg-[#1C2420] dark:text-[#F2F5F3]">
             <ImageIcon className="size-5" strokeWidth={2} />
           </span>
-          <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#111827] dark:text-[#F2F5F3] sm:text-[15px]">
+          <span className="mm-diagnose-heading flex min-h-[2.4em] items-center justify-center text-[14px] font-semibold leading-snug text-[#111827] dark:text-[#F2F5F3] sm:text-[15px]">
             {s("gallery")}
           </span>
         </button>

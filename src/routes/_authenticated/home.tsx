@@ -1,6 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { memo, useCallback, useEffect, useMemo, type ComponentType, type ReactNode } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 
 import { Screen } from "@/components/app-shell";
 import { buildPageHead } from "@/lib/seo";
@@ -8,12 +17,16 @@ import { LocationCard } from "@/components/location-card";
 import { UnavailableState } from "@/components/market-meta";
 import { Reveal } from "@/components/reveal";
 import { AnimatedNumber } from "@/components/motion/animated-number";
-import { RowSkeleton, Shimmer } from "@/components/skeletons";
+import { ChartSkeleton, RowSkeleton, Shimmer } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { AndroidAppDownload } from "@/components/android-app-download";
 import { LogoMark } from "@/components/brand";
 import { openMitraAI, preloadMitraAI } from "@/components/mitra-ai-launcher";
 import { MitraAiLogo } from "@/components/mitra-ai-logo";
+
+const DistrictMarketPulseChart = lazy(
+  () => import("@/components/charts/district-market-pulse-chart"),
+);
 
 import { useLang, type DictKey } from "@/lib/i18n";
 import { useFeature } from "@/lib/features";
@@ -961,35 +974,6 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
                 <p className="mt-1 leading-relaxed">{t("singleMarketReportBody")}</p>
               </div>
             ) : null}
-
-            {records.length > 0 && (
-              <div className="mt-3 grid grid-cols-3 gap-2 md:mt-4 md:gap-2.5">
-                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
-                  <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.06em] text-muted-foreground">
-                    {t("reportingMandis")}
-                  </p>
-                  <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground sm:text-base">
-                    {marketCount}
-                  </p>
-                </div>
-                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
-                  <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.06em] text-muted-foreground">
-                    {t("districtAverage")}
-                  </p>
-                  <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground sm:text-base">
-                    {inr(avgModal)}
-                  </p>
-                </div>
-                <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs transition-transform duration-200 hover:-translate-y-0.5 md:p-3">
-                  <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.06em] text-muted-foreground">
-                    {t("priceSpread")}
-                  </p>
-                  <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground sm:text-base">
-                    {inr(spread)}
-                  </p>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       ) : (
@@ -1032,58 +1016,70 @@ const PriceRange = memo(function PriceRange({
 });
 
 /* =========================================================
-   CROSS-MANDI HORIZONTAL COMPARISON CHART (NO MISLEADING SLOPE)
+   VERTICAL COLUMN CHART — DISTRICT MARKET PULSE
 ========================================================= */
 
 const MarketPulse = memo(function MarketPulse({
   records,
   lang,
-  t: _t,
+  t,
 }: {
-  records: Array<{ market: string; modalPrice: number }>;
+  records: PriceRecord[];
   lang: Lang;
   t: (key: DictKey) => string;
 }) {
   const validRecords = useMemo(
     () =>
       records
-        .filter((record) => Number.isFinite(Number(record.modalPrice)) && record.modalPrice > 0)
+        .filter(
+          (record) =>
+            Boolean(record.market?.trim()) &&
+            Number.isFinite(Number(record.modalPrice)) &&
+            record.modalPrice > 0,
+        )
         .sort((a, b) => b.modalPrice - a.modalPrice),
     [records],
   );
 
+  const chartData = useMemo(() => {
+    if (validRecords.length < 2) return [];
+    const selected =
+      validRecords.length <= 5
+        ? validRecords
+        : [...validRecords.slice(0, 4), validRecords[validRecords.length - 1]!];
+
+    return selected.map((record, idx) => {
+      const fullLabel = localizeMarketName(record.market, lang);
+      const variety = record.variety ? localizeVariety(record.variety, lang) : "";
+      return {
+        market: record.market,
+        shortLabel: fullLabel,
+        fullLabel,
+        ...(variety ? { variety } : {}),
+        modalPrice: Math.round(record.modalPrice),
+        minPrice: Math.round(record.minPrice),
+        maxPrice: Math.round(record.maxPrice),
+        isHighest: idx === 0,
+      };
+    });
+  }, [validRecords, lang]);
+
   if (validRecords.length < 2) return null;
 
-  const values = validRecords.map((r) => Number(r.modalPrice));
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const avg = Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
-  const scaleMax = Math.max(max, 1);
+  const modalValues = validRecords.map((r) => Math.round(r.modalPrice));
+  const minModal = Math.min(...modalValues);
+  const maxModal = Math.max(...modalValues);
+  const avgModal = Math.round(modalValues.reduce((sum, v) => sum + v, 0) / modalValues.length);
+  const modalGap = Math.max(0, maxModal - minModal);
 
-  // Pick up to 5 representative mandis: top 3 + lowest (or all if <= 5)
-  const displayBars =
-    validRecords.length <= 5
-      ? validRecords.map((r, i) => ({
-          ...r,
-          isTop: i === 0,
-          isLowest: i === validRecords.length - 1 && r.modalPrice < max,
-        }))
-      : [
-          ...validRecords.slice(0, 3).map((r, i) => ({
-            ...r,
-            isTop: i === 0,
-            isLowest: false,
-          })),
-          {
-            ...validRecords[validRecords.length - 1]!,
-            isTop: false,
-            isLowest: true,
-          },
-        ];
+  const minGrades = validRecords.map((r) => r.minPrice).filter((v) => Number.isFinite(v) && v > 0);
+  const maxGrades = validRecords.map((r) => r.maxPrice).filter((v) => Number.isFinite(v) && v > 0);
+  const overallMinGrade = minGrades.length ? Math.round(Math.min(...minGrades)) : null;
+  const overallMaxGrade = maxGrades.length ? Math.round(Math.max(...maxGrades)) : null;
 
   const lowestLabel =
     lang === "mr"
-      ? "कमीत कमी सर्वसाधारण"
+      ? "किमान सर्व."
       : lang === "hi"
         ? "न्यूनतम मॉडल"
         : "Lowest modal";
@@ -1095,87 +1091,74 @@ const MarketPulse = memo(function MarketPulse({
         : "District avg";
   const highestLabel =
     lang === "mr"
-      ? "जास्तीत जास्त सर्वसाधारण"
+      ? "कमाल सर्व."
       : lang === "hi"
         ? "अधिकतम मॉडल"
         : "Highest modal";
+  const rangeLabel =
+    lang === "mr"
+      ? "दर श्रेणी"
+      : lang === "hi"
+        ? "भाव सीमा"
+        : "Range";
+
+  const helperLine =
+    overallMinGrade != null && overallMaxGrade != null && overallMaxGrade > overallMinGrade
+      ? lang === "mr"
+        ? `सर्वसाधारण फरक: ${inr(modalGap)} · एकूण दर श्रेणी: ${inr(overallMinGrade)}–${inr(overallMaxGrade)}`
+        : lang === "hi"
+          ? `मॉडल अंतर: ${inr(modalGap)} · कुल भाव सीमा: ${inr(overallMinGrade)}–${inr(overallMaxGrade)}`
+          : `Modal gap: ${inr(modalGap)} · Full grade range: ${inr(overallMinGrade)}–${inr(overallMaxGrade)}`
+      : lang === "mr"
+        ? `सर्वसाधारण फरक: ${inr(modalGap)}`
+        : lang === "hi"
+          ? `मॉडल अंतर: ${inr(modalGap)}`
+          : `Modal gap: ${inr(modalGap)}`;
 
   return (
-    <div className="relative min-w-0 max-w-full overflow-hidden rounded-xl border border-border/80 bg-muted/15 p-3 dark:border-white/[0.08] dark:bg-[#1C2420]/50">
-      <div className="space-y-2.5" role="list" aria-label={highestLabel}>
-        {displayBars.map((item, idx) => {
-          const pct = Math.max(18, Math.round((item.modalPrice / scaleMax) * 100));
-          const showEllipsisGap = validRecords.length > 5 && idx === 3;
-          return (
-            <div key={`${item.market}-${idx}`} role="listitem">
-              {showEllipsisGap && (
-                <div className="mb-2 flex items-center gap-2 text-[10px] font-medium text-muted-foreground/80">
-                  <span className="h-px flex-1 border-t border-dashed border-border/70" />
-                  <span>
-                    {lang === "mr"
-                      ? `आणखी ${validRecords.length - 4} बाजार`
-                      : lang === "hi"
-                        ? `+${validRecords.length - 4} अन्य मंडियाँ`
-                        : `+${validRecords.length - 4} more markets`}
-                  </span>
-                  <span className="h-px flex-1 border-t border-dashed border-border/70" />
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="min-w-0 truncate font-sans font-semibold text-foreground">
-                  {localizeMarketName(item.market, lang)}
-                </span>
-                <span
-                  className={`shrink-0 font-display text-xs font-bold tabular-nums ${
-                    item.isTop ? "text-primary dark:text-[#34D399]" : "text-foreground"
-                  }`}
-                >
-                  {inr(item.modalPrice)}
-                </span>
-              </div>
-              <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-muted/80 dark:bg-[#141A17]">
-                <div
-                  className={`h-full rounded-full ${
-                    item.isTop
-                      ? "bg-primary dark:bg-[#10B981]"
-                      : item.isLowest
-                        ? "bg-muted-foreground/45 dark:bg-[#9AA8A0]/45"
-                        : "bg-primary/65 dark:bg-[#10B981]/65"
-                  }`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
+    <div className="relative min-w-0 max-w-full overflow-hidden rounded-xl border border-border/80 bg-muted/15 p-3 dark:border-white/[0.08] dark:bg-[#1C2420]/45">
+      <Suspense fallback={<ChartSkeleton variant="bar" />}>
+        <DistrictMarketPulseChart
+          data={chartData}
+          avgModal={avgModal}
+          lang={lang}
+          modalLabel={t("modalPrice")}
+          rangeLabel={rangeLabel}
+          formatPrice={inr}
+        />
+      </Suspense>
 
-      <div className="mt-3 grid grid-cols-3 gap-1.5 border-t border-border/60 pt-2.5 text-center dark:border-white/[0.08]">
-        <div className="min-w-0">
-          <p className="truncate font-sans text-[10px] font-medium text-muted-foreground">
+      {/* Single unified 3-column summary row (no duplicate avg / no confusing spread) */}
+      <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-border/60 pt-2.5 text-center dark:border-white/[0.08]">
+        <div className="min-w-0 px-0.5">
+          <p className="font-sans text-[10.5px] font-medium leading-tight text-muted-foreground">
             {lowestLabel}
           </p>
-          <p className="mt-0.5 font-display text-xs font-bold tabular-nums text-foreground">
-            {inr(Math.round(min))}
+          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground">
+            {inr(minModal)}
           </p>
         </div>
         <div className="min-w-0 border-x border-border/60 px-1 dark:border-white/[0.08]">
-          <p className="truncate font-sans text-[10px] font-medium text-muted-foreground">
+          <p className="font-sans text-[10.5px] font-medium leading-tight text-muted-foreground">
             {avgLabel}
           </p>
-          <p className="mt-0.5 font-display text-xs font-bold tabular-nums text-foreground">
-            {inr(avg)}
+          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground">
+            {inr(avgModal)}
           </p>
         </div>
-        <div className="min-w-0">
-          <p className="truncate font-sans text-[10px] font-medium text-muted-foreground">
+        <div className="min-w-0 px-0.5">
+          <p className="font-sans text-[10.5px] font-medium leading-tight text-muted-foreground">
             {highestLabel}
           </p>
-          <p className="mt-0.5 font-display text-xs font-bold tabular-nums text-primary dark:text-[#34D399]">
-            {inr(Math.round(max))}
+          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-primary dark:text-[#34D399]">
+            {inr(maxModal)}
           </p>
         </div>
       </div>
+
+      <p className="mt-2 text-center font-sans text-[10.5px] font-medium leading-snug text-muted-foreground tabular-nums">
+        {helperLine}
+      </p>
     </div>
   );
 });
@@ -1219,6 +1202,17 @@ const MarketActivity = memo(function MarketActivity({
     [queryClient, primary.commodity],
   );
 
+  const validActivityRecords = useMemo(
+    () =>
+      records.filter(
+        (r) =>
+          Boolean(r.market?.trim()) &&
+          Number.isFinite(r.modalPrice) &&
+          r.modalPrice > 0,
+      ),
+    [records],
+  );
+
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:shadow-none md:p-6">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3 md:pb-4">
@@ -1241,69 +1235,77 @@ const MarketActivity = memo(function MarketActivity({
         </Link>
       </div>
 
-      {pricePending && location?.district ? (
+      {pricePending && location?.district && validActivityRecords.length === 0 ? (
         <div className="mt-4">
           <RowSkeleton rows={3} />
         </div>
-      ) : records.length === 0 ? (
+      ) : validActivityRecords.length === 0 ? (
         <div className="py-6 text-center text-xs font-semibold text-muted-foreground">
           {t("noPrices")}
         </div>
       ) : (
         <div className="mt-3 max-h-[420px] divide-y divide-border/60 overflow-y-auto pr-0.5">
-          {records.map((record, index) => (
-            <Link
-              key={`${record.market}-${record.variety}-${record.date}-${index}`}
-              to="/market/$marketId"
-              onPointerDown={() => prefetchHistory(record)}
-              onMouseEnter={() => prefetchHistory(record)}
-              params={{
-                marketId: record.market,
-              }}
-              search={{
-                crop: primary.id,
-                state: record.state,
-                district: record.district,
-                ...(record.variety ? { variety: record.variety } : {}),
-              }}
-              className="group flex items-center justify-between gap-3 rounded-xl py-2.5 transition-colors hover:bg-muted/40 md:py-3.5 sm:px-3"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-muted/60 font-sans text-sm font-semibold tabular-nums text-foreground">
-                  {index === 0 ? "1" : primary.emoji}
-                </span>
+          {validActivityRecords.map((record, index) => {
+            const marketDisplay = localizeMarketName(record.market, lang) || record.market;
+            const varietyDisplay = record.variety ? localizeVariety(record.variety, lang) : "";
+            return (
+              <Link
+                key={`${record.market}-${record.variety || "std"}-${record.date}`}
+                to="/market/$marketId"
+                onPointerDown={() => prefetchHistory(record)}
+                onMouseEnter={() => prefetchHistory(record)}
+                params={{
+                  marketId: record.market,
+                }}
+                search={{
+                  crop: primary.id,
+                  state: record.state,
+                  district: record.district,
+                  ...(record.variety ? { variety: record.variety } : {}),
+                }}
+                className="group flex items-center justify-between gap-3 rounded-xl py-2.5 transition-colors hover:bg-muted/40 md:py-3.5 sm:px-3"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-muted/60 font-sans text-sm font-semibold tabular-nums text-foreground">
+                    {index === 0 ? "1" : primary.emoji}
+                  </span>
 
-                <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="min-w-0 truncate font-display text-xs font-bold tracking-tight text-foreground sm:text-sm">
-                        {localizeMarketName(record.market, lang)}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="min-w-0 truncate font-sans text-[13px] font-bold tracking-tight text-foreground sm:text-sm">
+                        {marketDisplay}
                       </p>
+                      {varietyDisplay && (
+                        <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 font-sans text-[10px] font-semibold leading-none text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
+                          {varietyDisplay}
+                        </span>
+                      )}
                       {index === 0 && (
                         <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 font-sans text-[10px] font-medium tracking-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                           {t("topRate")}
                         </span>
                       )}
                     </div>
-                  <p className="mt-0.5 truncate font-sans text-[11px] font-normal text-muted-foreground">
-                    {localizeDistrict(record.district, lang)} ·{" "}
-                    {record.variety ? localizeVariety(record.variety, lang) : primary.name[lang]}
-                  </p>
+                    <p className="mt-0.5 truncate font-sans text-[11px] font-normal text-muted-foreground">
+                      {localizeDistrict(record.district, lang)} · {primary.name[lang]}
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex shrink-0 items-center gap-2.5">
-                <div className="text-right">
-                  <p className="font-display text-xs font-bold tracking-tight tabular-nums text-foreground sm:text-sm">
-                    {inr(record.modalPrice)}
-                  </p>
-                  <p className="font-sans text-[10px] font-normal text-muted-foreground">
-                    / {localizeUnit(primary.unit, lang)}
-                  </p>
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <div className="text-right">
+                    <p className="font-sans text-[13px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-sm">
+                      {inr(record.modalPrice)}
+                    </p>
+                    <p className="font-sans text-[10px] font-normal text-muted-foreground">
+                      / {localizeUnit(primary.unit, lang)}
+                    </p>
+                  </div>
+                  <ArrowRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
                 </div>
-                <ArrowRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
-              </div>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       )}
     </section>
@@ -1523,35 +1525,6 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
               <p className="mt-1 leading-relaxed">{t("singleMarketReportBody")}</p>
             </div>
           ) : null}
-
-          {records.length > 0 && (
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs">
-                <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.05em] text-muted-foreground">
-                  {t("reportingMarkets")}
-                </p>
-                <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground">
-                  {marketCount}
-                </p>
-              </div>
-              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs">
-                <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.05em] text-muted-foreground">
-                  {t("districtAverage")}
-                </p>
-                <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground">
-                  {inr(avgModal)}
-                </p>
-              </div>
-              <div className="min-w-0 rounded-xl border border-border/70 bg-card p-2.5 shadow-xs">
-                <p className="font-sans text-[10px] font-semibold uppercase leading-tight tracking-[0.05em] text-muted-foreground">
-                  {t("priceSpread")}
-                </p>
-                <p className="mt-1 font-display text-sm font-bold tracking-tight tabular-nums text-foreground">
-                  {inr(spread)}
-                </p>
-              </div>
-            </div>
-          )}
         </>
       )}
     </section>
