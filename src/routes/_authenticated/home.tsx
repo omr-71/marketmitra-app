@@ -59,6 +59,7 @@ import {
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronRight,
   CloudRain,
   CloudSun,
   Droplets,
@@ -1253,8 +1254,128 @@ const MarketPulse = memo(function MarketPulse({
 });
 
 /* =========================================================
-   TODAY'S CROP PRICES (MARKET ACTIVITY)
+   TODAY'S CROP PRICES (MARKET ACTIVITY — CLEAN 2-LINE LIST)
 ========================================================= */
+
+const MarketActivityRow = memo(function MarketActivityRow({
+  record,
+  isHighest,
+  showCropIcon,
+  showDistrict,
+  primary,
+  lang,
+  onPrefetch,
+}: {
+  record: PriceRecord;
+  isHighest: boolean;
+  showCropIcon: boolean;
+  showDistrict: boolean;
+  primary: Crop;
+  lang: Lang;
+  onPrefetch: (record: PriceRecord) => void;
+}) {
+  const marketDisplay = localizeMarketName(record.market, lang) || record.market;
+  const varietyDisplay = record.variety ? localizeVariety(record.variety, lang) : "";
+  const districtDisplay = showDistrict ? localizeDistrict(record.district, lang) : "";
+  const highestBadge =
+    lang === "mr" ? "सर्वाधिक" : lang === "hi" ? "अधिकतम" : "Highest";
+  const singleRateText =
+    lang === "mr" ? "समान दर" : lang === "hi" ? "एक ही दर" : "Single rate";
+
+  const hasRange =
+    Number.isFinite(record.minPrice) &&
+    Number.isFinite(record.maxPrice) &&
+    record.minPrice > 0 &&
+    record.maxPrice > 0;
+  const rangeLabel = hasRange
+    ? Math.round(record.minPrice) === Math.round(record.maxPrice)
+      ? singleRateText
+      : `${inr(record.minPrice)}–${inr(record.maxPrice)}`
+    : null;
+
+  const subParts: string[] = [];
+  if (varietyDisplay) subParts.push(varietyDisplay);
+  if (districtDisplay) subParts.push(districtDisplay);
+
+  return (
+    <Link
+      to="/market/$marketId"
+      onPointerDown={() => onPrefetch(record)}
+      onMouseEnter={() => onPrefetch(record)}
+      params={{
+        marketId: record.market,
+      }}
+      search={{
+        crop: primary.id,
+        state: record.state,
+        district: record.district,
+        ...(record.variety ? { variety: record.variety } : {}),
+      }}
+      className="group flex items-center justify-between gap-2 py-3 transition-colors active:bg-muted/40 sm:px-1.5 sm:hover:bg-muted/35"
+    >
+      <div
+        className={`flex min-w-0 flex-1 items-center gap-2.5 pr-3 ${
+          isHighest
+            ? "border-l-[3px] border-[#15803D] pl-2.5 dark:border-[#10B981]"
+            : ""
+        }`}
+      >
+        {showCropIcon && (
+          <span
+            aria-hidden="true"
+            className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/60 text-sm dark:bg-[#1C2420]"
+          >
+            {primary.emoji}
+          </span>
+        )}
+
+        <div className="min-w-0 flex-1">
+          <p className="whitespace-normal break-words font-sans text-[15px] font-semibold leading-snug tracking-tight text-foreground dark:text-[#F2F5F3]">
+            {marketDisplay}
+          </p>
+
+          {(subParts.length > 0 || isHighest) && (
+            <p className="mt-0.5 truncate font-sans text-[12px] leading-snug text-muted-foreground dark:text-[#9AA8A0]">
+              {subParts.join(" · ")}
+              {isHighest && (
+                <>
+                  {subParts.length > 0 ? " · " : ""}
+                  <span className="font-semibold text-[#15803D] dark:text-[#34D399]">
+                    {highestBadge}
+                  </span>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1">
+        <div className="text-right">
+          <p
+            className={`font-sans text-[15px] font-bold leading-snug tracking-tight tabular-nums sm:text-[16px] ${
+              isHighest
+                ? "text-[#15803D] dark:text-[#34D399]"
+                : "text-foreground dark:text-[#F2F5F3]"
+            }`}
+          >
+            {inr(record.modalPrice)}
+          </p>
+          {rangeLabel && (
+            <p className="mt-0.5 font-sans text-[11px] font-normal leading-snug text-muted-foreground tabular-nums dark:text-[#9AA8A0]">
+              {rangeLabel}
+            </p>
+          )}
+        </div>
+
+        <ChevronRight
+          className="ml-0.5 size-4 shrink-0 text-muted-foreground/55 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary dark:text-[#9AA8A0]/60"
+          aria-hidden="true"
+        />
+      </div>
+    </Link>
+  );
+});
 
 const MarketActivity = memo(function MarketActivity({
   records,
@@ -1291,110 +1412,93 @@ const MarketActivity = memo(function MarketActivity({
     [queryClient, primary.commodity],
   );
 
-  const validActivityRecords = useMemo(
-    () =>
-      records.filter(
-        (r) =>
-          Boolean(r.market?.trim()) &&
-          Number.isFinite(r.modalPrice) &&
-          r.modalPrice > 0,
-      ),
-    [records],
-  );
+  const { topRows, singleCrop, singleDistrict } = useMemo(() => {
+    const valid = records.filter(
+      (r) =>
+        Boolean(r.market?.trim()) &&
+        Number.isFinite(r.modalPrice) &&
+        r.modalPrice > 0,
+    );
+    const sliced = valid.slice(0, 6);
+    const commodities = new Set(
+      sliced.map((r) => (r.commodity || primary.commodity).trim().toLowerCase()),
+    );
+    const districts = new Set(
+      sliced.map((r) => (r.district || "").trim().toLowerCase()).filter(Boolean),
+    );
+    return {
+      topRows: sliced,
+      singleCrop: commodities.size <= 1,
+      singleDistrict:
+        districts.size === 1
+          ? (sliced.find((r) => r.district?.trim())?.district ?? null)
+          : null,
+    };
+  }, [records, primary.commodity]);
+
+  const unitLabel = localizeUnit(primary.unit, lang);
+  const perUnitText =
+    lang === "mr" || lang === "hi"
+      ? `₹ प्रति ${unitLabel}`
+      : `₹ per ${unitLabel}`;
+
+  const headerMeta = useMemo(() => {
+    const parts: string[] = [];
+    if (singleCrop) parts.push(primary.name[lang]);
+    if (singleDistrict) parts.push(localizeDistrict(singleDistrict, lang));
+    parts.push(perUnitText);
+    return parts.join(" · ");
+  }, [singleCrop, singleDistrict, primary.name, lang, perUnitText]);
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:shadow-none md:p-6">
-      <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3 md:pb-4">
-        <div className="min-w-0">
-          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:p-6">
+      <div className="flex items-start justify-between gap-3 border-b border-border/70 pb-3 dark:border-white/[0.08] md:pb-3.5">
+        <div className="min-w-0 flex-1">
+          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground dark:text-[#9AA8A0]">
             {t("apmcMarketActivity")}
           </p>
-          <h2 className="mt-0.5 font-display text-base font-bold tracking-tight text-foreground sm:text-lg">
+          <h2 className="mt-0.5 font-display text-base font-bold tracking-tight text-foreground dark:text-[#F2F5F3] sm:text-lg">
             {t("todayPrices")}
           </h2>
+          {topRows.length > 0 && (
+            <p className="mt-0.5 truncate font-sans text-xs font-normal text-muted-foreground dark:text-[#9AA8A0]">
+              {headerMeta}
+            </p>
+          )}
         </div>
 
         <Link
           to="/markets"
           search={{ crop: primary.id, qty: 20 }}
-          className="group inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold tracking-tight text-primary transition-colors hover:text-primary/80"
+          className="group mt-0.5 inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold tracking-tight text-[#15803D] transition-colors hover:opacity-80 dark:text-[#34D399]"
         >
           {t("viewAll")}
           <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
         </Link>
       </div>
 
-      {pricePending && location?.district && validActivityRecords.length === 0 ? (
+      {pricePending && location?.district && topRows.length === 0 ? (
         <div className="mt-4">
           <RowSkeleton rows={3} />
         </div>
-      ) : validActivityRecords.length === 0 ? (
+      ) : topRows.length === 0 ? (
         <div className="py-6 text-center text-xs font-semibold text-muted-foreground">
           {t("noPrices")}
         </div>
       ) : (
-        <div className="mt-3 max-h-[420px] divide-y divide-border/60 overflow-y-auto pr-0.5">
-          {validActivityRecords.map((record, index) => {
-            const marketDisplay = localizeMarketName(record.market, lang) || record.market;
-            const varietyDisplay = record.variety ? localizeVariety(record.variety, lang) : "";
-            return (
-              <Link
-                key={`${record.market}-${record.variety || "std"}-${record.date}`}
-                to="/market/$marketId"
-                onPointerDown={() => prefetchHistory(record)}
-                onMouseEnter={() => prefetchHistory(record)}
-                params={{
-                  marketId: record.market,
-                }}
-                search={{
-                  crop: primary.id,
-                  state: record.state,
-                  district: record.district,
-                  ...(record.variety ? { variety: record.variety } : {}),
-                }}
-                className="group flex items-center justify-between gap-3 rounded-xl py-2.5 transition-colors hover:bg-muted/40 md:py-3.5 sm:px-3"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-muted/60 font-sans text-sm font-semibold tabular-nums text-foreground">
-                    {index === 0 ? "1" : primary.emoji}
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <p className="min-w-0 truncate font-sans text-[13px] font-bold tracking-tight text-foreground sm:text-sm">
-                        {marketDisplay}
-                      </p>
-                      {varietyDisplay && (
-                        <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 font-sans text-[10px] font-semibold leading-none text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
-                          {varietyDisplay}
-                        </span>
-                      )}
-                      {index === 0 && (
-                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 font-sans text-[10px] font-medium tracking-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                          {t("topRate")}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 truncate font-sans text-[11px] font-normal text-muted-foreground">
-                      {localizeDistrict(record.district, lang)} · {primary.name[lang]}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2.5">
-                  <div className="text-right">
-                    <p className="font-sans text-[13px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-sm">
-                      {inr(record.modalPrice)}
-                    </p>
-                    <p className="font-sans text-[10px] font-normal text-muted-foreground">
-                      / {localizeUnit(primary.unit, lang)}
-                    </p>
-                  </div>
-                  <ArrowRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
-                </div>
-              </Link>
-            );
-          })}
+        <div className="mt-1 divide-y divide-border/70 dark:divide-white/[0.08]">
+          {topRows.map((record, index) => (
+            <MarketActivityRow
+              key={`${record.market}-${record.variety || "std"}-${record.date}-${index}`}
+              record={record}
+              isHighest={index === 0}
+              showCropIcon={!singleCrop}
+              showDistrict={!singleDistrict}
+              primary={primary}
+              lang={lang}
+              onPrefetch={prefetchHistory}
+            />
+          ))}
         </div>
       )}
     </section>
