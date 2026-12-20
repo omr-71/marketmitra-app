@@ -234,19 +234,38 @@ export function assessFungalRisk(
    3. HOURLY SPRAY SAFETY & TIME-AWARE NEXT OPTIMAL WINDOW
    ============================================================================ */
 
-export type SpraySafety = "good" | "caution" | "avoid";
+export type SpraySafety = "good" | "caution" | "avoid" | "night";
 
+/**
+ * Single source of truth for hourly spray suitability across both the Spray tile and
+ * the 24h `Wind & Spray` timeline:
+ * - Night (`isDay === false`): muted `night` (NEVER green `good`)
+ * - Wind > 18 km/h, gusts > 24 km/h, or rain >= 20%: red `avoid`
+ * - Hot/high-UV midday (temp >= 30°C or UV >= 6), wind 13–18, gusts 19–24, rain >= 15%, or RH >= 85%: amber `caution`
+ * - Calm, dry, mild daylight hours only: emerald `good`
+ */
 export function evaluateHourSprayStatus(hour: HourlyForecast): SpraySafety {
+  if (hour.isDay === false) {
+    return "night";
+  }
   const wind = hour.wind ?? 0;
   const gust = hour.windGust ?? wind;
   const rain = hour.rainChance ?? 0;
   const temp = hour.temperature;
+  const uv = hour.uvIndex ?? null;
   const hum = hour.humidity ?? 50;
 
-  if (wind > 18 || gust > 22 || rain >= 25 || temp > 34) {
+  if (wind > 18 || gust > 24 || rain >= 20) {
     return "avoid";
   }
-  if (wind > 12 || gust > 17 || rain >= 15 || temp > 31 || hum >= 85) {
+  if (
+    temp >= 30 ||
+    (uv !== null && uv >= 6) ||
+    wind >= 13 ||
+    gust >= 19 ||
+    rain >= 15 ||
+    hum >= 85
+  ) {
     return "caution";
   }
   return "good";
@@ -407,10 +426,10 @@ export function computeFarmReadiness(data: Ok, lang: Lang = "en"): FarmActionTil
   const wind = cur.wind ?? 0;
   const gust = cur.windGust ?? wind;
   const temp = cur.temperature;
+  const uvNow = cur.uvIndex ?? 0;
   const hum = cur.humidity ?? 50;
   const maxTempToday = data.days[0]?.max ?? temp;
   const et0 = cur.et0Today ?? data.days[0]?.et0Mm ?? null;
-  const soil = cur.soilMoisture ?? null;
   const fungal = assessFungalRisk(temp, cur.dewPoint, hum, lang);
   const nextSprayWin = findNextOptimalSprayWindow(data, lang);
 
@@ -419,63 +438,63 @@ export function computeFarmReadiness(data: Ok, lang: Lang = "en"): FarmActionTil
   let sprayTone: ReadinessTone;
   let sprayDetail: string;
 
-  if (rainNext6hProb >= 25 || (cur.precipitation ?? 0) > 0) {
+  if (rainNext6hProb >= 20 || (cur.precipitation ?? 0) > 0) {
     sprayStatus = lang === "mr" ? "टाळा" : lang === "hi" ? "टालें" : "Avoid";
     sprayTone = "red";
     sprayDetail =
       lang === "mr"
-        ? `पुढील 6 तासांत पावसाची शक्यता (${rainNext6hProb}%) — औषध वाहून जाऊ शकते.`
+        ? "पुढील काही तासांत पावसाची शक्यता आहे — औषध वाहून जाऊ शकते."
         : lang === "hi"
-          ? `अगले 6 घंटों में बारिश के आसार (${rainNext6hProb}%) — दवा धुल सकती है।`
-          : `Rain risk (${rainNext6hProb}%) in the next 6h can wash off sprays.`;
-  } else if (wind > 18 || gust > 22) {
+          ? "अगले कुछ घंटों में बारिश के आसार हैं — दवा धुल सकती है।"
+          : "Rain is possible in the next few hours and can wash off sprays.";
+  } else if (wind > 18 || gust > 24) {
     sprayStatus = lang === "mr" ? "टाळा" : lang === "hi" ? "टालें" : "Avoid";
     sprayTone = "red";
     sprayDetail =
       lang === "mr"
-        ? `वारा ${wind} km/h (झोत ${gust} km/h) — औषध दुसरीकडे उडू शकते.`
+        ? `वारा जोरात आहे (${wind} km/h, झोत ${gust} km/h) — औषध दुसरीकडे उडू शकते.`
         : lang === "hi"
-          ? `हवा ${wind} km/h (झोंके ${gust} km/h) — दवा उड़ने का खतरा है।`
-          : `Wind ${wind} km/h (gusts ${gust} km/h) causes spray drift.`;
+          ? `हवा तेज़ है (${wind} km/h, झोंके ${gust} km/h) — दवा उड़ने का खतरा है।`
+          : `Winds are strong (${wind} km/h, gusts ${gust} km/h) and will drift spray off crop.`;
   } else if (cur.isDay === false) {
-    sprayStatus = lang === "mr" ? "सकाळी करा" : lang === "hi" ? "सुबह करें" : "Wait AM";
+    sprayStatus = lang === "mr" ? "उद्या सकाळी" : lang === "hi" ? "कल सुबह" : "Tomorrow AM";
     sprayTone = "amber";
     sprayDetail =
       lang === "mr"
-        ? "रात्री फवारणी करू नका — पहाटे वारा शांत झाल्यावर करा."
+        ? "रात्री फवारणी करू नका — उद्या सकाळी उजेडल्यावर शांत वाऱ्यात फवारणी करा."
         : lang === "hi"
-          ? "रात में छिड़काव न करें — सुबह शांत हवा में करें।"
-          : "Hold until daylight for even coverage and safer handling.";
-  } else if (temp > 32) {
+          ? "रात में छिड़काव न करें — कल सुबह रोशनी में शांत हवा के समय करें।"
+          : "Hold until daylight tomorrow morning for safe, even spraying.";
+  } else if (temp >= 30 || uvNow >= 6) {
     sprayStatus = lang === "mr" ? "सावध" : lang === "hi" ? "सावधान" : "Caution";
     sprayTone = "amber";
     sprayDetail =
       lang === "mr"
-        ? `तापमान ${temp}°C आहे — कडक उन्हात पानांवर डाग पडू शकतात, संध्याकाळी फवारणी करा.`
+        ? "दुपारचे कडक ऊन आहे — पाने करपू नयेत म्हणून संध्याकाळी किंवा उद्या सकाळी फवारणी करा."
         : lang === "hi"
-          ? `तापमान ${temp}°C है — तेज़ धूप में पत्तियाँ झुलस सकती हैं, शाम को छिड़काव करें।`
-          : `At ${temp}°C, heat can scorch leaves — wait for late afternoon.`;
-  } else if (wind > 12 || gust > 17 || rainNext6hProb >= 15) {
+          ? "धूप तेज़ है — पत्तियाँ न झुलसें इसलिए शाम को या कल सुबह छिड़काव करें।"
+          : "Strong sun and warmth right now — wait for cooler late afternoon or early morning.";
+  } else if (wind >= 13 || gust >= 19 || rainNext6hProb >= 15) {
     sprayStatus = lang === "mr" ? "सावध" : lang === "hi" ? "सावधान" : "Caution";
     sprayTone = "amber";
     sprayDetail =
       lang === "mr"
-        ? `वाऱ्याचे झोत ${gust} km/h पर्यंत आहेत — कमी दाबाचे नोझल वापरा.`
+        ? `वाऱ्याचे झोत ${gust} km/h पर्यंत आहेत — नोझल खाली ठेवून हळू फवारणी करा.`
         : lang === "hi"
-          ? `हवा के झोंके ${gust} km/h तक हैं — कम दबाव वाले नोज़ल से धीरे छिड़काव करें।`
-          : `Gusts up to ${gust} km/h — keep nozzles low to limit drift.`;
+          ? `हवा के झोंके ${gust} km/h तक हैं — नोज़ल नीचे रखकर धीरे छिड़काव करें।`
+          : `Gusts around ${gust} km/h — keep nozzles low to avoid spray drift.`;
   } else {
     sprayStatus = lang === "mr" ? "योग्य" : lang === "hi" ? "बढ़िया" : "Good";
     sprayTone = "emerald";
     sprayDetail =
       lang === "mr"
-        ? `मंद वारा (${wind} km/h) व पावसाचा धोका कमी — फवारणीसाठी योग्य वेळ.`
+        ? "मंद वारा, कोरडे हवामान आणि सौम्य ऊन — फवारणीसाठी उत्तम वेळ आहे."
         : lang === "hi"
-          ? `हल्की हवा (${wind} km/h) और बारिश का खतरा कम — छिड़काव के लिए सही समय।`
-          : `Light wind (${wind} km/h) and low rain risk — good spraying conditions.`;
+          ? "हल्की हवा, सूखा मौसम और नरम धूप — छिड़काव के लिए बढ़िया समय है।"
+          : "Calm wind, dry air, and mild sun — great conditions for spraying now.";
   }
 
-  // 2. IRRIGATE
+  // 2. IRRIGATE (Zero ET0 jargon in tile & explanation!)
   let irrStatus: string;
   let irrTone: ReadinessTone;
   let irrSub: string;
@@ -484,55 +503,46 @@ export function computeFarmReadiness(data: Ok, lang: Lang = "en"): FarmActionTil
   if (next48hRainMm >= 12 || next48hMaxRainProb >= 65) {
     irrStatus = lang === "mr" ? "थांबवा" : lang === "hi" ? "रोकें" : "Skip";
     irrTone = "amber";
-    irrSub =
-      lang === "mr"
-        ? `${next48hRainMm.toFixed(0)} mm पाऊस`
-        : lang === "hi"
-          ? `${next48hRainMm.toFixed(0)} mm बारिश`
-          : `${next48hRainMm.toFixed(0)} mm rain`;
+    irrSub = lang === "mr" ? "पाऊस शक्य" : lang === "hi" ? "बारिश संभव" : "Skip · rain";
     irrDetail =
       lang === "mr"
-        ? `पुढील 48 तासांत पाऊस अपेक्षित आहे (${next48hMaxRainProb}% शक्यता) — पाणी वाचवा.`
+        ? "पुढील 2 दिवसांत पावसाची शक्यता आहे — आता पाणी देणे थांबवून पाणी वाचवा."
         : lang === "hi"
-          ? `अगले 48 घंटों में बारिश के आसार (${next48hMaxRainProb}%) — सिंचाई रोककर पानी बचाएँ।`
-          : `Rain forecast in the next 48h (${next48hMaxRainProb}% chance) — skip irrigation.`;
-  } else if ((et0 !== null && et0 >= 5.5) || maxTempToday >= 36 || (soil !== null && soil < 0.16)) {
+          ? "अगले 2 दिनों में बारिश के आसार हैं — अभी सिंचाई रोककर पानी बचाएँ।"
+          : "Rain is expected in the next 2 days — hold off watering to save water.";
+  } else if ((et0 !== null && et0 >= 5.5) || maxTempToday >= 36) {
     irrStatus = lang === "mr" ? "पाणी द्या" : lang === "hi" ? "सिंचाई करें" : "Water";
     irrTone = "emerald";
-    irrSub =
-      et0 !== null
-        ? `ET₀ ${et0} mm`
-        : `${maxTempToday}°C ${lang === "mr" ? "कमाल" : lang === "hi" ? "अधिकतम" : "high"}`;
+    irrSub = lang === "mr" ? "उन्हाची झळ" : lang === "hi" ? "गर्म दिन" : "Warm day";
     irrDetail =
       lang === "mr"
-        ? `बाष्पीभवन जास्त आहे${et0 !== null ? ` (${et0} mm/दिवस)` : ""} — सकाळी लवकर किंवा संध्याकाळी पाणी द्या.`
+        ? "दिवसा कडक ऊन असल्यामुळे पाणी लवकर सुकते — सकाळी लवकर किंवा संध्याकाळी पाणी द्या."
         : lang === "hi"
-          ? `पानी तेज़ी से उड़ रहा है${et0 !== null ? ` (${et0} mm/दिन)` : ""} — सुबह जल्दी या शाम को सिंचाई करें।`
-          : `Higher crop water demand${et0 !== null ? ` (ET₀ ${et0} mm/day)` : ""} — irrigate early morning or evening.`;
-  } else if (next24hRainMm >= 3 || (soil !== null && soil >= 0.34)) {
+          ? "तेज़ धूप से नमी जल्दी उड़ती है — सुबह जल्दी या शाम को सिंचाई करें।"
+          : "Warm daytime sun dries soil faster — water early morning or after sunset.";
+  } else if (next24hRainMm >= 3) {
     irrStatus = lang === "mr" ? "थांबवा" : lang === "hi" ? "रोकें" : "Skip";
     irrTone = "emerald";
-    irrSub =
-      lang === "mr" ? "ओलावा पुरेसा" : lang === "hi" ? "नमी पर्याप्त" : "Moisture OK";
+    irrSub = lang === "mr" ? "कमी गरज" : lang === "hi" ? "कम ज़रूरत" : "Low need";
     irrDetail =
       lang === "mr"
-        ? "जमिनीत पुरेसा ओलावा आहे — आज अतिरिक्त पाण्याची गरज नाही."
+        ? "हलक्या पावसामुळे जमिनीत ओलावा राहील — आज अतिरिक्त पाण्याची गरज नाही."
         : lang === "hi"
-          ? "मिट्टी में पर्याप्त नमी है — आज अतिरिक्त सिंचाई की ज़रूरत नहीं।"
-          : "Surface moisture looks adequate — hold irrigation unless crop shows wilt.";
+          ? "हल्की बारिश से नमी बनी रहेगी — आज अतिरिक्त पानी की ज़रूरत नहीं।"
+          : "Light rain keeps moisture steady — skip extra watering unless crops wilt.";
   } else {
     irrStatus = lang === "mr" ? "हलके पाणी" : lang === "hi" ? "हल्की सिंचाई" : "Light";
     irrTone = "emerald";
-    irrSub = et0 !== null ? `ET₀ ${et0} mm` : lang === "mr" ? "नेहमीप्रमाणे" : lang === "hi" ? "सामान्य" : "Normal";
+    irrSub = lang === "mr" ? "नेहमीप्रमाणे" : lang === "hi" ? "सामान्य" : "Normal";
     irrDetail =
       lang === "mr"
-        ? `मध्यम बाष्पीभवन${et0 !== null ? ` (${et0} mm/दिवस)` : ""} — ठिबक किंवा हलके पाणी नेहमीच्या वेळापत्रकानुसार द्या.`
+        ? "हवामान सौम्य आणि कोरडे आहे — नेहमीच्या वेळापत्रकानुसार ठिबक किंवा हलके पाणी द्या."
         : lang === "hi"
-          ? `मध्यम वाष्पीकरण${et0 !== null ? ` (${et0} mm/दिन)` : ""} — ड्रिप या हल्की सिंचाई तय समय से करें।`
-          : `Moderate water loss${et0 !== null ? ` (ET₀ ${et0} mm/day)` : ""} — follow regular light or drip schedule.`;
+          ? "मौसम आरामदायक और सूखा है — तय समय के अनुसार ड्रिप या हल्की सिंचाई करें।"
+          : "Steady dry weather — follow your regular light or drip watering schedule.";
   }
 
-  // 3. HARVEST / DRY
+  // 3. HARVEST / DRY (Zero % RH jargon!)
   let harStatus: string;
   let harTone: ReadinessTone;
   let harSub: string;
@@ -541,34 +551,33 @@ export function computeFarmReadiness(data: Ok, lang: Lang = "en"): FarmActionTil
   if (next48hMaxRainProb >= 45 || next48hRainMm >= 5) {
     harStatus = lang === "mr" ? "थांबवा" : lang === "hi" ? "रोकें" : "Hold";
     harTone = "red";
-    harSub = `${next48hMaxRainProb}% ${lang === "mr" ? "पाऊस" : lang === "hi" ? "बारिश" : "rain"}`;
+    harSub = lang === "mr" ? "पाऊस धोका" : lang === "hi" ? "बारिश खतरा" : "Rain ahead";
     harDetail =
       lang === "mr"
-        ? "पुढील 48 तासांत पावसाचा धोका आहे — उघड्यावर माल वाळवू नका व पोती झाकून ठेवा."
+        ? "पुढील 2 दिवसांत पावसाचा धोका आहे — उघड्यावर माल वाळवू नका व पोती झाकून ठेवा."
         : lang === "hi"
-          ? "अगले 48 घंटों में बारिश का खतरा है — खुले में उपज न सुखाएँ और बोरियाँ ढककर रखें।"
-          : "Rain risk in the next 48h — hold open-yard drying and keep harvested produce covered.";
+          ? "अगले 2 दिनों में बारिश का खतरा है — खुले में फसल न सुखाएँ और बोरियाँ ढककर रखें।"
+          : "Rain is possible in the next 2 days — hold open-yard drying and keep bags covered.";
   } else if (fungal.level === "high" || hum >= 75) {
     harStatus = lang === "mr" ? "दव तपासा" : lang === "hi" ? "ओस जाँचें" : "Check dew";
     harTone = "amber";
-    harSub = `${hum}% ${lang === "mr" ? "आर्द्रता" : lang === "hi" ? "नमी" : "RH"}`;
+    harSub = lang === "mr" ? "दमट हवा" : lang === "hi" ? "नम हवा" : "Damp air";
     harDetail =
       lang === "mr"
-        ? `आर्द्रता ${hum}% आहे — सकाळचे दव सुकल्यावरच कापणी व प्रतवारी करा.`
+        ? "हवेत दमटपणा जास्त आहे — सकाळचे दव पूर्ण सुकल्यावरच कापणी व पोती भरणे करा."
         : lang === "hi"
-          ? `नमी ${hum}% है — सुबह की ओस सूखने के बाद ही कटाई व छँटाई करें।`
-          : `Humidity at ${hum}% — let morning dew dry off before harvesting or bagging.`;
+          ? "हवा में नमी ज़्यादा है — सुबह की ओस सूखने के बाद ही कटाई और भराई करें।"
+          : "Moisture is on the higher side — let morning dew dry off before harvesting or bagging.";
   } else {
     harStatus = lang === "mr" ? "योग्य" : lang === "hi" ? "बढ़िया" : "Good";
     harTone = "emerald";
-    harSub =
-      lang === "mr" ? "कोरडे हवामान" : lang === "hi" ? "सूखा मौसम" : "Dry air";
+    harSub = lang === "mr" ? "कोरडी हवा" : lang === "hi" ? "सूखी हवा" : "Dry air";
     harDetail =
       lang === "mr"
-        ? `कोरडे हवामान (${hum}% आर्द्रता) व पुढील 48 तास पावसाचा धोका कमी — कापणी, वाळवणी व बाजार वाहतुकीसाठी उत्तम.`
+        ? "पुढील 2 दिवस हवामान कोरडे राहील — कापणी, वाळवणी आणि बाजार वाहतुकीसाठी उत्तम वेळ."
         : lang === "hi"
-          ? `सूखा मौसम (${hum}% नमी) और 48 घंटे बारिश का खतरा कम — कटाई, सुखाने और मंडी ले जाने के लिए बढ़िया।`
-          : `Dry air (${hum}% RH) and clear 48h outlook — great for harvesting, curing, and mandi transport.`;
+          ? "अगले 2 दिन मौसम सूखा रहेगा — कटाई, सुखाने और मंडी ले जाने के लिए बढ़िया समय।"
+          : "Dry air with clear weather ahead — great for harvesting, drying, and mandi trips.";
   }
 
   return [
@@ -656,6 +665,10 @@ export function heroFarmerVerdict(data: Ok, lang: Lang = "en"): string {
       : "Calm dry weather · good for field work and mandi trips";
 }
 
+/**
+ * Single-purpose `{Crop} Tip` (max 2 concise crop-specific practical lines).
+ * Deliberately avoids repeating Spray/Irrigate/Harvest tiles and avoids ET0/hPa/RH jargon.
+ */
 export function buildCropWeatherActions(
   data: Ok,
   cropId: string | null | undefined,
@@ -666,10 +679,8 @@ export function buildCropWeatherActions(
   const next48hRainMm = (data.days[0]?.rainMm ?? 0) + (data.days[1]?.rainMm ?? 0);
   const next48hRainProb = Math.max(data.days[0]?.rainChance ?? 0, data.days[1]?.rainChance ?? 0);
   const hum = cur.humidity ?? 50;
-  const maxT = today?.max ?? cur.temperature;
   const minT = today?.min ?? cur.temperature;
   const fungal = assessFungalRisk(cur.temperature, cur.dewPoint, hum, lang);
-  const nextSpray = findNextOptimalSprayWindow(data, lang);
   const key = (cropId ?? "").toLowerCase();
 
   const cropNames: Record<string, Record<Lang, string>> = {
@@ -691,129 +702,122 @@ export function buildCropWeatherActions(
   const cropBadge = key && cropNames[key] ? cropNames[key]![lang] : null;
   const bullets: string[] = [];
 
-  // Bullet 1: Crop-specific curing / disease / storage tip
   if (key === "onion") {
     if (next48hRainProb >= 40 || next48hRainMm >= 5) {
       bullets.push(
         lang === "mr"
-          ? "कांदा काढलेला असल्यास ताडपत्रीने झाकून ठेवा — ओलावा लागल्यास चाळीत सड वाढते."
+          ? "काढलेला कांदा ताडपत्रीने झाकून ठेवा — ओलावा लागल्यास चाळीत सड लवकर वाढते."
           : lang === "hi"
-            ? "निकाला हुआ प्याज़ तिरपाल से ढककर रखें — भीगने से भंडारण में सड़न बढ़ती है।"
-            : "Cover harvested onion lots with tarpaulin — moisture accelerates rot in storage.",
+            ? "निकाला हुआ प्याज़ तिरपाल से ढक दें — भीगने पर भंडारण में सड़न जल्दी बढ़ती है।"
+            : "Cover harvested onion lots with tarpaulin so dampness does not cause storage rot.",
+      );
+      bullets.push(
+        lang === "mr"
+          ? "चाळीच्या बाजूला पाणी साचणार नाही याची काळजी घ्या."
+          : lang === "hi"
+            ? "भंडार के चारों ओर पानी जमा न होने दें।"
+            : "Keep drainage clear around your storage chawl.",
       );
     } else if (fungal.level !== "low") {
       bullets.push(
         lang === "mr"
-          ? `दव व आर्द्रता (${hum}%) लक्षात घेता कांद्यावर करपा (Purple Blotch) साठी सकाळी पाहणी करा.`
+          ? "दमट हवेमुळे कांद्याच्या पातीवर करपा (Purple Blotch) साठी सकाळी पाहणी करा."
           : lang === "hi"
-            ? `ओस और नमी (${hum}%) देखते हुए प्याज़ में बैंगनी धब्बा (Purple Blotch) की सुबह जाँच करें।`
-            : `Watch onion foliage for Purple Blotch under ${hum}% humidity; keep storage chawl ventilated.`,
+            ? "नम हवा में प्याज़ की पत्तियों पर बैंगनी धब्बा (Purple Blotch) की सुबह जाँच करें।"
+            : "Higher moisture raises Purple Blotch risk — check onion leaves in the morning.",
+      );
+      bullets.push(
+        lang === "mr"
+          ? "चाळीतील कांद्याला हवा खेळती राहील असे पाहा."
+          : lang === "hi"
+            ? "भंडार में प्याज़ के बीच हवा आती-जाती रखें।"
+            : "Keep storage vents open so bulbs stay dry.",
       );
     } else {
       bullets.push(
         lang === "mr"
-          ? `कोरडे हवामान (${hum}% आर्द्रता) कांदा सुकवणी, मान कापणी आणि चाळ हवेशीर ठेवण्यासाठी उत्तम आहे.`
+          ? "कोरडी हवा कांदा सुकवणी व मान वाळण्यासाठी उत्तम आहे."
           : lang === "hi"
-            ? `सूखा मौसम (${hum}% नमी) प्याज़ की सुखाई, गर्दन कटाई और भंडारण में हवा देने के लिए बढ़िया है।`
-            : `Dry air (${hum}% RH) is ideal for onion curing, neck drying, and airing out storage chawls.`,
+            ? "सूखी हवा प्याज़ की सुखाई और गर्दन सूखने के लिए बढ़िया है।"
+            : "Dry air is great for onion curing and clean neck drying.",
+      );
+      bullets.push(
+        lang === "mr"
+          ? "चाळीत हवा खेळती ठेवा — सध्या बुरशीचा धोका कमी आहे."
+          : lang === "hi"
+            ? "भंडार में हवा खुला रखें — अभी फफूंद का खतरा कम है।"
+            : "Good time to air out storage chawls while disease risk is low.",
       );
     }
   } else if (key === "grape" || key === "grapes") {
     bullets.push(
       fungal.level !== "low" || next48hRainProb >= 35
         ? lang === "mr"
-          ? "द्राक्ष बागेत दव व ढगाळ हवामानामुळे डाऊनी मिल्ड्यूचा धोका तपासत राहा."
+          ? "दव व ढगाळ हवामानामुळे द्राक्ष बागेत डाऊनी मिल्ड्यूची सकाळी तपासणी करा."
           : lang === "hi"
-            ? "अंगूर बाग़ में ओस व बादलों से डाउनी मिल्ड्यू का खतरा जाँचते रहें।"
-            : "Scout grape canopies early for downy mildew under damp or cloudy spells."
+            ? "ओस और बादलों में अंगूर बाग़ में डाउनी मिल्ड्यू की सुबह जाँच करें।"
+            : "Check grape leaves early for downy mildew during damp or cloudy spells."
         : lang === "mr"
-          ? "कोरडे स्वच्छ हवामान द्राक्ष बागेतील छाटणी, फवारणी व घड वाढीसाठी अनुकूल आहे."
+          ? "कोरड्या हवेमुळे द्राक्ष वेलीत हवा खेळती राहील व घड निरोगी वाढतील."
           : lang === "hi"
-            ? "सूखा मौसम अंगूर बाग़ में कटाई-छँटाई और गुच्छों की बढ़वार के लिए अनुकूल है।"
-            : "Dry weather supports clean canopy airflow and steady berry development.",
+            ? "सूखे मौसम में अंगूर बेलों में हवा अच्छी रहेगी और गुच्छे स्वस्थ बढ़ेंगे।"
+            : "Dry air keeps grape canopies healthy with low leaf-spot pressure.",
     );
   } else if (key === "tomato" || key === "potato" || key === "chilli") {
     bullets.push(
       fungal.level !== "low"
         ? lang === "mr"
-          ? `आर्द्रता ${hum}% असल्याने करपा (Early/Late Blight) लक्षणे पानांच्या खालच्या बाजूने तपासा.`
+          ? "दमटपणामुळे पानांच्या खालच्या बाजूला करपा (Blight) डाग तपासा."
           : lang === "hi"
-            ? `नमी ${hum}% होने से झुलसा (Blight) के शुरुआती लक्षण पत्तियों पर जाँचें।`
-            : `Check undersides of leaves for early blight while humidity sits near ${hum}%.`
+            ? "नमी बढ़ने पर पत्तियों के नीचे झुलसा (Blight) के धब्बे जाँचें।"
+            : "Check undersides of leaves for early blight spots while moisture is up."
         : lang === "mr"
-          ? "हवामान कोरडे आहे — सकाळी तोडणी करून माल सावलीत प्रतवारी करा."
+          ? "सकाळी तोडणी करून माल सावलीत प्रतवारी केल्यास ताजेपणा टिकतो."
           : lang === "hi"
-            ? "मौसम सूखा है — सुबह तुड़ाई करके छाया में ग्रेडिंग करें।"
-            : "Dry conditions favour morning picking and shade grading before market dispatch.",
+            ? "सुबह तुड़ाई कर छाया में छँटाई करने से उपज ताज़ा रहती है।"
+            : "Morning picking and shade grading keep produce fresh for market.",
     );
   } else if (key === "cotton" || key === "soybean" || key === "wheat") {
     bullets.push(
       next48hRainProb >= 40
         ? lang === "mr"
-          ? "पुढील 48 तासांत पावसाची शक्यता असल्याने कापणी व मळणी सुरक्षित वेळीच करा."
+          ? "पावसाचा धोका असल्याने मळलेला माल किंवा कापूस झाकून ठेवा."
           : lang === "hi"
-            ? "अगले 48 घंटों में बारिश के आसार हैं — कटाई और थ्रेसिंग सुरक्षित समय में करें।"
-            : "Rain possible in 48h — protect threshed grain or picked cotton from open dampness."
+            ? "बारिश के आसार देखते हुए अनाज या कपास को ढककर रखें।"
+            : "Keep picked cotton or threshed grain covered away from dampness."
         : lang === "mr"
-          ? "पुढील 2 दिवस कोरडे राहतील — कापणी, मळणी व वाळवणीसाठी चांगली संधी आहे."
+          ? "कोरड्या दिवसांत माल वाळवून सुरक्षित साठवणूक करण्यास चांगली संधी आहे."
           : lang === "hi"
-            ? "अगले 2 दिन सूखे रहेंगे — कटाई, थ्रेसिंग और सुखाने के लिए बढ़िया समय है।"
-            : "Dry 48h window ahead — good conditions for harvesting, threshing, and sun-drying.",
+            ? "सूखे दिनों में उपज अच्छी तरह सुखाकर भंडारण करने का बढ़िया समय है।"
+            : "Dry spell ahead is ideal for sun-drying and clean storage.",
+    );
+  } else {
+    bullets.push(
+      fungal.level !== "low"
+        ? lang === "mr"
+          ? "हवेत दमटपणा असल्याने कोवळ्या पानांवर बुरशी किंवा डाग तपासा."
+          : lang === "hi"
+            ? "नमी होने के कारण नई पत्तियों पर फफूंद या धब्बे जाँचते रहें।"
+            : "Watch tender leaves for early fungal spots under damp air."
+        : lang === "mr"
+          ? "हवामान कोरडे व स्वच्छ आहे — साठवलेला माल हवेशीर ठेवा."
+          : lang === "hi"
+            ? "मौसम सूखा और साफ़ है — भंडारित फसल में हवा आने दें।"
+            : "Dry, calm air keeps stored produce fresh and fungal pressure low.",
     );
   }
 
-  // Bullet 2: Next upcoming best spraying / field window (time-aware!)
-  if (nextSpray) {
+  if (minT <= 11 && bullets.length < 2) {
     bullets.push(
       lang === "mr"
-        ? `फवारणी व शेती कामाची पुढील उत्तम वेळ: ${nextSpray.label}.`
+        ? `रात्री थंडी (${minT}°C) जाणवेल — नाजूक रोपांना संध्याकाळी हलके पाणी द्या.`
         : lang === "hi"
-          ? `छिड़काव और खेत के काम का अगला सबसे अच्छा समय: ${nextSpray.label}।`
-          : `Next optimal spray & field window: ${nextSpray.label}.`,
+          ? `रात में ठंड (${minT}°C) रहेगी — नाज़ुक पौधों को शाम को हल्की सिंचाई दें।`
+          : `Cool night down to ${minT}°C — light evening watering protects tender seedlings.`,
     );
   }
 
-  // Bullet 3: Temperature / ET0 water guidance (only when meaningful)
-  const et0 = cur.et0Today ?? today?.et0Mm ?? null;
-  if (maxT >= 36) {
-    bullets.push(
-      lang === "mr"
-        ? `दिवसा कमाल ${maxT}°C राहील — बाष्पीभवन टाळण्यासाठी सूर्योदयापूर्वी किंवा संध्याकाळी पाणी द्या.`
-        : lang === "hi"
-          ? `दिन का तापमान ${maxT}°C तक जाएगा — पानी बचाने के लिए सुबह जल्दी या शाम को सिंचाई करें।`
-          : `Daytime peak near ${maxT}°C — irrigate before sunrise or after sunset to reduce water loss.`,
-    );
-  } else if (minT <= 11) {
-    bullets.push(
-      lang === "mr"
-        ? `रात्री किमान तापमान ${minT}°C पर्यंत खाली जाईल — नाजूक भाजीपाल्याला संध्याकाळी हलके पाणी द्या.`
-        : lang === "hi"
-          ? `रात का तापमान ${minT}°C तक गिरेगा — नाज़ुक सब्ज़ियों को शाम में हल्की सिंचाई दें।`
-          : `Cool night down to ${minT}°C — light evening irrigation helps buffer tender vegetable crops.`,
-    );
-  } else if (et0 !== null && bullets.length < 3) {
-    bullets.push(
-      lang === "mr"
-        ? `आजचे बाष्पीभवन (ET₀) ${et0} mm/दिवस आहे — पिकाच्या अवस्थेनुसार नियमित ठिबक सुरू ठेवा.`
-        : lang === "hi"
-          ? `आज का वाष्पीकरण (ET₀) ${et0} mm/दिन है — फसल की अवस्था अनुसार नियमित ड्रिप चलाएँ।`
-          : `Today's evaporation (ET₀) is ${et0} mm/day — keep regular drip/irrigation schedule.`,
-    );
-  }
-
-  // Pressure alert ONLY when genuine sea-level low pressure or rapid drop
-  const pres = classifySeaLevelPressure(cur.pressure, cur.pressureDelta6h, lang);
-  if (pres.isUnsettled && bullets.length < 3) {
-    bullets.push(
-      lang === "mr"
-        ? `समुद्रसपाटी दाब कमी (${cur.pressure} hPa) आहे — पुढील 24 तासांत ढग किंवा वारा वाढू शकतो.`
-        : lang === "hi"
-          ? `समुद्र-तल दबाव कम (${cur.pressure} hPa) है — अगले 24 घंटों में बादल या हवा बढ़ सकती है।`
-          : `Sea-level pressure is low (${cur.pressure} hPa) — watch for shifting clouds or gusty winds.`,
-    );
-  }
-
-  return { cropBadge, bullets: bullets.slice(0, 3) };
+  return { cropBadge, bullets: bullets.slice(0, 2) };
 }
 
 /* ============================================================================
@@ -881,21 +885,21 @@ export function summarizeDayForFarmer(day: WeatherDay, lang: Lang = "en") {
   const irrigationNote =
     rainMm >= 8 || rainProb >= 60
       ? lang === "mr"
-        ? "पावसामुळे सिंचन टाळा"
+        ? "पावसामुळे सिंचन थांबवा"
         : lang === "hi"
           ? "बारिश के कारण सिंचाई रोकें"
-          : "Skip irrigation (rain expected)"
-      : day.et0Mm != null && day.et0Mm >= 5
+          : "Skip watering — rain expected"
+      : maxT >= 36 || (day.et0Mm != null && day.et0Mm >= 5.5)
         ? lang === "mr"
-          ? `जास्त बाष्पीभवन (${day.et0Mm} mm) · सकाळी पाणी द्या`
+          ? "उष्ण दिवस — सकाळी लवकर किंवा संध्याकाळी पाणी द्या"
           : lang === "hi"
-            ? `अधिक वाष्पीकरण (${day.et0Mm} mm) · सुबह सिंचाई करें`
-            : `Higher water loss (ET₀ ${day.et0Mm} mm) · irrigate AM`
+            ? "गर्म दिन — सुबह जल्दी या शाम को सिंचाई करें"
+            : "Warm day — water early morning or evening"
         : lang === "mr"
-          ? "नेहमीचे हलके/ठिबक सिंचन"
+          ? "नेहमीचे हलके किंवा ठिबक सिंचन"
           : lang === "hi"
-            ? "सामान्य हल्की/ड्रिप सिंचाई"
-            : "Normal light or drip schedule";
+            ? "सामान्य हल्की या ड्रिप सिंचाई"
+            : "Normal light or drip watering";
 
   return {
     sprayOk,

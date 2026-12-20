@@ -1,14 +1,15 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, useCanGoBack, useRouter } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  ArrowLeft,
   ChevronDown,
+  ChevronLeft,
   Cloud,
   CloudDrizzle,
   CloudFog,
   CloudLightning,
+  CloudMoon,
   CloudRain,
   CloudSnow,
   CloudSun,
@@ -16,22 +17,20 @@ import {
   Droplets,
   ExternalLink,
   Eye,
-  Gauge,
-  Loader2,
   MapPin,
   Moon,
   RefreshCw,
+  ShieldCheck,
   Snowflake,
   Sprout,
   Sun,
   Sunrise,
   Sunset,
-  Thermometer,
   Wheat,
   Wind,
 } from "lucide-react";
 
-import { Screen } from "@/components/app-shell";
+import { Screen, useShell } from "@/components/app-shell";
 import { CardSkeleton, StatSkeleton } from "@/components/skeletons";
 import { track } from "@/lib/analytics";
 import {
@@ -43,12 +42,12 @@ import {
   computeFarmReadiness,
   conditionLabel,
   evaluateHourSprayStatus,
-  forecastConfidenceForDay,
   heroFarmerVerdict,
   summarizeDayForFarmer,
   uvLabel,
   type FarmActionTile,
   type ReadinessTone,
+  type SpraySafety,
 } from "@/lib/farm-insights";
 import {
   formatIstHour,
@@ -73,9 +72,9 @@ const LazyLocationDialog = lazy(() =>
 export const Route = createFileRoute("/_authenticated/weather")({
   head: () =>
     buildPageHead({
-      title: "Farm Weather Intelligence | MarketMitra",
+      title: "Farm Weather | MarketMitra",
       description:
-        "Agri-weather intelligence for Indian farmers: spray/irrigation/harvest readiness, 24h wind & rain timeline, 14-day outlook, ET0, dew point, and sea-level pressure.",
+        "Simple, farmer-first weather for Indian farms: spray, irrigation, and harvest readiness, 24h wind & rain timeline, and 14-day outlook.",
       path: "/weather",
     }),
   component: WeatherPage,
@@ -84,12 +83,13 @@ export const Route = createFileRoute("/_authenticated/weather")({
 type OkWeather = Extract<WeatherResult, { ok: true }>;
 
 /* ============================================================================
-   UI COPY (en / mr / hi — Western digits 0-9)
+   UI COPY (en / mr / hi — Simple farmer language, Western digits 0-9)
    ============================================================================ */
 
 const WEATHER_COPY: Record<
   Lang,
   {
+    pageTitle: string;
     chooseLocation: string;
     locating: string;
     feelsLike: string;
@@ -99,53 +99,50 @@ const WEATHER_COPY: Record<
     wind: string;
     rain: string;
     farmActionHeading: string;
-    tapForReason: string;
+    tapHint: string;
     nextBestWindow: string;
     hourlyHeading: string;
     tabTempRain: string;
     tabWindSpray: string;
     nowLabel: string;
-    sprayLegendGood: string;
-    sprayLegendCaution: string;
-    sprayLegendAvoid: string;
-    forecastHeading: string;
+    legendGood: string;
+    legendCaution: string;
+    legendAvoid: string;
+    legendNight: string;
+    next7DaysHeading: string;
+    week2Heading: string;
     show14Day: string;
-    show7Day: string;
+    showLess7: string;
     todayLabel: string;
     tomorrowLabel: string;
     dayRain: string;
     dayWind: string;
-    dayPeakUv: string;
-    cropCardHeading: string;
-    generalFarmBadge: string;
-    detailsHeading: string;
-    dewPointTitle: string;
-    et0Title: string;
-    et0Low: string;
-    et0Mod: string;
-    et0High: string;
-    gustsTitle: string;
-    pressureTitle: string;
-    uvTitle: string;
-    peakToday: (val: number) => string;
-    peakTomorrow: (val: number) => string;
+    cropTipTitle: (crop: string | null) => string;
+    diseaseRiskTitle: string;
+    riskLow: string;
+    riskMedium: string;
+    riskHigh: string;
+    diseaseSubDryNight: string;
+    diseaseSubDryDay: string;
+    diseaseSubWatch: string;
+    windGustsTitle: string;
     visibilityTitle: string;
-    visClear: string;
+    visMandiClear: string;
     visHazy: string;
     visLow: string;
-    soilMoistureTitle: string;
-    soilDry: string;
-    soilBalanced: string;
-    soilWet: string;
-    daylightTitle: string;
-    nightTitle: string;
-    sunriseLabel: string;
-    sunsetLabel: string;
-    nextSunriseIn: (hrs: number, mins: number) => string;
+    sunriseTitle: string;
+    sunsetTitle: string;
+    inApproxHours: (hrs: number, mins: number) => string;
+    moreDetailsTitle: string;
+    pressureLabel: string;
+    evaporationLabel: string;
+    dewPointLabel: string;
+    uvLabelTitle: string;
+    peakToday: (val: number) => string;
+    peakTomorrow: (val: number) => string;
     imdLinkLabel: string;
     checkImdWarnings: string;
     updatedLabel: (time: string) => string;
-    outlookDays: (count: number) => string;
     noLocationTitle: string;
     noLocationBody: string;
     pickLocationBtn: string;
@@ -155,6 +152,7 @@ const WEATHER_COPY: Record<
   }
 > = {
   en: {
+    pageTitle: "Weather",
     chooseLocation: "Choose location",
     locating: "Locating…",
     feelsLike: "Feels",
@@ -164,61 +162,59 @@ const WEATHER_COPY: Record<
     wind: "Wind",
     rain: "Rain",
     farmActionHeading: "Farm Action Now",
-    tapForReason: "Tap a tile for timing",
+    tapHint: "Tap for details",
     nextBestWindow: "Best next window",
     hourlyHeading: "Next 24 Hours",
     tabTempRain: "Temp & Rain",
     tabWindSpray: "Wind & Spray",
     nowLabel: "Now",
-    sprayLegendGood: "Good",
-    sprayLegendCaution: "Caution",
-    sprayLegendAvoid: "Avoid",
-    forecastHeading: "Forecast",
+    legendGood: "Good",
+    legendCaution: "Caution",
+    legendAvoid: "Avoid",
+    legendNight: "Night",
+    next7DaysHeading: "Next 7 days",
+    week2Heading: "Week 2 · Rough trend",
     show14Day: "Show 14-day outlook",
-    show7Day: "Show 7 days",
+    showLess7: "Show less (7 days)",
     todayLabel: "Today",
     tomorrowLabel: "Tomorrow",
     dayRain: "Rain",
-    dayWind: "Wind / Gust",
-    dayPeakUv: "Peak UV",
-    cropCardHeading: "Crop & Field Actions",
-    generalFarmBadge: "General farm",
-    detailsHeading: "Agri-Weather Details",
-    dewPointTitle: "Dew Point & Fungal",
-    et0Title: "Evaporation (ET₀)",
-    et0Low: "Low water loss",
-    et0Mod: "Moderate loss",
-    et0High: "High water loss",
-    gustsTitle: "Gusts & Wind Dir",
-    pressureTitle: "Sea-Level Pressure",
-    uvTitle: "Live UV Index",
-    peakToday: (v) => `Peak ${v} today`,
-    peakTomorrow: (v) => `Peak ${v} tomorrow`,
+    dayWind: "Wind / Gusts",
+    cropTipTitle: (crop) => (crop ? `${crop} Tip` : "Field Tip"),
+    diseaseRiskTitle: "Disease risk",
+    riskLow: "Low",
+    riskMedium: "Medium",
+    riskHigh: "High",
+    diseaseSubDryNight: "Dry night air",
+    diseaseSubDryDay: "Dry, clean air",
+    diseaseSubWatch: "Watch leaf spots",
+    windGustsTitle: "Wind & gusts",
     visibilityTitle: "Visibility",
-    visClear: "Clear view",
+    visMandiClear: "Clear for mandi",
     visHazy: "Light haze",
     visLow: "Low visibility",
-    soilMoistureTitle: "Topsoil Moisture",
-    soilDry: "Dry topsoil",
-    soilBalanced: "Balanced",
-    soilWet: "Moist topsoil",
-    daylightTitle: "Daylight",
-    nightTitle: "Nighttime",
-    sunriseLabel: "Sunrise",
-    sunsetLabel: "Sunset",
-    nextSunriseIn: (h, m) => `Next sunrise in ${h}h ${m}m`,
+    sunriseTitle: "Sunrise",
+    sunsetTitle: "Sunset",
+    inApproxHours: (h, m) => (m >= 30 ? `in ~${h + 1}h` : `in ~${h}h`),
+    moreDetailsTitle: "More details",
+    pressureLabel: "Sea-level pressure",
+    evaporationLabel: "Evaporation (ET₀)",
+    dewPointLabel: "Dew point",
+    uvLabelTitle: "UV index",
+    peakToday: (v) => `Peak ${v} today`,
+    peakTomorrow: (v) => `Peak ${v} tomorrow`,
     imdLinkLabel: "IMD alerts",
     checkImdWarnings: "Check IMD warnings",
     updatedLabel: (t) => `Updated ${t}`,
-    outlookDays: (n) => `${n}-day outlook`,
     noLocationTitle: "Select your farm location",
-    noLocationBody: "Pick your village or use GPS to load live spray windows and 14-day weather.",
+    noLocationBody: "Pick your village or use GPS to see spray timing and local weather.",
     pickLocationBtn: "Choose location",
     useGpsBtn: "Use GPS",
     retryBtn: "Try again",
     errorFallback: "Could not load live weather right now.",
   },
   mr: {
+    pageTitle: "हवामान",
     chooseLocation: "ठिकाण निवडा",
     locating: "शोधत आहे…",
     feelsLike: "जाणवणारे",
@@ -228,61 +224,59 @@ const WEATHER_COPY: Record<
     wind: "वारा",
     rain: "पाऊस",
     farmActionHeading: "आजची शेती सज्जता",
-    tapForReason: "कारणासाठी टॅप करा",
+    tapHint: "तपशीलासाठी टॅप करा",
     nextBestWindow: "पुढील उत्तम वेळ",
     hourlyHeading: "पुढील 24 तास",
     tabTempRain: "तापमान व पाऊस",
     tabWindSpray: "वारा व फवारणी",
     nowLabel: "आत्ता",
-    sprayLegendGood: "योग्य",
-    sprayLegendCaution: "सावध",
-    sprayLegendAvoid: "टाळा",
-    forecastHeading: "हवामान अंदाज",
+    legendGood: "योग्य",
+    legendCaution: "सावध",
+    legendAvoid: "टाळा",
+    legendNight: "रात्र",
+    next7DaysHeading: "पुढील 7 दिवस",
+    week2Heading: "आठवडा 2 · प्राथमिक कल",
     show14Day: "14 दिवसांचा अंदाज पहा",
-    show7Day: "फक्त 7 दिवस पहा",
+    showLess7: "कमी पहा (7 दिवस)",
     todayLabel: "आज",
     tomorrowLabel: "उद्या",
     dayRain: "पाऊस",
     dayWind: "वारा / झोत",
-    dayPeakUv: "कमाल UV",
-    cropCardHeading: "पीक व शेती सल्ला",
-    generalFarmBadge: "सामान्य शेती",
-    detailsHeading: "कृषी-हवामान तपशील",
-    dewPointTitle: "दवबिंदू व बुरशी धोका",
-    et0Title: "बाष्पीभवन (ET₀)",
-    et0Low: "कमी पाणी घट",
-    et0Mod: "मध्यम पाणी घट",
-    et0High: "जास्त पाणी घट",
-    gustsTitle: "वाऱ्याचा झोत व दिशा",
-    pressureTitle: "समुद्रसपाटी दाब",
-    uvTitle: "सध्याचा UV निर्देशांक",
-    peakToday: (v) => `आज कमाल ${v}`,
-    peakTomorrow: (v) => `उद्या कमाल ${v}`,
+    cropTipTitle: (crop) => (crop ? `${crop} सल्ला` : "शेती सल्ला"),
+    diseaseRiskTitle: "रोग धोका",
+    riskLow: "कमी",
+    riskMedium: "मध्यम",
+    riskHigh: "जास्त",
+    diseaseSubDryNight: "कोरडी रात्र",
+    diseaseSubDryDay: "कोरडी स्वच्छ हवा",
+    diseaseSubWatch: "पानांवरील डाग तपासा",
+    windGustsTitle: "वारा व झोत",
     visibilityTitle: "दृश्यमानता",
-    visClear: "स्वच्छ दृश्य",
+    visMandiClear: "प्रवासासाठी स्वच्छ",
     visHazy: "हलके धूसर",
     visLow: "कमी दृश्यमानता",
-    soilMoistureTitle: "वरच्या थरातील ओलावा",
-    soilDry: "कोरडी माती",
-    soilBalanced: "संतुलित ओलावा",
-    soilWet: "ओलसर माती",
-    daylightTitle: "दिवसाचा कालावधी",
-    nightTitle: "रात्रीची वेळ",
-    sunriseLabel: "सूर्योदय",
-    sunsetLabel: "सूर्यास्त",
-    nextSunriseIn: (h, m) => `पुढील सूर्योदय ${h} ता ${m} मि`,
+    sunriseTitle: "सूर्योदय",
+    sunsetTitle: "सूर्यास्त",
+    inApproxHours: (h, m) => `सुमारे ${m >= 30 ? h + 1 : h} तासांत`,
+    moreDetailsTitle: "अधिक तपशील",
+    pressureLabel: "समुद्रसपाटी दाब",
+    evaporationLabel: "बाष्पीभवन (ET₀)",
+    dewPointLabel: "दवबिंदू",
+    uvLabelTitle: "UV निर्देशांक",
+    peakToday: (v) => `आज कमाल ${v}`,
+    peakTomorrow: (v) => `उद्या कमाल ${v}`,
     imdLinkLabel: "IMD इशारे",
     checkImdWarnings: "अधिकृत IMD इशारे पहा",
     updatedLabel: (t) => `अपडेट ${t}`,
-    outlookDays: (n) => `${n} दिवसांचा अंदाज`,
     noLocationTitle: "तुमचे शेताचे ठिकाण निवडा",
-    noLocationBody: "फवारणीची वेळ आणि 14 दिवसांचा हवामान अंदाज पाहण्यासाठी गाव निवडा किंवा GPS वापरा.",
+    noLocationBody: "फवारणीची वेळ आणि स्थानिक हवामान पाहण्यासाठी गाव निवडा किंवा GPS वापरा.",
     pickLocationBtn: "ठिकाण निवडा",
     useGpsBtn: "GPS वापरा",
     retryBtn: "पुन्हा प्रयत्न करा",
     errorFallback: "सध्या हवामान माहिती लोड होऊ शकली नाही.",
   },
   hi: {
+    pageTitle: "मौसम",
     chooseLocation: "स्थान चुनें",
     locating: "खोज रहा है…",
     feelsLike: "महसूस",
@@ -292,55 +286,52 @@ const WEATHER_COPY: Record<
     wind: "हवा",
     rain: "बारिश",
     farmActionHeading: "आज की खेती तैयारी",
-    tapForReason: "कारण जानने को टैप करें",
+    tapHint: "विवरण के लिए टैप करें",
     nextBestWindow: "अगला बढ़िया समय",
     hourlyHeading: "अगले 24 घंटे",
     tabTempRain: "तापमान व बारिश",
     tabWindSpray: "हवा व छिड़काव",
     nowLabel: "अभी",
-    sprayLegendGood: "बढ़िया",
-    sprayLegendCaution: "सावधान",
-    sprayLegendAvoid: "टालें",
-    forecastHeading: "मौसम पूर्वानुमान",
+    legendGood: "बढ़िया",
+    legendCaution: "सावधान",
+    legendAvoid: "टालें",
+    legendNight: "रात",
+    next7DaysHeading: "अगले 7 दिन",
+    week2Heading: "सप्ताह 2 · मोटा रुझान",
     show14Day: "14 दिन का रुझान देखें",
-    show7Day: "7 दिन देखें",
+    showLess7: "कम देखें (7 दिन)",
     todayLabel: "आज",
     tomorrowLabel: "कल",
     dayRain: "बारिश",
     dayWind: "हवा / झोंके",
-    dayPeakUv: "अधिकतम UV",
-    cropCardHeading: "फसल और खेत सलाह",
-    generalFarmBadge: "सामान्य खेती",
-    detailsHeading: "कृषि-मौसम विवरण",
-    dewPointTitle: "ओस बिंदु व फफूंद",
-    et0Title: "वाष्पीकरण (ET₀)",
-    et0Low: "कम पानी हानि",
-    et0Mod: "मध्यम पानी हानि",
-    et0High: "अधिक पानी हानि",
-    gustsTitle: "हवा के झोंके व दिशा",
-    pressureTitle: "समुद्र-तल दबाव",
-    uvTitle: "लाइव UV इंडेक्स",
-    peakToday: (v) => `आज अधिकतम ${v}`,
-    peakTomorrow: (v) => `कल अधिकतम ${v}`,
+    cropTipTitle: (crop) => (crop ? `${crop} सलाह` : "खेत सलाह"),
+    diseaseRiskTitle: "रोग खतरा",
+    riskLow: "कम",
+    riskMedium: "मध्यम",
+    riskHigh: "अधिक",
+    diseaseSubDryNight: "सूखी रात की हवा",
+    diseaseSubDryDay: "सूखी साफ़ हवा",
+    diseaseSubWatch: "पत्तियों पर धब्बे जाँचें",
+    windGustsTitle: "हवा व झोंके",
     visibilityTitle: "दृश्यता",
-    visClear: "साफ़ दृश्य",
+    visMandiClear: "मंडी जाने को साफ़",
     visHazy: "हल्की धुंध",
     visLow: "कम दृश्यता",
-    soilMoistureTitle: "ऊपरी मिट्टी की नमी",
-    soilDry: "सूखी मिट्टी",
-    soilBalanced: "संतुलित नमी",
-    soilWet: "गीली मिट्टी",
-    daylightTitle: "दिन की रोशनी",
-    nightTitle: "रात का समय",
-    sunriseLabel: "सूर्योदय",
-    sunsetLabel: "सूर्यास्त",
-    nextSunriseIn: (h, m) => `अगला सूर्योदय ${h} घं ${m} मि में`,
+    sunriseTitle: "सूर्योदय",
+    sunsetTitle: "सूर्यास्त",
+    inApproxHours: (h, m) => `लगभग ${m >= 30 ? h + 1 : h} घंटे में`,
+    moreDetailsTitle: "अधिक विवरण",
+    pressureLabel: "समुद्र-तल दबाव",
+    evaporationLabel: "वाष्पीकरण (ET₀)",
+    dewPointLabel: "ओस बिंदु",
+    uvLabelTitle: "UV इंडेक्स",
+    peakToday: (v) => `आज अधिकतम ${v}`,
+    peakTomorrow: (v) => `कल अधिकतम ${v}`,
     imdLinkLabel: "IMD अलर्ट",
     checkImdWarnings: "IMD चेतावनी देखें",
     updatedLabel: (t) => `अपडेट ${t}`,
-    outlookDays: (n) => `${n} दिन का रुझान`,
     noLocationTitle: "अपने खेत का स्थान चुनें",
-    noLocationBody: "छिड़काव का सही समय और 14 दिन का मौसम देखने के लिए गाँव चुनें या GPS चालू करें।",
+    noLocationBody: "छिड़काव का समय और स्थानीय मौसम देखने के लिए गाँव चुनें या GPS चालू करें।",
     pickLocationBtn: "स्थान चुनें",
     useGpsBtn: "GPS उपयोग करें",
     retryBtn: "फिर कोशिश करें",
@@ -349,7 +340,7 @@ const WEATHER_COPY: Record<
 };
 
 /* ============================================================================
-   ICONS & TONE HELPERS
+   ICONS & TONE HELPERS (Strict day/night icon discipline — never sun at night!)
    ============================================================================ */
 
 function WeatherIcon({
@@ -362,8 +353,10 @@ function WeatherIcon({
   className?: string;
 }) {
   if (code === null) return <Cloud className={`${className} text-slate-400`} />;
-  if (isDay === false && code <= 1) return <Moon className={`${className} text-indigo-300`} />;
-  if (isDay === false && code <= 3) return <Cloud className={`${className} text-slate-300`} />;
+  if (isDay === false) {
+    if (code <= 1) return <Moon className={`${className} text-sky-200`} />;
+    if (code <= 3) return <CloudMoon className={`${className} text-sky-200`} />;
+  }
   if (code === 0) return <Sun className={`${className} text-amber-500 dark:text-amber-400`} />;
   if (code <= 2) return <CloudSun className={`${className} text-amber-500 dark:text-amber-300`} />;
   if (code === 3) return <Cloud className={`${className} text-slate-400 dark:text-slate-300`} />;
@@ -398,6 +391,19 @@ function toneDotClass(tone: ReadinessTone): string {
   }
 }
 
+function sprayDotClass(safety: SpraySafety): string {
+  switch (safety) {
+    case "good":
+      return "bg-[#15803D] dark:bg-[#34D399]";
+    case "caution":
+      return "bg-amber-500 dark:bg-amber-400";
+    case "avoid":
+      return "bg-rose-500 dark:bg-rose-400";
+    case "night":
+      return "bg-slate-400/75 dark:bg-slate-500";
+  }
+}
+
 function formatDayRowDate(isoDate: string, lang: Lang): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
   if (!m) return isoDate;
@@ -412,7 +418,7 @@ function formatDayRowDate(isoDate: string, lang: Lang): string {
 }
 
 /* ============================================================================
-   MEMOIZED SUB-SECTIONS (Zero unnecessary re-renders on .cap-native)
+   MEMOIZED SUB-SECTIONS
    ============================================================================ */
 
 const FarmActionStrip = memo(function FarmActionStrip({
@@ -439,7 +445,7 @@ const FarmActionStrip = memo(function FarmActionStrip({
           {copy.farmActionHeading}
         </h2>
         <span className="text-[11px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
-          {copy.tapForReason}
+          {copy.tapHint}
         </span>
       </div>
 
@@ -465,9 +471,9 @@ const FarmActionStrip = memo(function FarmActionStrip({
               </div>
 
               <span
-                className={`mt-2 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-bold ${tonePillClass(tile.tone)}`}
+                className={`mt-2 inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-bold ${tonePillClass(tile.tone)}`}
               >
-                <span className={`size-1.5 rounded-full ${toneDotClass(tile.tone)}`} />
+                <span className={`size-1.5 shrink-0 rounded-full ${toneDotClass(tile.tone)}`} />
                 <span className="truncate">{tile.status}</span>
               </span>
 
@@ -550,18 +556,22 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
       </div>
 
       {mode === "spray" && (
-        <div className="mt-2 flex items-center gap-3 text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
           <span className="inline-flex items-center gap-1">
             <span className="size-2 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
-            {copy.sprayLegendGood}
+            {copy.legendGood}
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="size-2 rounded-full bg-amber-500 dark:bg-amber-400" />
-            {copy.sprayLegendCaution}
+            {copy.legendCaution}
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="size-2 rounded-full bg-rose-500 dark:bg-rose-400" />
-            {copy.sprayLegendAvoid}
+            {copy.legendAvoid}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="size-2 rounded-full bg-slate-400/75 dark:bg-slate-500" />
+            {copy.legendNight}
           </span>
         </div>
       )}
@@ -574,8 +584,7 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
           const isNow = i === 0;
           const rainPct = h.rainChance ?? 0;
           const safety = evaluateHourSprayStatus(h);
-          const safetyTone: ReadinessTone =
-            safety === "good" ? "emerald" : safety === "caution" ? "amber" : "red";
+          const isNightHour = safety === "night";
 
           return (
             <div
@@ -610,15 +619,25 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
                 </>
               ) : (
                 <>
-                  <div className="my-2 flex items-center justify-center gap-1">
-                    <span className={`size-2.5 rounded-full ${toneDotClass(safetyTone)}`} />
+                  <div className="my-2 flex items-center justify-center">
+                    <span className={`size-2.5 rounded-full ${sprayDotClass(safety)}`} />
                   </div>
-                  <span className="text-[13px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
+                  <span
+                    className={`text-[13px] font-bold tabular-nums ${
+                      isNightHour
+                        ? "text-muted-foreground dark:text-[#9AA8A0]"
+                        : "text-foreground dark:text-[#F2F5F3]"
+                    }`}
+                  >
                     {h.wind ?? "—"}
-                    <span className="text-[9.5px] font-medium text-muted-foreground"> km/h</span>
+                    <span className="text-[9px] font-medium text-muted-foreground"> km/h</span>
                   </span>
                   <span className="mt-1 text-[10px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-                    {h.windGust != null ? `G ${h.windGust}` : `${h.temperature}°`}
+                    {isNightHour
+                      ? copy.legendNight
+                      : h.windGust != null
+                        ? `G ${h.windGust}`
+                        : `${h.temperature}°`}
                   </span>
                 </>
               )}
@@ -658,20 +677,15 @@ const ForecastListCard = memo(function ForecastListCard({
 
   return (
     <section className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-      <div className="flex items-center justify-between gap-2 pb-2">
+      <div className="flex items-center justify-between gap-2 pb-1.5">
         <h2 className="text-[14px] font-bold text-foreground dark:text-[#F2F5F3]">
-          {copy.forecastHeading}
+          {copy.next7DaysHeading}
         </h2>
-        <span className="text-[11px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-          {copy.outlookDays(visibleDays.length)}
-        </span>
       </div>
 
       <div className="divide-y divide-border/60 dark:divide-white/[0.06]">
         {visibleDays.map((day, idx) => {
           const isExpanded = expandedDate === day.date;
-          const conf = forecastConfidenceForDay(idx, lang);
-          const showSectionHeader = idx === 0 || idx === 3 || idx === 7;
           const rainPct = day.rainChance ?? 0;
           const leftPct =
             day.min !== null ? Math.max(0, ((day.min - weekMin) / weekSpan) * 100) : 0;
@@ -691,37 +705,10 @@ const ForecastListCard = memo(function ForecastListCard({
 
           return (
             <div key={day.date}>
-              {showSectionHeader && (
-                <div className="flex items-center justify-between pt-2.5 pb-1 first:pt-0">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-                    {idx === 0
-                      ? lang === "mr"
-                        ? "दिवस 1–3"
-                        : lang === "hi"
-                          ? "दिन 1–3"
-                          : "Days 1–3"
-                      : idx === 3
-                        ? lang === "mr"
-                          ? "दिवस 4–7"
-                          : lang === "hi"
-                            ? "दिन 4–7"
-                            : "Days 4–7"
-                        : lang === "mr"
-                          ? "दिवस 8–14"
-                          : lang === "hi"
-                            ? "दिन 8–14"
-                            : "Days 8–14"}
-                  </span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                      conf.tier === "high"
-                        ? "bg-[#15803D]/10 text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]"
-                        : conf.tier === "medium"
-                          ? "bg-muted text-muted-foreground dark:bg-[#1C2420] dark:text-[#9AA8A0]"
-                          : "bg-amber-500/10 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300"
-                    }`}
-                  >
-                    {conf.label}
+              {idx === 7 && (
+                <div className="pt-3 pb-1.5">
+                  <span className="text-[11.5px] font-bold text-muted-foreground dark:text-[#9AA8A0]">
+                    {copy.week2Heading}
                   </span>
                 </div>
               )}
@@ -751,7 +738,6 @@ const ForecastListCard = memo(function ForecastListCard({
                   )}
                 </div>
 
-                {/* Proportional thermal range bar */}
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="w-7 text-right text-[12px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
                     {day.min !== null ? `${day.min}°` : "—"}
@@ -792,7 +778,7 @@ const ForecastListCard = memo(function ForecastListCard({
                     </span>
                   </div>
 
-                  <div className="mt-2.5 grid grid-cols-3 gap-2 text-[11.5px]">
+                  <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11.5px]">
                     <div>
                       <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.dayRain}</p>
                       <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
@@ -804,12 +790,6 @@ const ForecastListCard = memo(function ForecastListCard({
                       <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
                         {day.windMax ?? "—"}
                         {day.windGustMax != null ? ` / ${day.windGustMax}` : ""} km/h
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.dayPeakUv}</p>
-                      <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
-                        {day.uvIndex !== null ? day.uvIndex : "—"}
                       </p>
                     </div>
                   </div>
@@ -831,118 +811,12 @@ const ForecastListCard = memo(function ForecastListCard({
           className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-border/75 bg-muted/40 text-[12.5px] font-semibold text-foreground transition-transform duration-150 active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#1C2420] dark:text-[#F2F5F3]"
           style={{ WebkitTapHighlightColor: "transparent" }}
         >
-          <span>{showExtended ? copy.show7Day : copy.show14Day}</span>
+          <span>{showExtended ? copy.showLess7 : copy.show14Day}</span>
           <ChevronDown
             className={`size-3.5 transition-transform duration-150 ${showExtended ? "rotate-180" : ""}`}
           />
         </button>
       )}
-    </section>
-  );
-});
-
-const DaylightCard = memo(function DaylightCard({
-  data,
-  lang,
-}: {
-  data: OkWeather;
-  lang: Lang;
-}) {
-  const copy = WEATHER_COPY[lang];
-  if (!data.sunrise || !data.sunset) return null;
-
-  const isDay = data.current.isDay !== false;
-  const nowDate = data.observedAt ? istDate(data.observedAt) : new Date();
-  const sunriseDate = istDate(data.sunrise);
-  const sunsetDate = istDate(data.sunset);
-  const nextSunriseDate = data.nextSunrise ? istDate(data.nextSunrise) : null;
-
-  if (!isDay) {
-    // Clean Moonlight / Next sunrise countdown card (never an empty dead arc!)
-    let targetSunrise = nextSunriseDate ?? sunriseDate;
-    if (targetSunrise.getTime() <= nowDate.getTime()) {
-      targetSunrise = new Date(sunriseDate.getTime() + 24 * 3600_000);
-    }
-    const diffMs = Math.max(0, targetSunrise.getTime() - nowDate.getTime());
-    const hrs = Math.floor(diffMs / 3600_000);
-    const mins = Math.round((diffMs % 3600_000) / 60_000);
-
-    return (
-      <section className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex size-8 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300">
-              <Moon className="size-4" />
-            </div>
-            <div>
-              <p className="text-[13px] font-bold text-foreground dark:text-[#F2F5F3]">
-                {copy.nextSunriseIn(hrs, mins)}
-              </p>
-              <p className="text-[11px] tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-                {copy.sunriseLabel}: {formatIstTime(targetSunrise, lang)} · {copy.sunsetLabel}:{" "}
-                {formatIstTime(sunsetDate, lang)}
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  // Live daylight semicircular SVG arc with glowing sun marker
-  const span = Math.max(1, sunsetDate.getTime() - sunriseDate.getTime());
-  const progress = Math.min(1, Math.max(0, (nowDate.getTime() - sunriseDate.getTime()) / span));
-  const angle = Math.PI * (1 - progress);
-  const cx = 100 + 80 * Math.cos(angle);
-  const cy = 84 - 66 * Math.sin(angle);
-
-  return (
-    <section className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-      <div className="flex items-center justify-between">
-        <h3 className="text-[13.5px] font-bold text-foreground dark:text-[#F2F5F3]">
-          {copy.daylightTitle}
-        </h3>
-        {data.days[0]?.sunshineHours != null && (
-          <span className="text-[11px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-            {data.days[0].sunshineHours}h sun
-          </span>
-        )}
-      </div>
-
-      <div className="mt-1 flex flex-col items-center">
-        <svg viewBox="0 0 200 94" className="h-20 w-full max-w-[260px]" aria-hidden="true">
-          <path
-            d="M 20 84 A 80 66 0 0 1 180 84"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeDasharray="4 4"
-            className="text-border dark:text-white/15"
-          />
-          <line
-            x1="14"
-            y1="84"
-            x2="186"
-            y2="84"
-            stroke="currentColor"
-            strokeWidth="1"
-            className="text-border/70 dark:text-white/10"
-          />
-          <circle cx={cx} cy={cy} r="9" className="fill-amber-400/25" />
-          <circle cx={cx} cy={cy} r="5" className="fill-amber-500 dark:fill-amber-400" />
-        </svg>
-
-        <div className="flex w-full items-center justify-between text-[11.5px] tabular-nums">
-          <span className="inline-flex items-center gap-1 font-semibold text-foreground dark:text-[#F2F5F3]">
-            <Sunrise className="size-3.5 text-amber-500" />
-            {formatIstTime(sunriseDate, lang)}
-          </span>
-          <span className="inline-flex items-center gap-1 font-semibold text-foreground dark:text-[#F2F5F3]">
-            {formatIstTime(sunsetDate, lang)}
-            <Sunset className="size-3.5 text-orange-500" />
-          </span>
-        </div>
-      </div>
     </section>
   );
 });
@@ -956,6 +830,9 @@ export function WeatherPage() {
   const copy = WEATHER_COPY[lang];
   const { location, status: locStatus, detect, setManual } = useLocationContext();
   const { profile } = useSession();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const { goToTab } = useShell();
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const weatherQuery = useQuery(weatherQueryOptions(location?.latitude, location?.longitude));
@@ -966,6 +843,15 @@ export function WeatherPage() {
       track("weather_lookup", { label: location.district });
     }
   }, [location?.district]);
+
+  const handleBack = () => {
+    if (goToTab?.(0)) return;
+    if (canGoBack) {
+      router.history.back();
+      return;
+    }
+    void router.navigate({ to: "/home" });
+  };
 
   const localizedLoc = useMemo(() => {
     if (!location) return null;
@@ -992,7 +878,7 @@ export function WeatherPage() {
     [data, primaryCropId, lang],
   );
 
-  // Genuine severe-weather banner only (never triggered by normal plateau pressure!)
+  // Genuine severe-weather banner ONLY (uses pressure_msl silently in background)
   const severeBanner = useMemo(() => {
     if (!data) return null;
     const cur = data.current;
@@ -1029,72 +915,59 @@ export function WeatherPage() {
     }
     if (pres.isUnsettled) {
       return lang === "mr"
-        ? `समुद्रसपाटी हवेचा दाब कमी (${cur.pressure} hPa) — पुढील 24 तासांत हवामान बदलू शकते.`
+        ? "हवेचा दाब कमी आहे — पुढील 24 तासांत ढग किंवा वारा वाढू शकतो."
         : lang === "hi"
-          ? `समुद्र-तल दबाव कम (${cur.pressure} hPa) — अगले 24 घंटों में मौसम बदल सकता है।`
-          : `Low sea-level pressure (${cur.pressure} hPa) — watch for unsettled weather.`;
+          ? "हवा का दबाव कम है — अगले 24 घंटों में बादल या हवा बढ़ सकती है।"
+          : "Unsettled weather system nearby — watch for shifting clouds or gusts.";
     }
     return null;
   }, [data, lang]);
 
   return (
     <Screen className="bg-background dark:bg-[#0B0F0D]">
-      {/* Slim Sticky Top Bar with Inline Location Pill + GPS + Refresh (Replaces giant LocationCard!) */}
-      <header className="sticky top-0 z-30 -mx-4 mb-3 flex items-center justify-between gap-2 border-b border-border/60 bg-background/95 px-4 py-2.5 dark:border-white/[0.08] dark:bg-[#0B0F0D]/95">
-        <div className="flex min-w-0 items-center gap-2">
-          <Link
-            to="/home"
-            aria-label="Back to Home"
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/75 bg-card text-foreground transition-transform duration-150 active:scale-95 dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-            style={{ WebkitTapHighlightColor: "transparent" }}
-          >
-            <ArrowLeft className="size-4" />
-          </Link>
-
+      {/* Restored Clean Floating Rounded Pill Header (Single crisp border, zero shadow clipping!) */}
+      <div className="sticky top-0 z-30 -mx-1 mb-3 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.25rem)]">
+        <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 px-2 py-1.5 shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:border-white/[0.10] dark:bg-[#141A17] dark:shadow-none">
           <button
             type="button"
-            onClick={() => setDialogOpen(true)}
-            className="inline-flex h-9 min-w-0 max-w-[195px] items-center gap-1.5 rounded-xl border border-border/75 bg-card px-3 text-left transition-transform duration-150 active:scale-[0.98] dark:border-white/[0.10] dark:bg-[#141A17]"
+            onClick={handleBack}
+            aria-label="Back"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-slate-200/80 bg-slate-50/80 text-[#14532D] transition-transform duration-150 active:scale-90 dark:border-white/[0.10] dark:bg-[#1C2420] dark:text-[#34D399]"
             style={{ WebkitTapHighlightColor: "transparent" }}
           >
-            <MapPin className="size-3.5 shrink-0 text-[#15803D] dark:text-[#34D399]" />
-            <span className="truncate text-[13.5px] font-bold text-foreground dark:text-[#F2F5F3]">
-              {locStatus === "locating" ? copy.locating : placeLabel}
-            </span>
-            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground dark:text-[#9AA8A0]" />
+            <ChevronLeft className="size-5" />
           </button>
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void detect()}
-            disabled={locStatus === "locating"}
-            aria-label={copy.useGpsBtn}
-            className="flex size-9 items-center justify-center rounded-xl border border-border/75 bg-card text-foreground transition-transform duration-150 active:scale-95 disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-            style={{ WebkitTapHighlightColor: "transparent" }}
-          >
-            {locStatus === "locating" ? (
-              <Loader2 className="size-4 animate-spin text-[#15803D] dark:text-[#34D399]" />
-            ) : (
-              <Crosshair className="size-4 text-[#15803D] dark:text-[#34D399]" />
-            )}
-          </button>
+          <div className="flex min-w-0 flex-col items-center justify-center text-center">
+            <h1 className="text-[14.5px] font-bold leading-tight text-foreground dark:text-[#F2F5F3]">
+              {copy.pageTitle}
+            </h1>
+            <button
+              type="button"
+              onClick={() => setDialogOpen(true)}
+              className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold text-[#15803D] transition-transform duration-150 active:scale-95 dark:text-[#34D399]"
+              style={{ WebkitTapHighlightColor: "transparent" }}
+            >
+              <MapPin className="size-3 shrink-0" />
+              <span className="truncate">
+                {locStatus === "locating" ? copy.locating : placeLabel}
+              </span>
+              <ChevronDown className="size-3 shrink-0 opacity-80" />
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={() => void weatherQuery.refetch()}
             disabled={weatherQuery.isFetching || !location}
             aria-label="Refresh weather"
-            className="flex size-9 items-center justify-center rounded-xl border border-border/75 bg-card text-foreground transition-transform duration-150 active:scale-95 disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3]"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-slate-200/80 bg-slate-50/80 text-[#14532D] transition-transform duration-150 active:scale-90 disabled:opacity-50 dark:border-white/[0.10] dark:bg-[#1C2420] dark:text-[#34D399]"
             style={{ WebkitTapHighlightColor: "transparent" }}
           >
-            <RefreshCw
-              className={`size-4 ${weatherQuery.isFetching ? "animate-spin text-[#15803D] dark:text-[#34D399]" : ""}`}
-            />
+            <RefreshCw className={`size-4 ${weatherQuery.isFetching ? "animate-spin" : ""}`} />
           </button>
-        </div>
-      </header>
+        </header>
+      </div>
 
       {!location ? (
         <div className="rounded-2xl border border-border/75 bg-card p-6 text-center dark:border-white/[0.08] dark:bg-[#141A17]">
@@ -1195,6 +1068,8 @@ const WeatherContent = memo(function WeatherContent({
   severeBanner: string | null;
 }) {
   const copy = WEATHER_COPY[lang];
+  const [moreOpen, setMoreOpen] = useState(false);
+
   const cur = data.current;
   const today = data.days[0];
   const isNight = cur.isDay === false;
@@ -1207,7 +1082,52 @@ const WeatherContent = memo(function WeatherContent({
     ? formatIstTime(istDate(data.observedAt), lang)
     : formatIstTime(new Date(data.updatedAt), lang);
 
-  // Peak UV context: daytime shows today's peak; night shows tomorrow's peak (fallback today)
+  // Simple disease risk headline + subline
+  const diseaseValue =
+    fungalInfo.level === "high"
+      ? copy.riskHigh
+      : fungalInfo.level === "moderate"
+        ? copy.riskMedium
+        : copy.riskLow;
+  const diseaseSub =
+    fungalInfo.level === "low"
+      ? isNight
+        ? copy.diseaseSubDryNight
+        : copy.diseaseSubDryDay
+      : copy.diseaseSubWatch;
+
+  // Sunrise / Sunset tile (shows next sunrise at night, sunset during daytime)
+  const sunTile = useMemo(() => {
+    const nowDate = data.observedAt ? istDate(data.observedAt) : new Date();
+    if (isNight && data.sunrise) {
+      const todaySr = istDate(data.sunrise);
+      let target = data.nextSunrise ? istDate(data.nextSunrise) : todaySr;
+      if (target.getTime() <= nowDate.getTime()) {
+        target = new Date(todaySr.getTime() + 24 * 3600_000);
+      }
+      const diffMs = Math.max(0, target.getTime() - nowDate.getTime());
+      const hrs = Math.floor(diffMs / 3600_000);
+      const mins = Math.round((diffMs % 3600_000) / 60_000);
+      return {
+        isSunrise: true,
+        title: copy.sunriseTitle,
+        value: formatIstTime(target, lang),
+        sub: `${copy.tomorrowLabel} · ${copy.inApproxHours(hrs, mins)}`,
+      };
+    }
+    if (data.sunset) {
+      const ss = istDate(data.sunset);
+      const srStr = data.sunrise ? `${copy.sunriseTitle} ${formatIstTime(istDate(data.sunrise), lang)}` : copy.todayLabel;
+      return {
+        isSunrise: false,
+        title: copy.sunsetTitle,
+        value: formatIstTime(ss, lang),
+        sub: srStr,
+      };
+    }
+    return null;
+  }, [copy, data.nextSunrise, data.observedAt, data.sunrise, data.sunset, isNight, lang]);
+
   const peakUvValue = isNight
     ? (cur.uvPeakTomorrow ?? cur.uvPeakToday ?? null)
     : (cur.uvPeakToday ?? null);
@@ -1219,44 +1139,38 @@ const WeatherContent = memo(function WeatherContent({
       : null;
 
   const et0Value = cur.et0Today ?? today?.et0Mm ?? null;
-  const et0Sub =
-    et0Value !== null
-      ? et0Value >= 5.5
-        ? copy.et0High
-        : et0Value >= 3
-          ? copy.et0Mod
-          : copy.et0Low
-      : null;
-
-  const soilPct = cur.soilMoisture != null ? Math.round(cur.soilMoisture * 100) : null;
-  const soilSub =
-    soilPct !== null
-      ? soilPct < 18
-        ? copy.soilDry
-        : soilPct > 35
-          ? copy.soilWet
-          : copy.soilBalanced
-      : null;
 
   return (
-    <div className="space-y-3.5 pb-8">
-      {/* 1. Dynamic Day/Night Hero Weather Card */}
+    <div className="space-y-3.5 pb-24">
+      {/* 1. MarketMitra-Native Hero Card (Soft Moonlit Dusk at Night, Airy Sky-Mint in Day, Obsidian-Emerald in Dark Mode) */}
       <section
-        className={`relative overflow-hidden rounded-2xl border p-4 ${
+        className={`relative overflow-hidden rounded-[22px] border p-4 ${
           isNight
-            ? "border-white/[0.10] bg-gradient-to-br from-[#0F1B24] via-[#12201C] to-[#0D1613] text-[#F2F5F3]"
-            : "border-border/75 bg-gradient-to-br from-sky-50/90 via-white to-emerald-50/60 text-foreground dark:border-white/[0.08] dark:from-[#10231B] dark:via-[#141A17] dark:to-[#111C17] dark:text-[#F2F5F3]"
+            ? "border-[#385068]/50 bg-gradient-to-br from-[#273B4E] via-[#213447] to-[#1C2E3F] text-white dark:border-white/[0.08] dark:from-[#16241E] dark:via-[#14201B] dark:to-[#111A16] dark:text-[#F2F5F3]"
+            : "border-[#CBE5F5]/80 bg-gradient-to-br from-[#EAF6FF] via-[#F2FBF8] to-[#E6F7F0] text-[#0E241C] dark:border-white/[0.08] dark:from-[#16241E] dark:via-[#14201B] dark:to-[#111A16] dark:text-[#F2F5F3]"
         }`}
       >
-        <div className="flex items-start justify-between gap-3">
+        {/* Subtle ambient decorative glow (static GPU layer, zero filter lag) */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-10 -right-10 size-36 rounded-full ${
+            isNight
+              ? "bg-sky-300/12 dark:bg-emerald-400/10"
+              : "bg-amber-300/20 dark:bg-emerald-400/10"
+          }`}
+        />
+
+        <div className="relative flex items-start justify-between gap-3">
           <div>
             <div className="flex items-baseline gap-2.5">
-              <span className="text-[46px] font-bold leading-none tracking-tight tabular-nums">
+              <span className="text-[48px] font-bold leading-none tracking-tight tabular-nums">
                 {cur.temperature}°
               </span>
               <span
-                className={`text-[15px] font-semibold ${
-                  isNight ? "text-[#D7E2DC]" : "text-foreground/85 dark:text-[#D7E2DC]"
+                className={`text-[15.5px] font-semibold ${
+                  isNight
+                    ? "text-sky-100 dark:text-[#D7E2DC]"
+                    : "text-[#1A3A2E] dark:text-[#D7E2DC]"
                 }`}
               >
                 {conditionLabel(cur.code, lang)}
@@ -1265,7 +1179,9 @@ const WeatherContent = memo(function WeatherContent({
 
             <p
               className={`mt-1.5 text-[12.5px] font-medium tabular-nums ${
-                isNight ? "text-[#9AA8A0]" : "text-muted-foreground dark:text-[#9AA8A0]"
+                isNight
+                  ? "text-[#B9D0E4] dark:text-[#9AA8A0]"
+                  : "text-[#3D5E52] dark:text-[#9AA8A0]"
               }`}
             >
               {cur.apparent !== null ? `${copy.feelsLike} ${cur.apparent}°` : ""}
@@ -1279,64 +1195,74 @@ const WeatherContent = memo(function WeatherContent({
           </div>
 
           <div
-            className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${
+            className={`flex size-13 shrink-0 items-center justify-center rounded-2xl ${
               isNight
-                ? "bg-white/[0.07]"
-                : "bg-white/80 dark:bg-white/[0.06]"
+                ? "bg-white/10 dark:bg-white/[0.07]"
+                : "bg-white/75 dark:bg-white/[0.07]"
             }`}
           >
             <WeatherIcon code={cur.code} isDay={cur.isDay} className="size-7" />
           </div>
         </div>
 
-        {/* Single-line time-aware farmer verdict */}
+        {/* Single plain farmer verdict line */}
         <p
-          className={`mt-3 text-[12.5px] font-medium leading-snug ${
-            isNight ? "text-[#34D399]" : "text-[#15803D] dark:text-[#34D399]"
+          className={`relative mt-3 text-[12.5px] font-medium leading-snug ${
+            isNight
+              ? "text-emerald-200 dark:text-[#34D399]"
+              : "text-[#15803D] dark:text-[#34D399]"
           }`}
         >
           {heroFarmerVerdict(data, lang)}
         </p>
 
-        {/* Sleek 3-stat strip (Humidity · Wind · Rain — NOT duplicated in details grid below!) */}
+        {/* Compact translucent 3-stat strip inside hero */}
         <div
-          className={`mt-3 grid grid-cols-3 gap-2 border-t pt-3 ${
-            isNight ? "border-white/[0.10]" : "border-border/60 dark:border-white/[0.08]"
+          className={`relative mt-3.5 grid grid-cols-3 divide-x rounded-xl py-2 ${
+            isNight
+              ? "divide-white/15 bg-white/[0.08] dark:divide-white/10 dark:bg-white/[0.04]"
+              : "divide-[#0E241C]/10 bg-white/65 dark:divide-white/10 dark:bg-white/[0.04]"
           }`}
         >
-          <div>
+          <div className="px-2.5 text-center">
             <p
               className={`text-[10.5px] font-medium ${
-                isNight ? "text-[#9AA8A0]" : "text-muted-foreground dark:text-[#9AA8A0]"
+                isNight
+                  ? "text-[#B9D0E4] dark:text-[#9AA8A0]"
+                  : "text-[#496A5E] dark:text-[#9AA8A0]"
               }`}
             >
               {copy.humidity}
             </p>
-            <p className="mt-0.5 text-[14px] font-bold tabular-nums">
+            <p className="mt-0.5 text-[13.5px] font-bold tabular-nums">
               {cur.humidity !== null ? `${cur.humidity}%` : "—"}
             </p>
           </div>
-          <div>
+          <div className="px-2.5 text-center">
             <p
               className={`text-[10.5px] font-medium ${
-                isNight ? "text-[#9AA8A0]" : "text-muted-foreground dark:text-[#9AA8A0]"
+                isNight
+                  ? "text-[#B9D0E4] dark:text-[#9AA8A0]"
+                  : "text-[#496A5E] dark:text-[#9AA8A0]"
               }`}
             >
               {copy.wind}
             </p>
-            <p className="mt-0.5 text-[14px] font-bold tabular-nums">
+            <p className="mt-0.5 text-[13.5px] font-bold tabular-nums">
               {cur.wind !== null ? `${cur.wind} km/h` : "—"}
             </p>
           </div>
-          <div>
+          <div className="px-2.5 text-center">
             <p
               className={`text-[10.5px] font-medium ${
-                isNight ? "text-[#9AA8A0]" : "text-muted-foreground dark:text-[#9AA8A0]"
+                isNight
+                  ? "text-[#B9D0E4] dark:text-[#9AA8A0]"
+                  : "text-[#496A5E] dark:text-[#9AA8A0]"
               }`}
             >
               {copy.rain}
             </p>
-            <p className="mt-0.5 text-[14px] font-bold tabular-nums">
+            <p className="mt-0.5 text-[13.5px] font-bold tabular-nums">
               {today?.rainChance !== null && today?.rainChance !== undefined
                 ? `${today.rainChance}%`
                 : "0%"}
@@ -1345,54 +1271,47 @@ const WeatherContent = memo(function WeatherContent({
         </div>
       </section>
 
-      {/* Genuine Severe Weather Banner + IMD official link (only when real threshold triggers) */}
+      {/* Genuine Severe Weather Banner ONLY when real threshold triggers */}
       {severeBanner && (
-        <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 dark:border-amber-400/30 dark:bg-amber-400/10">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
-            <div className="space-y-1">
-              <p className="text-[12.5px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
-                {severeBanner}
-              </p>
-              <a
-                href="https://mausam.imd.gov.in/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11.5px] font-bold text-amber-800 underline underline-offset-2 dark:text-amber-300"
-              >
-                <span>{copy.checkImdWarnings}</span>
-                <ExternalLink className="size-3" />
-              </a>
-            </div>
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 dark:border-amber-400/30 dark:bg-amber-400/10">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
+          <div className="space-y-1">
+            <p className="text-[12.5px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
+              {severeBanner}
+            </p>
+            <a
+              href="https://mausam.imd.gov.in/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[11.5px] font-bold text-amber-800 underline underline-offset-2 dark:text-amber-300"
+            >
+              <span>{copy.checkImdWarnings}</span>
+              <ExternalLink className="size-3" />
+            </a>
           </div>
         </div>
       )}
 
-      {/* 2. STAR FEATURE: "Farm Action Now" 3-Tile Readiness Strip */}
+      {/* 2. "Farm Action Now" 3-Tile Strip (Zero ET0 / hPa / RH jargon!) */}
       <FarmActionStrip tiles={readinessTiles} lang={lang} />
 
-      {/* 3. Next 24h Hourly Timeline (Temp & Rain | Wind & Spray) */}
+      {/* 3. Next 24h Hourly Timeline (Temp & Rain | Wind & Spray with Night grey dots!) */}
       <HourlyTimelineCard hourly={data.hourly} lang={lang} />
 
-      {/* 4. Interactive 14-Day Forecast Card with Honest Confidence Badges */}
+      {/* 4. Interactive 14-Day Forecast Card (Simple Next 7 days + Week 2 · Rough trend + Show less) */}
       <ForecastListCard days={data.days} lang={lang} />
 
-      {/* 5. Single Unified "Crop & Field Actions" Card */}
+      {/* 5. Single-Purpose `{Crop} Tip` Card (Max 2 short crop-specific lines, zero duplication!) */}
       {cropActions && cropActions.bullets.length > 0 && (
-        <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sprout className="size-4 text-[#15803D] dark:text-[#34D399]" />
-              <h2 className="text-[14px] font-bold text-foreground dark:text-[#F2F5F3]">
-                {copy.cropCardHeading}
-              </h2>
-            </div>
-            <span className="rounded-md bg-[#15803D]/10 px-2 py-0.5 text-[11px] font-semibold text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]">
-              {cropActions.cropBadge ?? copy.generalFarmBadge}
-            </span>
+        <section className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
+          <div className="flex items-center gap-2">
+            <Sprout className="size-4 text-[#15803D] dark:text-[#34D399]" />
+            <h2 className="text-[14px] font-bold text-foreground dark:text-[#F2F5F3]">
+              {copy.cropTipTitle(cropActions.cropBadge)}
+            </h2>
           </div>
 
-          <ul className="mt-2.5 space-y-2">
+          <ul className="mt-2 space-y-1.5">
             {cropActions.bullets.map((line, i) => (
               <li
                 key={i}
@@ -1406,164 +1325,161 @@ const WeatherContent = memo(function WeatherContent({
         </section>
       )}
 
-      {/* 6. Clean Non-Duplicated 2-Column Agri-Weather Details Grid */}
-      <section className="space-y-2">
-        <h2 className="px-0.5 text-[13.5px] font-bold text-foreground dark:text-[#F2F5F3]">
-          {copy.detailsHeading}
-        </h2>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          {/* Dew Point & Fungal Risk */}
-          {cur.dewPoint != null && (
-            <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
-                <Thermometer className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-                <span className="truncate">{copy.dewPointTitle}</span>
-              </div>
-              <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-                {Math.round(cur.dewPoint)}°C
-              </p>
-              <span
-                className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold ${tonePillClass(fungalInfo.tone)}`}
-              >
-                {fungalInfo.label}
-              </span>
-            </div>
-          )}
-
-          {/* Evaporation (ET0) */}
-          {et0Value !== null && (
-            <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
-                <Droplets className="size-3.5 text-sky-600 dark:text-sky-400" />
-                <span className="truncate">{copy.et0Title}</span>
-              </div>
-              <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-                {et0Value} <span className="text-[12px] font-semibold">mm/day</span>
-              </p>
-              <p className="mt-1 text-[11px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
-                {et0Sub}
-              </p>
-            </div>
-          )}
-
-          {/* Gusts & Wind Direction (Unified wind classifier — never contradicts sustained wind!) */}
-          <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
-              <Wind className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-              <span className="truncate">{copy.gustsTitle}</span>
-            </div>
-            <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-              {windDir ? `${windDir} · ` : ""}
-              {cur.windGust ?? cur.wind ?? "—"}{" "}
-              <span className="text-[12px] font-semibold">km/h</span>
-            </p>
-            <p
-              className={`mt-1 text-[11px] font-semibold ${
-                gustClass.tone === "red"
-                  ? "text-rose-600 dark:text-rose-400"
-                  : gustClass.tone === "amber"
-                    ? "text-amber-700 dark:text-amber-300"
-                    : "text-muted-foreground dark:text-[#9AA8A0]"
-              }`}
-            >
-              {gustClass.label}
-            </p>
+      {/* 6. 4 Ultra-Simple Everyday Tiles (2x2: Disease risk · Wind & gusts · Visibility · Sunrise/Sunset) */}
+      <section className="grid grid-cols-2 gap-2.5">
+        {/* Tile 1: Disease risk */}
+        <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
+            <ShieldCheck className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
+            <span className="truncate">{copy.diseaseRiskTitle}</span>
           </div>
-
-          {/* Sea-Level Pressure (pressure_msl, NEVER 952 hPa plateau surface_pressure!) */}
-          {cur.pressure !== null && (
-            <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
-                <Gauge className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-                <span className="truncate">{copy.pressureTitle}</span>
-              </div>
-              <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-                {cur.pressure} <span className="text-[12px] font-semibold">hPa</span>
-                {pressureInfo.trendArrow && (
-                  <span className="ml-1 text-[14px] text-[#15803D] dark:text-[#34D399]">
-                    {pressureInfo.trendArrow}
-                  </span>
-                )}
-              </p>
-              <p
-                className={`mt-1 text-[11px] font-medium ${
-                  pressureInfo.isUnsettled
-                    ? "text-amber-700 dark:text-amber-300"
-                    : "text-muted-foreground dark:text-[#9AA8A0]"
-                }`}
-              >
-                {pressureInfo.label}
-              </p>
-            </div>
-          )}
-
-          {/* Live UV Index (0 / None at Night + Today/Tomorrow Peak) */}
-          <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
-              <Sun className="size-3.5 text-amber-500" />
-              <span className="truncate">{copy.uvTitle}</span>
-            </div>
-            <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-              {cur.uvIndex !== null ? cur.uvIndex : "—"}{" "}
-              <span className="text-[12px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
-                · {uvLabel(cur.uvIndex, lang, cur.isDay)}
-              </span>
-            </p>
-            {peakUvText && (
-              <p className="mt-1 text-[11px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-                {peakUvText}
-              </p>
-            )}
-          </div>
-
-          {/* Visibility */}
-          {cur.visibility !== null && (
-            <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
-                <Eye className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-                <span className="truncate">{copy.visibilityTitle}</span>
-              </div>
-              <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-                {cur.visibility} <span className="text-[12px] font-semibold">km</span>
-              </p>
-              <p className="mt-1 text-[11px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
-                {cur.visibility >= 10
-                  ? copy.visClear
-                  : cur.visibility >= 4
-                    ? copy.visHazy
-                    : copy.visLow}
-              </p>
-            </div>
-          )}
-
-          {/* Optional Topsoil Moisture (rendered ONLY when Open-Meteo returns valid non-null data) */}
-          {soilPct !== null && soilSub && (
-            <div className="col-span-2 flex items-center justify-between rounded-2xl border border-border/75 bg-card px-3.5 py-3 dark:border-white/[0.08] dark:bg-[#141A17]">
-              <div className="flex items-center gap-2">
-                <Sprout className="size-4 text-[#15803D] dark:text-[#34D399]" />
-                <div>
-                  <p className="text-[11.5px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
-                    {copy.soilMoistureTitle}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground dark:text-[#9AA8A0]">{soilSub}</p>
-                </div>
-              </div>
-              <span className="text-[17px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-                {soilPct}%
-              </span>
-            </div>
-          )}
+          <p className="mt-1.5 text-[18px] font-bold text-foreground dark:text-[#F2F5F3]">
+            {diseaseValue}
+          </p>
+          <p
+            className={`mt-0.5 text-[11.5px] font-medium ${
+              fungalInfo.level === "high"
+                ? "text-rose-600 dark:text-rose-400"
+                : fungalInfo.level === "moderate"
+                  ? "text-amber-700 dark:text-amber-300"
+                  : "text-muted-foreground dark:text-[#9AA8A0]"
+            }`}
+          >
+            {diseaseSub}
+          </p>
         </div>
+
+        {/* Tile 2: Wind & gusts */}
+        <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
+            <Wind className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
+            <span className="truncate">{copy.windGustsTitle}</span>
+          </div>
+          <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
+            {windDir ? `${windDir} · ` : ""}
+            {cur.windGust ?? cur.wind ?? "—"}{" "}
+            <span className="text-[12px] font-semibold">km/h</span>
+          </p>
+          <p
+            className={`mt-0.5 text-[11.5px] font-medium ${
+              gustClass.tone === "red"
+                ? "text-rose-600 dark:text-rose-400"
+                : gustClass.tone === "amber"
+                  ? "text-amber-700 dark:text-amber-300"
+                  : "text-muted-foreground dark:text-[#9AA8A0]"
+            }`}
+          >
+            {gustClass.label}
+          </p>
+        </div>
+
+        {/* Tile 3: Visibility */}
+        <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
+            <Eye className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
+            <span className="truncate">{copy.visibilityTitle}</span>
+          </div>
+          <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
+            {cur.visibility !== null ? `${cur.visibility} km` : "—"}
+          </p>
+          <p className="mt-0.5 text-[11.5px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
+            {cur.visibility === null
+              ? "—"
+              : cur.visibility >= 10
+                ? copy.visMandiClear
+                : cur.visibility >= 4
+                  ? copy.visHazy
+                  : copy.visLow}
+          </p>
+        </div>
+
+        {/* Tile 4: Sunrise (at night) or Sunset (during daytime) */}
+        {sunTile && (
+          <div className="rounded-2xl border border-border/75 bg-card p-3.5 dark:border-white/[0.08] dark:bg-[#141A17]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground dark:text-[#9AA8A0]">
+              {sunTile.isSunrise ? (
+                <Sunrise className="size-3.5 text-amber-500" />
+              ) : (
+                <Sunset className="size-3.5 text-orange-500" />
+              )}
+              <span className="truncate">{sunTile.title}</span>
+            </div>
+            <p className="mt-1.5 text-[18px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
+              {sunTile.value}
+            </p>
+            <p className="mt-0.5 truncate text-[11.5px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
+              {sunTile.sub}
+            </p>
+          </div>
+        )}
       </section>
 
-      {/* 7. Compact Daylight Sun Arc / Nighttime Sunrise Countdown */}
-      <DaylightCard data={data} lang={lang} />
+      {/* 7. Optional Collapsed-by-Default "More details" Accordion (Raw metrics tucked neatly away!) */}
+      <section className="rounded-2xl border border-border/75 bg-card dark:border-white/[0.08] dark:bg-[#141A17]">
+        <button
+          type="button"
+          onClick={() => setMoreOpen((prev) => !prev)}
+          aria-expanded={moreOpen}
+          className="flex w-full items-center justify-between px-4 py-3 text-left text-[13px] font-semibold text-muted-foreground dark:text-[#9AA8A0]"
+          style={{ WebkitTapHighlightColor: "transparent" }}
+        >
+          <span>{copy.moreDetailsTitle}</span>
+          <ChevronDown
+            className={`size-4 transition-transform duration-150 ${moreOpen ? "rotate-180" : ""}`}
+          />
+        </button>
 
-      {/* 8. Single Clean Footer Line (Zero Edge Clipping) + Quiet IMD Official Link */}
-      <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pt-1 text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
+        {moreOpen && (
+          <div className="grid grid-cols-2 gap-3 border-t border-border/60 px-4 py-3 text-[12px] dark:border-white/[0.06]">
+            {cur.pressure !== null && (
+              <div>
+                <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.pressureLabel}</p>
+                <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
+                  {cur.pressure} hPa {pressureInfo.trendArrow}
+                </p>
+                <p className="text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
+                  {pressureInfo.label}
+                </p>
+              </div>
+            )}
+
+            {et0Value !== null && (
+              <div>
+                <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.evaporationLabel}</p>
+                <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
+                  {et0Value} mm/day
+                </p>
+              </div>
+            )}
+
+            {cur.dewPoint != null && (
+              <div>
+                <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.dewPointLabel}</p>
+                <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
+                  {Math.round(cur.dewPoint)}°C
+                </p>
+              </div>
+            )}
+
+            <div>
+              <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.uvLabelTitle}</p>
+              <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
+                {cur.uvIndex !== null ? cur.uvIndex : "—"} · {uvLabel(cur.uvIndex, lang, cur.isDay)}
+              </p>
+              {peakUvText && (
+                <p className="text-[11px] tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
+                  {peakUvText}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 8. Single Clean Footer Line (Well clear of bottom nav!) */}
+      <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pt-0.5 text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
         <span className="tabular-nums">
-          {data.source} · {copy.updatedLabel(updatedTime)} · {copy.outlookDays(data.days.length)}
+          {data.source} · {copy.updatedLabel(updatedTime)}
         </span>
         <a
           href="https://mausam.imd.gov.in/"
