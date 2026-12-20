@@ -703,8 +703,8 @@ function ResourceTypeGrid({
             onClick={() => onSelect(item)}
             className={`press flex flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-2.5 text-center transition-all ${
               active
-                ? "border-emerald-500/60 bg-emerald-500/12 text-emerald-800 shadow-2xs dark:border-emerald-400/55 dark:bg-emerald-500/18 dark:text-emerald-200"
-                : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/35 hover:bg-emerald-500/[0.04] dark:border-white/10 dark:bg-white/[0.04]"
+                ? "border-emerald-500/60 bg-emerald-500/12 text-emerald-800 shadow-2xs dark:border-[1.5px] dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/35 hover:bg-emerald-500/[0.04] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
             }`}
           >
             <Icon
@@ -810,10 +810,10 @@ function useVoiceDictation(lang: Lang, onTranscript: (text: string) => void) {
 /* ----------------------------- shared primitives -------------------------- */
 
 const CARD_SURFACE =
-  "rounded-3xl border border-slate-200/80 bg-white shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85";
+  "rounded-3xl border border-slate-200/80 bg-white shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]";
 
 const inputClass =
-  "h-11 w-full rounded-2xl border border-border bg-card px-3 font-sans text-sm font-semibold outline-none transition-colors focus:border-emerald-500";
+  "h-11 w-full rounded-2xl border border-border bg-card px-3 font-sans text-sm font-semibold outline-none transition-colors focus:border-emerald-500 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -890,14 +890,14 @@ function ModalSheet({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 backdrop-blur-sm dark:bg-[#050807]/82 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[2rem] border border-slate-200/80 bg-white shadow-2xl dark:border-white/10 dark:bg-card sm:rounded-[2rem] md:bg-white/95 md:backdrop-blur-xl dark:md:bg-card/95"
+        className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[2rem] border border-slate-200/80 bg-white shadow-2xl dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:rounded-[2rem] md:bg-white/95 md:backdrop-blur-xl dark:md:bg-[#141A17]"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="shrink-0 border-b border-border/60 px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
@@ -1498,7 +1498,7 @@ export function LinkPage() {
         <TopBar
           title={t("mitraLink")}
           back="/home"
-          className="bg-white/95 dark:bg-card/95"
+          className="bg-white/95 dark:bg-[#141A17]/95"
           action={
             <button
               type="button"
@@ -1525,7 +1525,7 @@ export function LinkPage() {
             <button
               type="button"
               onClick={() => openNeedForChip()}
-              className="press group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-emerald-500/30 bg-emerald-600 p-4 text-left text-white shadow-[0_10px_24px_rgba(5,150,105,0.22)] transition-all hover:bg-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-600 dark:shadow-[0_10px_26px_rgba(5,150,105,0.28)] sm:p-5"
+              className="press group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-emerald-500/30 bg-emerald-600 p-4 text-left text-white shadow-[0_10px_24px_rgba(5,150,105,0.22)] transition-all hover:bg-emerald-700 dark:border-emerald-400/30 dark:bg-[#16A34A] dark:shadow-none sm:p-5"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-white/15 text-white">
@@ -1569,14 +1569,14 @@ export function LinkPage() {
 
           {/* SEGMENTED 2-TAB SWITCHER — Smooth Synchronized Sliding Pill */}
           <div
-            className="relative grid grid-cols-2 rounded-2xl border border-slate-200/80 bg-slate-100/85 p-1 dark:border-white/10 dark:bg-white/[0.05]"
+            className="relative grid grid-cols-2 rounded-2xl border border-slate-200/80 bg-slate-100/85 p-1 dark:border-white/[0.08] dark:bg-[#141A17]"
             role="tablist"
             aria-label="Mitra Link sections"
           >
             {/* Smooth tap-to-switch indicator pill */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-white shadow-xs transition-transform duration-200 ease-out dark:bg-card"
+              className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-white shadow-xs transition-transform duration-200 ease-out dark:border dark:border-white/10 dark:bg-[#1C2420] dark:shadow-none"
               style={{
                 transform: `translate3d(${pillShiftPct}%, 0, 0)`,
               }}
@@ -1589,8 +1589,8 @@ export function LinkPage() {
               onClick={() => triggerTabTransition("nearby")}
               className={`press relative z-10 flex h-10 items-center justify-center gap-2 rounded-xl font-sans text-xs font-bold transition-colors sm:text-sm ${
                 activeTab === "nearby"
-                  ? "text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "text-foreground dark:text-[#F2F5F3]"
+                  : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
               }`}
             >
               <span>{lk("tabNearby", lang)}</span>
@@ -1611,8 +1611,8 @@ export function LinkPage() {
               }}
               className={`press relative z-10 flex h-10 items-center justify-center gap-2 rounded-xl font-sans text-xs font-bold transition-colors sm:text-sm ${
                 activeTab === "activity"
-                  ? "text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "text-foreground dark:text-[#F2F5F3]"
+                  : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
               }`}
             >
               <span>{lk("tabActivity", lang)}</span>
@@ -1676,8 +1676,8 @@ export function LinkPage() {
                           onClick={() => setSelectedChip(chip.id)}
                           className={`press inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 font-sans text-xs font-semibold transition-all ${
                             active
-                              ? "border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-600"
-                              : "border-slate-200/90 bg-white text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-card dark:hover:border-emerald-400/35"
+                              ? "border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                              : "border-slate-200/90 bg-white text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:border-emerald-400/35"
                           }`}
                         >
                           <Icon
@@ -2992,7 +2992,7 @@ function QuickSendRequestForm({
         </Field>
       </div>
 
-      <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:bg-card/95 sm:px-6 sm:pb-4">
+      <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-white/[0.08] dark:bg-[#141A17]/95 sm:px-6 sm:pb-4">
         <button
           type="button"
           onClick={handleSubmit}
@@ -3349,7 +3349,7 @@ function NeedForm({
                   maxLength={400}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Any timing or crop details…"
-                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500"
+                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                 />
               </Field>
             </div>
@@ -3357,7 +3357,7 @@ function NeedForm({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:bg-card/95 sm:px-6 sm:pb-4">
+      <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-white/[0.08] dark:bg-[#141A17]/95 sm:px-6 sm:pb-4">
         <button
           type="button"
           onClick={handleSubmit}
@@ -3899,7 +3899,7 @@ function HaveForm({
                   maxLength={600}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Extra details about machine or driver…"
-                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500"
+                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                 />
               </Field>
 
@@ -3909,7 +3909,7 @@ function HaveForm({
                   maxLength={400}
                   onChange={(e) => setTerms(e.target.value)}
                   placeholder="e.g. Fuel included / advance notice…"
-                  className="min-h-14 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500"
+                  className="min-h-14 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                 />
               </Field>
             </div>
@@ -3917,7 +3917,7 @@ function HaveForm({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:bg-card/95 sm:px-6 sm:pb-4">
+      <div className="shrink-0 border-t border-border/60 bg-white/95 px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-white/[0.08] dark:bg-[#141A17]/95 sm:px-6 sm:pb-4">
         <button
           type="button"
           onClick={handleSubmit}

@@ -355,7 +355,7 @@ export function ProfilePage() {
 
         <div className="mx-auto w-full max-w-4xl space-y-4 px-0 pb-28 pt-3 md:space-y-6 md:pb-12 md:pt-5">
           {/* CLEAN APPLE-MINIMALIST PROFILE HERO CARD */}
-          <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_12px_34px_rgba(0,0,0,0.34)] sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85">
+          <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-emerald-500/40 to-transparent" />
 
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -427,7 +427,7 @@ export function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => setEditing(true)}
-                  className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 dark:border-white/10 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] sm:flex-none"
+                  className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28] sm:flex-none"
                 >
                   <PenLine className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span>{t("editProfile")}</span>
@@ -436,7 +436,7 @@ export function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => setLocationDialogOpen(true)}
-                  className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 dark:border-white/10 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] sm:flex-none"
+                  className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28] sm:flex-none"
                 >
                   <MapPin className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span>{t("changeLocation")}</span>
@@ -446,7 +446,7 @@ export function ProfilePage() {
                   type="button"
                   onClick={() => void detect()}
                   disabled={status === "locating"}
-                  className="press grid size-9.5 shrink-0 place-items-center rounded-xl border border-slate-200/90 bg-slate-50/90 text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 disabled:opacity-60 dark:border-white/10 dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
+                  className="press grid size-9.5 shrink-0 place-items-center rounded-xl border border-slate-200/90 bg-slate-50/90 text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 disabled:opacity-60 dark:border-white/10 dark:bg-[#1C2420] dark:hover:bg-[#232D28]"
                   aria-label={t("useMyLocation")}
                   title={t("useMyLocation")}
                 >
@@ -478,7 +478,7 @@ export function ProfilePage() {
           </section>
 
           {/* SAVED CROPS — Compact 3-Col Mobile / 4-Col Desktop Grid */}
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] sm:p-5 md:bg-white/85 md:p-6 md:backdrop-blur-xl dark:md:bg-card/85">
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-5 md:bg-white/85 md:p-6 md:backdrop-blur-xl dark:md:bg-[#141A17]">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
@@ -489,7 +489,7 @@ export function ProfilePage() {
                 </h2>
               </div>
 
-              <span className="inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/60 px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums">
+              <span className="inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/60 px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
                 {saved.length}{" "}
                 {saved.length === 1 ? t("savedCropSingular") : t("savedCropPlural")}
               </span>
@@ -506,8 +506,8 @@ export function ProfilePage() {
                     onClick={() => toggleCrop(c.id)}
                     className={`press flex w-full min-w-0 items-center gap-1.5 rounded-xl border px-2 py-2 text-left font-sans transition-all ${
                       active
-                        ? "border-emerald-500/55 bg-emerald-500/10 text-emerald-800 shadow-2xs dark:border-emerald-400/45 dark:bg-emerald-500/15 dark:text-emerald-200"
-                        : "border-border/70 bg-background/80 text-foreground hover:border-emerald-500/30 hover:bg-muted/50 dark:bg-background/40"
+                        ? "border-emerald-500/55 bg-emerald-500/10 text-emerald-800 shadow-2xs dark:border-[1.5px] dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                        : "border-border/70 bg-background/80 text-foreground hover:border-emerald-500/30 hover:bg-muted/50 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                     }`}
                   >
                     <span className="shrink-0 text-sm leading-none">{c.emoji}</span>
@@ -523,7 +523,7 @@ export function ProfilePage() {
           {/* HELP & FEEDBACK — Clean, Minimal Card */}
           <section
             aria-labelledby="profile-feedback-title"
-            className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] sm:p-5 md:bg-white/85 md:p-6 md:backdrop-blur-xl dark:md:bg-card/85"
+            className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-5 md:bg-white/85 md:p-6 md:backdrop-blur-xl dark:md:bg-[#141A17]"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -540,7 +540,7 @@ export function ProfilePage() {
 
               <Link
                 to="/feedback"
-                className="press inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1 font-sans text-xs font-medium text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/10"
+                className="press inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1 font-sans text-xs font-medium text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/10 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:border-emerald-500/40 dark:hover:bg-[#10261B]"
               >
                 <span>{t("repliesLabel")}</span>
                 <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -551,7 +551,7 @@ export function ProfilePage() {
               <Link
                 to="/feedback"
                 search={{ type: "share_feedback" }}
-                className="press flex h-11 items-center justify-center gap-2 rounded-xl border border-border/70 bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:bg-background/40"
+                className="press flex h-11 items-center justify-center gap-2 rounded-xl border border-border/70 bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28]"
               >
                 <MessageSquareHeart
                   className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
@@ -563,7 +563,7 @@ export function ProfilePage() {
               <Link
                 to="/feedback"
                 search={{ type: "report_problem" }}
-                className="press flex h-11 items-center justify-center gap-2 rounded-xl border border-border/70 bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:bg-background/40"
+                className="press flex h-11 items-center justify-center gap-2 rounded-xl border border-border/70 bg-background/80 px-3 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28]"
               >
                 <Bug
                   className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
@@ -617,14 +617,14 @@ export function ProfilePage() {
           typeof document !== "undefined" &&
           createPortal(
             <div
-              className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4"
+              className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-sm dark:bg-[#050807]/80 sm:items-center sm:p-4"
               onClick={() => !saving && setEditing(false)}
             >
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-label="Edit profile"
-                className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-[2rem] border border-border bg-background p-6 pb-[max(2rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[2rem] sm:pb-6"
+                className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-[2rem] border border-border bg-background p-6 pb-[max(2rem,env(safe-area-inset-bottom))] shadow-2xl dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:rounded-[2rem] sm:pb-6"
                 onClick={(event) => event.stopPropagation()}
               >
                 <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border sm:hidden" />

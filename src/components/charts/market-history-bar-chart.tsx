@@ -29,14 +29,18 @@ export default function MarketHistoryBarChart({
             contentStyle={{
               borderRadius: 12,
               border: "1px solid var(--color-border)",
-              background: "var(--color-card)",
+              backgroundColor: "var(--color-card)",
+              color: "var(--color-foreground)",
               fontSize: 12,
               fontFamily: "var(--font-sans, sans-serif)",
             }}
+            labelStyle={{ color: "var(--color-muted-foreground)", fontWeight: 600 }}
+            itemStyle={{ color: "var(--color-foreground)", fontWeight: 700 }}
             formatter={(v: number) => [formatPrice(v), tooltipLabel]}
           />
           <Bar
             dataKey="price"
+            isAnimationActive={false}
             radius={[8, 8, 0, 0]}
             fill="var(--color-primary)"
             maxBarSize={44}

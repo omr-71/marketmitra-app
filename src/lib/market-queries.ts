@@ -539,6 +539,9 @@ export function summarizeMarketSources(
 export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
   const byMarket = new Map<string, PriceRecord>();
   for (const record of records) {
+    if (record.providerId === "market_benchmark" || record.providerId === "market_fallback") {
+      continue;
+    }
     if (!isCurrentMarketDate(record.date)) continue;
     const districtKey = record.district
       ? canonicalDistrictName(record.district).toLowerCase().replace(/[^a-z0-9]/g, "")
@@ -556,4 +559,153 @@ export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
   return [...byMarket.values()].sort((a, b) =>
     a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
   );
+}
+
+/**
+ * Picks the exact validated official price record for one mandi using the exact same
+ * selection rule as `latestPerMarket` (preferring an explicit `variety` if provided).
+ */
+export function pickMarketDetailRecord(
+  records: readonly PriceRecord[] | null | undefined,
+  market: string,
+  variety?: string | null,
+): PriceRecord | null {
+  if (!records || records.length === 0) return null;
+  const targetMarketKey = clientMarketKey(market);
+  const official = records.filter(
+    (r) =>
+      r.providerId !== "market_benchmark" &&
+      r.providerId !== "market_fallback" &&
+      isCurrentMarketDate(r.date) &&
+      clientMarketKey(r.market) === targetMarketKey,
+  );
+  if (official.length === 0) return null;
+
+  const trimmedVariety = variety?.trim().toLowerCase() ?? "";
+  if (trimmedVariety) {
+    const varietyMatches = official.filter(
+      (r) => (r.variety ?? "").trim().toLowerCase() === trimmedVariety,
+    );
+    if (varietyMatches.length > 0) {
+      return [...varietyMatches].sort((a, b) =>
+        a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
+      )[0] ?? null;
+    }
+  }
+
+  return [...official].sort((a, b) =>
+    a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
+  )[0] ?? null;
+}
+
+/**
+ * Synchronously finds a validated market row already loaded in the district query
+ * (React Query cache or fresh SWR cache) so navigating from Markets -> Market Detail
+ * opens immediately on the exact same mandi/variety row with zero price flash.
+ */
+export function findCachedDistrictMarketRecord(
+  queryClient: QueryClient,
+  params: {
+    commodity: string;
+    state: string;
+    district: string;
+    market: string;
+    variety?: string | null | undefined;
+  },
+): PriceRecord | null {
+  const { commodity, state, district, market, variety } = params;
+  if (!commodity || !state || !district || !market) return null;
+
+  const districtQueryKey = [
+    "market-prices",
+    istToday(),
+    commodity,
+    state,
+    district,
+    "",
+  ];
+  const fromQueryCache = queryClient.getQueryData<AggregateResult>(districtQueryKey);
+  if (fromQueryCache?.records?.length) {
+    const hit = pickMarketDetailRecord(fromQueryCache.records, market, variety);
+    if (hit) return hit;
+  }
+
+  const districtSwr = readSwrCache<AggregateResult>(
+    marketPricesCacheKey({ commodity, state, district }),
+    MARKET_PRICES_FRESH_TTL_MS,
+  );
+  if (districtSwr?.data?.records?.length) {
+    const hit = pickMarketDetailRecord(districtSwr.data.records, market, variety);
+    if (hit) return hit;
+  }
+
+  const singleSwr = readSwrCache<AggregateResult>(
+    marketPricesCacheKey({ commodity, state, district, market }),
+    MARKET_PRICES_FRESH_TTL_MS,
+  );
+  if (singleSwr?.data?.records?.length) {
+    const hit = pickMarketDetailRecord(singleSwr.data.records, market, variety);
+    if (hit) return hit;
+  }
+
+  return null;
+}
+
+const TRANSPORT_SWR_TTL_MS = 6 * 60 * 60 * 1000;
+
+export type CachedFuelRates = {
+  petrol: number;
+  diesel: number;
+  state: string;
+  matchedDistrict: string | null;
+  isLive: boolean;
+  source: string;
+  updatedDate: string;
+};
+
+export type CachedRoadRoute = {
+  id: string;
+  distanceKm: number;
+  durationMin: number | null;
+  exact: boolean;
+};
+
+function fuelRatesCacheKey(state: string, district: string): string {
+  return `fuel-rates|${state.trim().toLowerCase()}|${canonicalDistrictName(district).trim().toLowerCase()}`;
+}
+
+export function readCachedFuelRates(state: string, district: string): CachedFuelRates | null {
+  if (!state || !district) return null;
+  return readSwrCache<CachedFuelRates>(fuelRatesCacheKey(state, district), TRANSPORT_SWR_TTL_MS)?.data ?? null;
+}
+
+export function writeCachedFuelRates(state: string, district: string, rates: CachedFuelRates): void {
+  if (!state || !district) return;
+  writeSwrCache(fuelRatesCacheKey(state, district), rates);
+}
+
+function roadRouteCacheKey(
+  origin: { latitude: number; longitude: number },
+  market: string,
+): string {
+  return `road-route|${origin.latitude.toFixed(3)},${origin.longitude.toFixed(3)}|${clientMarketKey(market)}`;
+}
+
+export function readCachedRoadRoute(
+  origin: { latitude: number; longitude: number } | null,
+  market: string,
+): CachedRoadRoute | null {
+  if (!origin || !market) return null;
+  return readSwrCache<CachedRoadRoute>(roadRouteCacheKey(origin, market), TRANSPORT_SWR_TTL_MS)?.data ?? null;
+}
+
+export function writeCachedRoadRoutes(
+  origin: { latitude: number; longitude: number } | null,
+  routes: readonly CachedRoadRoute[] | null | undefined,
+): void {
+  if (!origin || !routes?.length) return;
+  for (const route of routes) {
+    if (!route?.id || !Number.isFinite(route.distanceKm)) continue;
+    writeSwrCache(roadRouteCacheKey(origin, route.id), route);
+  }
 }

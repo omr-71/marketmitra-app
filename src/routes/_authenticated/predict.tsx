@@ -1,18 +1,22 @@
 import { lazy, Suspense, useEffect, useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { Screen, TopBar } from "@/components/app-shell";
 import { ChartSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
-import { crops, findCrop, getDefaultCropPrice, type Lang } from "@/lib/crops";
+import { crops, findCrop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { noRecentMarketPricesMessage } from "@/lib/market-district";
 import { istToday } from "@/lib/market-freshness";
 import { fetchPriceHistory } from "@/lib/market.functions";
-import { marketPricesQuery } from "@/lib/market-queries";
+import {
+  findCachedDistrictMarketRecord,
+  marketPricesQuery,
+  pickMarketDetailRecord,
+} from "@/lib/market-queries";
 import {
   predictPrice,
   type ForecastFactor,
@@ -243,6 +247,7 @@ function getFactorPresentation(
 
 function PredictPage() {
   const { t, lang } = useLang();
+  const queryClient = useQueryClient();
   const {
     crop: cropId,
     market: searchMarket,
@@ -260,7 +265,6 @@ function PredictPage() {
   const localizedMarket = localizeMarketName(effectiveMarket, lang);
   const localizedDistrict = localizeDistrict(effectiveDistrict, lang);
   const unitLabel = localizeUnit(crop.unit, lang);
-  const defaultPricing = getDefaultCropPrice(crop.commodity);
 
   useEffect(() => {
     track("prediction_viewed", {
@@ -321,20 +325,64 @@ function PredictPage() {
     retry: 1,
   });
 
+  const cachedMarketRecord = useMemo(
+    () =>
+      findCachedDistrictMarketRecord(queryClient, {
+        commodity: crop.commodity,
+        state: effectiveState,
+        district: effectiveDistrict,
+        market: effectiveMarket,
+      }),
+    [queryClient, crop.commodity, effectiveState, effectiveDistrict, effectiveMarket],
+  );
+
+  const liveMarketRecord = useMemo(
+    () => pickMarketDetailRecord(currentPriceQuery.data?.records, effectiveMarket),
+    [currentPriceQuery.data?.records, effectiveMarket],
+  );
+
+  const officialLatestRecord = liveMarketRecord ?? cachedMarketRecord;
   const points = historyQuery.data?.points ?? [];
   const latestPrice =
-    currentPriceQuery.data?.records[0]?.modalPrice ??
-    (predictionQuery.data?.ok ? predictionQuery.data.currentPrice : undefined) ??
-    defaultPricing.modalPrice;
+    officialLatestRecord?.modalPrice ??
+    (predictionQuery.data?.ok ? predictionQuery.data.currentPrice : null);
 
-  // Strictly last 21 calendar days of recorded history
+  // Strictly last 21 calendar days of recorded official history (merging today's validated live rate)
   const recent21DayPoints = useMemo(() => {
     const todayIso = istToday();
     const cutoff = new Date(`${todayIso}T00:00:00Z`);
     cutoff.setUTCDate(cutoff.getUTCDate() - 20);
     const cutoffIso = cutoff.toISOString().slice(0, 10);
-    return points.filter((p) => p.date >= cutoffIso && p.date <= todayIso);
-  }, [points]);
+
+    const byDate = new Map<string, { date: string; min: number; max: number; modal: number }>();
+    for (const p of points) {
+      if (
+        p.date >= cutoffIso &&
+        p.date <= todayIso &&
+        Number.isFinite(p.modal) &&
+        p.modal > 0
+      ) {
+        byDate.set(p.date, p);
+      }
+    }
+
+    if (
+      officialLatestRecord &&
+      officialLatestRecord.date >= cutoffIso &&
+      officialLatestRecord.date <= todayIso &&
+      Number.isFinite(officialLatestRecord.modalPrice) &&
+      officialLatestRecord.modalPrice > 0
+    ) {
+      byDate.set(officialLatestRecord.date, {
+        date: officialLatestRecord.date,
+        min: officialLatestRecord.minPrice,
+        max: officialLatestRecord.maxPrice,
+        modal: officialLatestRecord.modalPrice,
+      });
+    }
+
+    return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  }, [points, officialLatestRecord]);
 
   const chart = useMemo(
     () =>
@@ -387,10 +435,11 @@ function PredictPage() {
   // Position of Today's price marker along the projected Min–Max range bar
   const rangeBar = useMemo(() => {
     if (!prediction) return null;
-    const minVal = Math.min(prediction.rangeLow, latestPrice);
-    const maxVal = Math.max(prediction.rangeHigh, latestPrice);
+    const anchorPrice = latestPrice ?? prediction.currentPrice;
+    const minVal = Math.min(prediction.rangeLow, anchorPrice);
+    const maxVal = Math.max(prediction.rangeHigh, anchorPrice);
     const span = Math.max(maxVal - minVal, 1);
-    const pct = Math.min(95, Math.max(5, ((latestPrice - minVal) / span) * 100));
+    const pct = Math.min(95, Math.max(5, ((anchorPrice - minVal) / span) * 100));
     return {
       low: prediction.rangeLow,
       high: prediction.rangeHigh,
@@ -438,7 +487,7 @@ function PredictPage() {
               1. ELEVATED HERO VERDICT CARD WITH VISUAL PRICE RANGE BAR
           ===================================================== */}
           {predictionQuery.isPending && !prediction ? (
-            <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_12px_32px_rgba(0,0,0,0.32)] sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85">
+            <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
               <div className="animate-pulse space-y-3.5">
                 <div className="h-7 w-36 rounded-full bg-muted/70" />
                 <div className="h-10 w-64 rounded-xl bg-muted/70" />
@@ -451,9 +500,9 @@ function PredictPage() {
             </section>
           ) : prediction ? (
             <>
-              <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.06)] dark:border-white/10 dark:bg-card dark:shadow-[0_12px_34px_rgba(0,0,0,0.34)] md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85">
+              <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.06)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
                 {/* Subtle top specular reflection */}
-                <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-white/20" />
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-white/15" />
 
                 {/* Upper Tone: Verdict Pill, Range Headline, Visual Price Range Bar */}
                 <div className={`px-5 pt-5 pb-5 sm:px-6 sm:pt-6 ${verdictStyle.surface}`}>
@@ -465,10 +514,10 @@ function PredictPage() {
                       {verdictLabels[prediction.verdict][lang]}
                     </span>
 
-                    <span className="inline-flex items-center rounded-full border border-border/60 bg-background/70 px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums dark:bg-white/5">
+                    <span className="inline-flex items-center rounded-full border border-border/60 bg-background/70 px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420]">
                       {copy.todayLabel[lang]}:{" "}
-                      <strong className="ml-1 font-semibold text-foreground">
-                        {inr(latestPrice)}
+                      <strong className="ml-1 font-semibold text-foreground dark:text-[#34D399]">
+                        {inr(latestPrice ?? prediction.currentPrice)}
                       </strong>
                     </span>
                   </div>
@@ -477,7 +526,7 @@ function PredictPage() {
                     {copy.expectedRange[lang]}
                   </p>
                   <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <span className="font-display text-3xl font-black tracking-tight text-foreground tabular-nums sm:text-4xl">
+                    <span className="font-display text-3xl font-black tracking-tight text-foreground dark:text-[#34D399] tabular-nums sm:text-4xl">
                       {inr(prediction.rangeLow)} – {inr(prediction.rangeHigh)}
                     </span>
                     <span className="font-sans text-sm font-medium text-muted-foreground">
@@ -488,16 +537,16 @@ function PredictPage() {
                   {/* Sleek Horizontal Price Range Bar with Today Marker Dot */}
                   {rangeBar && (
                     <div className="mt-5">
-                      <div className="relative h-2 w-full rounded-full bg-muted/90 dark:bg-white/10">
+                      <div className="relative h-2 w-full rounded-full bg-muted/90 dark:bg-[#1C2420]">
                         <div
                           className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-r ${verdictStyle.barFill}`}
                           style={{ width: `${rangeBar.pct}%` }}
                         />
                         <span
-                          className={`absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white ring-4 shadow-sm dark:border-card ${verdictStyle.marker}`}
+                          className={`absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white ring-4 shadow-sm dark:border-[#141A17] ${verdictStyle.marker}`}
                           style={{ left: `${rangeBar.pct}%` }}
                           role="img"
-                          aria-label={`${copy.todayLabel[lang]}: ${inr(latestPrice)}`}
+                          aria-label={`${copy.todayLabel[lang]}: ${inr(latestPrice ?? prediction.currentPrice)}`}
                         />
                       </div>
 
@@ -520,7 +569,7 @@ function PredictPage() {
                 </div>
 
                 {/* Lower Tone: Concise 1-Sentence Reason */}
-                <div className="border-t border-border/50 bg-slate-50/60 px-5 py-4 dark:bg-white/[0.02] sm:px-6">
+                <div className="border-t border-border/50 bg-slate-50/60 px-5 py-4 dark:border-white/[0.08] dark:bg-[#111714] sm:px-6">
                   <p className="font-sans text-sm font-medium leading-relaxed text-foreground sm:text-[15px]">
                     {prediction.reason}
                   </p>
@@ -544,7 +593,7 @@ function PredictPage() {
                     return (
                       <article
                         key={`${factor.category}-${idx}`}
-                        className="flex flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.04)] dark:border-white/10 dark:bg-card dark:shadow-[0_8px_24px_rgba(0,0,0,0.28)] md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85"
+                        className="flex flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]"
                       >
                         <div className="flex items-center justify-between gap-2.5">
                           <div className="flex min-w-0 items-center gap-2.5">
@@ -577,12 +626,12 @@ function PredictPage() {
               {/* =====================================================
                   3. POLISHED "WHAT YOU SHOULD DO" ACTION CARD
               ===================================================== */}
-              <section className="flex items-start gap-3.5 rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/[0.09] via-white to-white p-5 shadow-[0_8px_24px_rgba(16,185,129,0.08)] dark:from-emerald-500/[0.16] dark:via-card dark:to-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] sm:p-6">
-                <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-600 text-white shadow-xs shadow-emerald-600/25">
+              <section className="flex items-start gap-3.5 rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/[0.09] via-white to-white p-5 shadow-[0_8px_24px_rgba(16,185,129,0.08)] dark:border-[#22C55E]/30 dark:from-[#10261B] dark:via-[#141A17] dark:to-[#141A17] dark:shadow-none sm:p-6">
+                <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-600 text-white shadow-xs shadow-emerald-600/25 dark:shadow-none">
                   <Compass className="size-5" />
                 </span>
                 <div className="min-w-0">
-                  <p className="font-sans text-xs font-semibold tracking-wide text-emerald-800 dark:text-emerald-300">
+                  <p className="font-sans text-xs font-semibold tracking-wide text-emerald-800 dark:text-[#34D399]">
                     {copy.whatToDo[lang]}
                   </p>
                   <p className="mt-1 font-sans text-sm font-medium leading-relaxed text-foreground sm:text-[15px]">
@@ -596,7 +645,7 @@ function PredictPage() {
           {/* =====================================================
               4. FULL-WIDTH 21-DAY PRICE TREND CARD
           ===================================================== */}
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_12px_32px_rgba(0,0,0,0.32)] sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85">
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="font-display text-base font-bold tracking-tight text-foreground sm:text-lg">
                 {copy.trendTitle[lang]}
@@ -634,7 +683,7 @@ function PredictPage() {
             <Link
               to="/markets"
               search={{ crop: crop.id, qty: 20 }}
-              className="press inline-flex items-center gap-2 rounded-2xl border border-slate-200/80 bg-white/90 px-5 py-2.5 font-sans text-xs font-medium text-foreground shadow-2xs backdrop-blur-xl transition-colors hover:bg-muted dark:border-white/10 dark:bg-card/80"
+              className="press inline-flex items-center gap-2 rounded-2xl border border-slate-200/80 bg-white/90 px-5 py-2.5 font-sans text-xs font-medium text-foreground shadow-2xs backdrop-blur-xl transition-colors hover:bg-muted dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none"
             >
               <ArrowLeft className="size-3.5 text-primary" />
               <span>{t("backToMarketsCompare")}</span>

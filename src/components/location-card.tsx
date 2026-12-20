@@ -32,7 +32,7 @@ export const LocationCard = memo(function LocationCard({ className = "" }: { cla
 
   return (
     <div
-      className={`group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-border dark:bg-card md:p-6 ${className}`}
+      className={`group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:shadow-none md:p-6 ${className}`}
     >
       <div>
         {/* Top Header Row: Label & Source Badge + Dedicated GPS Refresh Icon */}
@@ -42,7 +42,7 @@ export const LocationCard = memo(function LocationCard({ className = "" }: { cla
               {t("yourLocation")}
             </span>
             {location && (
-              <span className="rounded-md border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[9px] font-bold text-muted-foreground">
+              <span className="rounded-md border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[9px] font-bold text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
                 {location.source === "gps" ? t("autoLocation") : t("manualLocation")}
               </span>
             )}
@@ -52,7 +52,7 @@ export const LocationCard = memo(function LocationCard({ className = "" }: { cla
             type="button"
             onClick={() => void detect()}
             disabled={status === "locating"}
-            className="press grid size-8 shrink-0 place-items-center rounded-xl border border-border/70 bg-background text-foreground transition-all duration-200 hover:border-primary/40 hover:bg-muted disabled:opacity-60 shadow-sm"
+            className="press grid size-8 shrink-0 place-items-center rounded-xl border border-border/70 bg-background text-foreground transition-all duration-200 hover:border-primary/40 hover:bg-muted disabled:opacity-60 shadow-sm dark:border-white/10 dark:bg-[#1C2420] dark:shadow-none"
             aria-label={t("useMyLocation")}
             title="Auto-detect current GPS location"
           >
@@ -104,7 +104,7 @@ export const LocationCard = memo(function LocationCard({ className = "" }: { cla
           variant="outline"
           size="sm"
           onClick={() => setDialogOpen(true)}
-          className="w-full h-9 rounded-xl text-xs font-bold gap-1.5 border-border bg-background hover:bg-muted hover:border-primary/40 transition-all shadow-sm"
+          className="w-full h-9 rounded-xl text-xs font-bold gap-1.5 border-border bg-background hover:bg-muted hover:border-primary/40 transition-all shadow-sm dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#232D28]"
         >
           <MapPin className="size-3.5 text-primary" />
           <span>{location ? t("changeLocation") : t("enterLocationShort")}</span>

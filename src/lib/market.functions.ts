@@ -105,44 +105,56 @@ export const fetchPriceHistory = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ points: PricePoint[] }> => {
     const byDate = new Map<string, PricePoint>();
 
-    try {
-      const { fetchAgmarknetHistory } = await import("./market-providers.server");
-      const records = filterDistrictRecords(await fetchAgmarknetHistory(data), data.district);
-      for (const record of records) {
-        if (!byDate.has(record.date)) {
-          byDate.set(record.date, {
-            date: record.date,
-            min: record.minPrice,
-            max: record.maxPrice,
-            modal: record.modalPrice,
+    // Query stored official history & live AGMARKNET history in parallel and merge
+    // (live official rows take precedence per date; stored rows backfill any missing days).
+    const [dbSettled, liveSettled] = await Promise.allSettled([
+      (async () => {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { data: rows, error } = await supabaseAdmin
+          .from("market_prices")
+          .select("district, arrival_date, min_price, max_price, modal_price")
+          .in("commodity", marketCommodityVariants(data.commodity))
+          .eq("state", data.state)
+          .in("district", marketDistrictVariants(data.district))
+          .eq("market", data.market)
+          .order("arrival_date", { ascending: false })
+          .limit(60);
+        if (error) console.error("price history read failed", error.message);
+        return filterDistrictRecords(rows ?? [], data.district);
+      })(),
+      (async () => {
+        const { fetchAgmarknetHistory } = await import("./market-providers.server");
+        return filterDistrictRecords(await fetchAgmarknetHistory(data), data.district);
+      })(),
+    ]);
+
+    if (dbSettled.status === "fulfilled") {
+      for (const row of dbSettled.value) {
+        const modal = Number(row.modal_price);
+        if (!row.arrival_date || !Number.isFinite(modal) || modal <= 0) continue;
+        if (!byDate.has(row.arrival_date)) {
+          byDate.set(row.arrival_date, {
+            date: row.arrival_date,
+            min: Number(row.min_price) || modal,
+            max: Number(row.max_price) || modal,
+            modal,
           });
         }
       }
-    } catch (error) {
-      console.error("price history fetch failed", error);
     }
 
-    if (byDate.size === 0) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: rows, error } = await supabaseAdmin
-        .from("market_prices")
-        .select("district, arrival_date, min_price, max_price, modal_price")
-        .in("commodity", marketCommodityVariants(data.commodity))
-        .eq("state", data.state)
-        .in("district", marketDistrictVariants(data.district))
-        .eq("market", data.market)
-        .order("arrival_date", { ascending: false })
-        .limit(60);
-      if (error) console.error("price history read failed", error.message);
-      for (const row of filterDistrictRecords(rows ?? [], data.district)) {
-        if (byDate.has(row.arrival_date)) continue;
-        byDate.set(row.arrival_date, {
-          date: row.arrival_date,
-          min: Number(row.min_price),
-          max: Number(row.max_price),
-          modal: Number(row.modal_price),
+    if (liveSettled.status === "fulfilled") {
+      for (const record of liveSettled.value) {
+        if (!record.date || !Number.isFinite(record.modalPrice) || record.modalPrice <= 0) continue;
+        byDate.set(record.date, {
+          date: record.date,
+          min: record.minPrice,
+          max: record.maxPrice,
+          modal: record.modalPrice,
         });
       }
+    } else {
+      console.error("price history fetch failed", liveSettled.reason);
     }
 
     return { points: [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)) };

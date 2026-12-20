@@ -538,7 +538,7 @@ export function LocationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90dvh] w-full max-w-[calc(100vw-24px)] flex-col gap-0 overflow-x-hidden rounded-[24px] border border-slate-900/[0.08] bg-white/96 p-0 shadow-[0_28px_70px_-18px_rgba(15,23,42,0.28)] backdrop-blur-2xl sm:max-w-[460px] dark:border-white/[0.1] dark:bg-slate-900/95 dark:shadow-[0_28px_80px_-16px_rgba(0,0,0,0.8)]">
+      <DialogContent className="flex max-h-[90dvh] w-full max-w-[calc(100vw-24px)] flex-col gap-0 overflow-x-hidden rounded-[24px] border border-slate-900/[0.08] bg-white/96 p-0 shadow-[0_28px_70px_-18px_rgba(15,23,42,0.28)] backdrop-blur-2xl sm:max-w-[460px] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
         {/* Compact Header (generous right padding so Radix Close button never overlaps) */}
         <DialogHeader className="min-w-0 shrink-0 px-4 pt-4 pb-3 pr-11 text-left sm:px-5 sm:pt-5 sm:pr-12">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -571,7 +571,7 @@ export function LocationDialog({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search village, taluka, or district…"
               autoComplete="off"
-              className="box-border h-11 w-full min-w-0 rounded-2xl border border-slate-900/[0.1] bg-slate-900/[0.03] pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-emerald-600/50 focus:bg-white focus:ring-2 focus:ring-emerald-500/15 dark:border-white/[0.12] dark:bg-white/[0.05] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-emerald-400/50 dark:focus:bg-slate-900"
+              className="box-border h-11 w-full min-w-0 rounded-2xl border border-slate-900/[0.1] bg-slate-900/[0.03] pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-emerald-600/50 focus:bg-white focus:ring-2 focus:ring-emerald-500/15 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0] dark:focus:border-emerald-400/50 dark:focus:bg-[#1C2420]"
             />
             {searchQuery ? (
               <button
@@ -592,7 +592,7 @@ export function LocationDialog({
 
           {/* Live Fuzzy + Geocoded Search Results */}
           {showSearchList && (
-            <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-900/[0.08] bg-white shadow-sm dark:border-white/[0.1] dark:bg-slate-950/70">
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-900/[0.08] bg-white shadow-sm dark:border-white/[0.08] dark:bg-[#1C2420] dark:shadow-none">
               {(loadingStateData || searchingRemote) && searchResults.length === 0 ? (
                 <div className="flex items-center gap-2 px-3.5 py-4 text-xs text-slate-500 dark:text-slate-400">
                   <Loader2 className="size-3.5 shrink-0 animate-spin text-emerald-600" />
@@ -862,7 +862,7 @@ function CompactSelect({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 box-border h-9.5 w-full min-w-0 truncate rounded-xl border border-slate-900/[0.1] bg-white px-2.5 text-xs font-medium text-slate-900 outline-none transition focus:border-emerald-600/50 focus:ring-2 focus:ring-emerald-500/15 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[0.1] dark:bg-slate-900 dark:text-slate-100"
+        className="mt-1 box-border h-9.5 w-full min-w-0 truncate rounded-xl border border-slate-900/[0.1] bg-white px-2.5 text-xs font-medium text-slate-900 outline-none transition focus:border-emerald-600/50 focus:ring-2 focus:ring-emerald-500/15 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
       >
         <option value="">{placeholder}</option>
         {options.map((opt) => (

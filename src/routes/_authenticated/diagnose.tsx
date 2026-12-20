@@ -1119,10 +1119,10 @@ export function DiagnosePage() {
         setDragging(false);
         void pick(e.dataTransfer.files?.[0]);
       }}
-      className={`diagnose-uploader rounded-2xl border bg-white p-4 transition-colors dark:bg-card sm:p-6 ${
+      className={`diagnose-uploader rounded-2xl border bg-white p-4 transition-colors dark:bg-[#141A17] sm:p-6 ${
         dragging
-          ? "border-[#14532D] bg-[#F7FBF8] ring-2 ring-[#14532D]/20 dark:border-emerald-400 dark:bg-emerald-500/10"
-          : "border-[#E5E7EB] dark:border-white/10"
+          ? "border-[#14532D] bg-[#F7FBF8] ring-2 ring-[#14532D]/20 dark:border-[#22C55E] dark:bg-[#10261B]"
+          : "border-[#E5E7EB] dark:border-white/[0.08]"
       }`}
     >
       <div className="flex items-center gap-2 text-[#14532D] dark:text-emerald-400">
@@ -1197,12 +1197,12 @@ export function DiagnosePage() {
           <button
             type="button"
             onClick={() => cameraRef.current?.click()}
-            className="press relative z-10 flex h-full min-h-[110px] w-full flex-col items-center justify-center gap-2.5 rounded-[15px] bg-white px-3 py-4 text-center text-[#0F172A] transition-[background-color,transform] duration-150 hover:bg-[#FAFDFB] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:bg-card dark:text-foreground dark:hover:bg-white/[0.06] sm:min-h-[120px] sm:px-4"
+            className="press relative z-10 flex h-full min-h-[110px] w-full flex-col items-center justify-center gap-2.5 rounded-[15px] bg-white px-3 py-4 text-center text-[#0F172A] transition-[background-color,transform] duration-150 hover:bg-[#FAFDFB] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:hover:bg-[#1C2420] sm:min-h-[120px] sm:px-4"
           >
-            <span className="grid size-11 place-items-center rounded-full bg-[#14532D]/10 text-[#14532D] dark:bg-emerald-500/20 dark:text-emerald-300">
+            <span className="grid size-11 place-items-center rounded-full bg-[#14532D]/10 text-[#14532D] dark:bg-[#10261B] dark:text-[#34D399]">
               <Camera className="size-5" strokeWidth={2} />
             </span>
-            <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#0F172A] dark:text-foreground sm:text-[15px]">
+            <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#0F172A] dark:text-[#F2F5F3] sm:text-[15px]">
               {s("camera")}
             </span>
           </button>
@@ -1211,21 +1211,21 @@ export function DiagnosePage() {
         <button
           type="button"
           onClick={() => galleryRef.current?.click()}
-          className="mm-diagnose-card-3d mm-diagnose-card-3d-interactive press flex min-h-[114px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E5E7EB] bg-white px-3 py-4 text-center text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:border-white/10 dark:bg-card dark:text-foreground sm:min-h-[124px] sm:px-4"
+          className="mm-diagnose-card-3d mm-diagnose-card-3d-interactive press flex min-h-[114px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E5E7EB] bg-white px-3 py-4 text-center text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3] sm:min-h-[124px] sm:px-4"
         >
-          <span className="grid size-11 place-items-center rounded-full bg-[#F3F4F6] text-[#374151] dark:bg-white/10 dark:text-slate-200">
+          <span className="grid size-11 place-items-center rounded-full bg-[#F3F4F6] text-[#374151] dark:bg-[#1C2420] dark:text-[#F2F5F3]">
             <ImageIcon className="size-5" strokeWidth={2} />
           </span>
-          <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#111827] dark:text-foreground sm:text-[15px]">
+          <span className="mm-diagnose-heading text-[14px] font-semibold leading-snug text-[#111827] dark:text-[#F2F5F3] sm:text-[15px]">
             {s("gallery")}
           </span>
         </button>
       </div>
 
-      <div className="mt-5 border-t border-[#EAECEF] pt-4 dark:border-white/10">
+      <div className="mt-5 border-t border-[#EAECEF] pt-4 dark:border-white/[0.08]">
         <label
           htmlFor="crop-hint"
-          className="block text-[11px] font-bold uppercase tracking-wide text-[#6B7280] dark:text-muted-foreground"
+          className="block text-[11px] font-bold uppercase tracking-wide text-[#6B7280] dark:text-[#9AA8A0]"
         >
           {s("cropHint")}
         </label>
@@ -1240,7 +1240,7 @@ export function DiagnosePage() {
               setBusy(false);
             }
           }}
-          className="mt-1.5 min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#9CA3AF] focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 dark:border-white/12 dark:bg-background dark:text-foreground dark:hover:border-white/25 dark:focus:border-emerald-400"
+          className="mt-1.5 min-h-12 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#9CA3AF] focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:border-white/20 dark:focus:border-[#22C55E]"
         >
           <option value="">{s("notSure")}</option>
           {crops.map((c) => (
@@ -1256,8 +1256,8 @@ export function DiagnosePage() {
           onClick={() => void run()}
           className={`mt-3.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] focus-visible:ring-offset-2 ${
             preview
-              ? "bg-[#14532D] text-white hover:bg-[#114425] disabled:cursor-wait disabled:bg-[#14532D]/85 dark:bg-primary dark:text-primary-foreground"
-              : "cursor-not-allowed border border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563] dark:border-white/10 dark:bg-muted/70 dark:text-muted-foreground"
+              ? "bg-[#14532D] text-white hover:bg-[#114425] disabled:cursor-wait disabled:bg-[#14532D]/85 dark:bg-[#10B981] dark:text-[#051A11]"
+              : "cursor-not-allowed border border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]"
           }`}
         >
           {busy ? (
@@ -1956,11 +1956,11 @@ export function DiagnosePage() {
         </div>
 
         {/* ---------------------------------------------- saved history */}
-        <section className="diagnose-history mx-auto mt-6 w-full border-t border-[#E5E7EB] pt-5 dark:border-white/10">
+        <section className="diagnose-history mx-auto mt-6 w-full border-t border-[#E5E7EB] pt-5 dark:border-white/[0.08]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <HistoryIcon className="size-4 text-[#14532D] dark:text-emerald-400" strokeWidth={2} />
-              <h2 className="mm-diagnose-heading text-base font-bold text-[#0F172A] dark:text-foreground">
+              <HistoryIcon className="size-4 text-[#14532D] dark:text-[#34D399]" strokeWidth={2} />
+              <h2 className="mm-diagnose-heading text-base font-bold text-[#0F172A] dark:text-[#F2F5F3]">
                 {s("historyTitle")}
               </h2>
             </div>

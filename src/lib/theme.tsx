@@ -19,8 +19,14 @@ const ThemeContext = createContext<Ctx>({ theme: "emerald", setTheme: () => {} }
 
 function apply(theme: ThemeId) {
   const root = document.documentElement;
+  const isDark = DARK_THEMES.includes(theme);
   root.setAttribute("data-theme", theme);
-  root.classList.toggle("dark", DARK_THEMES.includes(theme));
+  root.classList.toggle("dark", isDark);
+  root.style.backgroundColor = isDark ? "#0B0F0D" : "";
+  const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeColorMeta && root.getAttribute("data-auth-surface") !== "dark") {
+    themeColorMeta.content = isDark ? "#0B0F0D" : "#f9fafb";
+  }
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

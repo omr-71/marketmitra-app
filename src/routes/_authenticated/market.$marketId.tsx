@@ -1,19 +1,28 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { buildPageHead, canonicalUrl, SITE_URL } from "@/lib/seo";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { Screen, TopBar } from "@/components/app-shell";
-import { ChartSkeleton } from "@/components/skeletons";
+import { UnavailableState } from "@/components/market-meta";
+import { ChartSkeleton, Shimmer } from "@/components/skeletons";
 import { useLang } from "@/lib/i18n";
-import { crops, findCrop, getDefaultCropPrice, type Lang } from "@/lib/crops";
+import { crops, findCrop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { noRecentMarketPricesMessage } from "@/lib/market-district";
 import { istToday } from "@/lib/market-freshness";
 import { locateMarket, locateMarketSync } from "@/lib/market-geo";
 import { fetchPriceHistory } from "@/lib/market.functions";
-import { marketPricesQuery } from "@/lib/market-queries";
+import {
+  findCachedDistrictMarketRecord,
+  marketPricesQuery,
+  pickMarketDetailRecord,
+  readCachedFuelRates,
+  readCachedRoadRoute,
+  writeCachedFuelRates,
+  writeCachedRoadRoutes,
+} from "@/lib/market-queries";
 import {
   TRANSPORT_VEHICLES,
   estimateFuelTransport,
@@ -77,6 +86,7 @@ const searchSchema = z.object({
   crop: z.string().catch("onion"),
   state: z.string().catch("Maharashtra"),
   district: z.string().catch(""),
+  variety: z.string().optional().catch(undefined),
   qty: z.coerce.number().min(1).max(500).optional().catch(undefined),
   commission: z.coerce.number().min(0).max(10).optional().catch(undefined),
 });
@@ -120,11 +130,13 @@ function formatSignedInr(diff: number): string {
 
 function MarketDetailPage() {
   const { t, lang } = useLang();
+  const queryClient = useQueryClient();
   const { marketId } = Route.useParams();
   const {
     crop: cropId,
     state: searchState,
     district: searchDistrict,
+    variety: searchVariety,
     qty: searchQty,
     commission: searchCommission,
   } = Route.useSearch();
@@ -140,7 +152,6 @@ function MarketDetailPage() {
   const localizedState = localizeState(effectiveState, lang);
   const unitLabel = localizeUnit(crop.unit, lang);
   const unitShort = localizeUnitShort(lang);
-  const defaultPricing = getDefaultCropPrice(crop.commodity);
 
   const loadRoadRoutes = useServerFn(getRoadRoutes);
   const loadFuelRates = useServerFn(getLiveFuelRates);
@@ -177,19 +188,31 @@ function MarketDetailPage() {
 
   const activeVehicle = useMemo(() => getTransportVehicle(vehicleId), [vehicleId]);
 
+  const cachedFuel = useMemo(
+    () => readCachedFuelRates(effectiveState, effectiveDistrict),
+    [effectiveState, effectiveDistrict],
+  );
+
   const fuelQuery = useQuery({
     queryKey: ["live-fuel-rates", effectiveState, effectiveDistrict],
-    queryFn: () =>
-      loadFuelRates({
+    queryFn: async () => {
+      const res = await loadFuelRates({
         data: {
           state: effectiveState,
           district: effectiveDistrict,
         },
-      }),
+      });
+      if (res && Number.isFinite(res.diesel) && Number.isFinite(res.petrol)) {
+        writeCachedFuelRates(effectiveState, effectiveDistrict, res);
+      }
+      return res;
+    },
+    initialData: cachedFuel ?? undefined,
     staleTime: 6 * 60 * 60 * 1000,
     retry: false,
   });
 
+  const fuelReady = Boolean(fuelQuery.data) || !fuelQuery.isPending;
   const baseFuelPrice =
     activeVehicle.fuelType === "petrol"
       ? (fuelQuery.data?.petrol ?? 105)
@@ -233,6 +256,11 @@ function MarketDetailPage() {
 
   const marketCoords = syncMarketCoords ?? resolvedMarketCoords;
 
+  const cachedRoute = useMemo(
+    () => readCachedRoadRoute(origin, marketId),
+    [origin, marketId],
+  );
+
   const routeSignature =
     origin && marketCoords
       ? `${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}|${marketId}:${marketCoords.latitude.toFixed(3)},${marketCoords.longitude.toFixed(3)}`
@@ -240,9 +268,9 @@ function MarketDetailPage() {
 
   const roadRouteQuery = useQuery({
     queryKey: ["osrm-road-route-detail", routeSignature],
-    enabled: Boolean(origin && marketCoords),
-    queryFn: () =>
-      loadRoadRoutes({
+    enabled: Boolean(origin && marketCoords && !cachedRoute),
+    queryFn: async () => {
+      const res = await loadRoadRoutes({
         data: {
           origin: origin!,
           destinations: [
@@ -253,7 +281,12 @@ function MarketDetailPage() {
             },
           ],
         },
-      }),
+      });
+      if (res?.routes?.length) {
+        writeCachedRoadRoutes(origin, res.routes);
+      }
+      return res;
+    },
     staleTime: 6 * 60 * 60 * 1000,
     retry: false,
   });
@@ -282,26 +315,28 @@ function MarketDetailPage() {
     staleTime: 10 * 60 * 1000,
   });
 
-  const latest = todayQuery.data?.records[0];
+  // Synchronously seed from the already-loaded district Markets cache so tapping a mandi
+  // opens on the exact same validated crop/variety/mandi row with ZERO ₹2,400 -> ₹1,950 jump.
+  const cachedDistrictRecord = useMemo(
+    () =>
+      findCachedDistrictMarketRecord(queryClient, {
+        commodity: crop.commodity,
+        state: effectiveState,
+        district: effectiveDistrict,
+        market: marketId,
+        variety: searchVariety,
+      }),
+    [queryClient, crop.commodity, effectiveState, effectiveDistrict, marketId, searchVariety],
+  );
 
-  const activeRecord = latest ?? {
-    providerId: "market_benchmark",
-    source: "APMC Benchmark",
-    commodity: crop.commodity,
-    variety: null,
-    grade: "FAQ",
-    state: effectiveState,
-    district: effectiveDistrict,
-    market: marketId,
-    date: istToday(),
-    arrival: null,
-    minPrice: defaultPricing.minPrice,
-    maxPrice: defaultPricing.maxPrice,
-    modalPrice: defaultPricing.modalPrice,
-    currency: "INR",
-    fetchedAt: new Date().toISOString(),
-    sourceUpdatedAt: null,
-  };
+  const liveRecord = useMemo(
+    () => pickMarketDetailRecord(todayQuery.data?.records, marketId, searchVariety),
+    [todayQuery.data?.records, marketId, searchVariety],
+  );
+
+  // Never fabricate default/benchmark prices; show skeleton while loading or unavailable if none exist.
+  const activeRecord = liveRecord ?? cachedDistrictRecord;
+  const priceLoading = !activeRecord && todayQuery.isPending;
 
   const points = historyQuery.data?.points ?? [];
 
@@ -311,7 +346,9 @@ function MarketDetailPage() {
     const cutoff = new Date(`${todayIso}T00:00:00Z`);
     cutoff.setUTCDate(cutoff.getUTCDate() - 13);
     const cutoffIso = cutoff.toISOString().slice(0, 10);
-    return points.filter((p) => p.date >= cutoffIso && p.date <= todayIso);
+    return points.filter(
+      (p) => p.date >= cutoffIso && p.date <= todayIso && Number.isFinite(p.modal) && p.modal > 0,
+    );
   }, [points]);
 
   const chartData = useMemo(
@@ -323,7 +360,12 @@ function MarketDetailPage() {
     [recent14DayPoints],
   );
 
-  const exactRoute = roadRouteQuery.data?.routes?.[0] ?? null;
+  const exactRoute = cachedRoute ?? roadRouteQuery.data?.routes?.[0] ?? null;
+  const transportPending = Boolean(
+    origin &&
+      marketCoords &&
+      ((!exactRoute && roadRouteQuery.isPending) || (!fuelReady && customFuelPrice === null)),
+  );
   const fallbackKm = origin && marketCoords ? roadDistanceKm(origin, marketCoords) : null;
   const roadKm = exactRoute?.distanceKm ?? fallbackKm;
 
@@ -351,16 +393,16 @@ function MarketDetailPage() {
     ],
   );
 
-  const grossValue = activeRecord.modalPrice * batchQty;
+  const grossValue = activeRecord ? activeRecord.modalPrice * batchQty : 0;
   const transportDeduction = transport?.totalCost ?? 0;
   const commissionCost = Math.round((grossValue * commission) / 100);
   const netProfit = grossValue - transportDeduction - commissionCost;
   const netPerQuintal = batchQty > 0 ? Math.round(netProfit / batchQty) : 0;
 
   // 24h price change: subtle skeleton until history/delta resolves (no stable flash)
-  const trendLoading = historyQuery.isPending || todayQuery.isPending;
+  const trendLoading = historyQuery.isPending || priceLoading;
   const trend = useMemo(() => {
-    if (trendLoading || recent14DayPoints.length < 2) return null;
+    if (trendLoading || !activeRecord || recent14DayPoints.length < 2) return null;
     const prev = recent14DayPoints[recent14DayPoints.length - 2]?.modal ?? 0;
     const curr = recent14DayPoints[recent14DayPoints.length - 1]?.modal ?? activeRecord.modalPrice;
     const diff = curr - prev;
@@ -368,17 +410,18 @@ function MarketDetailPage() {
       diff,
       direction: diff > 0 ? ("up" as const) : diff < 0 ? ("down" as const) : ("flat" as const),
     };
-  }, [trendLoading, recent14DayPoints, activeRecord.modalPrice]);
+  }, [trendLoading, recent14DayPoints, activeRecord]);
 
   const avgHistoryModal = recent14DayPoints.length
     ? Math.round(recent14DayPoints.reduce((sum, p) => sum + p.modal, 0) / recent14DayPoints.length)
-    : activeRecord.modalPrice;
+    : (activeRecord?.modalPrice ?? 0);
 
   const maxHistoryModal = recent14DayPoints.length
     ? Math.max(...recent14DayPoints.map((p) => p.modal))
-    : activeRecord.maxPrice;
+    : (activeRecord?.maxPrice ?? 0);
 
   const handleShareWhatsApp = () => {
+    if (!activeRecord) return;
     const cropShare =
       cropDisplayName.toLowerCase() === crop.commodity.toLowerCase()
         ? cropDisplayName
@@ -537,269 +580,312 @@ function MarketDetailPage() {
           {/* =====================================================
               1. SIMPLE PRICE CARD (Modal + 24h Change, Min & Max)
           ===================================================== */}
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/10 dark:bg-card sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-2">
-              <span className="font-display text-4xl font-black tracking-tight text-foreground tabular-nums sm:text-5xl">
-                {inr(activeRecord.modalPrice)}
-              </span>
-              <span className="font-sans text-sm font-medium text-muted-foreground">
-                / {unitLabel}
-              </span>
-
-              {trendLoading ? (
-                <span
-                  className="inline-block h-6 w-16 animate-pulse rounded-full bg-muted/70 align-middle"
-                  aria-hidden="true"
-                />
-              ) : trend ? (
-                trend.direction === "up" ? (
-                  <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
-                    {formatSignedInr(trend.diff)}
+          {priceLoading ? (
+            <section
+              className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6"
+              role="status"
+              aria-busy="true"
+            >
+              <span className="sr-only">Loading market rate</span>
+              <div className="flex items-baseline gap-3">
+                <Shimmer className="h-11 w-40 rounded-xl" />
+                <Shimmer className="h-5 w-20 rounded-lg" />
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-4 border-t border-border/50 pt-4">
+                <Shimmer className="h-6 w-28 rounded-lg" />
+                <Shimmer className="h-6 w-28 rounded-lg" />
+              </div>
+            </section>
+          ) : !activeRecord ? (
+            <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6">
+              <UnavailableState onRetry={() => void todayQuery.refetch()} />
+            </section>
+          ) : (
+            <>
+              <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-2">
+                  <span className="font-display text-4xl font-black tracking-tight text-foreground dark:text-[#34D399] tabular-nums sm:text-5xl">
+                    {inr(activeRecord.modalPrice)}
                   </span>
-                ) : trend.direction === "down" ? (
-                  <span className="inline-flex items-center rounded-full bg-rose-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-rose-700 tabular-nums dark:text-rose-400">
-                    {formatSignedInr(trend.diff)}
+                  <span className="font-sans text-sm font-medium text-muted-foreground">
+                    / {unitLabel}
                   </span>
-                ) : (
-                  <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground">
-                    {t("benchmarkStable")}
-                  </span>
-                )
-              ) : null}
-            </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-4 border-t border-border/50 pt-4">
-              <div className="flex items-baseline justify-between sm:justify-start sm:gap-2">
-                <span className="font-sans text-xs font-medium text-muted-foreground">
-                  {t("minPrice")}
-                </span>
-                <span className="font-display text-base font-bold text-foreground tabular-nums sm:text-lg">
-                  {inr(activeRecord.minPrice)}
-                </span>
-              </div>
-
-              <div className="flex items-baseline justify-between border-l border-border/50 pl-4 sm:justify-start sm:gap-2">
-                <span className="font-sans text-xs font-medium text-muted-foreground">
-                  {t("maxPrice")}
-                </span>
-                <span className="font-display text-base font-bold text-foreground tabular-nums sm:text-lg">
-                  {inr(activeRecord.maxPrice)}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          {/* =====================================================
-              2. CLEAN PROFIT CALCULATOR CARD (No Nested Boxes, No Sliders)
-          ===================================================== */}
-          <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-2xs dark:border-white/10 dark:bg-card md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
-            {/* Net in Hand Top Strip */}
-            <div className="flex items-center justify-between gap-3 border-b border-emerald-500/20 bg-emerald-500/10 px-5 py-4 dark:bg-emerald-500/15 sm:px-6">
-              <div className="min-w-0">
-                <p className="font-sans text-xs font-medium text-emerald-800 dark:text-emerald-300">
-                  {t("netInHand")}
-                </p>
-                <p className="mt-0.5 font-sans text-xs font-medium text-emerald-700/80 tabular-nums dark:text-emerald-200/80">
-                  {inr(netPerQuintal)} / {unitLabel}
-                </p>
-              </div>
-              <p className="shrink-0 font-display text-3xl font-black tracking-tight text-emerald-700 tabular-nums dark:text-emerald-300 sm:text-4xl">
-                {inr(netProfit)}
-              </p>
-            </div>
-
-            <div className="space-y-4 p-5 sm:p-6">
-              {/* Compact Quantity Stepper */}
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-sans text-sm font-medium text-foreground">
-                  {t("batchLabel")}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setBatchQty((q) => Math.max(1, q - 5))}
-                    className="press grid size-8 place-items-center rounded-xl border border-border/70 bg-background text-foreground hover:bg-muted"
-                    aria-label="Decrease quantity"
-                  >
-                    <Minus className="size-3.5" />
-                  </button>
-                  <input
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={batchQty}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (Number.isFinite(val)) {
-                        setBatchQty(Math.max(1, Math.min(500, Math.round(val))));
-                      }
-                    }}
-                    aria-label={`${t("batchLabel")} in ${crop.unit}`}
-                    className="h-8 w-14 rounded-xl border border-border/70 bg-background text-center font-sans text-sm font-semibold tabular-nums outline-none focus:border-primary"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setBatchQty((q) => Math.min(500, q + 5))}
-                    className="press grid size-8 place-items-center rounded-xl border border-border/70 bg-background text-foreground hover:bg-muted"
-                    aria-label="Increase quantity"
-                  >
-                    <Plus className="size-3.5" />
-                  </button>
-                  <span className="pl-0.5 font-sans text-xs font-medium text-muted-foreground">
-                    {unitLabel}
-                  </span>
-                </div>
-              </div>
-
-              {/* Slim 4-Pill Vehicle Selector */}
-              <div className="grid grid-cols-4 gap-1.5">
-                {TRANSPORT_VEHICLES.map((vehicle) => {
-                  const active = vehicle.id === vehicleId;
-                  return (
-                    <button
-                      key={vehicle.id}
-                      type="button"
-                      onClick={() => handleSelectVehicle(vehicle.id)}
-                      className={`press rounded-xl border px-2 py-2 text-center font-sans text-xs font-medium transition-all ${
-                        active
-                          ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                          : "border-border/60 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
-                      }`}
-                    >
-                      {localizeVehicle(vehicle.id, lang)}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Clean 3-Line Summary Table */}
-              <dl className="divide-y divide-border/50 border-t border-border/50 pt-1 text-sm">
-                <div className="flex items-center justify-between gap-3 py-3">
-                  <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                    {t("grossValue")}{" "}
-                    <span className="tabular-nums">
-                      ({batchQty} {unitShort} × {inr(activeRecord.modalPrice)})
-                    </span>
-                  </dt>
-                  <dd className="shrink-0 font-display font-bold text-foreground tabular-nums">
-                    {inr(grossValue)}
-                  </dd>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 py-3">
-                  <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                    {t("transport")}{" "}
-                    <span className="tabular-nums">
-                      (
-                      {transport
-                        ? `${transport.isExactRoute ? "" : "~"}${transport.distanceKm} km · ${localizeVehicle(activeVehicle.id, lang)}`
-                        : localizeVehicle(activeVehicle.id, lang)}
-                      )
-                    </span>
-                  </dt>
-                  <dd className="shrink-0 font-display font-bold text-amber-600 tabular-nums dark:text-amber-400">
-                    {transport ? `-${inr(transportDeduction)}` : "—"}
-                  </dd>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 py-3">
-                  <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                    {t("mandiFee")} <span className="tabular-nums">({commission}%)</span>
-                  </dt>
-                  <dd className="shrink-0 font-display font-bold text-muted-foreground tabular-nums">
-                    -{inr(commissionCost)}
-                  </dd>
-                </div>
-              </dl>
-
-              {/* Tiny Edit Fuel / Fee Toggle + 3 Side-by-Side Number Inputs */}
-              <div className="border-t border-border/50 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setShowEditFuelFee((open) => !open)}
-                  aria-expanded={showEditFuelFee}
-                  className="press inline-flex items-center gap-1 font-sans text-xs font-medium text-primary hover:underline"
-                >
-                  <span>{editFuelFeeLabels[lang]}</span>
-                  <ChevronDown
-                    className={`size-3.5 transition-transform duration-200 ${
-                      showEditFuelFee ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-
-                {showEditFuelFee && (
-                  <div className="mt-3 grid grid-cols-3 gap-2.5">
-                    <label className="block min-w-0">
-                      <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                        {t("fuelPerLitre")}
+                  {trendLoading ? (
+                    <span
+                      className="inline-block h-6 w-16 animate-pulse rounded-full bg-muted/70 align-middle"
+                      aria-hidden="true"
+                    />
+                  ) : trend ? (
+                    trend.direction === "up" ? (
+                      <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
+                        {formatSignedInr(trend.diff)}
                       </span>
-                      <input
-                        type="number"
-                        min={50}
-                        max={200}
-                        step={0.5}
-                        value={effectiveFuelPrice}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          if (Number.isFinite(val) && val > 0) {
-                            setCustomFuelPrice(val);
-                          }
-                        }}
-                        className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary"
-                      />
-                    </label>
-
-                    <label className="block min-w-0">
-                      <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                        {t("mileageKmL")}
+                    ) : trend.direction === "down" ? (
+                      <span className="inline-flex items-center rounded-full bg-rose-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-rose-700 tabular-nums dark:text-rose-400">
+                        {formatSignedInr(trend.diff)}
                       </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground">
+                        {t("benchmarkStable")}
+                      </span>
+                    )
+                  ) : null}
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-4 border-t border-border/50 pt-4">
+                  <div className="flex items-baseline justify-between sm:justify-start sm:gap-2">
+                    <span className="font-sans text-xs font-medium text-muted-foreground">
+                      {t("minPrice")}
+                    </span>
+                    <span className="font-display text-base font-bold text-foreground tabular-nums sm:text-lg">
+                      {inr(activeRecord.minPrice)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-baseline justify-between border-l border-border/50 pl-4 sm:justify-start sm:gap-2">
+                    <span className="font-sans text-xs font-medium text-muted-foreground">
+                      {t("maxPrice")}
+                    </span>
+                    <span className="font-display text-base font-bold text-foreground tabular-nums sm:text-lg">
+                      {inr(activeRecord.maxPrice)}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              {/* =====================================================
+                  2. CLEAN PROFIT CALCULATOR CARD (No Nested Boxes, No Sliders)
+              ===================================================== */}
+              <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
+                {/* Net in Hand Top Strip */}
+                <div className="flex items-center justify-between gap-3 border-b border-emerald-500/20 bg-emerald-500/10 px-5 py-4 dark:border-[#22C55E]/25 dark:bg-[#10261B] sm:px-6">
+                  <div className="min-w-0">
+                    <p className="font-sans text-xs font-medium text-emerald-800 dark:text-[#9AA8A0]">
+                      {t("netInHand")}
+                    </p>
+                    {transportPending ? (
+                      <Shimmer className="mt-1 h-4 w-24 rounded-md" />
+                    ) : (
+                      <p className="mt-0.5 font-sans text-xs font-medium text-emerald-700/80 tabular-nums dark:text-[#34D399]/85">
+                        {inr(netPerQuintal)} / {unitLabel}
+                      </p>
+                    )}
+                  </div>
+                  {transportPending ? (
+                    <Shimmer className="h-9 w-28 shrink-0 rounded-xl" />
+                  ) : (
+                    <p className="shrink-0 font-display text-3xl font-black tracking-tight text-emerald-700 tabular-nums dark:text-[#34D399] sm:text-4xl">
+                      {inr(netProfit)}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-4 p-5 sm:p-6">
+                  {/* Compact Quantity Stepper */}
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-sans text-sm font-medium text-foreground">
+                      {t("batchLabel")}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setBatchQty((q) => Math.max(1, q - 5))}
+                        className="press grid size-8 place-items-center rounded-xl border border-border/70 bg-background text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
+                        aria-label="Decrease quantity"
+                      >
+                        <Minus className="size-3.5" />
+                      </button>
                       <input
-                        key={vehicleId}
                         type="number"
                         min={1}
-                        max={100}
-                        step={1}
-                        value={effectiveMileage}
+                        max={500}
+                        value={batchQty}
                         onChange={(e) => {
                           const val = Number(e.target.value);
-                          if (Number.isFinite(val) && val >= 1) {
-                            setMileageKmL(val);
+                          if (Number.isFinite(val)) {
+                            setBatchQty(Math.max(1, Math.min(500, Math.round(val))));
                           }
                         }}
-                        className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary"
+                        aria-label={`${t("batchLabel")} in ${crop.unit}`}
+                        className="h-8 w-14 rounded-xl border border-border/70 bg-background text-center font-sans text-sm font-semibold tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                       />
-                    </label>
-
-                    <label className="block min-w-0">
-                      <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                        {t("feePercent")}
+                      <button
+                        type="button"
+                        onClick={() => setBatchQty((q) => Math.min(500, q + 5))}
+                        className="press grid size-8 place-items-center rounded-xl border border-border/70 bg-background text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
+                        aria-label="Increase quantity"
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                      <span className="pl-0.5 font-sans text-xs font-medium text-muted-foreground">
+                        {unitLabel}
                       </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={10}
-                        step={0.5}
-                        value={commission}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          if (Number.isFinite(val) && val >= 0 && val <= 10) {
-                            setCommission(val);
-                          }
-                        }}
-                        className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary"
-                      />
-                    </label>
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
-          </section>
+
+                  {/* Slim 4-Pill Vehicle Selector */}
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {TRANSPORT_VEHICLES.map((vehicle) => {
+                      const active = vehicle.id === vehicleId;
+                      return (
+                        <button
+                          key={vehicle.id}
+                          type="button"
+                          onClick={() => handleSelectVehicle(vehicle.id)}
+                          className={`press rounded-xl border px-2 py-2 text-center font-sans text-xs font-medium transition-all ${
+                            active
+                              ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                              : "border-border/60 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                          }`}
+                        >
+                          {localizeVehicle(vehicle.id, lang)}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Clean 3-Line Summary Table */}
+                  <dl className="divide-y divide-border/50 border-t border-border/50 pt-1 text-sm">
+                    <div className="flex items-center justify-between gap-3 py-3">
+                      <dt className="min-w-0 font-sans font-normal text-muted-foreground">
+                        {t("grossValue")}{" "}
+                        <span className="tabular-nums">
+                          ({batchQty} {unitShort} × {inr(activeRecord.modalPrice)})
+                        </span>
+                      </dt>
+                      <dd className="shrink-0 font-display font-bold text-foreground tabular-nums">
+                        {inr(grossValue)}
+                      </dd>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 py-3">
+                      <dt className="min-w-0 font-sans font-normal text-muted-foreground">
+                        {t("transport")}{" "}
+                        <span className="tabular-nums">
+                          (
+                          {transportPending
+                            ? localizeVehicle(activeVehicle.id, lang)
+                            : transport
+                              ? `${transport.isExactRoute ? "" : "~"}${transport.distanceKm} km · ${localizeVehicle(activeVehicle.id, lang)}`
+                              : localizeVehicle(activeVehicle.id, lang)}
+                          )
+                        </span>
+                      </dt>
+                      <dd className="shrink-0 font-display font-bold text-amber-600 tabular-nums dark:text-amber-400">
+                        {transportPending ? (
+                          <span
+                            className="inline-block h-4 w-14 animate-pulse rounded-md bg-muted align-middle dark:bg-[#1C2420]"
+                            aria-hidden="true"
+                          />
+                        ) : transport ? (
+                          `-${inr(transportDeduction)}`
+                        ) : (
+                          "—"
+                        )}
+                      </dd>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 py-3">
+                      <dt className="min-w-0 font-sans font-normal text-muted-foreground">
+                        {t("mandiFee")} <span className="tabular-nums">({commission}%)</span>
+                      </dt>
+                      <dd className="shrink-0 font-display font-bold text-muted-foreground tabular-nums">
+                        -{inr(commissionCost)}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {/* Tiny Edit Fuel / Fee Toggle + 3 Side-by-Side Number Inputs */}
+                  <div className="border-t border-border/50 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowEditFuelFee((open) => !open)}
+                      aria-expanded={showEditFuelFee}
+                      className="press inline-flex items-center gap-1 font-sans text-xs font-medium text-primary hover:underline dark:text-[#34D399]"
+                    >
+                      <span>{editFuelFeeLabels[lang]}</span>
+                      <ChevronDown
+                        className={`size-3.5 transition-transform duration-200 ${
+                          showEditFuelFee ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {showEditFuelFee && (
+                      <div className="mt-3 grid grid-cols-3 gap-2.5">
+                        <label className="block min-w-0">
+                          <span className="block font-sans text-[11px] font-medium text-muted-foreground">
+                            {t("fuelPerLitre")}
+                          </span>
+                          <input
+                            type="number"
+                            min={50}
+                            max={200}
+                            step={0.5}
+                            value={effectiveFuelPrice}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (Number.isFinite(val) && val > 0) {
+                                setCustomFuelPrice(val);
+                              }
+                            }}
+                            className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                          />
+                        </label>
+
+                        <label className="block min-w-0">
+                          <span className="block font-sans text-[11px] font-medium text-muted-foreground">
+                            {t("mileageKmL")}
+                          </span>
+                          <input
+                            key={vehicleId}
+                            type="number"
+                            min={1}
+                            max={100}
+                            step={1}
+                            value={effectiveMileage}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (Number.isFinite(val) && val >= 1) {
+                                setMileageKmL(val);
+                              }
+                            }}
+                            className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                          />
+                        </label>
+
+                        <label className="block min-w-0">
+                          <span className="block font-sans text-[11px] font-medium text-muted-foreground">
+                            {t("feePercent")}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={10}
+                            step={0.5}
+                            value={commission}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (Number.isFinite(val) && val >= 0 && val <= 10) {
+                                setCommission(val);
+                              }
+                            }}
+                            className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
 
           {/* =====================================================
               3. READABLE PRICE HISTORY CHART
           ===================================================== */}
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/10 dark:bg-card sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
             <div>
               <h3 className="font-display text-base font-bold text-foreground sm:text-lg">
                 {recentPricesTitles[lang]}

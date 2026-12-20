@@ -243,7 +243,7 @@ export function HomePage() {
       {/* Mobile safe-area top shield so scrolled content never bleeds behind the status bar */}
       <div
         aria-hidden="true"
-        className="sticky top-0 z-30 -mx-3.5 h-[var(--mm-safe-top,env(safe-area-inset-top,0px))] bg-[#f9fafb] dark:bg-background sm:-mx-6 lg:hidden"
+        className="sticky top-0 z-30 -mx-3.5 h-[var(--mm-safe-top,env(safe-area-inset-top,0px))] bg-[#f9fafb] dark:bg-[#0B0F0D] sm:-mx-6 lg:hidden"
       />
       <main className="pb-12 pt-2 md:pt-4">
         {/* =====================================================
@@ -282,7 +282,7 @@ export function HomePage() {
             <Link
               to="/about"
               aria-label={t("aboutMarketMitra")}
-              className="press relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-emerald-950/12 bg-gradient-to-b from-white to-[#edf4ef] p-1.5 shadow-[0_6px_14px_-5px_rgba(16,56,38,0.22),0_2px_5px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.98)] transition-transform duration-150 active:scale-95 dark:border-white/12 dark:from-card dark:to-emerald-950/30 md:hidden"
+              className="press relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-emerald-950/12 bg-gradient-to-b from-white to-[#edf4ef] p-1.5 shadow-[0_6px_14px_-5px_rgba(16,56,38,0.22),0_2px_5px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.98)] transition-transform duration-150 active:scale-95 dark:border-white/10 dark:from-[#1C2420] dark:to-[#141A17] dark:shadow-none md:hidden"
             >
               <span
                 aria-hidden="true"
@@ -358,7 +358,7 @@ export function HomePage() {
             <section aria-label="Quick access" className="grid grid-cols-2 gap-2.5">
               <Link
                 to="/weather"
-                className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 active:scale-[0.985] dark:border-border dark:bg-card"
+                className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
               >
                 <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-sky/20 bg-sky/10 text-sky">
                   <WeatherIcon className="size-4" strokeWidth={2} />
@@ -380,7 +380,7 @@ export function HomePage() {
 
               <Link
                 to="/schemes"
-                className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 active:scale-[0.985] dark:border-border dark:bg-card"
+                className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
               >
                 <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
                   <Landmark className="size-4" strokeWidth={2} />
@@ -787,7 +787,7 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-border dark:bg-card md:p-6 lg:p-7">
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:shadow-none md:p-6 lg:p-7">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 pb-3 md:gap-3 md:pb-4">
         <div className="min-w-0">
@@ -868,10 +868,10 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
             </p>
 
             <div className="mt-1.5 flex items-baseline gap-2 md:mt-2">
-              <span className="font-display text-3xl font-black tabular-nums tracking-tight text-foreground sm:text-5xl">
+              <span className="font-display text-3xl font-black tabular-nums tracking-tight text-foreground dark:text-[#34D399] sm:text-5xl">
                 {inr(best.modalPrice)}
               </span>
-              <span className="text-xs font-bold text-muted-foreground">/ {t("perQuintal")}</span>
+              <span className="text-xs font-bold text-muted-foreground">{t("perQuintal")}</span>
             </div>
 
             {/* Mandi & Location */}
@@ -1172,7 +1172,7 @@ const MarketActivity = memo(function MarketActivity({
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-border dark:bg-card md:p-6">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:shadow-none md:p-6">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3 md:pb-4">
         <div className="min-w-0">
           <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -1214,6 +1214,7 @@ const MarketActivity = memo(function MarketActivity({
                 crop: primary.id,
                 state: record.state,
                 district: record.district,
+                ...(record.variety ? { variety: record.variety } : {}),
               }}
               className="group flex items-center justify-between gap-3 rounded-xl py-2.5 transition-colors hover:bg-muted/40 md:py-3.5 sm:px-3"
             >
@@ -1287,7 +1288,7 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
     : "";
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-border dark:bg-card">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
         <div className="min-w-0">
@@ -1346,10 +1347,10 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
           </p>
 
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-display text-[32px] font-black tabular-nums leading-none tracking-tight text-foreground">
+            <span className="font-display text-[32px] font-black tabular-nums leading-none tracking-tight text-foreground dark:text-[#34D399]">
               {inr(best.modalPrice)}
             </span>
-            <span className="text-xs font-bold text-muted-foreground">/ {t("perQuintal")}</span>
+            <span className="text-xs font-bold text-muted-foreground">{t("perQuintal")}</span>
           </div>
 
           <div className="mt-2 flex items-start gap-1.5 text-xs font-extrabold text-foreground">
@@ -1361,7 +1362,7 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
             <PriceRange min={best.minPrice} modal={best.modalPrice} max={best.maxPrice} />
           </div>
 
-          <div className="mt-3 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-center shadow-xs">
+          <div className="mt-3 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-center shadow-xs dark:border-white/[0.08] dark:bg-[#1C2420] dark:shadow-none">
             <div className="min-w-0 px-1">
               <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 {t("minPrice")}
@@ -1371,10 +1372,10 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
               </p>
             </div>
             <div className="min-w-0 border-x border-border/70 px-1">
-              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-primary">
+              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-primary dark:text-[#34D399]">
                 {t("modalPrice")}
               </p>
-              <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-primary">
+              <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-primary dark:text-[#34D399]">
                 {inr(best.modalPrice)}
               </p>
             </div>
@@ -1431,7 +1432,7 @@ const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCar
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-border dark:bg-card">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
@@ -1518,12 +1519,12 @@ const MobileMitraEntryCard = memo(function MobileMitraEntryCard({
       onPointerDown={preloadMitraAI}
       onTouchStart={preloadMitraAI}
       onClick={openMitraAI}
-      className="group relative block w-full overflow-hidden rounded-2xl border border-emerald-950/12 bg-gradient-to-b from-white via-[#f7faf8] to-[#edf4ef] p-3.5 text-left shadow-[0_12px_28px_-10px_rgba(16,56,38,0.16),0_4px_10px_-4px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.96)] transition-[transform,box-shadow,border-color] duration-150 ease-out active:translate-y-[1px] active:scale-[0.985] active:shadow-[0_4px_12px_-6px_rgba(16,56,38,0.22),inset_0_1px_2px_rgba(16,56,38,0.06)] dark:border-white/10 dark:from-card dark:via-card dark:to-emerald-950/25"
+      className="group relative block w-full overflow-hidden rounded-2xl border border-emerald-950/12 bg-gradient-to-b from-white via-[#f7faf8] to-[#edf4ef] p-3.5 text-left shadow-[0_12px_28px_-10px_rgba(16,56,38,0.16),0_4px_10px_-4px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.96)] transition-[transform,box-shadow,border-color] duration-150 ease-out active:translate-y-[1px] active:scale-[0.985] active:shadow-[0_4px_12px_-6px_rgba(16,56,38,0.22),inset_0_1px_2px_rgba(16,56,38,0.06)] dark:border-white/[0.08] dark:from-[#141A17] dark:via-[#141A17] dark:to-[#10261B] dark:shadow-none"
     >
       {/* Subtle top specular rim highlight */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-white/20"
+        className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-emerald-400/20"
       />
 
       <div className="flex items-center gap-3">
@@ -1538,16 +1539,16 @@ const MobileMitraEntryCard = memo(function MobileMitraEntryCard({
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-[15px] font-black leading-tight tracking-tight text-[#0f2e1f] dark:text-foreground">
+            <h3 className="font-display text-[15px] font-black leading-tight tracking-tight text-[#0f2e1f] dark:text-[#F2F5F3]">
               {t("askMitraTitle")}
             </h3>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#103826] px-3 py-1 text-[11px] font-bold text-white shadow-[0_6px_14px_-4px_rgba(16,56,38,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] transition-transform duration-150 group-hover:translate-x-0.5">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#103826] px-3 py-1 text-[11px] font-bold text-white shadow-[0_6px_14px_-4px_rgba(16,56,38,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] transition-transform duration-150 group-hover:translate-x-0.5 dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none">
               <span>{t("openMitraCta")}</span>
               <ArrowRight className="size-3" strokeWidth={2.5} />
             </span>
           </div>
 
-          <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-600 dark:text-muted-foreground">
+          <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-600 dark:text-[#9AA8A0]">
             {t("askMitraSubtitle")}
           </p>
         </div>

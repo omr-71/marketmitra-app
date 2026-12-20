@@ -352,7 +352,7 @@ export async function syncCapacitorStatusBar(pathname?: string): Promise<void> {
 
     if (useDark) {
       await Promise.allSettled([
-        StatusBar.setBackgroundColor({ color: "#0a0a0a" }),
+        StatusBar.setBackgroundColor({ color: isAuthDark ? "#0a0a0a" : "#0B0F0D" }),
         StatusBar.setStyle({ style: Style.Dark }),
         SystemBars.setStyle({ style: SystemBarsStyle.Dark }),
       ]);

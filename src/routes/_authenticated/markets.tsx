@@ -11,10 +11,14 @@ import { track } from "@/lib/analytics";
 import { crops, findCrop, type Crop } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import {
-  buildDistrictBenchmarkRecords,
   latestPerMarket as pickLatestPerMarket,
   marketPricesQuery,
   prefetchCommonCrops,
+  readCachedFuelRates,
+  readCachedRoadRoute,
+  writeCachedFuelRates,
+  writeCachedRoadRoutes,
+  type CachedRoadRoute,
 } from "@/lib/market-queries";
 import type { PriceRecord } from "@/lib/market-types";
 import { useServerFn } from "@tanstack/react-start";
@@ -98,19 +102,31 @@ function MarketsPage() {
 
   const defaultVehicle = useMemo(() => getTransportVehicle("pickup"), []);
 
+  const cachedFuel = useMemo(
+    () => readCachedFuelRates(currentState, currentDistrict),
+    [currentState, currentDistrict],
+  );
+
   const fuelQuery = useQuery({
     queryKey: ["live-fuel-rates", currentState, currentDistrict],
-    queryFn: () =>
-      loadFuelRates({
+    queryFn: async () => {
+      const res = await loadFuelRates({
         data: {
           state: currentState,
           district: currentDistrict,
         },
-      }),
+      });
+      if (res && Number.isFinite(res.diesel) && Number.isFinite(res.petrol)) {
+        writeCachedFuelRates(currentState, currentDistrict, res);
+      }
+      return res;
+    },
+    initialData: cachedFuel ?? undefined,
     staleTime: 6 * 60 * 60 * 1000,
     retry: false,
   });
 
+  const fuelReady = Boolean(fuelQuery.data) || !fuelQuery.isPending;
   const effectiveFuelPrice = fuelQuery.data?.diesel ?? 91.5;
   const effectiveMileage = defaultVehicle.defaultMileageKmL;
 
@@ -143,30 +159,11 @@ function MarketsPage() {
 
   const result = priceQuery.data ?? null;
 
-  // Real APMC records from provider aggregation
-  const officialLatestPerMarket = useMemo<PriceRecord[]>(
+  // Validated real APMC records only — never fabricate benchmark prices while loading
+  const latestPerMarket = useMemo<PriceRecord[]>(
     () => (result?.records?.length ? pickLatestPerMarket(result.records) : []),
     [result],
   );
-
-  // Instant district benchmark dataset so mandi cards render immediately without skeleton stalls
-  const fallbackDistrictMandis = useMemo<PriceRecord[]>(
-    () =>
-      buildDistrictBenchmarkRecords({
-        commodity: crop.commodity,
-        state: currentState,
-        district: currentDistrict,
-      }),
-    [crop.commodity, currentDistrict, currentState],
-  );
-
-  // Render official cached/live records immediately, or instant base mandi data while refreshing
-  const latestPerMarket = useMemo<PriceRecord[]>(() => {
-    if (officialLatestPerMarket.length > 0) {
-      return officialLatestPerMarket;
-    }
-    return fallbackDistrictMandis;
-  }, [officialLatestPerMarket, fallbackDistrictMandis]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -274,33 +271,56 @@ function MarketsPage() {
     return list;
   }, [origin, geoTargets, allMarketCoords]);
 
+  // Synchronously read any previously resolved road routes for this origin so net payout never jumps
+  const cachedRoutesByMarket = useMemo(() => {
+    const map: Record<string, CachedRoadRoute> = {};
+    if (!origin) return map;
+    for (const record of visible) {
+      const hit = readCachedRoadRoute(origin, record.market);
+      if (hit) map[record.market] = hit;
+    }
+    return map;
+  }, [origin, visible]);
+
+  const uncachedRouteDestinations = useMemo(
+    () => routeDestinations.filter((d) => !cachedRoutesByMarket[d.id]),
+    [routeDestinations, cachedRoutesByMarket],
+  );
+
   const routeSignature = origin
-    ? `${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}|${routeDestinations
+    ? `${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}|${uncachedRouteDestinations
         .map((d) => `${d.id}:${d.latitude.toFixed(3)},${d.longitude.toFixed(3)}`)
         .join(";")}`
     : "";
 
   const roadRoutesQuery = useQuery({
     queryKey: ["osrm-road-routes", routeSignature],
-    enabled: Boolean(origin && routeDestinations.length > 0),
-    queryFn: () =>
-      loadRoadRoutes({
+    enabled: Boolean(origin && uncachedRouteDestinations.length > 0),
+    queryFn: async () => {
+      const res = await loadRoadRoutes({
         data: {
           origin: origin!,
-          destinations: routeDestinations,
+          destinations: uncachedRouteDestinations,
         },
-      }),
+      });
+      if (res?.routes?.length) {
+        writeCachedRoadRoutes(origin, res.routes);
+      }
+      return res;
+    },
     staleTime: 6 * 60 * 60 * 1000,
     retry: false,
   });
 
   const exactRoutesByMarket = useMemo(() => {
-    const map: Record<string, RoadRouteResult> = {};
+    const map: Record<string, RoadRouteResult | CachedRoadRoute> = {
+      ...cachedRoutesByMarket,
+    };
     for (const route of roadRoutesQuery.data?.routes ?? []) {
       map[route.id] = route;
     }
     return map;
-  }, [roadRoutesQuery.data?.routes]);
+  }, [cachedRoutesByMarket, roadRoutesQuery.data?.routes]);
 
   const rows = useMemo(
     () =>
@@ -308,6 +328,14 @@ function MarketsPage() {
         const gross = record.modalPrice * batchQty;
         const exactRoute = exactRoutesByMarket[record.market];
         const coords = allMarketCoords[record.market];
+        const waitingForRoute = Boolean(
+          origin &&
+            coords &&
+            !exactRoute &&
+            uncachedRouteDestinations.some((d) => d.id === record.market) &&
+            roadRoutesQuery.isPending,
+        );
+        const netPending = Boolean(origin && coords && (waitingForRoute || !fuelReady));
         const fallbackKm = origin && coords ? roadDistanceKm(origin, coords) : null;
         const km = exactRoute?.distanceKm ?? fallbackKm;
 
@@ -333,6 +361,7 @@ function MarketsPage() {
           transport,
           commissionCost,
           net,
+          netPending,
         };
       }),
     [
@@ -341,6 +370,9 @@ function MarketsPage() {
       exactRoutesByMarket,
       allMarketCoords,
       origin,
+      uncachedRouteDestinations,
+      roadRoutesQuery.isPending,
+      fuelReady,
       defaultVehicle.id,
       effectiveFuelPrice,
       effectiveMileage,
@@ -424,7 +456,7 @@ function MarketsPage() {
 
         <div className="relative px-0 pt-2 lg:pt-5 pb-10">
           {/* Compact 1-Row Highlight Strip */}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-white/10 dark:bg-card md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
               <span>
                 {t("bestRateLabel")}{" "}
@@ -435,16 +467,23 @@ function MarketsPage() {
                 </strong>
               </span>
               <span aria-hidden="true">·</span>
-              <span>
+              <span className="inline-flex items-center gap-1">
                 {t("topNetLabel")}{" "}
-                <strong className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  {topNetRow ? inr(topNetRow.net) : "—"}
-                </strong>
+                {topNetRow?.netPending ? (
+                  <span
+                    className="inline-block h-4 w-16 animate-pulse rounded-md bg-muted align-middle dark:bg-[#1C2420]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <strong className="font-semibold text-emerald-700 dark:text-[#34D399] tabular-nums">
+                    {topNetRow ? inr(topNetRow.net) : "—"}
+                  </strong>
+                )}
               </span>
             </p>
 
             {visible.length > 0 && (
-              <span className="inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums">
+              <span className="inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
                 {formatApmcCount(visible.length, lang, true)}
               </span>
             )}
@@ -453,27 +492,27 @@ function MarketsPage() {
           {/* Search, Sort & Filters Bar */}
           <div className="mb-3.5 flex flex-col sm:flex-row gap-2 sm:gap-2.5 items-stretch sm:items-center justify-between">
             <div className="relative flex-1 min-w-0">
-              <label className="relative flex h-10 sm:h-11 w-full items-center gap-2 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-card px-3 shadow-2xs transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+              <label className="relative flex h-10 sm:h-11 w-full items-center gap-2 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#1C2420] px-3 shadow-2xs dark:shadow-none transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#1C2420]">
                 <Search className="size-4 shrink-0 text-muted-foreground" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t("searchMarket")}
                   maxLength={60}
-                  className="w-full bg-transparent font-sans text-xs sm:text-sm font-medium outline-none placeholder:text-muted-foreground/70"
+                  className="w-full bg-transparent font-sans text-xs sm:text-sm font-medium text-foreground outline-none placeholder:text-muted-foreground/75"
                 />
               </label>
             </div>
 
             <div className="flex min-w-0 items-center gap-2 justify-between sm:shrink-0 sm:justify-start">
-              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-2xl border border-border/60 bg-muted/50 p-1 font-sans text-xs font-medium md:bg-muted/40 md:backdrop-blur-md sm:flex-none">
+              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-2xl border border-border/60 bg-muted/50 p-1 font-sans text-xs font-medium dark:border-white/[0.08] dark:bg-[#141A17] md:bg-muted/40 md:backdrop-blur-md dark:md:bg-[#141A17] sm:flex-none">
                 <button
                   type="button"
                   onClick={() => setSortBy("profit")}
                   className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
                     sortBy === "profit"
-                      ? "bg-primary text-primary-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
+                      ? "bg-primary text-primary-foreground shadow-2xs dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
+                      : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
                   }`}
                 >
                   {t("maxProfit")}
@@ -483,8 +522,8 @@ function MarketsPage() {
                   onClick={() => setSortBy("price")}
                   className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
                     sortBy === "price"
-                      ? "bg-primary text-primary-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
+                      ? "bg-primary text-primary-foreground shadow-2xs dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
+                      : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
                   }`}
                 >
                   {t("topPrice")}
@@ -494,8 +533,8 @@ function MarketsPage() {
                   onClick={() => setSortBy("distance")}
                   className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
                     sortBy === "distance"
-                      ? "bg-primary text-primary-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
+                      ? "bg-primary text-primary-foreground shadow-2xs dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
+                      : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
                   }`}
                 >
                   {t("nearest")}
@@ -507,8 +546,8 @@ function MarketsPage() {
                 onClick={() => setShowFilters((s) => !s)}
                 className={`press flex h-10 sm:h-11 items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 font-sans text-xs font-medium transition-all shrink-0 ${
                   showFilters
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "border border-slate-200/90 dark:border-white/10 bg-white dark:bg-card text-muted-foreground hover:text-foreground shadow-2xs md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80"
+                    ? "bg-primary text-primary-foreground shadow-sm dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
+                    : "border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#1C2420] text-muted-foreground dark:text-[#F2F5F3] hover:text-foreground shadow-2xs dark:shadow-none md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#1C2420]"
                 }`}
                 aria-label={t("filters")}
               >
@@ -522,7 +561,7 @@ function MarketsPage() {
           <AnimatePresence>
             {showFilters && (
               <motion.div
-                className="mb-3.5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-card sm:rounded-3xl sm:p-5 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85"
+                className="mb-3.5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:rounded-3xl sm:p-5 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]"
                 initial={{ opacity: 0, height: 0, y: -6 }}
                 animate={{ opacity: 1, height: "auto", y: 0 }}
                 exit={{ opacity: 0, height: 0, y: -6 }}
@@ -629,6 +668,7 @@ type MarketRow = {
   transport: TransportEstimate | null;
   commissionCost: number;
   net: number;
+  netPending: boolean;
 };
 
 const MarketComparisonCard = memo(function MarketComparisonCard({
@@ -665,11 +705,12 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
         district: row.record.district,
         qty,
         commission,
+        ...(row.record.variety ? { variety: row.record.variety } : {}),
       }}
-      className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-colors duration-150 active:scale-[0.99] md:rounded-3xl md:transition-all md:duration-200 md:hover:-translate-y-0.5 md:hover:shadow-md ${
+      className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-colors duration-150 active:scale-[0.99] md:rounded-3xl md:transition-all md:duration-200 md:hover:-translate-y-0.5 md:hover:shadow-md dark:hover:shadow-none ${
         isBest
-          ? "border-emerald-500/35 bg-white shadow-xs dark:bg-card md:bg-white/85 dark:md:bg-card/85"
-          : "border-slate-200/80 bg-white shadow-2xs dark:border-white/10 dark:bg-card md:bg-white/80 dark:md:bg-card/80"
+          ? "border-emerald-500/35 bg-white shadow-xs dark:border-[#22C55E]/50 dark:bg-[#141A17] dark:shadow-none md:bg-white/85 dark:md:bg-[#141A17]"
+          : "border-slate-200/80 bg-white shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/80 dark:md:bg-[#141A17]"
       } p-4 sm:p-5 md:backdrop-blur-xl`}
     >
       {/* Card Header: Market Name + Small Variety Tag + Best Badge (only on #1) */}
@@ -680,21 +721,21 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
           </h3>
 
           {displayVariety && (
-            <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground">
+            <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
               {displayVariety}
             </span>
           )}
         </div>
 
         {isBest && (
-          <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-600 px-2.5 py-0.5 font-sans text-[11px] font-medium text-white">
+          <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-600 px-2.5 py-0.5 font-sans text-[11px] font-medium text-white dark:bg-[#16A34A]">
             {t("bestBadge")}
           </span>
         )}
       </div>
 
       {/* Crisp 1-Row MIN / MODAL / MAX */}
-      <div className="mt-3 grid grid-cols-3 divide-x divide-border/50 rounded-xl border border-border/50 bg-muted/30 py-2.5 text-center dark:bg-muted/15">
+      <div className="mt-3 grid grid-cols-3 divide-x divide-border/50 rounded-xl border border-border/50 bg-muted/30 py-2.5 text-center dark:border-white/[0.08] dark:bg-[#1C2420]">
         <div className="min-w-0 px-2">
           <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             {t("minPrice")}
@@ -705,10 +746,10 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
         </div>
 
         <div className="min-w-0 px-2">
-          <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-primary">
+          <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-primary dark:text-[#34D399]">
             {t("modalPrice")}
           </p>
-          <p className="mt-0.5 font-display text-base font-black text-primary tabular-nums sm:text-lg">
+          <p className="mt-0.5 font-display text-base font-black text-primary dark:text-[#34D399] tabular-nums sm:text-lg">
             {inr(row.record.modalPrice)}
           </p>
         </div>
@@ -725,14 +766,21 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
 
       {/* Clean Bottom Row: Net in Hand on left, Details > on right */}
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-3">
-        <p className="min-w-0 truncate font-sans text-xs font-medium text-muted-foreground sm:text-sm">
-          {t("netInHand")}{" "}
-          <strong className="font-display text-sm font-black text-emerald-700 tabular-nums dark:text-emerald-400 sm:text-base">
-            {inr(row.net)}
-          </strong>
+        <p className="flex min-w-0 items-center gap-1.5 truncate font-sans text-xs font-medium text-muted-foreground sm:text-sm">
+          <span>{t("netInHand")}</span>
+          {row.netPending ? (
+            <span
+              className="inline-block h-4 w-16 animate-pulse rounded-md bg-muted dark:bg-[#1C2420]"
+              aria-hidden="true"
+            />
+          ) : (
+            <strong className="font-display text-sm font-black text-emerald-700 tabular-nums dark:text-[#34D399] sm:text-base">
+              {inr(row.net)}
+            </strong>
+          )}
         </p>
 
-        <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-sans text-xs font-semibold text-primary transition-transform group-hover:translate-x-0.5 sm:text-sm">
+        <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-sans text-xs font-semibold text-primary dark:text-[#34D399] transition-transform group-hover:translate-x-0.5 sm:text-sm">
           <span>{t("detailsShort")}</span>
           <ChevronRight className="size-4 shrink-0" />
         </span>

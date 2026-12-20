@@ -691,6 +691,38 @@ const dict = {
     hi: "आपका सुझाव हमें मिल गया है।",
   },
   submitAnother: { en: "Submit another response", mr: "आणखी एक संदेश पाठवा", hi: "एक और सुझाव भेजें" },
+  feedbackAndReplies: { en: "Feedback & Replies", mr: "अभिप्राय आणि प्रतिसाद", hi: "सुझाव और जवाब" },
+  recentSubmissions: { en: "Recent submissions", mr: "तुमचे मागील अभिप्राय", hi: "आपके हाल के सुझाव" },
+  feedbackBadge: { en: "Feedback", mr: "अभिप्राय", hi: "सुझाव" },
+  problemBadge: { en: "Problem", mr: "अडचण", hi: "समस्या" },
+  teamReply: { en: "Team reply", mr: "टीमचा प्रतिसाद", hi: "टीम का जवाब" },
+  doneLabel: { en: "Done", mr: "पूर्ण झाले", hi: "हो गया" },
+  closeFormLabel: { en: "Close form", mr: "फॉर्म बंद करा", hi: "फ़ॉर्म बंद करें" },
+  loadingFeedback: { en: "Loading your feedback…", mr: "तुमचे अभिप्राय लोड होत आहेत…", hi: "आपके सुझाव लोड हो रहे हैं…" },
+  loadFeedbackError: {
+    en: "Could not load your feedback right now.",
+    mr: "सध्या तुमचे अभिप्राय लोड करता आले नाहीत.",
+    hi: "अभी आपके सुझाव लोड नहीं हो सके।",
+  },
+  sendFeedbackError: {
+    en: "We couldn't send your feedback. Please try again.",
+    mr: "तुमचा अभिप्राय पाठवता आला नाही. कृपया पुन्हा प्रयत्न करा.",
+    hi: "आपका सुझाव भेजा नहीं जा सका। कृपया फिर कोशिश करें।",
+  },
+  noFeedbackYet: {
+    en: "No feedback submitted yet",
+    mr: "अजून कोणताही अभिप्राय पाठवलेला नाही",
+    hi: "अभी तक कोई सुझाव नहीं भेजा गया है",
+  },
+  noFeedbackYetDesc: {
+    en: "Choose Share Feedback or Report a Problem above to send a note to the team.",
+    mr: "टीमला संदेश पाठवण्यासाठी वरील 'सूचना द्या' किंवा 'अडचण कळवा' निवडा.",
+    hi: "टीम को संदेश भेजने के लिए ऊपर 'सुझाव दें' या 'समस्या बताएँ' चुनें।",
+  },
+  feedbackStatusSubmitted: { en: "Submitted", mr: "पाठवले", hi: "भेजा गया" },
+  feedbackStatusInReview: { en: "In review", mr: "तपासणी सुरू", hi: "समीक्षा में" },
+  feedbackStatusResolved: { en: "Resolved", mr: "सोडवले", hi: "हल हो गया" },
+  feedbackStatusClosed: { en: "Closed", mr: "बंद केले", hi: "बंद" },
 
   // Settings
   yourAppSettings: { en: "Your app settings", mr: "अ‍ॅप सेटिंग्ज", hi: "ऐप सेटिंग्स" },

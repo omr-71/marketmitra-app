@@ -127,7 +127,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_rgba(0,0,0,0.3)] sm:p-5 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-card/85">
+    <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-5 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
       <div className="mb-3.5 flex items-center justify-between gap-2.5 border-b border-border/50 pb-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
@@ -638,8 +638,8 @@ function SettingsPage() {
                   onClick={() => void changeLanguage(l)}
                   className={`press flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 font-sans text-sm font-semibold transition-all ${
                     active
-                      ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                      : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:shadow-none"
+                      : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                   }`}
                 >
                   <span>{langNames[l]}</span>
@@ -779,8 +779,8 @@ function SettingsPage() {
                       onClick={() => setVoice({ speed: opt.value })}
                       className={`press rounded-xl border px-3 py-1.5 font-sans text-xs font-medium transition-all ${
                         active
-                          ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                          : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                          ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                          : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
                       }`}
                     >
                       {opt.label[lang]}
@@ -795,7 +795,7 @@ function SettingsPage() {
                 type="button"
                 onClick={() => preview.speak(previewLine[lang])}
                 disabled={preview.loading || preview.speaking}
-                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/70 bg-background/80 px-3.5 py-2 font-sans text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-60 dark:bg-background/40"
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/70 bg-background/80 px-3.5 py-2 font-sans text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
               >
                 <Volume2 className="size-3.5 text-primary" />
                 <span>
@@ -823,8 +823,8 @@ function SettingsPage() {
                 onClick={() => setTheme("emerald")}
                 className={`press flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 font-sans text-sm font-semibold transition-all ${
                   !isDarkTheme
-                    ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                    : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                    ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:shadow-none"
+                    : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                 }`}
               >
                 <Sun className="size-4" />
@@ -836,8 +836,8 @@ function SettingsPage() {
                 onClick={() => setTheme("midnight")}
                 className={`press flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 font-sans text-sm font-semibold transition-all ${
                   isDarkTheme
-                    ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                    : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:bg-background/40"
+                    ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
+                    : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                 }`}
               >
                 <Moon className="size-4" />
@@ -893,7 +893,7 @@ function SettingsPage() {
           <div className="space-y-2">
             <Link
               to="/about"
-              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:bg-background/35"
+              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28]"
             >
               <span>{t("aboutMarketMitra")}</span>
               <ChevronRight className="size-4 text-muted-foreground" />
@@ -901,7 +901,7 @@ function SettingsPage() {
 
             <Link
               to="/terms"
-              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:bg-background/35"
+              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28]"
             >
               <span>{t("termsAndConditions")}</span>
               <ChevronRight className="size-4 text-muted-foreground" />
@@ -910,7 +910,7 @@ function SettingsPage() {
             <button
               type="button"
               onClick={handleReset}
-              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:bg-background/35"
+              className="press flex w-full items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5 font-sans text-sm font-semibold text-foreground transition-colors hover:bg-muted/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28]"
             >
               <span className="flex items-center gap-2.5">
                 <RotateCcw className="size-4 text-primary" />

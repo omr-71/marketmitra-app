@@ -142,68 +142,61 @@
 }
 
 .dark {
-  --background: oklch(0.11 0.006 260);
-  --foreground: oklch(0.96 0.005 260);
+  --background: #0b0f0d;
+  --foreground: #f2f5f3;
 
-  --card: oklch(0.15 0.008 260);
-  --card-foreground: oklch(0.96 0.005 260);
+  --card: #141a17;
+  --card-foreground: #f2f5f3;
 
-  --popover: oklch(0.15 0.008 260);
-  --popover-foreground: oklch(0.96 0.005 260);
+  --popover: #141a17;
+  --popover-foreground: #f2f5f3;
 
-  --primary: oklch(0.75 0.17 158);
-  --primary-foreground: oklch(0.12 0.01 260);
-  --primary-glow: oklch(0.85 0.16 155);
+  --primary: #10b981;
+  --primary-foreground: #051a11;
+  --primary-glow: #34d399;
 
-  --secondary: oklch(0.18 0.01 260);
-  --secondary-foreground: oklch(0.94 0.008 260);
+  --secondary: #1c2420;
+  --secondary-foreground: #f2f5f3;
 
-  --muted: oklch(0.17 0.01 260);
-  --muted-foreground: oklch(0.68 0.015 255);
+  --muted: #1c2420;
+  --muted-foreground: #9aa8a0;
 
-  --accent: oklch(0.22 0.03 160);
-  --accent-foreground: oklch(0.96 0.01 150);
+  --accent: #10261b;
+  --accent-foreground: #f2f5f3;
 
-  --destructive: oklch(0.65 0.19 25);
-  --destructive-foreground: oklch(0.15 0.02 25);
+  --destructive: #ef4444;
+  --destructive-foreground: #fef2f2;
 
-  --warning: oklch(0.82 0.15 78);
-  --warning-foreground: oklch(0.2 0.05 70);
+  --warning: #f59e0b;
+  --warning-foreground: #1c1406;
 
-  --ink: oklch(0.17 0.01 260);
-  --ink-foreground: oklch(0.96 0.005 260);
+  --ink: #141a17;
+  --ink-foreground: #f2f5f3;
 
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.75 0.17 158);
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.10);
+  --ring: #22c55e;
 
-  --gradient-ink:
-    linear-gradient(
-      160deg,
-      oklch(0.18 0.01 260) 0%,
-      oklch(0.11 0.006 260) 100%
-    );
+  --chart-1: #10b981;
+  --chart-2: #34d399;
 
-  --gradient-forest:
-    linear-gradient(
-      150deg,
-      oklch(0.18 0.02 160) 0%,
-      oklch(0.25 0.05 158) 60%,
-      oklch(0.35 0.08 155) 100%
-    );
+  --gradient-primary: linear-gradient(135deg, #16a34a 0%, #10b981 100%);
 
-  --shadow-card:
-    0 1px 2px oklch(0 0 0 / 0.5),
-    0 16px 36px -18px oklch(0 0 0 / 0.85);
+  --gradient-ink: linear-gradient(160deg, #141a17 0%, #0b0f0d 100%);
 
-  --sky: oklch(0.68 0.11 245);
-  --sky-foreground: oklch(0.16 0.02 240);
+  --gradient-forest: linear-gradient(150deg, #0f2419 0%, #143324 60%, #18422d 100%);
 
-  --gold: oklch(0.82 0.14 84);
-  --gold-foreground: oklch(0.2 0.05 70);
+  --shadow-card: none;
+  --shadow-float: none;
 
-  --earthy: oklch(0.7 0.11 48);
-  --earthy-foreground: oklch(0.18 0.03 50);
+  --sky: #38bdf8;
+  --sky-foreground: #082032;
+
+  --gold: #f59e0b;
+  --gold-foreground: #1c1406;
+
+  --earthy: #d97706;
+  --earthy-foreground: #1c1206;
 }
 
 /* =========================================================
@@ -224,13 +217,24 @@
 
   body {
     min-height: 100vh;
-    background: #f9fafb;
+    background: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     overscroll-behavior-y: contain;
     overflow-x: clip;
+  }
+
+  html.dark,
+  html.dark body,
+  html.dark #root,
+  html.dark .app-canvas,
+  html.dark .app-shell,
+  html.dark .mm-tab-viewport,
+  html.dark .mm-tab-panel {
+    background-color: #0b0f0d;
+    color: #f2f5f3;
   }
 
   h1,
@@ -554,9 +558,9 @@
   .dark .bottom-nav-scroll-glass {
     background: linear-gradient(
       to top,
-      rgba(10, 14, 12, 0.98) 0%,
-      rgba(10, 14, 12, 0.88) 48%,
-      rgba(10, 14, 12, 0) 100%
+      rgba(11, 15, 13, 0.98) 0%,
+      rgba(11, 15, 13, 0.88) 48%,
+      rgba(11, 15, 13, 0) 100%
     );
   }
 
@@ -658,20 +662,18 @@
   }
 
   .dark .liquid-glass-dock {
-    background: rgba(18, 26, 22, 0.92);
-    border-color: rgba(255, 255, 255, 0.11);
+    background: rgba(20, 26, 23, 0.88);
+    border-color: rgba(255, 255, 255, 0.10);
     box-shadow:
-      0 12px 32px rgba(0, 0, 0, 0.42),
-      0 2px 8px rgba(0, 0, 0, 0.26),
-      inset 0 1px 0 rgba(255, 255, 255, 0.16),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.34);
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 8px 24px -10px rgba(0, 0, 0, 0.45);
   }
 
   .dark .liquid-glass-dock::before {
     background: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(255, 255, 255, 0.22) 50%,
+      rgba(255, 255, 255, 0.16) 50%,
       transparent 100%
     );
   }
@@ -680,43 +682,31 @@
     background: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.08) 50%,
       transparent 100%
     );
   }
 
   .dark .liquid-glass-capsule {
-    background: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.14) 0%,
-      rgba(16, 185, 129, 0.18) 100%
-    );
-    border-color: rgba(52, 211, 153, 0.24);
-    box-shadow:
-      inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
-      inset 0 -1px 2px rgba(0, 0, 0, 0.28),
-      0 4px 14px -2px rgba(0, 0, 0, 0.35);
+    background: rgba(34, 197, 94, 0.16);
+    border-color: rgba(34, 197, 94, 0.30);
+    box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.16);
   }
 
   .dark .liquid-glass-capsule::before {
     background: linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.20) 0%,
-      rgba(255, 255, 255, 0) 100%
+      rgba(52, 211, 153, 0.14) 0%,
+      rgba(52, 211, 153, 0) 100%
     );
   }
 
   .dark .liquid-glass-capsule[data-state="transitioning"] {
-    background: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.24) 0%,
-      rgba(16, 185, 129, 0.28) 100%
-    );
-    border-color: rgba(255, 255, 255, 0.45);
+    background: rgba(34, 197, 94, 0.24);
+    border-color: rgba(52, 211, 153, 0.45);
     box-shadow:
-      inset 0 1.5px 1px rgba(255, 255, 255, 0.45),
-      0 0 0 1px rgba(52, 211, 153, 0.28),
-      0 12px 26px -4px rgba(0, 0, 0, 0.48);
+      inset 0 1px 0 rgba(52, 211, 153, 0.28),
+      0 0 0 1px rgba(34, 197, 94, 0.25);
   }
 
   @media (prefers-reduced-transparency: reduce) {
@@ -727,7 +717,7 @@
     }
 
     .dark .liquid-glass-dock {
-      background: rgba(18, 26, 22, 0.98);
+      background: rgba(20, 26, 23, 0.96);
     }
   }
 }
@@ -793,9 +783,9 @@
   .dark .app-topbar-wrap {
     background: linear-gradient(
       to bottom,
-      rgba(10, 14, 12, 1) 0%,
-      rgba(10, 14, 12, 0.96) 58%,
-      rgba(10, 14, 12, 0) 100%
+      rgba(11, 15, 13, 1) 0%,
+      rgba(11, 15, 13, 0.96) 58%,
+      rgba(11, 15, 13, 0) 100%
     );
   }
 
@@ -817,13 +807,9 @@
   }
 
   .dark .app-topbar.mobile-glass {
-    background: rgba(18, 26, 22, 0.92);
-    border-color: rgba(255, 255, 255, 0.11);
-    box-shadow:
-      0 10px 28px rgba(0, 0, 0, 0.38),
-      0 2px 8px rgba(0, 0, 0, 0.24),
-      inset 0 1px 0 rgba(255, 255, 255, 0.16),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.32);
+    background: rgba(20, 26, 23, 0.92);
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow: none;
   }
 
   .app-topbar.mobile-glass::before {
@@ -2162,30 +2148,32 @@
 }
 
 [data-theme="midnight"] {
-  --background: oklch(0.11 0.006 260);
-  --foreground: oklch(0.96 0.005 260);
-  --card: oklch(0.15 0.008 260);
-  --popover: oklch(0.15 0.008 260);
-  --primary: oklch(0.75 0.17 158);
-  --primary-foreground: oklch(0.12 0.01 260);
-  --primary-glow: oklch(0.85 0.16 155);
-  --secondary: oklch(0.18 0.01 260);
-  --muted: oklch(0.17 0.01 260);
-  --muted-foreground: oklch(0.68 0.015 255);
-  --accent: oklch(0.22 0.03 160);
-  --ink: oklch(0.16 0.01 260);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.75 0.17 158);
-  --chart-1: oklch(0.75 0.17 158);
-  --chart-2: oklch(0.85 0.16 155);
+  --background: #0b0f0d;
+  --foreground: #f2f5f3;
+  --card: #141a17;
+  --card-foreground: #f2f5f3;
+  --popover: #141a17;
+  --popover-foreground: #f2f5f3;
+  --primary: #10b981;
+  --primary-foreground: #051a11;
+  --primary-glow: #34d399;
+  --secondary: #1c2420;
+  --secondary-foreground: #f2f5f3;
+  --muted: #1c2420;
+  --muted-foreground: #9aa8a0;
+  --accent: #10261b;
+  --accent-foreground: #f2f5f3;
+  --ink: #141a17;
+  --ink-foreground: #f2f5f3;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.10);
+  --ring: #22c55e;
+  --chart-1: #10b981;
+  --chart-2: #34d399;
+  --shadow-card: none;
+  --shadow-float: none;
 
-  --gradient-ink:
-    linear-gradient(
-      160deg,
-      oklch(0.18 0.01 260) 0%,
-      oklch(0.11 0.006 260) 100%
-    );
+  --gradient-ink: linear-gradient(160deg, #141a17 0%, #0b0f0d 100%);
 }
 
 [data-theme="earth"] {
@@ -5926,10 +5914,14 @@ html[data-motion="reduced"] .mm-float-c {
   }
 }
 
-/* Diagnosis workspace — pure #FFFFFF canvas, clean typography & dynamic Take Photo glow */
-.app-canvas:has([data-route="/diagnose"]),
-[data-route="/diagnose"] {
-  background-color: #ffffff !important;
+/* Diagnosis workspace — crisp light canvas in Light Mode, matte obsidian #0B0F0D in Dark Mode */
+html:not(.dark) [data-route="/diagnose"] {
+  background-color: #ffffff;
+}
+
+html.dark [data-route="/diagnose"],
+html.dark [data-diagnose-page] {
+  background-color: #0b0f0d !important;
 }
 
 [data-route="/diagnose"] main::after {
@@ -5954,7 +5946,8 @@ html[data-motion="reduced"] .mm-float-c {
 }
 
 .dark [data-diagnose-page] {
-  background-color: transparent;
+  background-color: #0b0f0d;
+  color: #f2f5f3;
 }
 
 /* Body copy, bullet steps, descriptions, labels -> Inter */
@@ -6195,17 +6188,38 @@ html[data-motion="reduced"] .mm-float-c {
   scroll-margin-bottom: 8rem;
 }
 
-/* Dark mode surfaces for Diagnose tab (zero bright white card bleed) */
+/* Dark mode surfaces for Diagnose tab (zero bright white card bleed, no muddy shadows) */
 .dark .mm-diagnose-card-3d,
 .dark [data-route="/diagnose"] .diagnose-uploader,
 .dark [data-route="/diagnose"] .diagnose-summary,
 .dark [data-route="/diagnose"] .diagnose-block,
 .dark [data-route="/diagnose"] .diagnose-organic,
 .dark [data-route="/diagnose"] .diagnose-chemical {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: var(--card);
-  background-color: var(--card);
-  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.45);
+  border-color: rgba(255, 255, 255, 0.08);
+  background: #141a17;
+  background-color: #141a17;
+  box-shadow: none !important;
+}
+
+.dark .mm-diagnose-photo-glow {
+  box-shadow: none;
+}
+
+.dark .mm-diagnose-photo-glow-ring {
+  background: rgba(28, 36, 32, 0.9);
+}
+
+.dark .mm-diagnose-photo-glow-ring::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(28, 36, 32, 0.85) 0deg,
+    rgba(34, 197, 94, 0.72) 50deg,
+    rgba(16, 185, 129, 0.55) 110deg,
+    rgba(28, 36, 32, 0.9) 180deg,
+    rgba(52, 211, 153, 0.6) 265deg,
+    rgba(16, 185, 129, 0.45) 315deg,
+    rgba(28, 36, 32, 0.85) 360deg
+  );
 }
 
 .dark [data-route="/diagnose"] .diagnose-organic {
@@ -6213,16 +6227,45 @@ html[data-motion="reduced"] .mm-float-c {
 }
 
 .dark .mm-diagnose-card-3d-interactive:hover {
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.55);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: none !important;
 }
 
 .dark [data-route="/diagnose"] .diagnose-photo {
-  background: rgba(255, 255, 255, 0.04);
+  background: #1c2420;
 }
 
 .dark [data-route="/diagnose"] .diagnose-treatment-alert {
-  color: var(--foreground);
+  color: #f2f5f3;
+}
+
+.dark .mm-mitra-pulse-ring-1 {
+  border-color: rgba(52, 211, 153, 0.38);
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.22) 0%, transparent 72%);
+}
+
+.dark .mm-mitra-pulse-ring-2 {
+  border-color: rgba(34, 197, 94, 0.30);
+  background: radial-gradient(circle, rgba(34, 197, 94, 0.16) 0%, transparent 74%);
+}
+
+.dark .mm-mitra-aura-core {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, rgba(16, 38, 27, 0.65) 100%);
+}
+
+.dark .mm-mitra-status-shimmer {
+  background: linear-gradient(
+    90deg,
+    #9aa8a0 0%,
+    #9aa8a0 32%,
+    #34d399 50%,
+    #9aa8a0 68%,
+    #9aa8a0 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 @media (min-width: 1024px) {
@@ -6676,7 +6719,15 @@ html[data-apk="true"] [data-route-shell-skeleton="true"] {
   .dark .app-topbar.mobile-glass,
   html[data-apk="true"].dark .liquid-glass-dock,
   html[data-apk="true"].dark .app-topbar.mobile-glass {
-    background: rgba(18, 26, 22, 0.96);
+    background: rgba(20, 26, 23, 0.90);
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow: none !important;
+  }
+
+  .dark .card-surface {
+    background: #141a17 !important;
+    border-color: rgba(255, 255, 255, 0.08) !important;
+    box-shadow: none !important;
   }
 }
 
@@ -7649,7 +7700,8 @@ html[data-capacitor="true"] .app-topbar.mobile-glass {
 .cap-native.dark .app-topbar.mobile-glass,
 html[data-capacitor="true"].dark .liquid-glass-dock,
 html[data-capacitor="true"].dark .app-topbar.mobile-glass {
-  background: rgba(14, 18, 16, 0.96);
+  background: rgba(20, 26, 23, 0.90);
+  border-color: rgba(255, 255, 255, 0.10);
 }
 
 .cap-native .shadow-lg,
@@ -7679,7 +7731,7 @@ html[data-capacitor="true"].dark .shadow-2xl,
 html[data-capacitor="true"].dark .card-surface,
 html[data-capacitor="true"].dark [class*="shadow-["],
 html[data-capacitor="true"].dark .liquid-glass-capsule {
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32) !important;
+  box-shadow: none !important;
 }
 
 /* Pause idle infinite pulse/bounce/breathe/shimmer animations inside Capacitor WebView to eliminate frame drops */
@@ -7716,7 +7768,43 @@ html[data-capacitor="true"] .weather-float-3 {
 }
 
 .dark [data-route="/link"] .app-topbar-wrap {
-  background: rgba(15, 19, 17, 0.96);
+  background: rgba(11, 15, 13, 0.96);
+}
+
+/* Matte Obsidian-Emerald Dark Mode Card & Surface Polish (desktop + mobile) */
+.dark .card-surface {
+  background: #141a17;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.dark .card-surface::before {
+  opacity: 0;
+}
+
+.dark .shimmer {
+  background-color: #1c2420;
+}
+
+.dark .shimmer::after {
+  background: linear-gradient(
+    100deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.06) 50%,
+    transparent 85%
+  );
+}
+
+.dark .app-topbar.mobile-glass,
+.dark .diagnose-workspace-title {
+  background: rgba(20, 26, 23, 0.92);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: none;
+}
+
+.dark .app-topbar.mobile-glass::before,
+.dark .diagnose-workspace-title::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 65%);
 }
 
 /* Native Capacitor Android app polish — disable browser-only feels */

@@ -64,7 +64,7 @@ const MemoTabPanel = memo(function MemoTabPanel({
   mounted: boolean;
 }) {
   return (
-    <div className="mm-tab-panel box-border h-full w-full min-w-full max-w-full shrink-0 overflow-x-hidden overflow-y-auto overscroll-y-contain">
+    <div className="mm-tab-panel box-border h-full w-full min-w-full max-w-full shrink-0 overflow-x-hidden overflow-y-auto overscroll-y-contain bg-background dark:bg-[#0B0F0D]">
       {mounted ? (
         <TabPanelPathContext.Provider value={path}>
           <Suspense fallback={<RouteShellSkeleton />}>
@@ -95,7 +95,7 @@ function hasAuthCallbackParams(): boolean {
 function AuthenticatedPendingLayout() {
   return (
     <ShellContext.Provider value={{ hasOuterShell: true }}>
-      <div className="app-canvas min-h-screen overflow-x-clip bg-background">
+      <div className="app-canvas min-h-screen overflow-x-clip bg-background dark:bg-[#0B0F0D]">
         <SideNav />
 
         <div className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4">
@@ -258,7 +258,7 @@ function AuthenticatedLayout() {
   return (
     <ShellContext.Provider value={shellValue}>
       <div
-        className={`app-canvas bg-background ${
+        className={`app-canvas bg-background dark:bg-[#0B0F0D] ${
           isMainTabRoute ? "h-[100dvh] overflow-hidden" : "min-h-screen overflow-x-clip"
         }`}
       >

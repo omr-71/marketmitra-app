@@ -115,7 +115,7 @@ export const SideNav = memo(function SideNav() {
   };
 
   return (
-    <aside className="app-sidebar fixed top-4 left-4 bottom-4 z-30 hidden h-[calc(100vh-32px)] w-64 flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-lg shadow-slate-900/5 dark:border-white/10 dark:bg-card lg:flex">
+    <aside className="app-sidebar fixed top-4 left-4 bottom-4 z-30 hidden h-[calc(100vh-32px)] w-64 flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-lg shadow-slate-900/5 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none lg:flex">
       <Link to="/home" className="flex items-center gap-3 px-2">
         <LogoMark className="size-9" />
         <Wordmark className="text-lg" />
@@ -219,7 +219,7 @@ export function Screen({
   }
 
   return (
-    <div className="app-canvas min-h-screen overflow-x-clip bg-[#f9fafb] dark:bg-background">
+    <div className="app-canvas min-h-screen overflow-x-clip bg-[#f9fafb] dark:bg-[#0B0F0D]">
       {withNav && <SideNav />}
 
       <div
@@ -286,13 +286,13 @@ export function TopBar({
   return (
     <div className="app-topbar-wrap sticky top-0 z-30 -mx-3.5 px-3 pb-1.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.25rem)] sm:-mx-6 sm:px-5 md:px-0 md:py-0 lg:mx-0">
       <header
-        className={`app-topbar mobile-glass grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-[26px] px-2.5 py-2 md:rounded-none md:border-b md:border-border/80 md:bg-white/94 md:px-6 md:pb-3 md:pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] md:backdrop-blur-md md:backdrop-saturate-[160%] dark:md:bg-card/94 lg:rounded-b-2xl lg:px-5 lg:py-5 ${className}`}
+        className={`app-topbar mobile-glass grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-[26px] px-2.5 py-2 md:rounded-none md:border-b md:border-border/80 md:bg-white/94 md:px-6 md:pb-3 md:pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] md:backdrop-blur-md md:backdrop-saturate-[160%] dark:md:border-white/[0.08] dark:md:bg-[#141A17]/94 lg:rounded-b-2xl lg:px-5 lg:py-5 ${className}`}
       >
         {back ? (
           <button
             type="button"
             onClick={handleBack}
-            className="press group grid size-9 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/90 text-[#14532d] shadow-xs transition-colors hover:bg-white dark:border-white/10 dark:bg-white/10 dark:text-emerald-300 md:border-transparent md:bg-muted md:text-foreground md:shadow-none md:hover:bg-muted/80"
+            className="press group grid size-9 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/90 text-[#14532d] shadow-xs transition-colors hover:bg-white dark:border-white/10 dark:bg-[#1C2420] dark:text-[#34D399] dark:shadow-none dark:hover:bg-[#232D28] md:border-transparent md:bg-muted md:text-foreground md:shadow-none md:hover:bg-muted/80"
             aria-label="Back"
           >
             <ChevronLeft className="size-5 transition-transform duration-200 group-hover:-translate-x-0.5" />
@@ -302,12 +302,12 @@ export function TopBar({
         )}
 
         <div className="min-w-0 text-center lg:text-left">
-          <h1 className="truncate font-display text-[15px] font-bold leading-snug text-[#14532d] dark:text-foreground sm:text-lg md:text-foreground lg:text-2xl">
+          <h1 className="truncate font-display text-[15px] font-bold leading-snug text-[#14532d] dark:text-[#F2F5F3] sm:text-lg md:text-foreground lg:text-2xl">
             {title}
           </h1>
 
           {subtitle && (
-            <p className="truncate text-[11px] leading-snug text-slate-600 dark:text-muted-foreground sm:text-xs md:text-muted-foreground lg:text-sm">
+            <p className="truncate text-[11px] leading-snug text-slate-600 dark:text-[#9AA8A0] sm:text-xs md:text-muted-foreground lg:text-sm">
               {subtitle}
             </p>
           )}
@@ -319,7 +319,7 @@ export function TopBar({
           {settings && (
             <Link
               to="/settings"
-              className="press group grid size-9 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/90 text-[#14532d] shadow-xs transition-colors hover:bg-white dark:border-white/10 dark:bg-white/10 dark:text-emerald-300 md:border-transparent md:bg-muted md:text-foreground md:shadow-none md:hover:bg-muted/80"
+              className="press group grid size-9 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/90 text-[#14532d] shadow-xs transition-colors hover:bg-white dark:border-white/10 dark:bg-[#1C2420] dark:text-[#34D399] dark:shadow-none dark:hover:bg-[#232D28] md:border-transparent md:bg-muted md:text-foreground md:shadow-none md:hover:bg-muted/80"
               aria-label="Settings"
             >
               <Settings className="size-4.5 transition-transform duration-300 group-hover:rotate-45" />

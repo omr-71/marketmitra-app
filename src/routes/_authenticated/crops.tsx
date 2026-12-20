@@ -10,7 +10,7 @@ import { track } from "@/lib/analytics";
 import { crops } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import {
-  buildDistrictBenchmarkRecords,
+  latestPerMarket,
   marketPricesQuery,
   prefetchCommonCrops,
 } from "@/lib/market-queries";
@@ -77,16 +77,13 @@ export function CropsPage() {
   );
 
   const best = useMemo(() => {
-    if (priceQuery.data?.records[0]) return priceQuery.data.records[0];
-    if (location?.district) {
-      return buildDistrictBenchmarkRecords({
-        commodity: crop.commodity,
-        state: location.state || "Maharashtra",
-        district: location.district,
-      })[0];
-    }
-    return undefined;
-  }, [priceQuery.data, location?.district, location?.state, crop.commodity]);
+    const records = priceQuery.data?.records ?? [];
+    const official = records.filter(
+      (r) => r.providerId !== "market_benchmark" && r.providerId !== "market_fallback",
+    );
+    if (official.length === 0) return undefined;
+    return latestPerMarket(official)[0];
+  }, [priceQuery.data]);
 
   return (
     <Screen>
@@ -105,15 +102,15 @@ export function CropsPage() {
                   setSelected(c.id);
                   track("crop_selected", { label: c.commodity });
                 }}
-                className={`press relative flex flex-col items-center gap-2 rounded-3xl border px-2 py-4 ${
+                className={`press relative flex flex-col items-center gap-2 rounded-3xl border px-2 py-4 transition-colors ${
                   active
-                    ? "border-primary bg-primary/8 shadow-[var(--shadow-card)]"
-                    : "border-border bg-card"
+                    ? "border-primary bg-primary/8 shadow-[var(--shadow-card)] dark:border-[1.5px] dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                    : "border-border bg-card dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3]"
                 }`}
               >
                 {active && (
-                  <span className="absolute right-2 top-2 grid size-4.5 place-items-center rounded-full bg-primary">
-                    <Check className="size-3 text-primary-foreground" strokeWidth={3} />
+                  <span className="absolute right-2 top-2 grid size-4.5 place-items-center rounded-full bg-primary dark:bg-[#22C55E]">
+                    <Check className="size-3 text-primary-foreground dark:text-[#051A11]" strokeWidth={3} />
                   </span>
                 )}
                 <span className="text-2xl">{c.emoji}</span>
@@ -179,7 +176,7 @@ export function CropsPage() {
                 </div>
                 <div className="text-right">
                   <p className="text-[11px] text-muted-foreground">{t("grossValue")}</p>
-                  <p className="text-base font-extrabold text-primary">
+                  <p className="text-base font-extrabold text-primary dark:text-[#34D399]">
                     {inr(best.modalPrice * qty)}
                   </p>
                 </div>
