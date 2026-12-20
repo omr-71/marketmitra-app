@@ -39,7 +39,7 @@ import { readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
 import type { PriceRecord } from "@/lib/market-types";
-import { formatIstDateTime, inr, useIstNow } from "@/lib/format";
+import { computeNicePriceYAxis, formatIstDateTime, inr, useIstNow } from "@/lib/format";
 import {
   bestFarmingWindow,
   conditionLabel,
@@ -1174,11 +1174,8 @@ const PriceTrendGraph = memo(function PriceTrendGraph({
     const low = Math.min(...values);
     const high = Math.max(...values);
     const avg = Math.round(values.reduce((s, v) => s + v, 0) / values.length);
-    const rawSpan = Math.max(high - low, 100);
-    const yMin = Math.max(0, Math.floor((low - rawSpan * 0.22) / 50) * 50);
-    const yMax = Math.ceil((high + rawSpan * 0.22) / 50) * 50;
+    const { yMin, yMid, yMax } = computeNicePriceYAxis(low, high);
     const ySpan = Math.max(yMax - yMin, 100);
-    const yMid = Math.round((yMin + yMax) / 2);
 
     const timestamps = clean.map((p) => Date.parse(`${p.date}T00:00:00Z`));
     const minTs = timestamps[0]!;

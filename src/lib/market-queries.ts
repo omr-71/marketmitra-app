@@ -1,6 +1,6 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
-import { getDefaultCropPrice } from "./crops";
+import { findCrop, getDefaultCropPrice } from "./crops";
 import { canonicalDistrictName } from "./market-district";
 import { isCurrentMarketDate, istToday } from "./market-freshness";
 import { getMarketPrices, getMarketStatus } from "./market-prices.functions";
@@ -476,6 +476,7 @@ function stripClientParentheticalDistrictTags(market: string): string {
     const trimmed = inside.trim();
     if (!trimmed) return full;
     if (/^(?:dist\.?|district)\b/i.test(trimmed)) return " ";
+    if (/^(?:main|main\s+yard|apmc|market|mandi)$/i.test(trimmed)) return " ";
     if (/^[a-z]\s*[-.]\s*(?:[a-z]\s*[-.]\s*)?nagar$/i.test(trimmed)) return " ";
     const token = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
     return CLIENT_DISTRICT_TAG_TOKENS.has(token) ? " " : full;
@@ -485,9 +486,9 @@ function stripClientParentheticalDistrictTags(market: string): string {
 export function clientMarketKey(market: string): string {
   const expanded = stripClientParentheticalDistrictTags(market)
     .trim()
-    // Expand Marathi/Hindi/English abbreviations before stripping punctuation
-    .replace(/पिंपळगाव\s*\(\s*ब\.?\s*\)/gu, "pimpalgaon baswant")
-    .replace(/पिंपलगांव\s*\(\s*ब\.?\s*\)/gu, "pimpalgaon baswant")
+    // Expand Marathi/Hindi/English abbreviations & spelling variants before stripping punctuation
+    .replace(/पिंपळगाव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "pimpalgaon baswant")
+    .replace(/पिंपलगांव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "pimpalgaon baswant")
     .replace(/पिंपळगाव\s+बसवंत/gu, "pimpalgaon baswant")
     .replace(/पिंपलगांव\s+बसवंत/gu, "pimpalgaon baswant")
     .replace(/सायखेडा|सायखेड़ा/gu, "saykheda")
@@ -500,8 +501,8 @@ export function clientMarketKey(market: string): string {
     .replace(/\s*(?:कृषी\s+उत्पन्न\s+)?बाजार\s+समिती\s*/gu, " ")
     .replace(/\s*(?:कृषि\s+उपज\s+)?मंडी\s*(?:समिति)?\s*/gu, " ")
     .toLowerCase()
-    .replace(/\bpimpalgaon\s*\(\s*b\.?\s*\)/gi, "pimpalgaon baswant")
-    .replace(/\bpimpalgaon\s+b\.?(?=\s|$|[-/(])/gi, "pimpalgaon baswant")
+    .replace(/\bpimpalgaon\s*(?:\(\s*b\.?\s*\)|[-/]\s*b\.?(?=\s|$|[-/(])|\s+b\.?(?=\s|$|[-/(]))/gi, "pimpalgaon baswant")
+    .replace(/\bbasawant\b/gi, "baswant")
     .replace(/\bchandvad\b/gi, "chandwad")
     .replace(/\byevla\b/gi, "yeola")
     .replace(/\baandarsul\b/gi, "andarsul")
@@ -516,10 +517,82 @@ export function clientMarketKey(market: string): string {
     .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|samiti|kums|rmc|rbz)\b/gi, " ")
     .replace(/[^a-z0-9\u0900-\u097f]/gu, "");
 
-  // Collapse Pimpalgaon(Saykheda) -> Pimpalgaon Baswant(Saykheda) while keeping distinct sub-yards separate
-  if (expanded === "pimpalgaonsaykheda") return "pimpalgaonbaswantsaykheda";
-  if (expanded === "pimpalgaon") return "pimpalgaonbaswant";
+  // Collapse Pimpalgaon(Saykheda) variants while keeping distinct sub-yards separate
+  if (
+    expanded === "pimpalgaonsaykheda" ||
+    expanded === "pimpalgaonbsaykheda" ||
+    expanded === "pimpalgaonbasawantsaykheda"
+  ) {
+    return "pimpalgaonbaswantsaykheda";
+  }
+  if (
+    expanded === "pimpalgaon" ||
+    expanded === "pimpalgaonb" ||
+    expanded === "pimpalgaonbasawant"
+  ) {
+    return "pimpalgaonbaswant";
+  }
   return expanded || market.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/gu, "");
+}
+
+const CANONICAL_VARIETY_ALIASES: Record<string, string> = {
+  pol: "pole",
+  pole: "pole",
+  "पोळ": "pole",
+  "पोल": "pole",
+  lal: "red",
+  red: "red",
+  redonion: "red",
+  "लाल": "red",
+  unhal: "unhali",
+  unhali: "unhali",
+  summer: "unhali",
+  "उन्हाळी": "unhali",
+  "उनालू": "unhali",
+  rangda: "rangda",
+  rangada: "rangda",
+  "रांगडा": "rangda",
+  white: "white",
+  safed: "white",
+  pandhara: "white",
+  "पांढरा": "white",
+  "सफद": "white",
+  local: "local",
+  desi: "local",
+  deshi: "local",
+  gavran: "local",
+  gavras: "local",
+  "गावरान": "local",
+};
+
+const EMPTY_VARIETY_TOKENS = new Set([
+  "",
+  "na",
+  "nil",
+  "none",
+  "other",
+  "standard",
+  "common",
+  "faq",
+  "faqstandard",
+]);
+
+/** Canonical variety token used for client deduplication and Market Detail row matching. */
+export function canonicalVarietyKey(variety: string | null | undefined): string {
+  if (!variety) return "";
+  const trimmed = variety.trim();
+  if (!trimmed || /^[-–—_.]+$/.test(trimmed)) return "";
+  const token = trimmed.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/gu, "");
+  if (EMPTY_VARIETY_TOKENS.has(token)) return "";
+  return CANONICAL_VARIETY_ALIASES[token] ?? token;
+}
+
+/** Canonical crop token used alongside market & variety for deduplication. */
+export function canonicalCropKey(commodity: string | null | undefined): string {
+  if (!commodity) return "";
+  const match = findCrop(commodity);
+  if (match) return match.id.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return commodity.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/gu, "");
 }
 
 /** Human-readable compact source label for UI badges (`MSAMB`, `AGMARKNET`, `Archive`, etc.). */
@@ -585,9 +658,15 @@ function isBetterMarketRecord(candidate: PriceRecord, existing: PriceRecord): bo
   return candidate.modalPrice > existing.modalPrice;
 }
 
-/** Latest official record per canonical mandi strictly within today + yesterday (IST), newest date first. */
+/**
+ * Latest official record per canonical (district + mandi + variety + crop) strictly within
+ * today + yesterday (IST), newest date first.
+ * Keeps genuinely distinct sub-yards (e.g. Lasalgaon Vinchur vs Niphad, Pimpalgaon Saykheda)
+ * and distinct varieties (e.g. Pimpalgaon Baswant Pole vs Red) separate, while collapsing
+ * spelling/suffix/abbreviation duplicates into ONE freshest/most-complete verified row.
+ */
 export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
-  const byMarket = new Map<string, PriceRecord>();
+  const byKey = new Map<string, { record: PriceRecord; baseKey: string; varietyKey: string }>();
   for (const record of records) {
     if (record.providerId === "market_benchmark" || record.providerId === "market_fallback") {
       continue;
@@ -596,13 +675,40 @@ export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
     const districtKey = record.district
       ? canonicalDistrictName(record.district).toLowerCase().replace(/[^a-z0-9]/g, "")
       : "";
-    const key = `${districtKey}|${clientMarketKey(record.market)}`;
-    const existing = byMarket.get(key);
-    if (!existing || isBetterMarketRecord(record, existing)) {
-      byMarket.set(key, record);
+    const marketKey = clientMarketKey(record.market);
+    const cropKey = canonicalCropKey(record.commodity);
+    const varietyKey = canonicalVarietyKey(record.variety);
+    const baseKey = `${districtKey}|${marketKey}|${cropKey}`;
+    const key = `${baseKey}|${varietyKey}`;
+    const existing = byKey.get(key);
+    if (!existing || isBetterMarketRecord(record, existing.record)) {
+      byKey.set(key, { record, baseKey, varietyKey });
     }
   }
-  return [...byMarket.values()].sort((a, b) =>
+
+  // Track latest named-variety date per mandi+crop so a redundant blank-variety row
+  // (e.g. from daily feed without variety) does not duplicate a named-variety row.
+  const latestNamedDateByBase = new Map<string, string>();
+  for (const entry of byKey.values()) {
+    if (!entry.varietyKey) continue;
+    const prev = latestNamedDateByBase.get(entry.baseKey);
+    if (!prev || entry.record.date > prev) {
+      latestNamedDateByBase.set(entry.baseKey, entry.record.date);
+    }
+  }
+
+  const deduped: PriceRecord[] = [];
+  for (const entry of byKey.values()) {
+    if (!entry.varietyKey) {
+      const namedDate = latestNamedDateByBase.get(entry.baseKey);
+      if (namedDate && entry.record.date <= namedDate) {
+        continue;
+      }
+    }
+    deduped.push(entry.record);
+  }
+
+  return deduped.sort((a, b) =>
     a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
   );
 }
@@ -705,21 +811,29 @@ export function pickMarketDetailRecord(
   );
   if (official.length === 0) return null;
 
-  const trimmedVariety = variety?.trim().toLowerCase() ?? "";
-  if (trimmedVariety) {
+  const targetVarietyKey = canonicalVarietyKey(variety);
+  if (targetVarietyKey) {
     const varietyMatches = official.filter(
-      (r) => (r.variety ?? "").trim().toLowerCase() === trimmedVariety,
+      (r) => canonicalVarietyKey(r.variety) === targetVarietyKey,
     );
     if (varietyMatches.length > 0) {
-      return [...varietyMatches].sort((a, b) =>
-        a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
-      )[0] ?? null;
+      let best = varietyMatches[0]!;
+      for (let i = 1; i < varietyMatches.length; i++) {
+        if (isBetterMarketRecord(varietyMatches[i]!, best)) {
+          best = varietyMatches[i]!;
+        }
+      }
+      return best;
     }
   }
 
-  return [...official].sort((a, b) =>
-    a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
-  )[0] ?? null;
+  let best = official[0]!;
+  for (let i = 1; i < official.length; i++) {
+    if (isBetterMarketRecord(official[i]!, best)) {
+      best = official[i]!;
+    }
+  }
+  return best;
 }
 
 /**

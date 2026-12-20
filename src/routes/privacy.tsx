@@ -98,7 +98,7 @@ type PrivacyCopy = {
 
 const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
   en: {
-    topBarTitle: "Legal",
+    topBarTitle: "Privacy Policy",
     crumbHome: "Home",
     crumbCurrent: "Privacy Policy",
     eyebrow: "MarketMitra Privacy & Data Protection",
@@ -241,7 +241,7 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
     homeCta: "Back to Home",
   },
   mr: {
-    topBarTitle: "कायदेशीर माहिती",
+    topBarTitle: "गोपनीयता धोरण",
     crumbHome: "मुख्यपृष्ठ",
     crumbCurrent: "गोपनीयता धोरण",
     eyebrow: "MarketMitra गोपनीयता व डेटा संरक्षण",
@@ -384,7 +384,7 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
     homeCta: "मुख्यपृष्ठावर जा",
   },
   hi: {
-    topBarTitle: "कानूनी जानकारी",
+    topBarTitle: "गोपनीयता नीति",
     crumbHome: "होम",
     crumbCurrent: "गोपनीयता नीति",
     eyebrow: "MarketMitra निजता एवं डेटा सुरक्षा",

@@ -103,7 +103,7 @@ type TermsCopy = {
 
 const TERMS_COPY: Record<Lang, TermsCopy> = {
   en: {
-    topBarTitle: "Legal",
+    topBarTitle: "Terms & Conditions",
     crumbHome: "Home",
     crumbCurrent: "Terms & Conditions",
     eyebrow: "MarketMitra Legal & Platform Terms",
@@ -269,7 +269,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
     homeCta: "Back to Home",
   },
   mr: {
-    topBarTitle: "कायदेशीर माहिती",
+    topBarTitle: "अटी आणि शर्ती",
     crumbHome: "मुख्यपृष्ठ",
     crumbCurrent: "अटी आणि शर्ती",
     eyebrow: "MarketMitra कायदेशीर व वापर अटी",
@@ -435,7 +435,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
     homeCta: "मुख्यपृष्ठावर जा",
   },
   hi: {
-    topBarTitle: "कानूनी जानकारी",
+    topBarTitle: "नियम और शर्तें",
     crumbHome: "होम",
     crumbCurrent: "नियम और शर्तें",
     eyebrow: "MarketMitra कानूनी एवं उपयोग की शर्तें",

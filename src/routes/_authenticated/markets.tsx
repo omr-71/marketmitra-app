@@ -420,7 +420,10 @@ function MarketsPage() {
       : undefined;
 
   const topNetRow = bestPractical ?? bestPrice;
-  const topMarketName = topNetRow?.record.market ?? sortedRows[0]?.record.market;
+  const topRowRecord = topNetRow?.record ?? sortedRows[0]?.record;
+  const topRowKey = topRowRecord
+    ? `${topRowRecord.market}|${topRowRecord.variety ?? ""}|${topRowRecord.date}`
+    : "";
 
   const prefetchMarketHistory = useCallback(
     (record: PriceRecord) => {
@@ -672,19 +675,22 @@ function MarketsPage() {
             </Reveal>
           ) : (
             <div className="space-y-3">
-              {sortedRows.map((row) => (
-                <MarketComparisonCard
-                  key={row.record.market}
-                  row={row}
-                  crop={crop}
-                  qty={batchQty}
-                  commission={commission}
-                  isBest={sortedRows.length > 1 && row.record.market === topMarketName}
-                  lang={lang}
-                  t={t}
-                  onPrefetch={prefetchMarketHistory}
-                />
-              ))}
+              {sortedRows.map((row) => {
+                const rowKey = `${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
+                return (
+                  <MarketComparisonCard
+                    key={rowKey}
+                    row={row}
+                    crop={crop}
+                    qty={batchQty}
+                    commission={commission}
+                    isBest={sortedRows.length > 1 && rowKey === topRowKey}
+                    lang={lang}
+                    t={t}
+                    onPrefetch={prefetchMarketHistory}
+                  />
+                );
+              })}
             </div>
           )}
         </div>

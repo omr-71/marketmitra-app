@@ -138,14 +138,24 @@ const MANDI_PLACES: Record<string, LocalizedName> = {
   "lasalgaon vinchur": { en: "Lasalgaon (Vinchur)", mr: "लासलगाव (विंचूर)", hi: "लासलगांव (विंचूर)" },
   "lasalgaon niphad": { en: "Lasalgaon (Niphad)", mr: "लासलगाव (निफाड)", hi: "लासलगांव (निफाड)" },
   niphad: { en: "Niphad", mr: "निफाड", hi: "निफाड" },
-  pimpalgaon: { en: "Pimpalgaon", mr: "पिंपळगाव", hi: "पिंपलगांव" },
+  pimpalgaon: { en: "Pimpalgaon Baswant", mr: "पिंपळगाव बसवंत", hi: "पिंपलगांव बसवंत" },
   "pimpalgaon baswant": {
+    en: "Pimpalgaon Baswant",
+    mr: "पिंपळगाव बसवंत",
+    hi: "पिंपलगांव बसवंत",
+  },
+  "pimpalgaon basawant": {
     en: "Pimpalgaon Baswant",
     mr: "पिंपळगाव बसवंत",
     hi: "पिंपलगांव बसवंत",
   },
   "pimpalgaon b": { en: "Pimpalgaon Baswant", mr: "पिंपळगाव बसवंत", hi: "पिंपलगांव बसवंत" },
   "pimpalgaon baswant saykheda": {
+    en: "Pimpalgaon (Saykheda)",
+    mr: "पिंपळगाव (सायखेडा)",
+    hi: "पिंपलगांव (सायखेड़ा)",
+  },
+  "pimpalgaon basawant saykheda": {
     en: "Pimpalgaon (Saykheda)",
     mr: "पिंपळगाव (सायखेडा)",
     hi: "पिंपलगांव (सायखेड़ा)",
@@ -562,10 +572,10 @@ export function localizeMarketName(
     .replace(/\s*(?:कृषी\s+उत्पन्न\s+)?बाजार\s+समिती\s*$/u, "")
     .replace(/\s*(?:कृषि\s+उपज\s+)?मंडी\s*(?:समिति)?\s*$/u, "")
     .replace(/\bmarket\s+comm?itt?ee\b/gi, "")
-    .replace(/पिंपळगाव\s*\(\s*ब\.?\s*\)/gu, "Pimpalgaon Baswant")
-    .replace(/पिंपलगांव\s*\(\s*ब\.?\s*\)/gu, "Pimpalgaon Baswant")
-    .replace(/\bpimpalgaon\s*\(\s*b\.?\s*\)/gi, "Pimpalgaon Baswant")
-    .replace(/\bpimpalgaon\s+b\.?(?=\s|$|[-/(])/gi, "Pimpalgaon Baswant")
+    .replace(/पिंपळगाव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "Pimpalgaon Baswant")
+    .replace(/पिंपलगांव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "Pimpalgaon Baswant")
+    .replace(/\bpimpalgaon\s*(?:\(\s*b\.?\s*\)|[-/]\s*b\.?(?=\s|$|[-/(])|\s+b\.?(?=\s|$|[-/(]))/gi, "Pimpalgaon Baswant")
+    .replace(/\bbasawant\b/gi, "Baswant")
     .replace(/\s+/g, " ")
     .trim();
 

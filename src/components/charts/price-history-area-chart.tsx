@@ -1,4 +1,5 @@
 import { memo, useId, useMemo } from "react";
+import { computeNicePriceYAxis } from "@/lib/format";
 import {
   Area,
   AreaChart,
@@ -76,18 +77,18 @@ const PriceHistoryAreaChart = memo(function PriceHistoryAreaChart({
     return chosen;
   }, [cleanData, hasTimeScale]);
 
-  const { yMin, yMax } = useMemo(() => {
-    if (cleanData.length === 0) return { yMin: 0, yMax: 1000 };
+  const { yMin, yMax, yTicks } = useMemo(() => {
+    if (cleanData.length === 0) {
+      return { yMin: 0, yMax: 1000, yTicks: [0, 500, 1000] as [number, number, number] };
+    }
     const values = cleanData.map((d) => d.price);
     const minVal = Math.min(...values);
     const maxVal = Math.max(...values);
-    const span = maxVal - minVal;
-    const pad = Math.max(120, Math.round(span * 0.24));
-    const lower = Math.max(0, Math.floor((minVal - pad) / 50) * 50);
-    const upper = Math.ceil((maxVal + pad) / 50) * 50;
+    const nice = computeNicePriceYAxis(minVal, maxVal);
     return {
-      yMin: lower,
-      yMax: upper > lower ? upper : lower + 200,
+      yMin: nice.yMin,
+      yMax: nice.yMax,
+      yTicks: nice.ticks,
     };
   }, [cleanData]);
 
@@ -186,10 +187,10 @@ const PriceHistoryAreaChart = memo(function PriceHistoryAreaChart({
           )}
           <YAxis
             domain={[yMin, yMax]}
+            ticks={yTicks}
             tickLine={false}
             axisLine={false}
             width={54}
-            tickCount={4}
             tickFormatter={(v: number) => formatPrice(v)}
             tick={{
               fontSize: 11,

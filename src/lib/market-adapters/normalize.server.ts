@@ -293,9 +293,11 @@ function isParentheticalDistrictTag(rawInside: string): boolean {
 }
 
 function stripParentheticalDistrictTags(market: string): string {
-  return market.replace(/\(([^)]+)\)/g, (full, inside: string) =>
-    isParentheticalDistrictTag(inside) ? " " : full,
-  );
+  return market.replace(/\(([^)]+)\)/g, (full, inside: string) => {
+    const trimmed = inside.trim();
+    if (/^(?:main|main\s+yard|apmc|market|mandi)$/i.test(trimmed)) return " ";
+    return isParentheticalDistrictTag(inside) ? " " : full;
+  });
 }
 
 /**
@@ -309,13 +311,15 @@ function stripParentheticalDistrictTags(market: string): string {
 export function normalizeMarketName(market: string): string {
   const cleaned = stripParentheticalDistrictTags(market)
     .trim()
-    .replace(/पिंपळगाव\s*\(\s*ब\.?\s*\)/gu, "pimpalgaon baswant")
-    .replace(/पिंपलगांव\s*\(\s*ब\.?\s*\)/gu, "pimpalgaon baswant")
+    .replace(/पिंपळगाव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "pimpalgaon baswant")
+    .replace(/पिंपलगांव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "pimpalgaon baswant")
+    .replace(/पिंपळगाव\s+बसवंत/gu, "pimpalgaon baswant")
+    .replace(/पिंपलगांव\s+बसवंत/gu, "pimpalgaon baswant")
     .replace(/\s*(?:कृषी\s+उत्पन्न\s+)?बाजार\s+समिती\s*/gu, " ")
     .replace(/\s*(?:कृषि\s+उपज\s+)?मंडी\s*(?:समिति)?\s*/gu, " ")
     .toLowerCase()
-    .replace(/\bpimpalgaon\s*\(\s*b\.?\s*\)/gi, "pimpalgaon baswant")
-    .replace(/\bpimpalgaon\s+b\.?(?=\s|$|[-/(])/gi, "pimpalgaon baswant")
+    .replace(/\bpimpalgaon\s*(?:\(\s*b\.?\s*\)|[-/]\s*b\.?(?=\s|$|[-/(])|\s+b\.?(?=\s|$|[-/(]))/gi, "pimpalgaon baswant")
+    .replace(/\bbasawant\b/gi, "baswant")
     .replace(/\bchandvad\b/gi, "chandwad")
     .replace(/\byevla\b/gi, "yeola")
     .replace(/\baandarsul\b/gi, "andarsul")
@@ -329,8 +333,20 @@ export function normalizeMarketName(market: string): string {
     .replace(/\bmarket\s+comm?itt?ee\b/gi, " ")
     .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|samiti|kums|rmc|rbz)\b/gi, " ")
     .replace(NON_ALNUM, "");
-  if (cleaned === "pimpalgaonsaykheda") return "pimpalgaonbaswantsaykheda";
-  if (cleaned === "pimpalgaon") return "pimpalgaonbaswant";
+  if (
+    cleaned === "pimpalgaonsaykheda" ||
+    cleaned === "pimpalgaonbsaykheda" ||
+    cleaned === "pimpalgaonbasawantsaykheda"
+  ) {
+    return "pimpalgaonbaswantsaykheda";
+  }
+  if (
+    cleaned === "pimpalgaon" ||
+    cleaned === "pimpalgaonb" ||
+    cleaned === "pimpalgaonbasawant"
+  ) {
+    return "pimpalgaonbaswant";
+  }
   return cleaned || normalizeToken(market);
 }
 
@@ -345,14 +361,46 @@ export function normalizeCommodityName(commodity: string): string {
   return normalizeToken(commodity);
 }
 
+const SERVER_VARIETY_ALIASES: Record<string, string> = {
+  pol: "pole",
+  pole: "pole",
+  lal: "red",
+  red: "red",
+  redonion: "red",
+  unhal: "unhali",
+  unhali: "unhali",
+  summer: "unhali",
+  rangda: "rangda",
+  rangada: "rangda",
+  white: "white",
+  safed: "white",
+  pandhara: "white",
+  local: "local",
+  desi: "local",
+  deshi: "local",
+  gavran: "local",
+  gavras: "local",
+};
+
 /** Standardizes variety labels; placeholders like "----", "NA", "Other" become "". */
 export function normalizeVarietyName(variety: string | null | undefined): string {
   if (!variety) return "";
   const trimmed = variety.trim();
   if (!trimmed || /^[-–—_.]+$/.test(trimmed)) return "";
   const token = normalizeToken(trimmed);
-  if (token === "na" || token === "nil" || token === "none") return "";
-  return token;
+  if (
+    token === "na" ||
+    token === "nil" ||
+    token === "none" ||
+    token === "other" ||
+    token === "standard" ||
+    token === "common" ||
+    token === "faq" ||
+    token === "faqstandard"
+  ) {
+    return "";
+  }
+  return SERVER_VARIETY_ALIASES[token] ?? token;
 }
 
 /** Cleans raw upstream variety strings for storage/display; returns null for empty placeholders. */

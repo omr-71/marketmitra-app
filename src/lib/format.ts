@@ -163,6 +163,52 @@ export function formatIstWeekday(value: string | number | Date, lang: Lang = "en
   return WEEKDAYS_BY_LANG[lang][p.weekdayIdx] ?? "—";
 }
 
+const NICE_PRICE_Y_STEPS = [50, 100, 200, 250, 500, 1000, 1500, 2000, 2500, 5000, 10000] as const;
+
+/**
+ * Computes human-friendly rounded Y-axis bounds and 3 evenly spaced ticks
+ * (e.g., ₹1,500 / ₹2,500 / ₹3,500 instead of awkward ₹1,650 / ₹2,575 / ₹3,500)
+ * with comfortable headroom above and below the data range.
+ */
+export function computeNicePriceYAxis(
+  low: number,
+  high: number,
+): { yMin: number; yMid: number; yMax: number; ticks: [number, number, number] } {
+  const safeLow = Number.isFinite(low) && low > 0 ? Math.round(low) : 0;
+  const safeHigh = Number.isFinite(high) && high > safeLow ? Math.round(high) : safeLow;
+  const rawSpan = Math.max(safeHigh - safeLow, 100);
+  const pad = Math.max(50, Math.round(rawSpan * 0.14));
+  const targetMin = Math.max(0, safeLow - pad);
+  const targetMax = safeHigh + pad;
+
+  for (const step of NICE_PRICE_Y_STEPS) {
+    const alignedMin = Math.max(0, Math.floor(targetMin / step) * step);
+    if (alignedMin + step * 2 >= targetMax) {
+      const yMin = alignedMin;
+      const yMid = yMin + step;
+      const yMax = yMin + step * 2;
+      return { yMin, yMid, yMax, ticks: [yMin, yMid, yMax] };
+    }
+
+    const anchorStep = step >= 1000 ? 500 : step >= 200 ? 100 : 50;
+    if (anchorStep < step && step % anchorStep === 0) {
+      const anchorAlignedMin = Math.max(0, Math.floor(targetMin / anchorStep) * anchorStep);
+      if (anchorAlignedMin + step * 2 >= targetMax) {
+        const yMin = anchorAlignedMin;
+        const yMid = yMin + step;
+        const yMax = yMin + step * 2;
+        return { yMin, yMid, yMax, ticks: [yMin, yMid, yMax] };
+      }
+    }
+  }
+
+  const fallbackStep = Math.ceil((targetMax - targetMin) / 2 / 1000) * 1000 || 1000;
+  const yMin = Math.max(0, Math.floor(targetMin / fallbackStep) * fallbackStep);
+  const yMid = yMin + fallbackStep;
+  const yMax = yMin + fallbackStep * 2;
+  return { yMin, yMid, yMax, ticks: [yMin, yMid, yMax] };
+}
+
 /** dd MMM yyyy, weekday + live clock in IST, refreshed every second */
 export function useIstNow() {
   const [now, setNow] = useState(() => new Date());
