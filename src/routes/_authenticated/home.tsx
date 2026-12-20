@@ -8,7 +8,6 @@ import {
   useMemo,
   useState,
   type ComponentType,
-  type ReactNode,
 } from "react";
 
 import { Screen } from "@/components/app-shell";
@@ -92,6 +91,28 @@ export const Route = createFileRoute("/_authenticated/home")({
 const HOME_PRICES_SWR_TTL_MS = 24 * 60 * 60 * 1000;
 const HOME_WEATHER_SWR_TTL_MS = 6 * 60 * 60 * 1000;
 const HOME_TREND_SWR_TTL_MS = 12 * 60 * 60 * 1000;
+const HOME_DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
+
+function useIsDesktopViewport(): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia(HOME_DESKTOP_MEDIA_QUERY).matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mql = window.matchMedia(HOME_DESKTOP_MEDIA_QUERY);
+    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    setIsDesktop(mql.matches);
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    }
+    mql.addListener(onChange);
+    return () => mql.removeListener(onChange);
+  }, []);
+
+  return isDesktop;
+}
 
 function homePricesCacheKey(
   state: string | undefined,
@@ -121,6 +142,7 @@ export function HomePage() {
   const queryClient = useQueryClient();
   const { profile, loading: profileLoading } = useSession();
   const { location } = useLocationContext();
+  const isDesktop = useIsDesktopViewport();
 
   const savedIds = useMemo(
     () => (profile?.saved_crops?.length ? profile.saved_crops : ["onion"]),
@@ -148,15 +170,21 @@ export function HomePage() {
     };
   }, [queryClient, location?.state, location?.district, primary.commodity, savedIds]);
 
-  const priceQuery = useQuery(
-    marketPricesQuery({
+  const priceQuery = useQuery({
+    ...marketPricesQuery({
       commodity: primary.commodity,
       ...(location?.state ? { state: location.state } : {}),
       ...(location?.district ? { district: location.district } : {}),
     }),
-  );
+    staleTime: 2 * 60 * 1000,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+  });
 
-  const weatherQuery = useQuery(weatherQueryOptions(location?.latitude, location?.longitude));
+  const weatherQuery = useQuery({
+    ...weatherQueryOptions(location?.latitude, location?.longitude),
+    refetchOnWindowFocus: false,
+  });
 
   const pricesSwrKey = homePricesCacheKey(location?.state, location?.district, primary.commodity);
   const weatherSwrKey = homeWeatherCacheKey(location?.latitude, location?.longitude);
@@ -247,23 +275,13 @@ export function HomePage() {
     (priceQuery.isPending && records.length === 0) ||
     (Boolean(trendMarket) && trendHistoryQuery.isPending && trendWindow.points.length === 0);
 
-  const { marketCount, avgModal, spread } = useMemo(() => {
-    const count = new Set(records.map((record) => record.market)).size;
-    const avg = records.length
-      ? Math.round(records.reduce((sum, record) => sum + record.modalPrice, 0) / records.length)
-      : 0;
-    const top = records[0];
-    const priceSpread = top ? Math.max(top.maxPrice - top.minPrice, 0) : 0;
-    return { marketCount: count, avgModal: avg, spread: priceSpread };
-  }, [records]);
-
   const farmingWindow = useMemo(
-    () => (weather ? bestFarmingWindow(weather, lang) : null),
-    [weather, lang],
+    () => (isDesktop && weather ? bestFarmingWindow(weather, lang) : null),
+    [isDesktop, weather, lang],
   );
   const weatherInsight = useMemo(
-    () => (weather ? todayInsight(weather, lang) : null),
-    [weather, lang],
+    () => (isDesktop && weather ? todayInsight(weather, lang) : null),
+    [isDesktop, weather, lang],
   );
 
   const refetchWeather = weatherQuery.refetch;
@@ -360,16 +378,18 @@ export function HomePage() {
               <LogoMark priority className="size-full" />
             </Link>
 
-            <div className="hidden max-w-full flex-wrap items-center gap-2 font-sans text-xs font-medium text-muted-foreground md:flex">
-              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/80 bg-card px-2.5 py-1 font-sans text-[11px] font-medium tracking-tight text-foreground shadow-xs">
-                <MapPin className="size-3 shrink-0 text-primary" />
-                <span className="max-w-[200px] truncate sm:max-w-xs">{locationLabel}</span>
-              </span>
-              <span className="hidden text-border sm:inline">|</span>
-              <span className="shrink-0 whitespace-nowrap font-sans text-[11px] font-medium tracking-tight tabular-nums">
-                <LiveClock />
-              </span>
-            </div>
+            {isDesktop && (
+              <div className="hidden max-w-full flex-wrap items-center gap-2 font-sans text-xs font-medium text-muted-foreground md:flex">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/80 bg-card px-2.5 py-1 font-sans text-[11px] font-medium tracking-tight text-foreground shadow-xs">
+                  <MapPin className="size-3 shrink-0 text-primary" />
+                  <span className="max-w-[200px] truncate sm:max-w-xs">{locationLabel}</span>
+                </span>
+                <span className="hidden text-border sm:inline">|</span>
+                <span className="shrink-0 whitespace-nowrap font-sans text-[11px] font-medium tracking-tight tabular-nums">
+                  <LiveClock />
+                </span>
+              </div>
+            )}
           </header>
         </Reveal>
 
@@ -379,202 +399,165 @@ export function HomePage() {
             MOBILE HOME HIERARCHY (< 768px ONLY)
             1. Best Market Rate Hero Card
             2. Ask Mitra 3D Entry Card
-            3. District Market Pulse Graph Card
-            4. Weather & Schemes Quick-Access Cards
-            5. Today's Crop Prices List (& Field Signal)
+            3. Weather & Schemes Quick-Access Cards
+            4. Smooth Price Trend Area Graph Card
+            5. Today's Crop Prices List
         ===================================================== */}
-        <div className="space-y-3.5 md:hidden">
-          {/* 1. TODAY'S BEST MARKET RATE (FIRST HERO CARD) */}
-          <Reveal delay={20}>
-            <MobileBestMarketRateCard
-              primary={primary}
-              lang={lang}
-              location={location}
-              pricePending={priceQuery.isPending && records.length === 0}
-              priceError={priceQuery.isError && records.length === 0}
-              onRetryPrice={onRetryPrices}
-              best={best}
-              t={t}
-            />
-          </Reveal>
-
-          {/* 2. TACTILE 3D ASK MITRA CARD (DIRECTLY BELOW HERO RATE CARD) */}
-          {showMitraEntry && (
-            <Reveal delay={50}>
-              <MobileMitraEntryCard t={t} />
+        {!isDesktop && (
+          <div className="space-y-3.5 md:hidden">
+            {/* 1. TODAY'S BEST MARKET RATE (FIRST HERO CARD) */}
+            <Reveal delay={20}>
+              <MobileBestMarketRateCard
+                primary={primary}
+                lang={lang}
+                location={location}
+                pricePending={priceQuery.isPending && records.length === 0}
+                priceError={priceQuery.isError && records.length === 0}
+                onRetryPrice={onRetryPrices}
+                best={best}
+                t={t}
+              />
             </Reveal>
-          )}
 
-          {/* 3. SMOOTH PRICE TREND CARD (hides cleanly when < 2 historical dates exist) */}
-          {location?.district &&
-            !priceQuery.isError &&
-            (trendPending || trendWindow.points.length >= 2) && (
-              <Reveal delay={80}>
-                <MobilePriceTrendCard
-                  primary={primary}
-                  lang={lang}
-                  district={trendDistrict || location.district}
-                  state={trendState || location.state}
-                  market={trendMarket}
-                  points={trendWindow.points}
-                  spanDays={trendWindow.spanDays}
-                  loading={trendPending}
-                />
+            {/* 2. TACTILE 3D ASK MITRA CARD (DIRECTLY BELOW HERO RATE CARD) */}
+            {showMitraEntry && (
+              <Reveal delay={50}>
+                <MobileMitraEntryCard t={t} />
               </Reveal>
             )}
 
-          {/* 4. WEATHER & SCHEMES QUICK-ACCESS CARDS */}
-          <Reveal delay={100}>
-            <section aria-label="Quick access" className="grid grid-cols-2 gap-2.5">
-              <Link
-                to="/weather"
-                className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
-              >
-                <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-sky/20 bg-sky/10 text-sky">
-                  <WeatherIcon className="size-4" strokeWidth={2} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
-                      {t("weather")}
-                    </p>
-                    <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
-                  </div>
-                  <p className="mt-0.5 text-[11px] font-semibold leading-snug text-muted-foreground">
-                    {weather
-                      ? `${weather.current.temperature}°C · ${shortConditionLabel(weather.current.code, lang)}`
-                      : t("forecastShort")}
-                  </p>
-                </div>
-              </Link>
+            {/* 3. WEATHER & SCHEMES QUICK-ACCESS CARDS (DIRECTLY BELOW ASK MITRA AI) */}
+            <Reveal delay={80}>
+              <MobileQuickAccessRow
+                temperature={weather ? weather.current.temperature : null}
+                weatherCode={weather ? weather.current.code : null}
+                lang={lang}
+                t={t}
+              />
+            </Reveal>
 
-              <Link
-                to="/schemes"
-                className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-200 active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
-              >
-                <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                  <Landmark className="size-4" strokeWidth={2} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
-                      {t("schemes")}
-                    </p>
-                    <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
-                  </div>
-                  <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
-                    {t("farmerBenefits")}
-                  </p>
-                </div>
-              </Link>
-            </section>
-          </Reveal>
+            {/* 4. SMOOTH PRICE TREND CARD (hides cleanly when < 2 historical dates exist) */}
+            {location?.district &&
+              !priceQuery.isError &&
+              (trendPending || trendWindow.points.length >= 2) && (
+                <Reveal delay={100}>
+                  <MobilePriceTrendCard
+                    primary={primary}
+                    lang={lang}
+                    district={trendDistrict || location.district}
+                    state={trendState || location.state}
+                    market={trendMarket}
+                    points={trendWindow.points}
+                    spanDays={trendWindow.spanDays}
+                    loading={trendPending}
+                  />
+                </Reveal>
+              )}
 
-          {/* 5. TODAY'S CROP PRICES */}
-          <Reveal delay={120}>
-            <MarketActivity
-              records={records}
-              primary={primary}
-              lang={lang}
-              pricePending={priceQuery.isPending && records.length === 0}
-              location={location}
-              t={t}
-            />
-          </Reveal>
-        </div>
+            {/* 5. TODAY'S CROP PRICES */}
+            <Reveal delay={120}>
+              <MarketActivity
+                records={records}
+                primary={primary}
+                lang={lang}
+                pricePending={priceQuery.isPending && records.length === 0}
+                location={location}
+                t={t}
+              />
+            </Reveal>
+          </div>
+        )}
 
         {/* =====================================================
             DESKTOP / LAPTOP HOME LAYOUT (md: AND UP — UNTOUCHED)
         ===================================================== */}
-        <div className="hidden space-y-7 md:block">
-          {/* ===================================================
-              TOP SECTION: WEATHER SUMMARY + LOCATION SELECTOR
-          =================================================== */}
-          <section className="grid gap-5 lg:grid-cols-12 lg:items-start">
-            <div className="lg:col-span-7 xl:col-span-8">
-              <Reveal delay={40}>
-                <WeatherSummaryCard
-                  weather={weather}
-                  weatherIcon={WeatherIcon}
-                  farmingWindow={farmingWindow}
-                  weatherPending={weatherQuery.isPending && !weather}
-                  weatherLinkLabel={t("weather")}
-                  insight={weatherInsight}
-                  locationLabel={locationLabel}
-                  hasLocation={Boolean(location?.latitude != null && location?.longitude != null)}
-                  onRetry={onRetryWeather}
-                  lang={lang}
-                  t={t}
-                />
-              </Reveal>
-            </div>
-
-            <div className="lg:col-span-5 xl:col-span-4">
-              <Reveal delay={80}>
-                <LocationCard className="h-full" />
-              </Reveal>
-            </div>
-          </section>
-
-          {/* ===================================================
-              MARKET INTELLIGENCE (PRIMARY METRIC CENTERPIECE)
-          =================================================== */}
-          <Reveal delay={120}>
-            <MarketIntelligenceCard
-              primary={primary}
-              lang={lang}
-              location={location}
-              pricePending={priceQuery.isPending && records.length === 0}
-              priceError={priceQuery.isError && records.length === 0}
-              onRetryPrice={onRetryPrices}
-              records={records}
-              best={best}
-              trendPoints={trendWindow.points}
-              trendSpanDays={trendWindow.spanDays}
-              trendPending={trendPending}
-              marketCount={marketCount}
-              avgModal={avgModal}
-              spread={spread}
-              t={t}
-            />
-          </Reveal>
-
-          {/* ===================================================
-              BOTTOM ROW: TODAY'S CROP PRICES
-          =================================================== */}
-          <Reveal delay={160}>
-            <MarketActivity
-              records={records}
-              primary={primary}
-              lang={lang}
-              pricePending={priceQuery.isPending && records.length === 0}
-              location={location}
-              t={t}
-            />
-          </Reveal>
-
-          {/* Fallback weather error state */}
-          {!weather && location?.latitude != null && weatherQuery.data && !weatherQuery.data.ok && (
-            <Reveal delay={220}>
-              <div className="flex items-center justify-between rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs">
-                <div className="flex items-center gap-2 text-destructive">
-                  <CloudSun className="size-4 shrink-0" />
-                  <span className="font-semibold">{t("weatherUnreachable")}</span>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 text-xs font-bold"
-                  onClick={() => void weatherQuery.refetch()}
-                >
-                  <RefreshCw className="mr-1 size-3" />
-                  {t("retry")}
-                </Button>
+        {isDesktop && (
+          <div className="hidden space-y-7 md:block">
+            {/* ===================================================
+                TOP SECTION: WEATHER SUMMARY + LOCATION SELECTOR
+            =================================================== */}
+            <section className="grid gap-5 lg:grid-cols-12 lg:items-start">
+              <div className="lg:col-span-7 xl:col-span-8">
+                <Reveal delay={40}>
+                  <WeatherSummaryCard
+                    weather={weather}
+                    weatherIcon={WeatherIcon}
+                    farmingWindow={farmingWindow}
+                    weatherPending={weatherQuery.isPending && !weather}
+                    weatherLinkLabel={t("weather")}
+                    insight={weatherInsight}
+                    locationLabel={locationLabel}
+                    hasLocation={Boolean(location?.latitude != null && location?.longitude != null)}
+                    onRetry={onRetryWeather}
+                    lang={lang}
+                    t={t}
+                  />
+                </Reveal>
               </div>
+
+              <div className="lg:col-span-5 xl:col-span-4">
+                <Reveal delay={80}>
+                  <LocationCard className="h-full" />
+                </Reveal>
+              </div>
+            </section>
+
+            {/* ===================================================
+                MARKET INTELLIGENCE (PRIMARY METRIC CENTERPIECE)
+            =================================================== */}
+            <Reveal delay={120}>
+              <MarketIntelligenceCard
+                primary={primary}
+                lang={lang}
+                location={location}
+                pricePending={priceQuery.isPending && records.length === 0}
+                priceError={priceQuery.isError && records.length === 0}
+                onRetryPrice={onRetryPrices}
+                best={best}
+                trendPoints={trendWindow.points}
+                trendSpanDays={trendWindow.spanDays}
+                trendPending={trendPending}
+                t={t}
+              />
             </Reveal>
-          )}
-        </div>
+
+            {/* ===================================================
+                BOTTOM ROW: TODAY'S CROP PRICES
+            =================================================== */}
+            <Reveal delay={160}>
+              <MarketActivity
+                records={records}
+                primary={primary}
+                lang={lang}
+                pricePending={priceQuery.isPending && records.length === 0}
+                location={location}
+                t={t}
+              />
+            </Reveal>
+
+            {/* Fallback weather error state */}
+            {!weather && location?.latitude != null && weatherQuery.data && !weatherQuery.data.ok && (
+              <Reveal delay={220}>
+                <div className="flex items-center justify-between rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs">
+                  <div className="flex items-center gap-2 text-destructive">
+                    <CloudSun className="size-4 shrink-0" />
+                    <span className="font-semibold">{t("weatherUnreachable")}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs font-bold"
+                    onClick={onRetryWeather}
+                  >
+                    <RefreshCw className="mr-1 size-3" />
+                    {t("retry")}
+                  </Button>
+                </div>
+              </Reveal>
+            )}
+          </div>
+        )}
       </main>
     </Screen>
   );
@@ -839,14 +822,10 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   pricePending,
   priceError,
   onRetryPrice,
-  records: _records,
   best,
-  trendPoints,
-  trendSpanDays,
-  trendPending,
-  marketCount: _marketCount,
-  avgModal: _avgModal,
-  spread: _spread,
+  trendPoints = [],
+  trendSpanDays = 0,
+  trendPending = false,
   t,
 }: {
   primary: Crop;
@@ -855,18 +834,14 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   pricePending: boolean;
   priceError: boolean;
   onRetryPrice: () => void;
-  records: PriceRecord[];
   best: PriceRecord | undefined;
-  trendPoints: PricePoint[];
-  trendSpanDays: number;
-  trendPending: boolean;
-  marketCount: number;
-  avgModal: number;
-  spread: number;
+  trendPoints?: PricePoint[];
+  trendSpanDays?: number;
+  trendPending?: boolean;
   t: (key: DictKey) => string;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:shadow-none md:p-6 lg:p-7">
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-transform duration-200 md:hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:p-6 lg:p-7">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 pb-3 md:gap-3 md:pb-4">
         <div className="min-w-0">
@@ -1001,7 +976,7 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
                 crop: primary.id,
                 qty: 20,
               }}
-              className="press mt-3.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:opacity-95 md:mt-5 md:h-11"
+              className="press mt-3.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-[transform,opacity] duration-150 ease-out hover:-translate-y-0.5 hover:opacity-95 active:scale-[0.985] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 md:mt-5 md:h-11"
             >
               <span>{t("compareAllMarkets")}</span>
               <ArrowRight className="size-3.5" />
@@ -1314,115 +1289,117 @@ const PriceTrendGraph = memo(function PriceTrendGraph({
         )}
       </div>
 
-      {/* Pure Vector Smooth Emerald Area Graph (zero Recharts / zero ResizeObserver) */}
-      <svg
-        viewBox={`0 0 ${model.width} ${model.height}`}
-        className="block h-[136px] w-full select-none text-[#15803D] dark:text-[#10B981]"
-        role="img"
-        aria-label={lang === "mr" ? "भाव कल आलेख" : lang === "hi" ? "भाव रुझान ग्राफ़" : "Price trend chart"}
-        onPointerLeave={() => setActiveIdx(null)}
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="currentColor" stopOpacity={0.22} />
-            <stop offset="100%" stopColor="currentColor" stopOpacity={0.01} />
-          </linearGradient>
-        </defs>
+      {/* Pure Vector Smooth Emerald Area Graph (explicit fixed height — zero resize/layout thrash) */}
+      <div className="h-[136px] w-full">
+        <svg
+          viewBox={`0 0 ${model.width} ${model.height}`}
+          className="block h-full w-full select-none text-[#15803D] dark:text-[#10B981]"
+          role="img"
+          aria-label={lang === "mr" ? "भाव कल आलेख" : lang === "hi" ? "भाव रुझान ग्राफ़" : "Price trend chart"}
+          onPointerLeave={() => setActiveIdx(null)}
+        >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity={0.22} />
+              <stop offset="100%" stopColor="currentColor" stopOpacity={0.01} />
+            </linearGradient>
+          </defs>
 
-        {/* Minimal 3-tick Y-axis with ultra-subtle horizontal hairlines */}
-        {model.yTicks.map((tick) => (
-          <g key={tick.value}>
-            <line
-              x1={model.padLeft}
-              x2={model.width - model.padRight}
-              y1={tick.y}
-              y2={tick.y}
-              stroke="var(--color-border)"
-              strokeOpacity={0.55}
-              strokeDasharray="3 3"
-              strokeWidth={1}
-            />
-            <text
-              x={model.padLeft - 6}
-              y={tick.y + 3.5}
-              textAnchor="end"
-              fill="var(--color-muted-foreground)"
-              fontSize={10}
-              fontWeight={500}
-              style={{
-                fontFamily: "var(--font-sans, sans-serif)",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              {inr(tick.value)}
-            </text>
-          </g>
-        ))}
+          {/* Minimal 3-tick Y-axis with ultra-subtle horizontal hairlines */}
+          {model.yTicks.map((tick, tickIdx) => (
+            <g key={`${tick.value}-${tickIdx}`}>
+              <line
+                x1={model.padLeft}
+                x2={model.width - model.padRight}
+                y1={tick.y}
+                y2={tick.y}
+                stroke="var(--color-border)"
+                strokeOpacity={0.55}
+                strokeDasharray="3 3"
+                strokeWidth={1}
+              />
+              <text
+                x={model.padLeft - 6}
+                y={tick.y + 3.5}
+                textAnchor="end"
+                fill="var(--color-muted-foreground)"
+                fontSize={10}
+                fontWeight={500}
+                style={{
+                  fontFamily: "var(--font-sans, sans-serif)",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {inr(tick.value)}
+              </text>
+            </g>
+          ))}
 
-        {/* Soft emerald vertical fade fill */}
-        <path d={model.areaPath} fill={`url(#${gradientId})`} />
+          {/* Soft emerald vertical fade fill */}
+          <path d={model.areaPath} fill={`url(#${gradientId})`} />
 
-        {/* Crisp smooth emerald stroke */}
-        <path
-          d={model.linePath}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2.2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+          {/* Crisp smooth emerald stroke */}
+          <path
+            d={model.linePath}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
 
-        {/* Active or latest subtle indicator dot */}
-        {activePoint ? (
-          <g>
-            <line
-              x1={activePoint.x}
-              x2={activePoint.x}
-              y1={model.padTop}
-              y2={model.baseY}
-              stroke="currentColor"
-              strokeOpacity={0.28}
-              strokeDasharray="2 3"
-              strokeWidth={1}
-            />
+          {/* Active or latest subtle indicator dot */}
+          {activePoint ? (
+            <g>
+              <line
+                x1={activePoint.x}
+                x2={activePoint.x}
+                y1={model.padTop}
+                y2={model.baseY}
+                stroke="currentColor"
+                strokeOpacity={0.28}
+                strokeDasharray="2 3"
+                strokeWidth={1}
+              />
+              <circle
+                cx={activePoint.x}
+                cy={activePoint.y}
+                r={4.5}
+                fill="currentColor"
+                stroke="var(--color-card)"
+                strokeWidth={2}
+              />
+            </g>
+          ) : (
             <circle
-              cx={activePoint.x}
-              cy={activePoint.y}
-              r={4.5}
+              cx={model.coords[model.coords.length - 1]!.x}
+              cy={model.coords[model.coords.length - 1]!.y}
+              r={3.5}
               fill="currentColor"
               stroke="var(--color-card)"
-              strokeWidth={2}
+              strokeWidth={1.75}
             />
-          </g>
-        ) : (
-          <circle
-            cx={model.coords[model.coords.length - 1]!.x}
-            cy={model.coords[model.coords.length - 1]!.y}
-            r={3.5}
-            fill="currentColor"
-            stroke="var(--color-card)"
-            strokeWidth={1.75}
-          />
-        )}
+          )}
 
-        {/* Zero-layout-read hit strips for instant tap/hover tooltip */}
-        {model.hitBands.map((band, idx) => (
-          <rect
-            key={model.coords[idx]!.date}
-            x={band.x}
-            y={0}
-            width={band.w}
-            height={model.height}
-            fill="transparent"
-            className="cursor-pointer"
-            onPointerEnter={() => setActiveIdx(idx)}
-            onClick={() => setActiveIdx((prev) => (prev === idx ? null : idx))}
-          />
-        ))}
-      </svg>
+          {/* Zero-layout-read hit strips for instant tap/hover tooltip */}
+          {model.hitBands.map((band, idx) => (
+            <rect
+              key={`${model.coords[idx]!.date}-${idx}`}
+              x={band.x}
+              y={0}
+              width={band.w}
+              height={model.height}
+              fill="transparent"
+              className="cursor-pointer"
+              onPointerEnter={() => setActiveIdx(idx)}
+              onClick={() => setActiveIdx((prev) => (prev === idx ? null : idx))}
+            />
+          ))}
+        </svg>
+      </div>
 
       {/* Clean 2–3 Date X-Axis Labels aligned to plot area */}
-      <div className="mt-1 flex items-center justify-between pl-[44px] pr-1 font-sans text-[10.5px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
+      <div className="mt-1 flex h-4 items-center justify-between pl-[44px] pr-1 font-sans text-[10.5px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
         <span>{model.firstLabel}</span>
         {model.midLabel && <span>{model.midLabel}</span>}
         <span>{model.lastLabel}</span>
@@ -1517,7 +1494,7 @@ const MarketActivityRow = memo(function MarketActivityRow({
         district: record.district,
         ...(record.variety ? { variety: record.variety } : {}),
       }}
-      className="group flex items-center justify-between gap-2 py-3 transition-colors active:bg-muted/40 sm:px-1.5 sm:hover:bg-muted/35"
+      className="group flex items-center justify-between gap-2 py-3 transition-transform duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 active:bg-muted/40 sm:px-1.5 sm:hover:bg-muted/35"
     >
       <div
         className={`flex min-w-0 flex-1 items-center gap-2.5 pr-3 ${
@@ -1861,6 +1838,73 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
   );
 });
 
+const MobileQuickAccessRow = memo(function MobileQuickAccessRow({
+  temperature,
+  weatherCode,
+  lang,
+  t,
+}: {
+  temperature: number | null;
+  weatherCode: number | null;
+  lang: Lang;
+  t: (key: DictKey) => string;
+}) {
+  const WeatherIcon =
+    temperature !== null
+      ? weatherCode !== null && weatherCode <= 1
+        ? Sun
+        : weatherCode !== null && weatherCode >= 51
+          ? CloudRain
+          : CloudSun
+      : CloudSun;
+
+  return (
+    <section aria-label="Quick access" className="grid grid-cols-2 gap-2.5">
+      <Link
+        to="/weather"
+        className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-transform duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
+      >
+        <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-sky/20 bg-sky/10 text-sky">
+          <WeatherIcon className="size-4" strokeWidth={2} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1">
+            <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
+              {t("weather")}
+            </p>
+            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" />
+          </div>
+          <p className="mt-0.5 text-[11px] font-semibold leading-snug text-muted-foreground">
+            {temperature !== null
+              ? `${temperature}°C · ${shortConditionLabel(weatherCode, lang)}`
+              : t("forecastShort")}
+          </p>
+        </div>
+      </Link>
+
+      <Link
+        to="/schemes"
+        className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-transform duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
+      >
+        <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+          <Landmark className="size-4" strokeWidth={2} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1">
+            <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
+              {t("schemes")}
+            </p>
+            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" />
+          </div>
+          <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
+            {t("farmerBenefits")}
+          </p>
+        </div>
+      </Link>
+    </section>
+  );
+});
+
 const MobilePriceTrendCard = memo(function MobilePriceTrendCard({
   primary,
   lang,
@@ -1880,6 +1924,16 @@ const MobilePriceTrendCard = memo(function MobilePriceTrendCard({
   spanDays: number;
   loading: boolean;
 }) {
+  const predictSearch = useMemo(
+    () => ({
+      crop: primary.id,
+      ...(market ? { market } : {}),
+      ...(state ? { state } : {}),
+      ...(district ? { district } : {}),
+    }),
+    [primary.id, market, state, district],
+  );
+
   if (!loading && points.length < 2) return null;
 
   const title = lang === "mr" ? "भाव कल" : lang === "hi" ? "भाव रुझान" : "Price Trend";
@@ -1887,13 +1941,6 @@ const MobilePriceTrendCard = memo(function MobilePriceTrendCard({
   const subtitle = `${localizeDistrict(district, lang)} · ${
     lang === "mr" ? `${spanDays} दिवस` : lang === "hi" ? `${spanDays} दिन` : `${spanDays} days`
   }`;
-
-  const predictSearch = {
-    crop: primary.id,
-    ...(market ? { market } : {}),
-    ...(state ? { state } : {}),
-    ...(district ? { district } : {}),
-  };
 
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
@@ -1906,7 +1953,7 @@ const MobilePriceTrendCard = memo(function MobilePriceTrendCard({
             </div>
             <Shimmer className="h-4 w-16 rounded-md" />
           </div>
-          <Shimmer className="h-[156px] w-full rounded-xl" />
+          <Shimmer className="h-[180px] w-full rounded-xl" />
           <div className="grid grid-cols-3 gap-2 pt-1">
             <Shimmer className="h-10 rounded-lg" />
             <Shimmer className="h-10 rounded-lg" />
@@ -1916,7 +1963,11 @@ const MobilePriceTrendCard = memo(function MobilePriceTrendCard({
       ) : (
         <>
           <div className="flex items-start justify-between gap-2 border-b border-border/70 pb-3 dark:border-white/[0.08]">
-            <Link to="/predict" search={predictSearch} className="min-w-0 flex-1">
+            <Link
+              to="/predict"
+              search={predictSearch}
+              className="min-w-0 flex-1 transition-[transform,opacity] duration-150 ease-out active:scale-[0.985] active:opacity-85 motion-reduce:transition-none motion-reduce:active:scale-100"
+            >
               <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground dark:text-[#F2F5F3]">
                 {title}
               </h3>
@@ -1928,10 +1979,10 @@ const MobilePriceTrendCard = memo(function MobilePriceTrendCard({
             <Link
               to="/predict"
               search={predictSearch}
-              className="group mt-0.5 inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold text-[#15803D] transition-opacity hover:opacity-80 dark:text-[#34D399]"
+              className="group mt-0.5 inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold text-[#15803D] transition-[transform,opacity] duration-150 ease-out hover:opacity-80 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 dark:text-[#34D399]"
             >
               <span>{forecastLabel}</span>
-              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
             </Link>
           </div>
 
@@ -1955,7 +2006,7 @@ const MobileMitraEntryCard = memo(function MobileMitraEntryCard({
       onPointerDown={preloadMitraAI}
       onTouchStart={preloadMitraAI}
       onClick={openMitraAI}
-      className="group relative block w-full overflow-hidden rounded-2xl border border-emerald-950/12 bg-gradient-to-b from-white via-[#f7faf8] to-[#edf4ef] p-3.5 text-left shadow-[0_12px_28px_-10px_rgba(16,56,38,0.16),0_4px_10px_-4px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.96)] transition-[transform,box-shadow,border-color] duration-150 ease-out active:translate-y-[1px] active:scale-[0.985] active:shadow-[0_4px_12px_-6px_rgba(16,56,38,0.22),inset_0_1px_2px_rgba(16,56,38,0.06)] dark:border-white/[0.08] dark:from-[#141A17] dark:via-[#141A17] dark:to-[#10261B] dark:shadow-none"
+      className="group relative block w-full overflow-hidden rounded-2xl border border-emerald-950/12 bg-gradient-to-b from-white via-[#f7faf8] to-[#edf4ef] p-3.5 text-left shadow-[0_12px_28px_-10px_rgba(16,56,38,0.16),0_4px_10px_-4px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.96)] transition-[transform,opacity] duration-150 ease-out active:scale-[0.985] active:opacity-95 motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/[0.08] dark:from-[#141A17] dark:via-[#141A17] dark:to-[#10261B] dark:shadow-none"
     >
       {/* Subtle top specular rim highlight */}
       <span

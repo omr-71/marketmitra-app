@@ -7999,6 +7999,8 @@ html.dark[data-motion="reduced"] .mm-mitra-status-shimmer {
   max-width: 100%;
   contain: layout style paint;
   scroll-behavior: auto;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
 }
 

@@ -136,7 +136,7 @@ const PriceHistoryAreaChart = memo(function PriceHistoryAreaChart({
 
   return (
     <div className="mt-3 h-56 w-full">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height={224} minWidth={0}>
         <AreaChart
           data={cleanData}
           margin={{ top: 26, right: 26, left: 0, bottom: 16 }}
