@@ -40,6 +40,7 @@ import {
   INDIA_STATES_UTS,
   SCHEME_CATEGORIES,
   extractSchemeShortMetric,
+  formatCompactCardTitle,
   formatCompactSyncLabel,
   formatSchemeCount,
   getStateNameByCode,
@@ -179,7 +180,7 @@ const UI_COPY: Record<
     noSavedTitle: "No saved schemes yet",
     noSavedBody: "Tap the bookmark icon on any scheme to keep it ready for CSC or bank visits.",
     resetFilters: "Reset filters",
-    helplinePrompt: "Need help? Free Kisan Helpline",
+    helplinePrompt: "Kisan Helpline",
     helplineCta: "Call 1800-180-1551",
   },
   mr: {
@@ -207,7 +208,7 @@ const UI_COPY: Record<
     noSavedTitle: "जतन केलेल्या योजना नाहीत",
     noSavedBody: "CSC किंवा बँकेसाठी कोणत्याही योजनेवर बुकमार्क चिन्ह दाबून ठेवा.",
     resetFilters: "फिल्टर काढा",
-    helplinePrompt: "मदत हवी? मोफत किसान हेल्पलाइन",
+    helplinePrompt: "किसान हेल्पलाइन",
     helplineCta: "कॉल 1800-180-1551",
   },
   hi: {
@@ -235,41 +236,43 @@ const UI_COPY: Record<
     noSavedTitle: "कोई सेव योजना नहीं है",
     noSavedBody: "CSC या बैंक जाने के लिए किसी भी योजना का बुकमार्क आइकन दबाएँ।",
     resetFilters: "फ़िल्टर हटाएँ",
-    helplinePrompt: "मदद चाहिए? मुफ़्त किसान हेल्पलाइन",
+    helplinePrompt: "किसान हेल्पलाइन",
     helplineCta: "कॉल 1800-180-1551",
   },
 };
-
-function cleanCardTitle(raw: string): string {
-  // Strip parenthetical benefit/acronym tail if the metric pill already shows it cleanly
-  return raw.replace(/\s*\((?:₹[^)]+|\d+%[^)]*)\)\s*$/u, "").trim();
-}
 
 const CompactSchemeCard = memo(function CompactSchemeCard({
   scheme,
   lang,
   saved,
+  highlighted,
   onToggleSave,
 }: {
   scheme: FarmerScheme;
   lang: Lang;
   saved: boolean;
+  highlighted?: boolean;
   onToggleSave: (slug: string) => void;
 }) {
   const copy = UI_COPY[lang];
   const isNew = scheme.status === "new" || isRecentlyAddedScheme(scheme.publishedAt);
   const isSeasonal = !isNew && scheme.status === "seasonal";
-  const displayTitle = cleanCardTitle(scheme.shortTitle[lang] || scheme.title[lang]);
+  const displayTitle = formatCompactCardTitle(scheme, lang);
   const shortMetric = extractSchemeShortMetric(scheme, lang);
   const originLabel =
     scheme.level === "central"
       ? copy.centralMeta
       : getStateNameByCode(scheme.stateCode, lang);
   const plainLine = scheme.summary[lang] || scheme.benefitHeadline[lang];
+  const emphasize = isNew || Boolean(highlighted);
 
   return (
     <div
-      className="group relative rounded-2xl border border-border/75 bg-card transition-transform duration-150 ease-out active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17]"
+      className={`group relative rounded-2xl border transition-transform duration-150 ease-out active:scale-[0.985] ${
+        emphasize
+          ? "border-[#15803D]/25 bg-[#15803D]/[0.025] dark:border-[#22C55E]/25 dark:bg-[#10261B]/45"
+          : "border-border/75 bg-card dark:border-white/[0.08] dark:bg-[#141A17]"
+      }`}
       style={{ WebkitTapHighlightColor: "transparent" }}
     >
       <Link
@@ -433,9 +436,12 @@ export function SchemesPage() {
 
     const primary: FarmerScheme[] = [];
     const stubs: FarmerScheme[] = [];
+    const showStubsInline = scope === "state" || Boolean(needle) || category === "saved";
 
     for (const s of matched) {
-      if (isStubStateScheme(s)) {
+      const isOutOfStateStub =
+        isStubStateScheme(s) && (!showStubsInline && s.stateCode !== selectedStateCode);
+      if (isOutOfStateStub) {
         stubs.push(s);
       } else {
         primary.push(s);
@@ -543,12 +549,12 @@ export function SchemesPage() {
             )}
           </div>
 
-          {/* 3-Way Scope Toggle (flex-auto so State name NEVER truncates to Maharash...) + State Picker */}
-          <div className="flex items-center gap-1.5">
+          {/* 3-Way Scope Toggle + Unclipped State Picker Pill (fits cleanly on 320px–360px!) */}
+          <div className="flex w-full items-center gap-1.5">
             <div
               role="tablist"
               aria-label="Scheme scope"
-              className="flex min-w-0 flex-1 items-center gap-1 rounded-xl border border-border/75 bg-muted/55 p-1 dark:border-white/[0.08] dark:bg-[#141A17]"
+              className="flex min-w-0 flex-1 items-center gap-0.5 rounded-xl border border-border/75 bg-muted/55 p-0.5 dark:border-white/[0.08] dark:bg-[#141A17]"
             >
               <button
                 type="button"
@@ -558,7 +564,7 @@ export function SchemesPage() {
                   setScope("all");
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className={`h-8 flex-1 whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
+                className={`h-8 shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
                   scope === "all"
                     ? "bg-card text-foreground shadow-xs dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                     : "text-muted-foreground dark:text-[#9AA8A0]"
@@ -576,7 +582,7 @@ export function SchemesPage() {
                   setScope("central");
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className={`h-8 flex-1 whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
+                className={`h-8 shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
                   scope === "central"
                     ? "bg-card text-foreground shadow-xs dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                     : "text-muted-foreground dark:text-[#9AA8A0]"
@@ -594,7 +600,7 @@ export function SchemesPage() {
                   setScope("state");
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className={`h-8 shrink-0 whitespace-nowrap rounded-lg px-3 text-[12.5px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
+                className={`h-8 min-w-0 flex-1 truncate rounded-lg px-2 text-[12px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
                   scope === "state"
                     ? "bg-[#15803D] text-white dark:bg-[#10B981] dark:text-[#04140B]"
                     : "text-muted-foreground dark:text-[#9AA8A0]"
@@ -610,11 +616,11 @@ export function SchemesPage() {
               onClick={() => setStateDialogOpen(true)}
               aria-label={copy.changeStateLabel}
               title={copy.changeStateLabel}
-              className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-border/80 bg-card px-2.5 text-muted-foreground transition-transform duration-150 active:scale-95 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#9AA8A0]"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-0.5 rounded-xl border border-border/80 bg-card px-2 text-muted-foreground transition-transform duration-150 active:scale-95 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#9AA8A0]"
               style={{ WebkitTapHighlightColor: "transparent" }}
             >
               <MapPin className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-              <ChevronDown className="size-3.5" />
+              <ChevronDown className="size-3" />
             </button>
           </div>
 
@@ -653,10 +659,9 @@ export function SchemesPage() {
               style={{ WebkitTapHighlightColor: "transparent" }}
             >
               <Bookmark className={`size-3 ${category === "saved" ? "fill-current" : ""}`} />
-              <span>{copy.savedCat}</span>
-              {savedSlugs.length > 0 && (
-                <span className="tabular-nums opacity-80">({savedSlugs.length})</span>
-              )}
+              <span>
+                {savedSlugs.length > 0 ? `${copy.savedCat} · ${savedSlugs.length}` : copy.savedCat}
+              </span>
             </button>
 
             {SCHEME_CATEGORIES.map((cat) => {
@@ -725,6 +730,12 @@ export function SchemesPage() {
                 scheme={scheme}
                 lang={lang}
                 saved={isSaved(scheme.slug)}
+                highlighted={
+                  scheme.slug === "pm-kisan" ||
+                  (scheme.level === "state" &&
+                    scheme.stateCode === selectedStateCode &&
+                    scheme.slug === "namo-shetkari-mahasanman")
+                }
                 onToggleSave={handleToggleSave}
               />
             ))}

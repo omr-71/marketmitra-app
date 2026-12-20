@@ -229,18 +229,17 @@ export function isHelplineEntry(scheme: Pick<FarmerScheme, "slug" | "title" | "s
 }
 
 /**
- * Detects generic state-portal stub entries (no concrete ₹/%/loan/card benefit verified yet)
- * so they collapse cleanly under "More state portals" instead of diluting the main feed.
+ * Detects generic state-portal catch-all entries (directing farmers to "check state portal"
+ * without a verified rupee/% figure) so they stay collapsed under "More state portals"
+ * when browsing All/category tabs, while appearing normally if the user picks that state or searches.
  */
 export function isStubStateScheme(scheme: FarmerScheme): boolean {
   if (scheme.level !== "state") return false;
   const benefitEn = scheme.benefitHeadline.en.toLowerCase();
   const hasConcreteFigure =
-    /₹|\d+\s*%|lakh|crore|free|0%|1\.5%|2%|4%|pension|insurance|loan|card|id\b|subsidy|instalment/i.test(
-      benefitEn,
-    );
+    /₹\s*\d|\b\d{1,3}\s*%|\b\d+(?:\.\d+)?\s*(?:lakh|crore)\b/i.test(benefitEn);
   const saysCheckPortal =
-    /check\s+(?:the\s+)?(?:state|official)\s+portal|verify\s+on\s+(?:state|official)\s+portal|portal\s+for\s+exact/i.test(
+    /check\s+(?:the\s+)?(?:state|official)\s+portal|verify\s+on\s+(?:state|official)\s+portal|portal\s+for\s+(?:exact|active|current)/i.test(
       benefitEn,
     );
   return saysCheckPortal && !hasConcreteFigure;
@@ -252,10 +251,15 @@ export function isStubStateScheme(scheme: FarmerScheme): boolean {
  */
 export function isMacroPackageScheme(scheme: Pick<FarmerScheme, "slug" | "benefitHeadline">): boolean {
   const slug = scheme.slug.toLowerCase();
-  if (slug === "pm-dhan-dhaanya" || slug === "pm-dhan-dhaanya-krishi-yojana" || slug === "pm-ddky") {
+  if (
+    slug === "pm-ddky" ||
+    slug === "pm-dhan-dhaanya" ||
+    slug === "pm-dhan-dhaanya-krishi-yojana" ||
+    slug === "pulses-mission"
+  ) {
     return true;
   }
-  return /\b100\s+(?:low-yield|agri|focus)?\s*districts\b|\b₹\s*[\d,]+\s*crore\s+(?:outlay|package|mission)\b/i.test(
+  return /\b100\s+(?:low-yield|agri|focus)?\s*districts\b|\b₹\s*[\d,]+\s*cr(?:ore)?\b.*(?:mission|outlay|package)/i.test(
     scheme.benefitHeadline.en,
   );
 }
@@ -267,33 +271,96 @@ const FLAGSHIP_SHORT_METRICS: Record<string, SchemeLocalizedText> = {
   kcc: { en: "4% loan", mr: "4% कर्ज", hi: "4% कर्ज़" },
   kusum: { en: "60%+ off", mr: "60%+ सूट", hi: "60%+ छूट" },
   "pm-kusum": { en: "60%+ off", mr: "60%+ सूट", hi: "60%+ छूट" },
+  "magel-tyala-solar-pump": { en: "90–95% off", mr: "90–95% सूट", hi: "90–95% छूट" },
   "magel-tyala-saur-krishi-pump": { en: "90–95% off", mr: "90–95% सूट", hi: "90–95% छूट" },
   "agristack-farmer-id": { en: "Free ID", mr: "मोफत ID", hi: "मुफ़्त ID" },
-  "pm-dhan-dhaanya": { en: "100 dists", mr: "100 जिल्हे", hi: "100 ज़िले" },
-  "pm-dhan-dhaanya-krishi-yojana": { en: "100 dists", mr: "100 जिल्हे", hi: "100 ज़िले" },
-  "pmksy-pdmc": { en: "Up to 55%", mr: "55% सूट", hi: "55% छूट" },
-  pmksy: { en: "Up to 55%", mr: "55% सूट", hi: "55% छूट" },
+  "pm-ddky": { en: "100 districts", mr: "100 जिल्हे", hi: "100 ज़िले" },
+  "pm-dhan-dhaanya": { en: "100 districts", mr: "100 जिल्हे", hi: "100 ज़िले" },
+  "pm-dhan-dhaanya-krishi-yojana": { en: "100 districts", mr: "100 जिल्हे", hi: "100 ज़िले" },
+  "pulses-mission": { en: "100% MSP", mr: "100% MSP", hi: "100% MSP" },
+  pmksy: { en: "45–55% off", mr: "45–55% सूट", hi: "45–55% छूट" },
+  "pmksy-pdmc": { en: "45–55% off", mr: "45–55% सूट", hi: "45–55% छूट" },
+  "mh-micro-irrigation": { en: "Up to 80%", mr: "80% सूट", hi: "80% छूट" },
   "mahadbt-micro-irrigation": { en: "Up to 80%", mr: "80% सूट", hi: "80% छूट" },
   smam: { en: "40–50% off", mr: "40–50% सूट", hi: "40–50% छूट" },
+  "mh-farm-mechanization": { en: "40–50% off", mr: "40–50% सूट", hi: "40–50% छूट" },
   "mahadbt-farm-machinery": { en: "40–50% off", mr: "40–50% सूट", hi: "40–50% छूट" },
+  "mh-gopinath-munde-apghat": { en: "Up to ₹2L", mr: "₹2L मदत", hi: "₹2L मदद" },
+  "mh-drought-relief": { en: "DBT relief", mr: "थेट मदत", hi: "DBT राहत" },
   aif: { en: "₹2 cr loan", mr: "₹2 को. कर्ज", hi: "₹2 क. कर्ज़" },
   "pm-kmy": { en: "₹3,000/mo", mr: "₹3,000/माह", hi: "₹3,000/माह" },
   pkvy: { en: "₹31.5k/ha", mr: "₹31.5k/हे.", hi: "₹31.5k/हे." },
   "natural-farming": { en: "₹4,000/ac", mr: "₹4,000/एकर", hi: "₹4,000/एकड़" },
   "namo-drone-didi": { en: "80% off", mr: "80% सूट", hi: "80% छूट" },
+  "soil-health": { en: "Free test", mr: "मोफत तपासणी", hi: "मुफ़्त जाँच" },
   "soil-health-card": { en: "Free test", mr: "मोफत तपासणी", hi: "मुफ़्त जाँच" },
-  enam: { en: "Online sell", mr: "ऑनलाइन विक्री", hi: "ऑनलाइन बिक्री" },
+  enam: { en: "Online mandi", mr: "ऑनलाइन मंडी", hi: "ऑनलाइन मंडी" },
   pmfme: { en: "35% off", mr: "35% सूट", hi: "35% छूट" },
   rkvy: { en: "State grant", mr: "राज्य अनुदान", hi: "राज्य अनुदान" },
-  "panjabrao-deshmukh-vyaj-savalat": { en: "0% loan", mr: "0% व्याज", hi: "0% ब्याज" },
-  "pocra-maharashtra": { en: "Up to 75%", mr: "75% सूट", hi: "75% छूट" },
-  "mahadbt-horticulture": { en: "Up to 50%", mr: "50% सूट", hi: "50% छूट" },
+  nbhm: { en: "Bee subsidy", mr: "मधमाशी सूट", hi: "मधुमक्खी छूट" },
   nlm: { en: "50% off", mr: "50% सूट", hi: "50% छूट" },
   pmmsy: { en: "40–60% off", mr: "40–60% सूट", hi: "40–60% छूट" },
   midh: { en: "40–50% off", mr: "40–50% सूट", hi: "40–50% छूट" },
   "fpo-10000": { en: "₹18L grant", mr: "₹18L अनुदान", hi: "₹18L अनुदान" },
-  "pm-aasha": { en: "MSP cover", mr: "MSP संरक्षण", hi: "MSP सुरक्षा" },
+  "pm-aasha": { en: "MSP cover", mr: "MSP हमी", hi: "MSP सुरक्षा" },
+  "pm-vishwakarma-agri": { en: "5% loan", mr: "5% कर्ज", hi: "5% कर्ज़" },
+  "nmeo-oilseeds": { en: "Seed kits", mr: "बियाणे संच", hi: "बीज किट" },
+  "rashtriya-gokul": { en: "Up to 50%", mr: "50% सूट", hi: "50% छूट" },
+  "pm-kisan-samriddhi-kendra": { en: "Agri hub", mr: "कृषी केंद्र", hi: "कृषि केंद्र" },
+  "ami-storage": { en: "25–33% off", mr: "25–33% सूट", hi: "25–33% छूट" },
+  "pm-kusum-feeder": { en: "Solar lease", mr: "सौर उत्पन्न", hi: "सोलर आय" },
+  "pm-matsya-kisan-samridhi": { en: "40% + ID", mr: "40% + ID", hi: "40% + ID" },
 };
+
+const COMPACT_LIST_TITLES: Record<string, SchemeLocalizedText> = {
+  "pm-kisan": { en: "PM-KISAN", mr: "पीएम-किसान", hi: "पीएम-किसान" },
+  "namo-shetkari-mahasanman": { en: "Namo Shetkari", mr: "नमो शेतकरी", hi: "नमो शेतकरी" },
+  pmfby: { en: "Crop Insurance", mr: "पीक विमा (PMFBY)", hi: "फसल बीमा (PMFBY)" },
+  kcc: { en: "Kisan Credit Card", mr: "किसान क्रेडिट कार्ड", hi: "किसान क्रेडिट कार्ड" },
+  "agristack-farmer-id": { en: "AgriStack Farmer ID", mr: "AgriStack शेतकरी ID", hi: "AgriStack किसान ID" },
+  "pm-ddky": { en: "PM Dhan-Dhaanya", mr: "पीएम धन-धान्य कृषी", hi: "पीएम धन-धान्य कृषि" },
+  "pulses-mission": { en: "Pulses Mission", mr: "कडधान्य अभियान", hi: "दलहन मिशन" },
+  kusum: { en: "PM-KUSUM Solar Pump", mr: "पीएम-कुसुम सौर पंप", hi: "पीएम-कुसुम सोलर पंप" },
+  pmksy: { en: "PMKSY Drip Irrigation", mr: "PMKSY ठिबक सिंचन", hi: "PMKSY ड्रिप सिंचाई" },
+  smam: { en: "Farm Machinery", mr: "कृषी यांत्रिकीकरण", hi: "कृषि यंत्र अनुदान" },
+  "soil-health": { en: "Soil Health Card", mr: "मृदा आरोग्य पत्रिका", hi: "मृदा स्वास्थ्य कार्ड" },
+  enam: { en: "e-NAM Online Mandi", mr: "ई-नाम ऑनलाइन बाजार", hi: "ई-नाम ऑनलाइन मंडी" },
+  aif: { en: "Agri Infra Fund", mr: "कृषी पायाभूत निधी", hi: "कृषि अवसंरचना निधि" },
+  pmfme: { en: "Food Processing", mr: "अन्न प्रक्रिया उद्योग", hi: "खाद्य प्रसंस्करण" },
+  rkvy: { en: "RKVY Agri Projects", mr: "RKVY कृषी प्रकल्प", hi: "RKVY कृषि परियोजना" },
+  pkvy: { en: "Organic Farming", mr: "सेंद्रिय शेती (PKVY)", hi: "जैविक खेती (PKVY)" },
+  "natural-farming": { en: "Natural Farming", mr: "नैसर्गिक शेती", hi: "प्राकृतिक खेती" },
+  "namo-drone-didi": { en: "Namo Drone Didi", mr: "नमो ड्रोन दीदी", hi: "नमो ड्रोन दीदी" },
+  "pm-kmy": { en: "Farmer Pension", mr: "शेतकरी पेन्शन", hi: "किसान पेंशन" },
+  nbhm: { en: "Beekeeping (NBHM)", mr: "मधमाशी पालन", hi: "मधुमक्खी पालन" },
+  nlm: { en: "Goat, Sheep & Poultry", mr: "शेळी, मेंढी व कुक्कुट", hi: "बकरी, भेड़ व मुर्गीपालन" },
+  pmmsy: { en: "Fisheries Subsidy", mr: "मत्स्यपालन अनुदान", hi: "मत्स्य पालन सब्सिडी" },
+  midh: { en: "Polyhouse & Orchards", mr: "फळबाग व पॉलिहाऊस", hi: "बागवानी व पॉलीहाउस" },
+  "pm-aasha": { en: "PM-AASHA MSP", mr: "पीएम-आशा MSP", hi: "पीएम-आशा MSP" },
+  "fpo-10000": { en: "FPO Grant", mr: "शेतकरी गट (FPO)", hi: "FPO अनुदान" },
+  "pm-vishwakarma-agri": { en: "PM Vishwakarma", mr: "पीएम विश्वकर्मा", hi: "पीएम विश्वकर्मा" },
+  "nmeo-oilseeds": { en: "Oilseeds Seed Kits", mr: "तेलबिया बियाणे मदत", hi: "तिलहन बीज सहायता" },
+  "rashtriya-gokul": { en: "Dairy Breed & AI", mr: "दुग्ध व गोवंश सुधार", hi: "डेयरी व नस्ल सुधार" },
+  "pm-kisan-samriddhi-kendra": { en: "Kisan Samriddhi Kendra", mr: "किसान समृद्धी केंद्र", hi: "किसान समृद्धि केंद्र" },
+  "ami-storage": { en: "Rural Godown", mr: "ग्रामीण गोदाम अनुदान", hi: "ग्रामीण गोदाम सब्सिडी" },
+  "pm-kusum-feeder": { en: "Solar Land Lease", mr: "पडीक जमिनीवर सौर ऊर्जा", hi: "बंजर भूमि सोलर आय" },
+  "pm-matsya-kisan-samridhi": { en: "Fish Farmer ID", mr: "मत्स्य शेतकरी ID", hi: "मत्स्य किसान ID" },
+  "magel-tyala-solar-pump": { en: "Magel Tyala Solar Pump", mr: "मागेल त्याला सौर पंप", hi: "मागेल त्याला सोलर पंप" },
+  "mh-micro-irrigation": { en: "MahaDBT Drip Irrigation", mr: "महाडीबीटी ठिबक सिंचन", hi: "महाडीबीटी ड्रिप सिंचाई" },
+  "mh-farm-mechanization": { en: "MahaDBT Tractors", mr: "महाडीबीटी ट्रॅक्टर व यंत्रे", hi: "महाडीबीटी ट्रैक्टर" },
+  "mh-gopinath-munde-apghat": { en: "Farmer Accident Relief", mr: "शेतकरी अपघात मदत", hi: "किसान दुर्घटना राहत" },
+  "mh-drought-relief": { en: "Drought Relief", mr: "दुष्काळ / पीक नुकसान मदत", hi: "सूखा / फसल राहत" },
+};
+
+/** Returns a concise, zero-truncation title for compact list cards & Related Schemes (full official title stays on Detail). */
+export function formatCompactCardTitle(scheme: FarmerScheme, lang: Lang): string {
+  const override = COMPACT_LIST_TITLES[scheme.slug.toLowerCase()];
+  if (override) return override[lang];
+  const raw = scheme.shortTitle[lang] || scheme.title[lang];
+  return raw
+    .replace(/\s*\((?:₹[^)]+|\d+%[^)]*|Up to [^)]+|Free [^)]+|MSP [^)]+|MH|HR|AP|UP|MP)\)\s*$/iu, "")
+    .trim();
+}
 
 /**
  * Extracts a crisp, scannable emerald metric badge (<= 12 chars, Western digits `0-9`)
@@ -328,7 +395,8 @@ export function extractSchemeShortMetric(scheme: FarmerScheme, lang: Lang): stri
   const perMo = /₹\s*([\d,]+)\s*(?:\/\s*month|\/\s*mo|per\s*month)/i.exec(text);
   if (perMo?.[1]) return `₹${perMo[1]}/${moWord}`;
 
-  const pctRange = /(\d{1,2})\s*%?\s*[–-]\s*(\d{1,2})\s*%/i.exec(text);
+  // Only match percentage ranges tied to subsidy/grant/off (never "pay just 5%-10%")
+  const pctRange = /(\d{1,2})\s*%?\s*[–-]\s*(\d{1,2})\s*%\s*(?:total\s+|capital\s+)?(?:subsidy|grant|off|rebate|assistance)/i.exec(text);
   if (pctRange?.[1] && pctRange[2]) {
     return `${pctRange[1]}–${pctRange[2]}% ${offWord}`;
   }
@@ -336,12 +404,12 @@ export function extractSchemeShortMetric(scheme: FarmerScheme, lang: Lang): stri
   const interestPct = /(\d(?:\.\d)?)\s*%\s*(?:effective\s+)?(?:interest|loan|p\.a)/i.exec(text);
   if (interestPct?.[1]) return `${interestPct[1]}% ${loanWord}`;
 
-  const singlePct = /(\d{2})\s*%\s*(?:subsidy|grant|off|assistance|rebate)/i.exec(text);
+  const singlePct = /(\d{2})\s*%\s*(?:total\s+|capital\s+|credit-linked\s+)?(?:subsidy|grant|off|assistance|rebate)/i.exec(text);
   if (singlePct?.[1]) return `${singlePct[1]}% ${offWord}`;
 
   const croreAmt = /₹\s*([\d,.]+)\s*(?:crore|cr)/i.exec(text);
   if (croreAmt?.[1]) {
-    return lang === "en" ? `₹${croreAmt[1]} cr` : `₹${croreAmt[1]} cr`;
+    return `₹${croreAmt[1]} cr`;
   }
 
   const lakhAmt = /₹\s*([\d,.]+)\s*lakh/i.exec(text);
@@ -354,6 +422,9 @@ export function extractSchemeShortMetric(scheme: FarmerScheme, lang: Lang): stri
 
   if (/\b0%\s*interest|interest[- ]free\b/i.test(text)) {
     return `0% ${loanWord}`;
+  }
+  if (/\bsubsidy\b/i.test(text)) {
+    return lang === "mr" ? "अनुदान" : lang === "hi" ? "सब्सिडी" : "Subsidy";
   }
   if (/\bfree\b/i.test(text)) {
     return lang === "mr" ? "मोफत" : lang === "hi" ? "मुफ़्त" : "Free";
@@ -594,14 +665,15 @@ function getRelationshipBadge(
 
 const SMART_PAIR_SLUGS: Record<string, readonly string[]> = {
   "pm-kisan": ["namo-shetkari-mahasanman", "agristack-farmer-id", "kcc", "pmfby"],
-  "namo-shetkari-mahasanman": ["pm-kisan", "agristack-farmer-id", "mahadbt-micro-irrigation", "magel-tyala-saur-krishi-pump"],
-  "pm-dhan-dhaanya": ["pmksy-pdmc", "kcc", "aif", "agristack-farmer-id"],
-  "pm-dhan-dhaanya-krishi-yojana": ["pmksy-pdmc", "kcc", "aif", "agristack-farmer-id"],
-  "magel-tyala-saur-krishi-pump": ["agristack-farmer-id", "mahadbt-micro-irrigation", "kusum", "pocra-maharashtra"],
-  "mahadbt-micro-irrigation": ["agristack-farmer-id", "magel-tyala-saur-krishi-pump", "pmksy-pdmc", "pocra-maharashtra"],
-  "mahadbt-farm-machinery": ["agristack-farmer-id", "smam", "kcc", "pocra-maharashtra"],
+  "namo-shetkari-mahasanman": ["pm-kisan", "agristack-farmer-id", "mh-micro-irrigation", "magel-tyala-solar-pump"],
+  "pm-ddky": ["pmksy", "kcc", "aif", "agristack-farmer-id"],
+  "pulses-mission": ["pm-aasha", "pmfby", "kcc", "enam"],
+  "magel-tyala-solar-pump": ["agristack-farmer-id", "mh-micro-irrigation", "kusum", "namo-shetkari-mahasanman"],
+  "mh-micro-irrigation": ["agristack-farmer-id", "magel-tyala-solar-pump", "pmksy", "mh-farm-mechanization"],
+  "mh-farm-mechanization": ["agristack-farmer-id", "smam", "kcc", "mh-micro-irrigation"],
   pmfby: ["kcc", "pm-kisan", "agristack-farmer-id", "enam"],
-  kcc: ["panjabrao-deshmukh-vyaj-savalat", "pmfby", "pm-kisan", "aif"],
+  kcc: ["pmfby", "pm-kisan", "aif", "agristack-farmer-id"],
+  "soil-health": ["pkvy", "natural-farming", "pm-kisan-samriddhi-kendra", "agristack-farmer-id"],
   "agristack-farmer-id": ["pm-kisan", "namo-shetkari-mahasanman", "pmfby", "kcc"],
 };
 

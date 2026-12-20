@@ -41,6 +41,7 @@ import {
   extractCleanDomain,
   extractSchemeShortMetric,
   findSeedSchemeBySlug,
+  formatCompactCardTitle,
   formatSchemeHumanDate,
   getDocumentMicroTip,
   getRelatedSchemesWithReason,
@@ -229,14 +230,39 @@ function getReasonPillClasses(tone: RelatedSchemeItem["reasonTone"]): string {
   }
 }
 
-function summarizeWhoBrief(raw: string): string {
-  // Keep 2x2 tile value crisp (first clause / <= 52 chars)
-  const firstClause = raw.split(/[.;(]/)[0]?.trim() || raw;
-  return firstClause.length > 56 ? `${firstClause.slice(0, 53).trim()}…` : firstClause;
-}
-
-function cleanRelatedTitle(raw: string): string {
-  return raw.replace(/\s*\((?:₹[^)]+|\d+%[^)]*)\)\s*$/u, "").trim();
+function summarizeWhoBrief(raw: string, lang: Lang): string {
+  const lower = raw.toLowerCase();
+  if (/any farmer with (?:agricultural )?land|all farmers? with land|every farmer with land/i.test(lower)) {
+    return lang === "mr"
+      ? "जमीन असलेले सर्व शेतकरी"
+      : lang === "hi"
+        ? "ज़मीन वाले सभी किसान"
+        : "Any farmer with land";
+  }
+  if (/land[- ]owning farmer|cultivable land/i.test(lower)) {
+    return lang === "mr"
+      ? "जमीनधारक शेतकरी"
+      : lang === "hi"
+        ? "भूमिधारक किसान"
+        : "Land-owning farmers";
+  }
+  if (/active.*pm-kisan|approved.*pm-kisan/i.test(lower)) {
+    return lang === "mr"
+      ? "सक्रिय पीएम-किसान शेतकरी"
+      : lang === "hi"
+        ? "सक्रिय पीएम-किसान किसान"
+        : "Active PM-KISAN farmers";
+  }
+  const firstClause = raw.split(/[.;(—–]/)[0]?.trim() || raw;
+  if (firstClause.length <= 36) return firstClause;
+  // Trim cleanly at word boundary without dangling words
+  const words = firstClause.split(/\s+/);
+  let out = "";
+  for (const w of words) {
+    if ((out ? `${out} ${w}` : w).length > 34) break;
+    out = out ? `${out} ${w}` : w;
+  }
+  return out || firstClause.slice(0, 34).trim();
 }
 
 function SchemeDetailsPage() {
@@ -385,7 +411,7 @@ function SchemeDetailsPage() {
                 <span>{copy.whoTile}</span>
               </div>
               <p className="mt-1 line-clamp-2 text-[12px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
-                {summarizeWhoBrief(eligibleList[0] ?? "—")}
+                {summarizeWhoBrief(eligibleList[0] ?? "—", lang)}
               </p>
             </div>
 
@@ -431,8 +457,12 @@ function SchemeDetailsPage() {
           </p>
         </section>
 
-        {/* 3. Compact "Am I eligible?" */}
-        {eligibleList.length > 0 && (
+        {/* 3. Compact "Am I eligible?" (omitted only if single short bullet is already fully shown in Hero 2x2 tile) */}
+        {eligibleList.length > 0 &&
+          (eligibleList.length > 1 ||
+            excludedList.length > 0 ||
+            (eligibleList[0]?.trim().length ?? 0) >
+              summarizeWhoBrief(eligibleList[0] ?? "", lang).length + 10) && (
           <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
             <h2 className="text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
               {copy.amIEligible}
@@ -726,7 +756,7 @@ function SchemeDetailsPage() {
                       </span>
                     </div>
                     <p className="mt-1 truncate text-[14px] font-semibold text-foreground dark:text-[#F2F5F3]">
-                      {cleanRelatedTitle(rel.shortTitle[lang] || rel.title[lang])}
+                      {formatCompactCardTitle(rel, lang)}
                     </p>
                   </div>
 

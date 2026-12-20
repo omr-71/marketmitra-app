@@ -18,6 +18,7 @@ export {
   buildSchemeWhatsAppUrl,
   extractCleanDomain,
   extractSchemeShortMetric,
+  formatCompactCardTitle,
   formatCompactSyncLabel,
   formatSchemeCount,
   formatSchemeHumanDate,
