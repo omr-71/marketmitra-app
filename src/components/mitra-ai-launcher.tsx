@@ -152,8 +152,8 @@ function LauncherOrb({
       ].join(" ")}
     >
       {/* Sleek Intelligent Hover Tooltip Badge */}
-      <span className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-800 opacity-0 shadow-[0_4px_12px_rgba(0,0,0,0.08)] backdrop-blur-md transition-opacity duration-200 group-hover:opacity-100 flex items-center gap-1.5">
-        <span className="size-1.5 rounded-full bg-emerald-600 shadow-[0_0_4px_#059669]" />
+      <span className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-800 opacity-0 shadow-[0_4px_12px_rgba(0,0,0,0.08)] backdrop-blur-md transition-opacity duration-200 group-hover:opacity-100 flex items-center gap-1.5 dark:border-white/10 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:shadow-none">
+        <span className="size-1.5 rounded-full bg-primary shadow-[0_0_4px_#059669] dark:bg-[#34D399]" />
         <span>Mitra AI</span>
       </span>
 
@@ -254,7 +254,8 @@ export function MitraAILauncher() {
           <>
             <div
               aria-hidden="true"
-              className="fixed inset-0 z-[70] bg-white/85 backdrop-blur-xl transition-opacity duration-200 md:hidden"
+              data-no-tab-swipe="true"
+              className="fixed inset-0 z-[70] bg-white/85 backdrop-blur-xl transition-opacity duration-200 dark:bg-[#0B0F0D]/92 md:hidden"
             />
             <LauncherOrb
               position={position}

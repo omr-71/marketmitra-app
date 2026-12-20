@@ -383,13 +383,13 @@ function LeafInsightMark({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={className}
+      className={`text-[#14532D] dark:text-[#34D399] ${className}`}
     >
       <path
         fillRule="evenodd"
         clipRule="evenodd"
         d="M25.9 2C23.2 4.6 19.8 5.1 15.8 5.6C8 6.6 3.6 12.2 4.5 21.2C7.3 17 11.7 14.1 17.8 12.9C12.6 15.3 8.5 18.7 6.1 23C4.8 25.1 4.3 26.8 4.3 28.4C4.3 30.1 6.6 30.2 6.7 28.2C6.8 26.1 7.6 24.5 10.2 24.3C18.6 24.6 26.6 19.6 27.1 11C27.4 7.4 26.9 4.5 25.9 2ZM21.3 8.4A1.95 1.95 0 1 0 21.3 12.3A1.95 1.95 0 1 0 21.3 8.4Z"
-        fill="#14532D"
+        fill="currentColor"
       />
     </svg>
   );
@@ -813,18 +813,19 @@ function ChatHistorySidebar({
 }) {
   return (
     <aside
+      data-no-tab-swipe="true"
       className={
         isMobile
-          ? "absolute inset-y-0 left-0 z-30 flex w-[272px] max-w-[85vw] flex-col border-r border-[#EAECEB] bg-white shadow-xl animate-in slide-in-from-left duration-200"
-          : "relative flex w-56 sm:w-60 shrink-0 flex-col border-r border-[#EAECEB] bg-white transition-all duration-200"
+          ? "absolute inset-y-0 left-0 z-30 flex w-[272px] max-w-[85vw] flex-col border-r border-[#EAECEB] bg-white shadow-xl animate-in slide-in-from-left duration-200 dark:border-white/[0.08] dark:bg-[#0B0F0D] dark:shadow-none"
+          : "relative flex w-56 sm:w-60 shrink-0 flex-col border-r border-[#EAECEB] bg-white transition-all duration-200 dark:border-white/[0.08] dark:bg-[#0B0F0D]"
       }
     >
       {/* Top New Chat Button */}
-      <div className="flex items-center gap-2 border-b border-[#EAECEB] p-3">
+      <div className="flex items-center gap-2 border-b border-[#EAECEB] p-3 dark:border-white/[0.08]">
         <button
           type="button"
           onClick={onNewChat}
-          className="press flex flex-1 items-center justify-center gap-2 rounded-full bg-[#14532D] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#114425]"
+          className="press flex flex-1 items-center justify-center gap-2 rounded-full bg-[#14532D] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#114425] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
         >
           <Plus className="size-3.5 stroke-[2.25]" />
           <span>New chat</span>
@@ -834,7 +835,7 @@ function ChatHistorySidebar({
             type="button"
             onClick={onClose}
             aria-label="Close sidebar"
-            className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827]"
+            className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]"
           >
             <ChevronLeft className="size-4" />
           </button>
@@ -842,27 +843,27 @@ function ChatHistorySidebar({
       </div>
 
       {/* Session List */}
-      <div className="flex-1 space-y-0.5 overflow-y-auto bg-white p-2">
+      <div className="flex-1 space-y-0.5 overflow-y-auto bg-white p-2 dark:bg-[#0B0F0D]">
         <div className="flex items-center justify-between px-2.5 pb-1.5 pt-2">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B7280]">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B7280] dark:text-[#9AA8A0]">
             History
           </p>
-          <span className="text-[10px] font-medium tabular-nums text-[#9CA3AF]">
+          <span className="text-[10px] font-medium tabular-nums text-[#9CA3AF] dark:text-[#9AA8A0]/80">
             {sessions.length}
           </span>
         </div>
 
         {loading ? (
           <div className="space-y-2 p-2">
-            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4]" />
-            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4]" />
-            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4]" />
+            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4] dark:bg-[#1C2420]" />
+            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4] dark:bg-[#1C2420]" />
+            <div className="h-8 animate-pulse rounded-lg bg-[#F3F5F4] dark:bg-[#1C2420]" />
           </div>
         ) : sessions.length === 0 ? (
           <div className="px-3 py-8 text-center">
-            <MessageSquare className="mx-auto size-6 stroke-[1.5] text-[#D1D5DB]" />
-            <p className="mt-2 text-xs font-medium text-[#6B7280]">No past conversations</p>
-            <p className="mt-0.5 text-[11px] text-[#9CA3AF]">Your chats will appear here</p>
+            <MessageSquare className="mx-auto size-6 stroke-[1.5] text-[#D1D5DB] dark:text-[#9AA8A0]/45" />
+            <p className="mt-2 text-xs font-medium text-[#6B7280] dark:text-[#F2F5F3]">No past conversations</p>
+            <p className="mt-0.5 text-[11px] text-[#9CA3AF] dark:text-[#9AA8A0]">Your chats will appear here</p>
           </div>
         ) : (
           sessions.map((session) => {
@@ -874,14 +875,16 @@ function ChatHistorySidebar({
                 className={[
                   "group relative flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition-colors",
                   isActive
-                    ? "bg-[#E8F3EC] font-semibold text-[#14532D]"
-                    : "text-[#374151] hover:bg-[#F5F7F6] hover:text-[#111827]",
+                    ? "bg-[#E8F3EC] font-semibold text-[#14532D] dark:border dark:border-white/10 dark:bg-[#1C2420] dark:text-[#34D399]"
+                    : "text-[#374151] hover:bg-[#F5F7F6] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]",
                 ].join(" ")}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <MessageSquare
                     className={`size-3.5 shrink-0 transition-colors ${
-                      isActive ? "text-[#14532D]" : "text-[#9CA3AF] group-hover:text-[#14532D]"
+                      isActive
+                        ? "text-[#14532D] dark:text-[#34D399]"
+                        : "text-[#9CA3AF] group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
                     }`}
                   />
                   <span className="truncate">{session.title || "Untitled Chat"}</span>
@@ -894,7 +897,7 @@ function ChatHistorySidebar({
                   }}
                   title="Delete chat"
                   aria-label="Delete chat"
-                  className="rounded-md p-1 text-[#9CA3AF] opacity-75 transition-all hover:bg-red-50 hover:text-destructive md:opacity-0 md:group-hover:opacity-100"
+                  className="rounded-md p-1 text-[#9CA3AF] opacity-75 transition-all hover:bg-red-50 hover:text-destructive dark:text-[#9AA8A0] dark:hover:bg-red-950/50 dark:hover:text-red-400 md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Trash2 className="size-3.5" />
                 </button>
@@ -2492,8 +2495,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             "size-12 lg:size-14",
             "touch-none select-none",
             "cursor-grab active:cursor-grabbing",
-            "rounded-full border border-[#EAECEB] bg-white",
-            "shadow-[0_10px_28px_-10px_rgba(17,24,39,0.2)]",
+            "rounded-full border border-[#EAECEB] bg-white dark:border-white/10 dark:bg-[#1C2420]",
+            "shadow-[0_10px_28px_-10px_rgba(17,24,39,0.2)] dark:shadow-none",
             "transition-[transform,opacity] duration-200",
             simplifyMotion ? "" : "hover:scale-105 active:scale-95",
             hideOrb ? "pointer-events-none scale-90 opacity-0" : "opacity-100",
@@ -2514,6 +2517,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
           role="dialog"
           aria-modal="true"
           aria-label={copy.title[lang]}
+          data-no-tab-swipe="true"
           style={{
             left: `${panelPosition.x}px`,
             top: `${panelPosition.y}px`,
@@ -2529,12 +2533,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               : "translate-y-3 scale-[0.985] opacity-0",
           ].join(" ")}
         >
-          <div className="mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden rounded-[20px] border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_24px_60px_-20px_rgba(17,24,39,0.14)]">
+          <div className="mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden rounded-[20px] border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_24px_60px_-20px_rgba(17,24,39,0.14)] dark:border-white/[0.08] dark:bg-[#0B0F0D] dark:shadow-none">
             <header
               onPointerDown={handlePanelPointerDown}
               onPointerMove={handlePanelPointerMove}
               onPointerUp={handlePanelPointerUp}
-              className="relative z-10 flex shrink-0 cursor-grab touch-none select-none items-center gap-2.5 border-b border-[#EEF0F2] bg-[#FFFFFF] px-4 py-3 active:cursor-grabbing"
+              className="relative z-10 flex shrink-0 cursor-grab touch-none select-none items-center gap-2.5 border-b border-[#EEF0F2] bg-[#FFFFFF] px-4 py-3 active:cursor-grabbing dark:border-white/[0.08] dark:bg-[#141A17]"
             >
               <button
                 type="button"
@@ -2542,14 +2546,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 title={sidebarOpen ? "Hide chat history" : "Show chat history"}
                 aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
                 aria-expanded={sidebarOpen}
-                className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+                className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
               >
                 {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeft className="size-4" />}
               </button>
 
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <LeafInsightMark size={18} className="shrink-0" />
-                <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827]">
+                <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
                   {copy.title[lang]}
                 </p>
               </div>
@@ -2560,13 +2564,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   onClick={handleNewChat}
                   title={copy.newChat[lang]}
                   aria-label={copy.newChat[lang]}
-                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
                 >
                   <Plus className="size-4" />
                 </button>
 
                 <div
-                  className="mx-0.5 hidden items-center text-[#9CA3AF] xl:flex"
+                  className="mx-0.5 hidden items-center text-[#9CA3AF] dark:text-[#9AA8A0]/60 xl:flex"
                   title={copy.dragHint[lang]}
                 >
                   <GripHorizontal className="size-4" />
@@ -2576,14 +2580,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   type="button"
                   onClick={closeMitra}
                   aria-label={copy.close[lang]}
-                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827]"
+                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]"
                 >
                   <X className="size-4" />
                 </button>
               </div>
             </header>
 
-            <div className="relative flex min-h-0 flex-1 overflow-hidden bg-white">
+            <div className="relative flex min-h-0 flex-1 overflow-hidden bg-white dark:bg-[#0B0F0D]">
               {sidebarOpen && (
                 <ChatHistorySidebar
                   sessions={sessions}
@@ -2595,14 +2599,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 />
               )}
 
-              <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-white">
+              <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#0B0F0D]">
                 {messages.length === 0 ? (
-                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-6">
+                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-6 dark:bg-[#0B0F0D]">
                     <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 flex-col items-center justify-center py-8">
                       <div className="flex w-full flex-col items-center">
                         <div className="flex flex-col items-center text-center">
                           <LeafInsightMark size={38} className="mb-4" />
-                          <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] sm:max-w-md sm:text-[28px]">
+                          <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] sm:max-w-md sm:text-[28px]">
                             {copy.mobileGreetingPrompt[lang]}
                           </h2>
                         </div>
@@ -2623,7 +2627,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 send(text);
                               }
                             }}
-                            className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5"
+                            className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5 dark:bg-[#1C2420]"
                           >
                             <textarea
                               ref={inputRef}
@@ -2643,7 +2647,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 }
                               }}
                               placeholder={copy.placeholder[lang]}
-                              className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                              className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
                             />
 
                             <div className="flex shrink-0 items-center gap-1.5">
@@ -2656,8 +2660,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 className={[
                                   "press relative grid size-9 place-items-center rounded-full transition-colors disabled:opacity-35",
                                   mic.listening
-                                    ? "bg-[#14532D] text-white"
-                                    : "text-[#14532D] hover:bg-[#F3F7F4]",
+                                    ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+                                    : "text-[#14532D] hover:bg-[#F3F7F4] dark:text-[#34D399] dark:hover:bg-[#25302B]",
                                 ].join(" ")}
                               >
                                 {mic.listening ? (
@@ -2671,7 +2675,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 type="submit"
                                 disabled={busy}
                                 aria-label="Send message"
-                                className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60"
+                                className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
                               >
                                 <ArrowUp className="size-[18px] stroke-[2.2]" />
                               </button>
@@ -2679,19 +2683,19 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                           </form>
                         </div>
 
-                        <ul className="mt-7 mb-4 w-full max-w-[29.5rem] divide-y divide-[#F3F4F6]">
+                        <ul className="mt-7 mb-4 w-full max-w-[29.5rem] divide-y divide-[#F3F4F6] dark:divide-white/[0.08]">
                           {dynamicSuggestions.slice(0, 3).map((item) => (
                             <li key={item.label}>
                               <button
                                 type="button"
                                 onClick={() => send(item.prompt)}
-                                className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out hover:bg-[#F8FAFC] active:scale-[0.99] active:bg-[#F8FAFC]"
+                                className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out hover:bg-[#F8FAFC] active:scale-[0.99] active:bg-[#F8FAFC] dark:hover:bg-[#1C2420] dark:active:bg-[#1C2420]"
                               >
-                                <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] md:text-[13.5px]">
+                                <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] dark:text-[#9AA8A0] dark:group-hover:text-[#F2F5F3] md:text-[13.5px]">
                                   {item.label}
                                 </span>
                                 <ArrowRight
-                                  className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D]"
+                                  className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
                                   strokeWidth={1.75}
                                 />
                               </button>
@@ -2703,8 +2707,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   </div>
                 ) : (
                   <>
-                <Conversation className="min-h-0 flex-1 bg-white">
-                  <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-5 pb-16 sm:px-6">
+                <Conversation className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]">
+                  <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-5 pb-16 dark:bg-[#0B0F0D] sm:px-6">
 
                     {renderedMessages.map(({ message, id, body }) => {
                       const isAssistant = message.role === "assistant";
@@ -2728,19 +2732,19 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               </MessageContent>
 
                               {!busy && (
-                                <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280]">
+                                <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
                                   <button
                                     type="button"
                                     onClick={() => handleCopyMessage(id, body)}
                                     aria-label={copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
-                                    className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                    className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
                                   >
                                     {copiedMessageId === id ? (
-                                      <Check className="size-3 text-[#14532D]" />
+                                      <Check className="size-3 text-[#14532D] dark:text-[#34D399]" />
                                     ) : (
                                       <Copy className="size-3" />
                                     )}
-                                    <span className={copiedMessageId === id ? "text-[#14532D]" : ""}>
+                                    <span className={copiedMessageId === id ? "text-[#14532D] dark:text-[#34D399]" : ""}>
                                       {copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
                                     </span>
                                   </button>
@@ -2750,7 +2754,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                       type="button"
                                       onClick={() => retry(id)}
                                       aria-label={copy.retry[lang]}
-                                      className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                      className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
                                     >
                                       <RefreshCw className="size-3" />
                                       <span>{copy.retry[lang]}</span>
@@ -2760,7 +2764,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               )}
                             </div>
                           ) : editingMessageId === id ? (
-                            <div className="ml-auto w-full max-w-[92%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm">
+                            <div className="ml-auto w-full max-w-[92%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm dark:border-[#22C55E]/40 dark:bg-[#141A17] dark:shadow-none">
                               <textarea
                                 value={editingText}
                                 rows={3}
@@ -2775,13 +2779,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                     saveAndRegenerateEditedMessage();
                                   }
                                 }}
-                                className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0"
+                                className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0 dark:text-[#F2F5F3]"
                               />
                               <div className="mt-2 flex items-center justify-end gap-2">
                                 <button
                                   type="button"
                                   onClick={cancelEditingMessage}
-                                  className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC]"
+                                  className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#25302B]"
                                 >
                                   {copy.cancelMic[lang]}
                                 </button>
@@ -2789,7 +2793,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   type="button"
                                   disabled={!editingText.trim() || busy}
                                   onClick={saveAndRegenerateEditedMessage}
-                                  className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50"
+                                  className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
                                 >
                                   {copy.saveAndRegenerate[lang]}
                                 </button>
@@ -2805,18 +2809,18 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                             >
                               <MessageContent
                                 data-selectable="true"
-                                className="mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827]"
+                                className="mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]"
                               >
                                 <MessageResponse>{body}</MessageResponse>
                               </MessageContent>
 
                               {isLatestUser && !busy && (
-                                <div className="mm-mitra-control pointer-events-none flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] opacity-0 transition-opacity duration-150 group-hover/latest-user:pointer-events-auto group-hover/latest-user:opacity-100 group-focus-within/latest-user:pointer-events-auto group-focus-within/latest-user:opacity-100">
+                                <div className="mm-mitra-control pointer-events-none flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] opacity-0 transition-opacity duration-150 group-hover/latest-user:pointer-events-auto group-hover/latest-user:opacity-100 group-focus-within/latest-user:pointer-events-auto group-focus-within/latest-user:opacity-100 dark:text-[#9AA8A0]">
                                   <button
                                     type="button"
                                     onClick={() => startEditingLatestMessage(id, body)}
                                     aria-label={copy.edit[lang]}
-                                    className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                    className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
                                   >
                                     <Pencil className="size-3" />
                                     <span>{copy.edit[lang]}</span>
@@ -2825,7 +2829,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                     type="button"
                                     onClick={deleteLatestUserMessage}
                                     aria-label={copy.delete[lang]}
-                                    className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600"
+                                    className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600 dark:text-[#9AA8A0] dark:hover:text-red-400"
                                   >
                                     <Trash2 className="size-3" />
                                     <span>{copy.delete[lang]}</span>
@@ -2858,14 +2862,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                     )}
 
                     {showErrorCard && (
-                      <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3">
-                        <p className="text-sm leading-relaxed text-red-700">{copy.error[lang]}</p>
+                      <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3 dark:border-red-500/30 dark:bg-red-950/35">
+                        <p className="text-sm leading-relaxed text-red-700 dark:text-red-200">{copy.error[lang]}</p>
 
                         {renderedMessages.length > 0 && (
                           <button
                             type="button"
                             onClick={() => retry(lastAssistantId ?? undefined)}
-                            className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline"
+                            className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline dark:text-[#34D399]"
                           >
                             <RefreshCw className="size-3" />
                             {copy.retry[lang]}
@@ -2875,16 +2879,16 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                     )}
                   </ConversationContent>
 
-                  <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:bg-white dark:hover:bg-[#F8FAFC]" />
+                  <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
                 </Conversation>
 
-                <div className="shrink-0 border-t border-[#EEF0F2] bg-white px-6 py-3.5">
+                <div className="shrink-0 border-t border-[#EEF0F2] bg-white px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#0B0F0D]">
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();
                       send(text);
                     }}
-                    className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12"
+                    className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12 dark:border-white/10 dark:bg-[#1C2420] dark:shadow-none dark:focus-within:border-[#22C55E]/60 dark:focus-within:ring-[#22C55E]/15"
                   >
                     <textarea
                       ref={inputRef}
@@ -2904,7 +2908,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         }
                       }}
                       placeholder={copy.placeholder[lang]}
-                      className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[14.5px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                      className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[14.5px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
                     />
 
                     <div className="flex shrink-0 items-center gap-1">
@@ -2916,10 +2920,10 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                           }
                           aria-label={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
                           title={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                          className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+                          className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]"
                         >
                           {speech.speaking ? (
-                            <VolumeX className="size-4 animate-pulse text-[#14532D]" />
+                            <VolumeX className="size-4 animate-pulse text-[#14532D] dark:text-[#34D399]" />
                           ) : spokenRef.current === lastAssistantText ? (
                             <RotateCcw className="size-4" />
                           ) : (
@@ -2937,8 +2941,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         className={[
                           "press relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-35",
                           mic.listening
-                            ? "bg-[#14532D] text-white"
-                            : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D]",
+                            ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+                            : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]",
                         ].join(" ")}
                       >
                         {mic.listening ? (
@@ -2952,7 +2956,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         type="submit"
                         disabled={!text.trim() || busy}
                         aria-label="Send message"
-                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF]"
+                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:disabled:bg-[#141A17] dark:disabled:text-[#5F6E66]"
                       >
                         <ArrowUp className="size-4 stroke-[2.25]" />
                       </button>
@@ -2978,7 +2982,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 viewBox="0 0 10 10"
                 fill="none"
                 xmlns="http://www.w3.org/2000/svg"
-                className="text-slate-300 transition-colors group-hover/resizer:text-emerald-600"
+                className="text-slate-300 transition-colors group-hover/resizer:text-emerald-600 dark:text-[#4B5B53] dark:group-hover/resizer:text-[#34D399]"
               >
                 <circle cx="8" cy="2" r="1" fill="currentColor" />
                 <circle cx="8" cy="5.5" r="1" fill="currentColor" />
@@ -3002,8 +3006,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
         <>
           <div
             aria-hidden="true"
+            data-no-tab-swipe="true"
             className={[
-              "fixed inset-0 z-[69] bg-slate-950/15 backdrop-blur-md transition-opacity duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+              "fixed inset-0 z-[69] bg-slate-950/15 backdrop-blur-md transition-opacity duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-[#050807]/85",
               panelReady ? "opacity-100" : "opacity-0",
             ].join(" ")}
           />
@@ -3011,11 +3016,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             role="dialog"
             aria-modal="true"
             aria-label={copy.title[lang]}
+            data-no-tab-swipe="true"
             style={mobilePanelStyle}
             className={[
               "fixed inset-0 z-[70]",
               "h-[100dvh]",
-              "bg-white",
+              "bg-white dark:bg-[#0B0F0D]",
               "origin-bottom transform-gpu will-change-[transform,opacity]",
               simplifyMotion
                 ? "transition-opacity duration-150"
@@ -3025,13 +3031,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 : "translate-y-4 scale-[0.968] rounded-t-[28px] opacity-0",
             ].join(" ")}
           >
-          <div className="mm-mitra-pure-white mm-mitra-ui flex h-full min-h-0 flex-col overflow-hidden bg-[#FFFFFF]">
-            <header className="relative z-10 flex shrink-0 select-none items-center gap-2 border-b border-[#EEF0F2] bg-[#FFFFFF] px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)]">
+          <div className="mm-mitra-pure-white mm-mitra-ui flex h-full min-h-0 flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#0B0F0D]">
+            <header className="relative z-10 flex shrink-0 select-none items-center gap-2 border-b border-[#EEF0F2] bg-[#FFFFFF] px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)] dark:border-white/[0.08] dark:bg-[#141A17]">
               <button
                 type="button"
                 onClick={closeMitra}
                 aria-label={copy.close[lang]}
-                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827]"
+                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]"
               >
                 <ChevronLeft className="size-5" />
               </button>
@@ -3041,14 +3047,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 onClick={() => setSidebarOpen((prev) => !prev)}
                 title={sidebarOpen ? "Hide chat history" : "Show chat history"}
                 aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
               >
                 {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeft className="size-4" />}
               </button>
 
               <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
                 <LeafInsightMark size={18} className="shrink-0" />
-                <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827]">
+                <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
                   {copy.title[lang]}
                 </p>
               </div>
@@ -3058,18 +3064,18 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 onClick={handleNewChat}
                 title={copy.newChat[lang]}
                 aria-label={copy.newChat[lang]}
-                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
               >
                 <Plus className="size-[18px]" />
               </button>
             </header>
 
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#0B0F0D]">
               {sidebarOpen && (
                 <>
                   <div
                     onClick={() => setSidebarOpen(false)}
-                    className="absolute inset-0 z-20 bg-black/20 backdrop-blur-[2px] transition-opacity"
+                    className="absolute inset-0 z-20 bg-black/20 backdrop-blur-[2px] transition-opacity dark:bg-[#050807]/72"
                   />
                   <ChatHistorySidebar
                     sessions={sessions}
@@ -3085,7 +3091,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               )}
 
               {messages.length === 0 ? (
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-5 md:px-8">
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-5 dark:bg-[#0B0F0D] md:px-8">
                   <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 select-none flex-col items-center justify-center pt-6 pb-[calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+2.5rem)] md:py-10">
                     <div className="flex w-full flex-col items-center">
                       <motion.div
@@ -3095,7 +3101,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         className="flex flex-col items-center text-center"
                       >
                         <LeafInsightMark size={38} className="mb-4" />
-                        <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] md:max-w-md md:text-[28px]">
+                        <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] md:max-w-md md:text-[28px]">
                           {copy.mobileGreetingPrompt[lang]}
                         </h2>
                       </motion.div>
@@ -3116,7 +3122,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               send(text);
                             }
                           }}
-                          className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5"
+                          className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5 dark:bg-[#1C2420]"
                         >
                           <textarea
                             ref={inputRef}
@@ -3136,7 +3142,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               }
                             }}
                             placeholder={copy.placeholder[lang]}
-                            className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                            className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
                           />
 
                           <div className="flex shrink-0 items-center gap-1.5">
@@ -3149,8 +3155,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               className={[
                                 "press relative grid size-9 place-items-center rounded-full transition-colors disabled:opacity-35",
                                 mic.listening
-                                  ? "bg-[#14532D] text-white"
-                                  : "text-[#14532D] hover:bg-[#F3F7F4]",
+                                  ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+                                  : "text-[#14532D] hover:bg-[#F3F7F4] dark:text-[#34D399] dark:hover:bg-[#25302B]",
                               ].join(" ")}
                             >
                               {mic.listening ? (
@@ -3164,7 +3170,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               type="submit"
                               disabled={busy}
                               aria-label="Send message"
-                              className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60"
+                              className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
                             >
                               <ArrowUp className="size-[18px] stroke-[2.2]" />
                             </button>
@@ -3172,20 +3178,20 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         </form>
                       </div>
 
-                      <ul className="mt-7 mb-4 w-full max-w-[27.5rem] divide-y divide-[#F3F4F6] md:max-w-[29.5rem]">
+                      <ul className="mt-7 mb-4 w-full max-w-[27.5rem] divide-y divide-[#F3F4F6] dark:divide-white/[0.08] md:max-w-[29.5rem]">
                         {dynamicSuggestions.slice(0, 3).map((item) => (
                           <li key={item.label}>
                             <button
                               type="button"
                               data-app-control="true"
                               onClick={() => send(item.prompt)}
-                              className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] active:bg-[#F8FAFC] md:hover:bg-[#F8FAFC]"
+                              className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] active:bg-[#F8FAFC] dark:active:bg-[#1C2420] md:hover:bg-[#F8FAFC] dark:md:hover:bg-[#1C2420]"
                             >
-                              <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] md:text-[13.5px]">
+                              <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] dark:text-[#9AA8A0] dark:group-hover:text-[#F2F5F3] md:text-[13.5px]">
                                 {item.label}
                               </span>
                               <ArrowRight
-                                className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D]"
+                                className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
                                 strokeWidth={1.75}
                               />
                             </button>
@@ -3203,9 +3209,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                     dismissRevealedActions();
                   }
                 }}
-                className="min-h-0 flex-1 bg-white"
+                className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]"
               >
-                <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-5 pb-16 sm:px-6 md:gap-5 md:pt-6">
+                <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-5 pb-16 dark:bg-[#0B0F0D] sm:px-6 md:gap-5 md:pt-6">
 
                   {renderedMessages.map(({ message, id, body }) => {
                     const isAssistant = message.role === "assistant";
@@ -3230,19 +3236,19 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                             </MessageContent>
 
                             {!busy && (
-                              <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280]">
+                              <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
                                 <button
                                   type="button"
                                   onClick={() => handleCopyMessage(id, body)}
                                   aria-label={copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
-                                  className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                  className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
                                 >
                                   {copiedMessageId === id ? (
-                                    <Check className="size-3 text-[#14532D]" />
+                                    <Check className="size-3 text-[#14532D] dark:text-[#34D399]" />
                                   ) : (
                                     <Copy className="size-3" />
                                   )}
-                                  <span className={copiedMessageId === id ? "text-[#14532D]" : ""}>
+                                  <span className={copiedMessageId === id ? "text-[#14532D] dark:text-[#34D399]" : ""}>
                                     {copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
                                   </span>
                                 </button>
@@ -3252,7 +3258,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                     type="button"
                                     onClick={() => retry(id)}
                                     aria-label={copy.retry[lang]}
-                                    className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                    className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
                                   >
                                     <RefreshCw className="size-3" />
                                     <span>{copy.retry[lang]}</span>
@@ -3264,7 +3270,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         ) : editingMessageId === id ? (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="ml-auto w-full max-w-[94%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm"
+                            className="ml-auto w-full max-w-[94%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm dark:border-[#22C55E]/40 dark:bg-[#141A17] dark:shadow-none"
                           >
                             <textarea
                               value={editingText}
@@ -3280,13 +3286,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   saveAndRegenerateEditedMessage();
                                 }
                               }}
-                              className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0"
+                              className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0 dark:text-[#F2F5F3]"
                             />
                             <div className="mt-2 flex items-center justify-end gap-2">
                               <button
                                 type="button"
                                 onClick={cancelEditingMessage}
-                                className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors active:bg-[#F8FAFC]"
+                                className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors active:bg-[#F8FAFC] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:active:bg-[#25302B]"
                               >
                                 {copy.cancelMic[lang]}
                               </button>
@@ -3294,7 +3300,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 type="button"
                                 disabled={!editingText.trim() || busy}
                                 onClick={saveAndRegenerateEditedMessage}
-                                className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50"
+                                className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
                               >
                                 {copy.saveAndRegenerate[lang]}
                               </button>
@@ -3332,7 +3338,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   : undefined
                               }
                               className={[
-                                "mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827]",
+                                "mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]",
                                 isLatestUser
                                   ? "select-none [-webkit-touch-callout:none] md:select-text"
                                   : "",
@@ -3344,7 +3350,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                             {isLatestUser && !busy && (
                               <div
                                 className={[
-                                  "mm-mitra-control flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] transition-opacity duration-150",
+                                  "mm-mitra-control flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] transition-opacity duration-150 dark:text-[#9AA8A0]",
                                   isMobileActionsVisible
                                     ? "pointer-events-auto opacity-100"
                                     : "pointer-events-none max-h-0 overflow-hidden pt-0 opacity-0 md:max-h-10 md:overflow-visible md:pt-1.5 md:group-hover/latest-user:pointer-events-auto md:group-hover/latest-user:opacity-100 md:group-focus-within/latest-user:pointer-events-auto md:group-focus-within/latest-user:opacity-100",
@@ -3354,7 +3360,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   type="button"
                                   onClick={() => startEditingLatestMessage(id, body)}
                                   aria-label={copy.edit[lang]}
-                                  className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D]"
+                                  className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
                                 >
                                   <Pencil className="size-3" />
                                   <span>{copy.edit[lang]}</span>
@@ -3363,7 +3369,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   type="button"
                                   onClick={deleteLatestUserMessage}
                                   aria-label={copy.delete[lang]}
-                                  className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600"
+                                  className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600 dark:text-[#9AA8A0] dark:hover:text-red-400"
                                 >
                                   <Trash2 className="size-3" />
                                   <span>{copy.delete[lang]}</span>
@@ -3396,14 +3402,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   )}
 
                   {showErrorCard && (
-                    <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3">
-                      <p className="text-sm text-red-700">{copy.error[lang]}</p>
+                    <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3 dark:border-red-500/30 dark:bg-red-950/35">
+                      <p className="text-sm text-red-700 dark:text-red-200">{copy.error[lang]}</p>
 
                       {renderedMessages.length > 0 && (
                         <button
                           type="button"
                           onClick={() => retry(lastAssistantId ?? undefined)}
-                          className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline"
+                          className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline dark:text-[#34D399]"
                         >
                           <RefreshCw className="size-3" />
                           {copy.retry[lang]}
@@ -3413,16 +3419,16 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   )}
                 </ConversationContent>
 
-                <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:bg-white dark:hover:bg-[#F8FAFC]" />
+                <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
               </Conversation>
 
-              <div className="shrink-0 border-t border-[#EEF0F2] bg-white px-4 pt-2.5 pb-[max(0.75rem,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:px-8 md:py-3.5">
+              <div className="shrink-0 border-t border-[#EEF0F2] bg-white px-4 pt-2.5 pb-[max(0.75rem,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] dark:border-white/[0.08] dark:bg-[#0B0F0D] md:px-8 md:py-3.5">
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
                     send(text);
                   }}
-                  className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12"
+                  className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12 dark:border-white/10 dark:bg-[#1C2420] dark:shadow-none dark:focus-within:border-[#22C55E]/60 dark:focus-within:ring-[#22C55E]/15"
                 >
                   <textarea
                     ref={inputRef}
@@ -3442,7 +3448,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                       }
                     }}
                     placeholder={copy.placeholder[lang]}
-                    className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                    className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
                   />
 
                   <div className="flex shrink-0 items-center gap-1">
@@ -3454,10 +3460,10 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         }
                         aria-label={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
                         title={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                        className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D]"
+                        className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]"
                       >
                         {speech.speaking ? (
-                          <VolumeX className="size-4 animate-pulse text-[#14532D]" />
+                          <VolumeX className="size-4 animate-pulse text-[#14532D] dark:text-[#34D399]" />
                         ) : spokenRef.current === lastAssistantText ? (
                           <RotateCcw className="size-4" />
                         ) : (
@@ -3475,8 +3481,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                       className={[
                         "press relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-35",
                         mic.listening
-                          ? "bg-[#14532D] text-white"
-                          : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D]",
+                          ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+                          : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]",
                       ].join(" ")}
                     >
                       {mic.listening ? (
@@ -3490,7 +3496,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                       type="submit"
                       disabled={!text.trim() || busy}
                       aria-label="Send message"
-                      className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF]"
+                      className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:disabled:bg-[#141A17] dark:disabled:text-[#5F6E66]"
                     >
                       <ArrowUp className="size-4 stroke-[2.25]" />
                     </button>
@@ -3511,20 +3517,21 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
         aria-modal="true"
         aria-labelledby="mm-delete-chat-title"
         aria-describedby="mm-delete-chat-desc"
+        data-no-tab-swipe="true"
         onClick={cancelDeleteSession}
-        className="mm-mitra-ui fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+        className="mm-mitra-ui fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px] dark:bg-[#050807]/80"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-[340px] rounded-2xl border border-[#EAECEB] bg-white p-5 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.22)]"
+          className="w-full max-w-[340px] rounded-2xl border border-[#EAECEB] bg-white p-5 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.22)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
         >
           <h3
             id="mm-delete-chat-title"
-            className="text-[16px] font-semibold tracking-[-0.015em] text-[#111827]"
+            className="text-[16px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]"
           >
             {copy.deleteChatTitle[lang]}
           </h3>
-          <p id="mm-delete-chat-desc" className="mt-1.5 text-[13.5px] leading-relaxed text-[#4B5563]">
+          <p id="mm-delete-chat-desc" className="mt-1.5 text-[13.5px] leading-relaxed text-[#4B5563] dark:text-[#9AA8A0]">
             {copy.deleteChatDesc[lang]}
           </p>
           <div className="mt-5 flex items-center justify-end gap-2">
@@ -3532,7 +3539,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               type="button"
               disabled={deletingSession}
               onClick={cancelDeleteSession}
-              className="press rounded-full border border-[#E5E7EB] bg-white px-4 py-2 text-[13px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC] disabled:opacity-50"
+              className="press rounded-full border border-[#E5E7EB] bg-white px-4 py-2 text-[13px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC] disabled:opacity-50 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#25302B]"
             >
               {copy.cancelMic[lang]}
             </button>

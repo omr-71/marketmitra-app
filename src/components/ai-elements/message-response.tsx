@@ -161,8 +161,8 @@ function ChecklistBadge({ checked }: { checked: boolean }) {
       className={cn(
         "mt-[3px] inline-flex size-4 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
         checked
-          ? "border-[#14532D] bg-[#14532D] text-white"
-          : "border-[#14532D]/35 bg-[#F4F9F6] text-transparent",
+          ? "border-[#14532D] bg-[#14532D] text-white dark:border-[#22C55E] dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+          : "border-[#14532D]/35 bg-[#F4F9F6] text-transparent dark:border-white/15 dark:bg-[#1C2420]",
       )}
     >
       {checked && (
@@ -256,7 +256,7 @@ const markdownComponents: MessageResponseRendererProps["components"] = {
     );
   },
   table: ({ children, className, node: _node, ...props }) => (
-    <div className="my-3 w-full overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+    <div className="my-3 w-full overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
       <table
         className={cn(
           "mm-mitra-table w-full border-collapse text-left tabular-nums",
@@ -269,19 +269,19 @@ const markdownComponents: MessageResponseRendererProps["components"] = {
     </div>
   ),
   thead: ({ children, className, node: _node, ...props }) => (
-    <thead className={cn("bg-[#F8FAFC]", className)} {...props}>
+    <thead className={cn("bg-[#F8FAFC] dark:bg-[#1C2420]", className)} {...props}>
       {children}
     </thead>
   ),
   tbody: ({ children, className, node: _node, ...props }) => (
-    <tbody className={cn("divide-y divide-[#E5E7EB] bg-white", className)} {...props}>
+    <tbody className={cn("divide-y divide-[#E5E7EB] bg-white dark:divide-white/[0.08] dark:bg-[#141A17]", className)} {...props}>
       {children}
     </tbody>
   ),
   tr: ({ children, className, node: _node, ...props }) => (
     <tr
       className={cn(
-        "odd:bg-white even:bg-[#FAFBFB] transition-colors hover:bg-[#F5F8F6]",
+        "odd:bg-white even:bg-[#FAFBFB] transition-colors hover:bg-[#F5F8F6] dark:odd:bg-[#141A17] dark:even:bg-[#18201C] dark:hover:bg-[#1C2420]",
         className,
       )}
       {...props}
@@ -292,7 +292,7 @@ const markdownComponents: MessageResponseRendererProps["components"] = {
   th: ({ children, className, node: _node, ...props }) => (
     <th
       className={cn(
-        "border-b border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-left align-top text-[12.5px] font-semibold leading-snug tracking-[-0.01em] text-[#111827] whitespace-normal break-words",
+        "border-b border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-left align-top text-[12.5px] font-semibold leading-snug tracking-[-0.01em] text-[#111827] whitespace-normal break-words dark:border-white/[0.08] dark:bg-[#1C2420] dark:text-[#F2F5F3]",
         className,
       )}
       {...props}
@@ -307,8 +307,8 @@ const markdownComponents: MessageResponseRendererProps["components"] = {
     return (
       <td
         className={cn(
-          "border-b border-[#E5E7EB] px-3.5 py-2.5 align-top text-[13.5px] leading-[1.58] text-[#1F2937] whitespace-normal break-words tabular-nums",
-          numeric && "mm-mitra-mono-num text-[13px] font-medium text-[#111827]",
+          "border-b border-[#E5E7EB] px-3.5 py-2.5 align-top text-[13.5px] leading-[1.58] text-[#1F2937] whitespace-normal break-words tabular-nums dark:border-white/[0.08] dark:text-[#D5DFDA]",
+          numeric && "mm-mitra-mono-num text-[13px] font-medium text-[#111827] dark:text-[#F2F5F3]",
           className,
         )}
         {...props}

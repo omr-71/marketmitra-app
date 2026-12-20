@@ -703,13 +703,13 @@ function ResourceTypeGrid({
             onClick={() => onSelect(item)}
             className={`press flex flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-2.5 text-center transition-all ${
               active
-                ? "border-emerald-500/60 bg-emerald-500/12 text-emerald-800 shadow-2xs dark:border-[1.5px] dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
-                : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/35 hover:bg-emerald-500/[0.04] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                ? "border-primary/60 bg-primary/12 text-primary shadow-2xs dark:border-[1.5px] dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-primary/35 hover:bg-primary/[0.04] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
             }`}
           >
             <Icon
               className={`size-4.5 shrink-0 ${
-                active ? "text-emerald-600 dark:text-emerald-300" : "text-muted-foreground"
+                active ? "text-primary dark:text-[#34D399]" : "text-muted-foreground"
               }`}
             />
             <span className="w-full truncate font-sans text-[11px] font-semibold leading-tight">
@@ -813,7 +813,7 @@ const CARD_SURFACE =
   "rounded-3xl border border-slate-200/80 bg-white shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]";
 
 const inputClass =
-  "h-11 w-full rounded-2xl border border-border bg-card px-3 font-sans text-sm font-semibold outline-none transition-colors focus:border-emerald-500 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]";
+  "h-11 w-full rounded-2xl border border-border bg-card px-3 font-sans text-sm font-semibold outline-none transition-colors focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -845,8 +845,8 @@ function Chips<T extends string>({
           onClick={() => onChange(option)}
           className={`press rounded-xl border px-3 py-2 font-sans text-xs font-semibold transition-colors ${
             value === option
-              ? "border-emerald-500/50 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/45 dark:bg-emerald-500/20 dark:text-emerald-200"
-              : "border-border bg-card text-foreground hover:border-emerald-500/30"
+              ? "border-primary/50 bg-primary/12 text-primary dark:border-[#22C55E]/55 dark:bg-[#10261B] dark:text-[#34D399]"
+              : "border-border bg-card text-foreground hover:border-primary/35"
           }`}
         >
           {labelFor ? labelFor(option) : typeLabel(option, lang)}
@@ -1498,7 +1498,7 @@ export function LinkPage() {
         <TopBar
           title={t("mitraLink")}
           back="/home"
-          className="bg-white/95 dark:bg-[#141A17]/95"
+          className="bg-white/95 dark:bg-[#141A17]/95 [&_h1]:text-primary dark:[&_h1]:text-[#F2F5F3]"
           action={
             <button
               type="button"
@@ -1507,11 +1507,11 @@ export function LinkPage() {
                 void overview.refetch();
               }}
               aria-label={lk("notificationsTitle", lang)}
-              className="press relative grid size-9 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/90 text-[#14532d] shadow-xs transition-colors hover:bg-white dark:border-white/10 dark:bg-white/10 dark:text-emerald-300 md:border-transparent md:bg-muted md:text-foreground md:shadow-none md:hover:bg-muted/80"
+              className="press relative grid size-9 shrink-0 place-items-center rounded-full border border-primary/15 bg-white/90 text-primary shadow-xs transition-colors hover:bg-white dark:border-white/10 dark:bg-[#1C2420] dark:text-[#34D399] dark:shadow-none md:border-transparent md:bg-muted md:text-foreground md:shadow-none md:hover:bg-muted/80"
             >
               <Bell className="size-4.5" />
               {unreadNotifCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 inline-flex min-w-4.5 items-center justify-center rounded-full bg-emerald-600 px-1 py-0.2 font-sans text-[10px] font-bold leading-4 text-white tabular-nums shadow-xs">
+                <span className="absolute -right-0.5 -top-0.5 inline-flex min-w-4.5 items-center justify-center rounded-full bg-primary px-1 py-0.2 font-sans text-[10px] font-bold leading-4 text-primary-foreground tabular-nums shadow-xs">
                   {unreadNotifCount > 9 ? "9+" : unreadNotifCount}
                 </span>
               )}
@@ -1525,20 +1525,20 @@ export function LinkPage() {
             <button
               type="button"
               onClick={() => openNeedForChip()}
-              className="press group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-emerald-500/30 bg-emerald-600 p-4 text-left text-white shadow-[0_10px_24px_rgba(5,150,105,0.22)] transition-all hover:bg-emerald-700 dark:border-emerald-400/30 dark:bg-[#16A34A] dark:shadow-none sm:p-5"
+              className="press group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-primary/30 bg-primary p-4 text-left text-primary-foreground shadow-[0_10px_24px_color-mix(in_oklab,var(--primary)_24%,transparent)] transition-all hover:bg-primary/92 dark:border-[#22C55E]/35 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:shadow-none sm:p-5"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-white/15 text-white">
+                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-white/15 text-primary-foreground dark:text-[#F2F5F3]">
                   <Search className="size-5" />
                 </span>
-                <Plus className="size-4 text-white/80 transition-transform group-hover:scale-110" />
+                <Plus className="size-4 text-primary-foreground/80 transition-transform group-hover:scale-110 dark:text-white/80" />
               </div>
 
               <div className="mt-3.5">
                 <p className="font-sans text-base font-extrabold leading-tight tracking-normal sm:text-lg">
                   {lk("iNeed", lang)}
                 </p>
-                <p className="mt-1 line-clamp-2 font-sans text-[11.5px] font-medium leading-snug text-white/85 sm:text-xs">
+                <p className="mt-1 line-clamp-2 font-sans text-[11.5px] font-medium leading-snug text-primary-foreground/85 dark:text-white/85 sm:text-xs">
                   {lk("iNeedSub", lang)}
                 </p>
               </div>
@@ -1547,13 +1547,13 @@ export function LinkPage() {
             <button
               type="button"
               onClick={() => openHaveForChip()}
-              className={`press group relative flex flex-col justify-between overflow-hidden p-4 text-left transition-all hover:border-emerald-500/40 sm:p-5 ${CARD_SURFACE}`}
+              className={`press group relative flex flex-col justify-between overflow-hidden p-4 text-left transition-all hover:border-primary/40 sm:p-5 ${CARD_SURFACE}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary dark:bg-primary/15 dark:text-[#34D399]">
                   <Handshake className="size-5" />
                 </span>
-                <Plus className="size-4 text-muted-foreground transition-transform group-hover:scale-110 group-hover:text-emerald-600" />
+                <Plus className="size-4 text-muted-foreground transition-transform group-hover:scale-110 group-hover:text-primary dark:group-hover:text-[#34D399]" />
               </div>
 
               <div className="mt-3.5">
@@ -1595,7 +1595,7 @@ export function LinkPage() {
             >
               <span>{lk("tabNearby", lang)}</span>
               {filteredDiscoverListings.length > 0 && (
-                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-500/12 px-1.5 py-0.5 font-sans text-[10px] font-bold text-emerald-700 tabular-nums dark:bg-emerald-500/20 dark:text-emerald-300">
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary/12 px-1.5 py-0.5 font-sans text-[10px] font-bold text-primary tabular-nums dark:bg-primary/18 dark:text-[#34D399]">
                   {filteredDiscoverListings.length}
                 </span>
               )}
@@ -1618,8 +1618,10 @@ export function LinkPage() {
               <span>{lk("tabActivity", lang)}</span>
               {activeActivityBadge > 0 && (
                 <span
-                  className={`inline-flex min-w-5 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 font-sans text-[10px] font-bold text-white tabular-nums ${
-                    pendingIncomingCount > 0 ? "bg-amber-600" : "bg-emerald-600"
+                  className={`inline-flex min-w-5 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 font-sans text-[10px] font-bold tabular-nums ${
+                    pendingIncomingCount > 0
+                      ? "bg-amber-600 text-white"
+                      : "bg-primary text-primary-foreground"
                   }`}
                 >
                   {pendingIncomingCount > 0 && (
@@ -1676,13 +1678,13 @@ export function LinkPage() {
                           onClick={() => setSelectedChip(chip.id)}
                           className={`press inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 font-sans text-xs font-semibold transition-all ${
                             active
-                              ? "border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
-                              : "border-slate-200/90 bg-white text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:border-emerald-400/35"
+                              ? "border-primary bg-primary text-primary-foreground shadow-xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                              : "border-slate-200/90 bg-white text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:border-primary/45"
                           }`}
                         >
                           <Icon
                             className={`size-3.5 shrink-0 ${
-                              active ? "text-white" : "text-emerald-600 dark:text-emerald-400"
+                              active ? "text-primary-foreground dark:text-[#34D399]" : "text-primary dark:text-[#34D399]"
                             }`}
                           />
                           <span>{chip.label[lang]}</span>
@@ -1694,7 +1696,7 @@ export function LinkPage() {
                   {filteredDiscoverListings.length === 0 ? (
                     /* SMART EMPTY STATE */
                     <div className={`${CARD_SURFACE} p-6 text-center sm:p-8`}>
-                      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+                      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary dark:bg-primary/15 dark:text-[#34D399]">
                         <Tractor className="size-6" />
                       </div>
 
@@ -1716,7 +1718,7 @@ export function LinkPage() {
                         <button
                           type="button"
                           onClick={() => openNeedForChip()}
-                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 font-sans text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:text-sm"
+                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 font-sans text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 sm:text-sm"
                         >
                           <Plus className="size-4" />
                           <span>{lk("postRequestCta", lang)}</span>
@@ -1726,7 +1728,7 @@ export function LinkPage() {
                           href={whatsappInviteUrl(lang)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-5 font-sans text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300 sm:text-sm"
+                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-5 font-sans text-xs font-semibold text-primary transition-colors hover:bg-primary/15 dark:border-primary/35 dark:bg-primary/15 dark:text-[#34D399] dark:hover:bg-primary/20 sm:text-sm"
                         >
                           <Share2 className="size-4" />
                           <span>{lk("shareWhatsappCta", lang)}</span>
@@ -1737,7 +1739,7 @@ export function LinkPage() {
                         <button
                           type="button"
                           onClick={() => setSelectedChip("all")}
-                          className="press mt-3 inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                          className="press mt-3 inline-flex items-center gap-1 font-sans text-xs font-semibold text-primary hover:underline dark:text-[#34D399]"
                         >
                           {lk("showAll", lang)}
                         </button>
@@ -1775,7 +1777,7 @@ export function LinkPage() {
               {!myActivityHasAnything ? (
                     /* CLEAN EMPTY STATE FOR MY ACTIVITY */
                     <div className={`${CARD_SURFACE} p-6 text-center sm:p-8`}>
-                      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+                      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary dark:bg-primary/15 dark:text-[#34D399]">
                         <Handshake className="size-6" />
                       </div>
                       <h2 className="mt-3.5 font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
@@ -1788,7 +1790,7 @@ export function LinkPage() {
                         <button
                           type="button"
                           onClick={() => openNeedForChip()}
-                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 font-sans text-xs font-semibold text-white"
+                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                         >
                           <Plus className="size-4" />
                           <span>{lk("iNeed", lang)}</span>
@@ -1796,7 +1798,7 @@ export function LinkPage() {
                         <button
                           type="button"
                           onClick={() => openHaveForChip()}
-                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-5 font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                          className="press inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-5 font-sans text-xs font-semibold text-primary transition-colors hover:bg-primary/15 dark:border-primary/35 dark:bg-primary/15 dark:text-[#34D399]"
                         >
                           <Plus className="size-4" />
                           <span>{lk("iHave", lang)}</span>
@@ -1843,7 +1845,7 @@ export function LinkPage() {
                             <button
                               type="button"
                               onClick={() => openNeedForChip()}
-                              className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                              className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-primary hover:underline dark:text-[#34D399]"
                             >
                               <Plus className="size-3.5" />
                               <span>{lk("iNeed", lang)}</span>
@@ -1885,7 +1887,7 @@ export function LinkPage() {
                             <button
                               type="button"
                               onClick={() => openHaveForChip()}
-                              className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                              className="press inline-flex items-center gap-1 font-sans text-xs font-semibold text-primary hover:underline dark:text-[#34D399]"
                             >
                               <Plus className="size-3.5" />
                               <span>{lk("iHave", lang)}</span>
@@ -2045,7 +2047,7 @@ function NearbyListingCard({
         )}
 
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary dark:bg-primary/15 dark:text-[#34D399]">
             <Icon className="size-5" />
           </span>
 
@@ -2060,12 +2062,12 @@ function NearbyListingCard({
         </div>
 
         <div className="mt-3.5 flex items-baseline justify-between gap-2 border-t border-border/60 pt-3">
-          <p className="font-display text-base font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">
+          <p className="font-display text-base font-extrabold text-primary tabular-nums dark:text-[#34D399]">
             {rateText}
           </p>
 
           <p className="flex items-center gap-1 font-sans text-xs text-muted-foreground tabular-nums">
-            <CalendarDays className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <CalendarDays className="size-3.5 shrink-0 text-primary dark:text-[#34D399]" />
             <span>{availText}</span>
           </p>
         </div>
@@ -2092,7 +2094,7 @@ function NearbyListingCard({
           <button
             type="button"
             onClick={onViewAccepted}
-            className="press flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/12 px-3 font-sans text-xs font-semibold text-emerald-800 dark:text-emerald-200"
+            className="press flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/12 px-3 font-sans text-xs font-semibold text-primary dark:border-primary/40 dark:bg-primary/15 dark:text-[#34D399]"
           >
             <CheckCircle2 className="size-3.5" />
             <span>{lk("acceptedView", lang)}</span>
@@ -2101,7 +2103,7 @@ function NearbyListingCard({
           <button
             type="button"
             onClick={onSendRequest}
-            className="press flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-bold text-white shadow-2xs transition-colors hover:bg-emerald-700"
+            className="press flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 font-sans text-xs font-bold text-primary-foreground shadow-2xs transition-colors hover:bg-primary/90"
           >
             <Handshake className="size-3.5" />
             <span>{lk("sendRequest", lang)}</span>
@@ -2200,8 +2202,8 @@ function IncomingRequestCard({
           ? "border-l-amber-500 bg-amber-500/[0.03] dark:bg-amber-500/[0.05]"
           : isCompleted
             ? "border-l-border"
-            : "border-l-emerald-500"
-      } ${highlighted ? "ring-2 ring-emerald-500 ring-offset-2 ring-offset-background" : ""}`}
+            : "border-l-primary"
+      } ${highlighted ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""}`}
     >
       <div className="flex items-start gap-3">
         <span
@@ -2210,7 +2212,7 @@ function IncomingRequestCard({
               ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
               : isCompleted
                 ? "bg-muted text-muted-foreground"
-                : "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                : "bg-primary/12 text-primary dark:bg-primary/15 dark:text-[#34D399]"
           }`}
         >
           <Icon className="size-5" />
@@ -2228,7 +2230,7 @@ function IncomingRequestCard({
                   ? "bg-amber-500/15 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
                   : isCompleted
                     ? "bg-muted text-muted-foreground"
-                    : "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                    : "bg-primary/12 text-primary dark:bg-primary/18 dark:text-[#34D399]"
               }`}
             >
               {isPending ? "Pending" : isCompleted ? "Completed" : "Accepted"}
@@ -2246,7 +2248,7 @@ function IncomingRequestCard({
 
           {match.needed_date && (
             <p className="mt-0.5 flex items-center gap-1.5 font-sans text-xs text-muted-foreground tabular-nums">
-              <CalendarDays className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <CalendarDays className="size-3.5 shrink-0 text-primary dark:text-[#34D399]" />
               <span>Needed {formatRequestDate(match.needed_date)}</span>
             </p>
           )}
@@ -2266,7 +2268,7 @@ function IncomingRequestCard({
             type="button"
             disabled={busy}
             onClick={() => update.mutate("accepted")}
-            className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-bold text-white shadow-2xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
+            className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 font-sans text-xs font-bold text-primary-foreground shadow-2xs transition-colors hover:bg-primary/90 disabled:opacity-60"
           >
             {update.isPending ? (
               <Loader2 className="size-3.5 animate-spin" />
@@ -2295,7 +2297,7 @@ function IncomingRequestCard({
             <div className="grid grid-cols-2 gap-2">
               <a
                 href={`tel:${requesterPhone}`}
-                className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 <Phone className="size-3.5" />
                 <span>{lk("call", lang)}</span>
@@ -2305,7 +2307,7 @@ function IncomingRequestCard({
                 href={whatsappDirectUrl(requesterPhone, waText)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                className="press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 font-sans text-xs font-semibold text-primary transition-colors hover:bg-primary/15 dark:border-primary/35 dark:bg-primary/15 dark:text-[#34D399]"
               >
                 <MessageCircle className="size-3.5" />
                 <span>{lk("whatsapp", lang)}</span>
@@ -2320,7 +2322,7 @@ function IncomingRequestCard({
               onClick={() => update.mutate("completed")}
               className="press inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/70 px-3 font-sans text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-55"
             >
-              <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+              <CheckCircle2 className="size-3.5 text-primary dark:text-[#34D399]" />
               <span>{lk("markCompleted", lang)}</span>
             </button>
 
@@ -2440,7 +2442,7 @@ function SentRequestCard({
     : isAccepted
       ? {
           label: "Accepted",
-          cls: "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+          cls: "bg-primary/12 text-primary dark:bg-primary/18 dark:text-[#34D399]",
         }
       : isDeclined
         ? {
@@ -2456,11 +2458,11 @@ function SentRequestCard({
     <article
       data-match-id={match.id}
       className={`${CARD_SURFACE} p-4 transition-shadow ${
-        highlighted ? "ring-2 ring-emerald-500 ring-offset-2 ring-offset-background" : ""
+        highlighted ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""
       }`}
     >
       <div className="flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary dark:bg-primary/15 dark:text-[#34D399]">
           <Icon className="size-5" />
         </span>
 
@@ -2517,14 +2519,14 @@ function SentRequestCard({
 
       {/* ONLY WHEN ACCEPTED: Unlock Owner Name + Mobile Number + Call / WhatsApp */}
       {isAccepted && (
-        <div className="mt-3.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.08] p-3">
+        <div className="mt-3.5 rounded-2xl border border-primary/25 bg-primary/[0.08] p-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate font-sans text-xs font-bold text-emerald-900 dark:text-emerald-200">
+              <p className="truncate font-sans text-xs font-bold text-foreground dark:text-[#F2F5F3]">
                 {ownerName}
               </p>
               {formattedOwnerPhone && (
-                <p className="font-sans text-xs font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
+                <p className="font-sans text-xs font-semibold text-primary tabular-nums dark:text-[#34D399]">
                   {formattedOwnerPhone}
                 </p>
               )}
@@ -2535,7 +2537,7 @@ function SentRequestCard({
             <div className="mt-2.5 grid grid-cols-2 gap-2">
               <a
                 href={`tel:${ownerPhone}`}
-                className="press inline-flex h-9.5 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                className="press inline-flex h-9.5 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 <Phone className="size-3.5" />
                 <span>{lk("call", lang)}</span>
@@ -2545,7 +2547,7 @@ function SentRequestCard({
                 href={whatsappDirectUrl(ownerPhone, waText)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="press inline-flex h-9.5 items-center justify-center gap-1.5 rounded-xl border border-emerald-600/35 bg-white px-3 font-sans text-xs font-semibold text-emerald-700 dark:bg-card dark:text-emerald-300"
+                className="press inline-flex h-9.5 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-white px-3 font-sans text-xs font-semibold text-primary dark:border-primary/35 dark:bg-[#1C2420] dark:text-[#34D399]"
               >
                 <MessageCircle className="size-3.5" />
                 <span>{lk("whatsapp", lang)}</span>
@@ -2564,7 +2566,7 @@ function SentRequestCard({
           <button
             type="button"
             onClick={onBrowseNearby}
-            className="press shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+            className="press shrink-0 rounded-xl border border-primary/35 bg-primary/10 px-3 py-1.5 font-sans text-xs font-semibold text-primary dark:border-primary/35 dark:bg-primary/15 dark:text-[#34D399]"
           >
             Browse Nearby
           </button>
@@ -2643,7 +2645,7 @@ function OpenNeedRequestCard({
   return (
     <article className={`${CARD_SURFACE} p-4`}>
       <div className="flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary dark:bg-primary/15 dark:text-[#34D399]">
           <Icon className="size-5" />
         </span>
 
@@ -2675,7 +2677,7 @@ function OpenNeedRequestCard({
         <button
           type="button"
           onClick={onOpenMatches}
-          className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+          className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3 font-sans text-xs font-semibold text-primary dark:border-primary/35 dark:bg-primary/15 dark:text-[#34D399]"
         >
           <Search className="size-3.5" />
           <span>{lk("viewMatches", lang)}</span>
@@ -2686,7 +2688,7 @@ function OpenNeedRequestCard({
             type="button"
             disabled={renew.isPending || remove.isPending}
             onClick={() => renew.mutate()}
-            className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 font-sans text-xs font-semibold text-white disabled:opacity-55"
+            className="press inline-flex h-8.5 items-center gap-1.5 rounded-xl bg-primary px-3 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-55"
           >
             {renew.isPending ? (
               <Loader2 className="size-3.5 animate-spin" />
@@ -2801,7 +2803,7 @@ function MyListingCard({
         )}
 
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/18 dark:text-emerald-400">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary dark:bg-primary/15 dark:text-[#34D399]">
             <Icon className="size-5" />
           </span>
 
@@ -2814,7 +2816,7 @@ function MyListingCard({
               <span
                 className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 font-sans text-[11px] font-semibold ${
                   isAvailable
-                    ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                    ? "bg-primary/12 text-primary dark:bg-primary/18 dark:text-[#34D399]"
                     : "bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
                 }`}
               >
@@ -2829,7 +2831,7 @@ function MyListingCard({
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-          <p className="font-display text-sm font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">
+          <p className="font-display text-sm font-extrabold text-primary tabular-nums dark:text-[#34D399]">
             {priceLine(listing.pricing_model, listing.price, lang)}
           </p>
           <span className="font-sans text-[11px] font-medium text-muted-foreground tabular-nums">
@@ -2847,7 +2849,7 @@ function MyListingCard({
           className={`press inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 font-sans text-xs font-semibold transition-colors disabled:opacity-55 ${
             isAvailable
               ? "border-border bg-background/80 text-foreground hover:border-amber-500/40"
-              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-primary/40 bg-primary/10 text-primary dark:border-primary/35 dark:bg-primary/15 dark:text-[#34D399]"
           }`}
         >
           {toggleStatus.isPending ? (
@@ -2926,12 +2928,12 @@ function QuickSendRequestForm({
   return (
     <>
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-primary/[0.06] px-3.5 py-2.5">
           <div className="min-w-0">
             <p className="truncate font-display text-sm font-extrabold text-foreground">
               {listing.name}
             </p>
-            <p className="font-sans text-xs font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+            <p className="font-sans text-xs font-semibold text-primary tabular-nums dark:text-[#34D399]">
               {priceLine(listing.pricing_model, listing.price, lang)}
             </p>
           </div>
@@ -2960,8 +2962,8 @@ function QuickSendRequestForm({
                   onClick={() => selectDatePreset(preset.id)}
                   className={`press flex h-10 items-center justify-center rounded-xl border px-1.5 font-sans text-[11px] font-semibold transition-all ${
                     active
-                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
-                      : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-white/[0.04]"
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                      : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420]"
                   }`}
                 >
                   <span className="truncate">{preset.label[lang]}</span>
@@ -2997,7 +2999,7 @@ function QuickSendRequestForm({
           type="button"
           onClick={handleSubmit}
           disabled={!neededDate}
-          className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
+          className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary font-sans text-sm font-bold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-55"
         >
           <Handshake className="size-4" />
           <span>{lk("sendRequest", lang)}</span>
@@ -3149,7 +3151,7 @@ function NeedForm({
           />
 
           {isOther && (
-            <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-emerald-500/45 bg-card pl-3.5 pr-1.5 shadow-2xs focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/15">
+            <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-primary/45 bg-card pl-3.5 pr-1.5 shadow-2xs focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
               <input
                 value={customText}
                 onChange={(e) => setCustomText(e.target.value)}
@@ -3172,7 +3174,7 @@ function NeedForm({
                 className={`press grid size-8.5 shrink-0 place-items-center rounded-xl transition-colors ${
                   listening
                     ? "animate-pulse bg-destructive text-white"
-                    : "bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                    : "bg-primary/12 text-primary hover:bg-primary/20 dark:bg-primary/15 dark:text-[#34D399]"
                 }`}
               >
                 {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
@@ -3181,7 +3183,7 @@ function NeedForm({
           )}
 
           {isTransport && (
-            <div className="mt-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3">
+            <div className="mt-2.5 rounded-2xl border border-primary/25 bg-primary/[0.06] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-sans text-xs font-bold text-foreground">
@@ -3198,7 +3200,7 @@ function NeedForm({
                   aria-checked={mandiRideMode}
                   onClick={() => setMandiRideMode((v) => !v)}
                   className={`press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                    mandiRideMode ? "bg-emerald-600" : "bg-slate-300 dark:bg-white/20"
+                    mandiRideMode ? "bg-primary" : "bg-slate-300 dark:bg-white/20"
                   }`}
                 >
                   <span
@@ -3215,14 +3217,14 @@ function NeedForm({
                     value={targetMandi}
                     onChange={(e) => setTargetMandi(e.target.value)}
                     placeholder="Target APMC (e.g. Rahata)"
-                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold outline-none focus:border-emerald-500"
+                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold outline-none focus:border-primary"
                   />
                   <input
                     inputMode="numeric"
                     value={mandiQuintals}
                     onChange={(e) => setMandiQuintals(e.target.value.replace(/\D/g, ""))}
                     placeholder="Quintals"
-                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold tabular-nums outline-none focus:border-emerald-500"
+                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold tabular-nums outline-none focus:border-primary"
                   />
                 </div>
               )}
@@ -3250,8 +3252,8 @@ function NeedForm({
                   onClick={() => selectDatePreset(preset.id)}
                   className={`press flex h-10 items-center justify-center rounded-xl border px-1.5 font-sans text-[11px] font-semibold transition-all ${
                     active
-                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
-                      : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-white/[0.04]"
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                      : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420]"
                   }`}
                 >
                   <span className="truncate">{preset.label[lang]}</span>
@@ -3277,7 +3279,7 @@ function NeedForm({
             type="button"
             onClick={() => setShowOptional((v) => !v)}
             aria-expanded={showOptional}
-            className="press flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+            className="press flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left font-sans text-xs font-semibold text-primary dark:text-[#34D399]"
           >
             <span>+ Add budget or note (optional)</span>
             <ChevronDown
@@ -3349,7 +3351,7 @@ function NeedForm({
                   maxLength={400}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Any timing or crop details…"
-                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                 />
               </Field>
             </div>
@@ -3362,7 +3364,7 @@ function NeedForm({
           type="button"
           onClick={handleSubmit}
           disabled={!canSubmit}
-          className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
+          className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary font-sans text-sm font-bold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-55"
         >
           <Plus className="size-4" />
           <span>{lk("createRequest", lang)}</span>
@@ -3633,7 +3635,7 @@ function HaveForm({
           />
 
           {isOther && (
-            <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-emerald-500/45 bg-card pl-3.5 pr-1.5 shadow-2xs focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/15">
+            <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-primary/45 bg-card pl-3.5 pr-1.5 shadow-2xs focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
               <input
                 value={customText}
                 onChange={(e) => setCustomText(e.target.value)}
@@ -3650,7 +3652,7 @@ function HaveForm({
                 className={`press grid size-8.5 shrink-0 place-items-center rounded-xl transition-colors ${
                   listening
                     ? "animate-pulse bg-destructive text-white"
-                    : "bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                    : "bg-primary/12 text-primary hover:bg-primary/20 dark:bg-primary/15 dark:text-[#34D399]"
                 }`}
               >
                 {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
@@ -3659,7 +3661,7 @@ function HaveForm({
           )}
 
           {isTransport && (
-            <div className="mt-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3">
+            <div className="mt-2.5 rounded-2xl border border-primary/25 bg-primary/[0.06] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-sans text-xs font-bold text-foreground">
@@ -3676,7 +3678,7 @@ function HaveForm({
                   aria-checked={mandiRideMode}
                   onClick={() => setMandiRideMode((v) => !v)}
                   className={`press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                    mandiRideMode ? "bg-emerald-600" : "bg-slate-300 dark:bg-white/20"
+                    mandiRideMode ? "bg-primary" : "bg-slate-300 dark:bg-white/20"
                   }`}
                 >
                   <span
@@ -3693,14 +3695,14 @@ function HaveForm({
                     value={targetMandi}
                     onChange={(e) => setTargetMandi(e.target.value)}
                     placeholder="Going to APMC (e.g. Rahata)"
-                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold outline-none focus:border-emerald-500"
+                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold outline-none focus:border-primary"
                   />
                   <input
                     inputMode="numeric"
                     value={spareQuintals}
                     onChange={(e) => setSpareQuintals(e.target.value.replace(/\D/g, ""))}
                     placeholder="Spare qtl"
-                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold tabular-nums outline-none focus:border-emerald-500"
+                    className="h-10 rounded-xl border border-border bg-background px-3 font-sans text-xs font-semibold tabular-nums outline-none focus:border-primary"
                   />
                 </div>
               )}
@@ -3741,8 +3743,8 @@ function HaveForm({
                   onClick={() => setPricingModel(opt.id)}
                   className={`press flex h-9.5 items-center justify-center rounded-xl border px-1.5 font-sans text-[11px] font-semibold transition-all ${
                     active
-                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
-                      : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-emerald-500/40 dark:border-white/10 dark:bg-white/[0.04]"
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
+                      : "border-slate-200/80 bg-slate-50/75 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420]"
                   }`}
                 >
                   <span className="truncate">{opt.label[lang]}</span>
@@ -3752,7 +3754,7 @@ function HaveForm({
           </div>
 
           {!isNegotiable && (
-            <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:border-emerald-500">
+            <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:border-primary">
               <span className="font-sans text-sm font-bold text-muted-foreground">₹</span>
               <input
                 inputMode="numeric"
@@ -3770,8 +3772,8 @@ function HaveForm({
         </div>
 
         <Field label={lk("serviceAreaOpt", lang)}>
-          <div className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:border-emerald-500">
-            <MapPin className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <div className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:border-primary">
+            <MapPin className="size-4 shrink-0 text-primary dark:text-[#34D399]" />
             <input
               value={serviceArea}
               onChange={(e) => setServiceArea(e.target.value)}
@@ -3786,7 +3788,7 @@ function HaveForm({
             type="button"
             onClick={() => setShowOptional((v) => !v)}
             aria-expanded={showOptional}
-            className="press flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left font-sans text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+            className="press flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left font-sans text-xs font-semibold text-primary dark:text-[#34D399]"
           >
             <span>+ Add photos, dates or details (optional)</span>
             <ChevronDown
@@ -3899,7 +3901,7 @@ function HaveForm({
                   maxLength={600}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Extra details about machine or driver…"
-                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                  className="min-h-16 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                 />
               </Field>
 
@@ -3909,7 +3911,7 @@ function HaveForm({
                   maxLength={400}
                   onChange={(e) => setTerms(e.target.value)}
                   placeholder="e.g. Fuel included / advance notice…"
-                  className="min-h-14 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-emerald-500 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                  className="min-h-14 w-full rounded-2xl border border-border bg-card p-3 font-sans text-sm font-medium outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                 />
               </Field>
             </div>
@@ -3922,7 +3924,7 @@ function HaveForm({
           type="button"
           onClick={handleSubmit}
           disabled={!canSubmit}
-          className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 font-sans text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-55"
+          className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary font-sans text-sm font-bold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-55"
         >
           <Plus className="size-4" />
           <span>{lk("shareResourceCta", lang)}</span>
@@ -4054,8 +4056,8 @@ function MatchPanel({
       ) : matches.isPending ? (
         <MatchCandidatesSkeleton count={2} />
       ) : !matches.data?.candidates.length ? (
-        <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.05] p-5 text-center">
-          <div className="mx-auto grid size-11 place-items-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
+        <div className="rounded-2xl border border-primary/20 bg-primary/[0.05] p-5 text-center">
+          <div className="mx-auto grid size-11 place-items-center rounded-2xl bg-primary/12 text-primary dark:bg-primary/18 dark:text-[#34D399]">
             <BellRing className="size-5" />
           </div>
 
@@ -4071,7 +4073,7 @@ function MatchPanel({
             href={`https://wa.me/?text=${encodeURIComponent(whatsappGroupMessage)}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="press mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 font-sans text-xs font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:text-sm"
+            className="press mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 font-sans text-xs font-bold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 sm:text-sm"
           >
             <MessageCircle className="size-4" />
             <span>Ask Village WhatsApp Group</span>
@@ -4103,7 +4105,7 @@ function MatchPanel({
                       className="size-16 shrink-0 rounded-xl object-cover"
                     />
                   ) : (
-                    <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary dark:bg-primary/15 dark:text-[#34D399]">
                       <Icon className="size-5" />
                     </span>
                   )}
@@ -4112,7 +4114,7 @@ function MatchPanel({
                     <p className="truncate font-display text-sm font-extrabold text-foreground">
                       {listing.name}
                     </p>
-                    <p className="mt-0.5 font-display text-sm font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">
+                    <p className="mt-0.5 font-display text-sm font-extrabold text-primary tabular-nums dark:text-[#34D399]">
                       {priceLine(listing.pricing_model, listing.price, lang)}
                     </p>
                     <p className="mt-0.5 flex items-center gap-1 font-sans text-[11px] text-muted-foreground tabular-nums">
@@ -4132,7 +4134,7 @@ function MatchPanel({
                       <span>{lk("requestedPending", lang)}</span>
                     </span>
                   ) : alreadyAccepted ? (
-                    <span className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 font-sans text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                    <span className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/12 font-sans text-xs font-semibold text-primary dark:border-primary/40 dark:bg-primary/15 dark:text-[#34D399]">
                       <CheckCircle2 className="size-3.5" />
                       <span>Accepted</span>
                     </span>
@@ -4141,7 +4143,7 @@ function MatchPanel({
                       type="button"
                       onClick={() => send.mutate(candidate)}
                       disabled={send.isPending}
-                      className="press flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 font-sans text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                      className="press flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
                     >
                       {send.isPending ? (
                         <Loader2 className="size-4 animate-spin" />
@@ -4196,7 +4198,7 @@ function NotificationsSheetBody({
           <button
             type="button"
             onClick={onMarkAllRead}
-            className="press font-sans text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+            className="press font-sans text-xs font-semibold text-primary hover:underline dark:text-[#34D399]"
           >
             {lk("markAllRead", lang)}
           </button>
@@ -4212,7 +4214,7 @@ function NotificationsSheetBody({
             className={`press flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors ${
               notif.is_read
                 ? "border-border/70 bg-card/70 hover:bg-muted/40"
-                : "border-emerald-500/30 bg-emerald-500/[0.06] hover:bg-emerald-500/10"
+                : "border-primary/30 bg-primary/[0.06] hover:bg-primary/10"
             }`}
           >
             <span
@@ -4220,7 +4222,7 @@ function NotificationsSheetBody({
                 notif.type === "new_request"
                   ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
                   : notif.type === "request_accepted"
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    ? "bg-primary/15 text-primary dark:bg-primary/20 dark:text-[#34D399]"
                     : "bg-muted text-muted-foreground"
               }`}
             >
@@ -4248,7 +4250,7 @@ function NotificationsSheetBody({
             </span>
 
             {!notif.is_read && (
-              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-600" />
+              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" />
             )}
           </button>
         ))}
