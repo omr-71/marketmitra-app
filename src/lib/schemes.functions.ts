@@ -146,6 +146,8 @@ export type AdminSchemeDraftJson = {
   title?: { en?: string; mr?: string; hi?: string };
   benefitHeadline?: { en?: string; mr?: string; hi?: string };
   summary?: { en?: string; mr?: string; hi?: string };
+  autoPublished?: boolean;
+  confidenceScore?: number;
 };
 
 export type AdminSchemeCandidate = {
@@ -183,6 +185,9 @@ type SyncRunDbRow = {
   sources_checked: number | null;
   candidates_found: number | null;
   portals_checked: number | null;
+  seeded_count?: number | null;
+  auto_published_count?: number | null;
+  pushes_sent_count?: number | null;
   errors_json: unknown;
 };
 
@@ -193,6 +198,9 @@ export type AdminSchemeSyncRun = {
   sourcesChecked: number;
   candidatesFound: number;
   portalsChecked: number;
+  seededCount: number;
+  autoPublishedCount: number;
+  pushesSentCount: number;
   errors: string[];
 };
 
@@ -264,6 +272,9 @@ export const getAdminSchemeQueue = createServerFn({ method: "GET" })
         sourcesChecked: Number(row.sources_checked ?? 0),
         candidatesFound: Number(row.candidates_found ?? 0),
         portalsChecked: Number(row.portals_checked ?? 0),
+        seededCount: Number(row.seeded_count ?? 0),
+        autoPublishedCount: Number(row.auto_published_count ?? 0),
+        pushesSentCount: Number(row.pushes_sent_count ?? 0),
         errors: Array.isArray(row.errors_json) ? row.errors_json.map(String) : [],
       }),
     );
@@ -453,6 +464,16 @@ export const approveSchemeCandidate = createServerFn({ method: "POST" })
         slug: String(published.slug),
         title: `New Scheme: ${data.titleEn.slice(0, 75)}`,
         body: data.benefitEn,
+        localizedTitle: {
+          en: `New Scheme: ${data.titleEn.slice(0, 75)}`,
+          mr: `नवीन योजना: ${titleMr.slice(0, 75)}`,
+          hi: `नई योजना: ${titleHi.slice(0, 75)}`,
+        },
+        localizedBody: {
+          en: data.benefitEn,
+          mr: benefitMr,
+          hi: benefitHi,
+        },
         level: data.level,
         stateCode: data.level === "central" ? "IN" : data.stateCode.toUpperCase(),
         eventType: "new_scheme",

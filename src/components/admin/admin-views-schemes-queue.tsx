@@ -93,7 +93,7 @@ export function AdminSchemesQueueView() {
     onSuccess: (res) => {
       setBanner({
         tone: res.ok ? "success" : "danger",
-        text: `Sync complete: checked ${res.sourcesChecked} feeds + ${res.portalsChecked} portals, staged ${res.candidatesFound} new candidate(s).${res.errors.length ? ` Warnings: ${res.errors.slice(0, 2).join(" | ")}` : ""}`,
+        text: `Sync complete: seeded ${res.seededCount}, checked ${res.sourcesChecked} feeds + ${res.portalsChecked} portals, auto-published ${res.autoPublishedCount}, queued ${res.pendingQueuedCount} borderline, sent ${res.pushesSentCount} push alert(s).${res.errors.length ? ` Warnings: ${res.errors.slice(0, 2).join(" | ")}` : ""}`,
       });
       refreshQueue();
     },
@@ -254,7 +254,7 @@ export function AdminSchemesQueueView() {
       {/* Controls Card */}
       <AdminCard
         title="Scheme Updates Queue"
-        subtitle="Daily PIB RSS, optional data.gov.in, and official portal watchlist — nothing reaches farmers until you approve it"
+        subtitle="Runs automatically daily at 06:00 IST via Vercel Cron — high-confidence official schemes auto-publish (max 3 pushes/day); borderline items appear under Pending."
         icon={<Landmark className="size-4" />}
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -324,6 +324,15 @@ export function AdminSchemesQueueView() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <StatusPill label={cand.sourceType.toUpperCase()} tone="info" />
                         <StatusPill label={cand.detectedState} tone="neutral" />
+                        {cand.draftJson?.autoPublished && (
+                          <StatusPill label="Auto-published" tone="success" />
+                        )}
+                        {typeof cand.draftJson?.confidenceScore === "number" && (
+                          <StatusPill
+                            label={`Score ${cand.draftJson.confidenceScore}`}
+                            tone={cand.draftJson.confidenceScore >= 75 ? "success" : "warning"}
+                          />
+                        )}
                         <span
                           className="font-mono text-[10px]"
                           style={{ color: "var(--adm-text-muted)" }}
@@ -593,8 +602,10 @@ export function AdminSchemesQueueView() {
                     className="ml-2 text-[11px]"
                     style={{ color: "var(--adm-text-secondary)" }}
                   >
+                    {run.seededCount > 0 ? `${run.seededCount} seeded · ` : ""}
                     {run.sourcesChecked} feeds · {run.portalsChecked} portals ·{" "}
-                    <strong>{run.candidatesFound}</strong> new
+                    <strong>{run.autoPublishedCount}</strong> auto-published ·{" "}
+                    <strong>{run.pushesSentCount}</strong> push
                   </span>
                 </div>
                 <StatusPill

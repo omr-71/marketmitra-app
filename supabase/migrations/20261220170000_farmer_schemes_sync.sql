@@ -89,8 +89,18 @@ CREATE TABLE IF NOT EXISTS public.scheme_sync_runs (
   sources_checked integer NOT NULL DEFAULT 0,
   candidates_found integer NOT NULL DEFAULT 0,
   portals_checked integer NOT NULL DEFAULT 0,
+  seeded_count integer NOT NULL DEFAULT 0,
+  auto_published_count integer NOT NULL DEFAULT 0,
+  pushes_sent_count integer NOT NULL DEFAULT 0,
+  summary_json jsonb NOT NULL DEFAULT '{}'::jsonb,
   errors_json jsonb NOT NULL DEFAULT '[]'::jsonb
 );
+
+ALTER TABLE public.scheme_sync_runs
+  ADD COLUMN IF NOT EXISTS seeded_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS auto_published_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS pushes_sent_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS summary_json jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_scheme_sync_runs_started_at
   ON public.scheme_sync_runs (started_at DESC);
