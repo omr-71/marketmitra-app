@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useState,
   type ComponentType,
@@ -29,11 +30,12 @@ import { useSession } from "@/lib/session";
 import { useLocationContext, type FarmLocation } from "@/lib/location";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
 import {
+  buildRecentPriceHistoryWindow,
   latestPerMarket,
   marketPricesQuery,
   prefetchCommonCrops,
 } from "@/lib/market-queries";
-import { fetchPriceHistory } from "@/lib/market.functions";
+import { fetchPriceHistory, type PricePoint } from "@/lib/market.functions";
 import { readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
@@ -47,13 +49,12 @@ import {
   uvLabel,
 } from "@/lib/farm-insights";
 import {
-  formatSimpleMarketCount,
+  formatShortChartDate,
   localizeDistrict,
   localizeLocationLine,
   localizeMarketName,
   localizeUnit,
   localizeVariety,
-  shortMandiChartLabel,
 } from "@/lib/market-locale";
 
 import {
@@ -90,6 +91,7 @@ export const Route = createFileRoute("/_authenticated/home")({
 
 const HOME_PRICES_SWR_TTL_MS = 24 * 60 * 60 * 1000;
 const HOME_WEATHER_SWR_TTL_MS = 6 * 60 * 60 * 1000;
+const HOME_TREND_SWR_TTL_MS = 12 * 60 * 60 * 1000;
 
 function homePricesCacheKey(
   state: string | undefined,
@@ -97,6 +99,15 @@ function homePricesCacheKey(
   commodity: string,
 ): string {
   return `mm-home-prices:v1:${(state ?? "").toLowerCase()}:${(district ?? "").toLowerCase()}:${commodity.toLowerCase()}`;
+}
+
+function homeTrendCacheKey(
+  state: string | undefined,
+  district: string | undefined,
+  commodity: string,
+  market: string | undefined,
+): string {
+  return `mm-home-trend:v1:${(state ?? "").toLowerCase()}:${(district ?? "").toLowerCase()}:${commodity.toLowerCase()}:${(market ?? "").toLowerCase()}`;
 }
 
 function homeWeatherCacheKey(lat: number | null | undefined, lon: number | null | undefined): string {
@@ -188,6 +199,53 @@ export function HomePage() {
   }, [liveLatestRecords, cachedRecords]);
   const best = records[0];
   const weather = weatherQuery.data?.ok ? weatherQuery.data : cachedWeather;
+
+  // Cached recent historical trend for the district's lead mandi (shared query key with Market Detail & Forecast)
+  const trendState = best?.state ?? location?.state ?? "";
+  const trendDistrict = best?.district ?? location?.district ?? "";
+  const trendMarket = best?.market ?? "";
+  const trendSwrKey = homeTrendCacheKey(trendState, trendDistrict, primary.commodity, trendMarket);
+
+  const cachedTrendPoints = useMemo(() => {
+    if (!trendMarket) return null;
+    const entry = readSwrCache<PricePoint[]>(trendSwrKey, HOME_TREND_SWR_TTL_MS);
+    return entry?.data?.length ? entry.data : null;
+  }, [trendSwrKey, trendMarket]);
+
+  const trendHistoryQuery = useQuery({
+    queryKey: ["history", primary.commodity, trendState, trendDistrict, trendMarket],
+    queryFn: () =>
+      fetchPriceHistory({
+        data: {
+          commodity: primary.commodity,
+          state: trendState,
+          district: trendDistrict,
+          market: trendMarket,
+        },
+      }),
+    enabled: Boolean(trendState && trendDistrict && trendMarket),
+    staleTime: 15 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  useEffect(() => {
+    const pts = trendHistoryQuery.data?.points;
+    if (trendMarket && pts?.length) {
+      writeSwrCache(trendSwrKey, pts);
+    }
+  }, [trendSwrKey, trendMarket, trendHistoryQuery.data?.points]);
+
+  const trendWindow = useMemo(() => {
+    const sourcePoints = trendHistoryQuery.data?.points?.length
+      ? trendHistoryQuery.data.points
+      : (cachedTrendPoints ?? []);
+    return buildRecentPriceHistoryWindow(sourcePoints, best, 21);
+  }, [trendHistoryQuery.data?.points, cachedTrendPoints, best]);
+
+  const trendPending =
+    (priceQuery.isPending && records.length === 0) ||
+    (Boolean(trendMarket) && trendHistoryQuery.isPending && trendWindow.points.length === 0);
 
   const { marketCount, avgModal, spread } = useMemo(() => {
     const count = new Set(records.map((record) => record.market)).size;
@@ -347,22 +405,23 @@ export function HomePage() {
             </Reveal>
           )}
 
-          {/* 3. DISTRICT MARKET PULSE GRAPH CARD */}
-          {location?.district && !priceQuery.isError && (best || priceQuery.isPending) && (
-            <Reveal delay={80}>
-              <MobileDistrictMarketPulseCard
-                primary={primary}
-                lang={lang}
-                district={location.district}
-                pricePending={priceQuery.isPending && records.length === 0}
-                records={records}
-                marketCount={marketCount}
-                avgModal={avgModal}
-                spread={spread}
-                t={t}
-              />
-            </Reveal>
-          )}
+          {/* 3. SMOOTH PRICE TREND CARD (hides cleanly when < 2 historical dates exist) */}
+          {location?.district &&
+            !priceQuery.isError &&
+            (trendPending || trendWindow.points.length >= 2) && (
+              <Reveal delay={80}>
+                <MobilePriceTrendCard
+                  primary={primary}
+                  lang={lang}
+                  district={trendDistrict || location.district}
+                  state={trendState || location.state}
+                  market={trendMarket}
+                  points={trendWindow.points}
+                  spanDays={trendWindow.spanDays}
+                  loading={trendPending}
+                />
+              </Reveal>
+            )}
 
           {/* 4. WEATHER & SCHEMES QUICK-ACCESS CARDS */}
           <Reveal delay={100}>
@@ -470,6 +529,9 @@ export function HomePage() {
               onRetryPrice={onRetryPrices}
               records={records}
               best={best}
+              trendPoints={trendWindow.points}
+              trendSpanDays={trendWindow.spanDays}
+              trendPending={trendPending}
               marketCount={marketCount}
               avgModal={avgModal}
               spread={spread}
@@ -777,11 +839,14 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   pricePending,
   priceError,
   onRetryPrice,
-  records,
+  records: _records,
   best,
-  marketCount,
-  avgModal,
-  spread,
+  trendPoints,
+  trendSpanDays,
+  trendPending,
+  marketCount: _marketCount,
+  avgModal: _avgModal,
+  spread: _spread,
   t,
 }: {
   primary: Crop;
@@ -792,6 +857,9 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   onRetryPrice: () => void;
   records: PriceRecord[];
   best: PriceRecord | undefined;
+  trendPoints: PricePoint[];
+  trendSpanDays: number;
+  trendPending: boolean;
   marketCount: number;
   avgModal: number;
   spread: number;
@@ -940,35 +1008,72 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
             </Link>
           </div>
 
-          {/* District Market Pulse Side (Right) */}
+          {/* Price Trend Side (Right — smooth historical area graph, zero duplicate mandi bars) */}
           <div className="min-w-0 lg:col-span-7">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
-                  {t("districtMarketPulse")}
-                </h3>
-                <p className="mt-0.5 truncate font-sans text-xs font-normal leading-snug text-muted-foreground">
-                  {localizeDistrict(location.district, lang)} ·{" "}
-                  {lang === "mr" ? "आजचे दर" : lang === "hi" ? "आज के भाव" : "Today's rates"}
-                </p>
+            {trendPending ? (
+              <div className="space-y-3" role="status" aria-busy="true">
+                <div className="flex items-center justify-between">
+                  <Shimmer className="h-5 w-28 rounded-lg" />
+                  <Shimmer className="h-4 w-20 rounded-md" />
+                </div>
+                <Shimmer className="h-[156px] w-full rounded-xl" />
+                <div className="grid grid-cols-3 gap-2">
+                  <Shimmer className="h-10 rounded-lg" />
+                  <Shimmer className="h-10 rounded-lg" />
+                  <Shimmer className="h-10 rounded-lg" />
+                </div>
               </div>
+            ) : trendPoints.length >= 2 ? (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <Link
+                    to="/predict"
+                    search={{
+                      crop: primary.id,
+                      ...(best?.market ? { market: best.market } : {}),
+                      ...(best?.state || location.state ? { state: best?.state ?? location.state } : {}),
+                      ...(best?.district || location.district
+                        ? { district: best?.district ?? location.district }
+                        : {}),
+                    }}
+                    className="min-w-0 flex-1"
+                  >
+                    <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
+                      {lang === "mr" ? "भाव कल" : lang === "hi" ? "भाव रुझान" : "Price Trend"}
+                    </h3>
+                    <p className="mt-0.5 truncate font-sans text-xs font-normal leading-snug text-muted-foreground">
+                      {localizeDistrict(best?.district ?? location.district, lang)} ·{" "}
+                      {lang === "mr"
+                        ? `${trendSpanDays} दिवस`
+                        : lang === "hi"
+                          ? `${trendSpanDays} दिन`
+                          : `${trendSpanDays} days`}
+                    </p>
+                  </Link>
 
-              {records.length > 0 && (
-                <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
-                  {formatSimpleMarketCount(marketCount, lang)}
-                </span>
-              )}
-            </div>
+                  <Link
+                    to="/predict"
+                    search={{
+                      crop: primary.id,
+                      ...(best?.market ? { market: best.market } : {}),
+                      ...(best?.state || location.state ? { state: best?.state ?? location.state } : {}),
+                      ...(best?.district || location.district
+                        ? { district: best?.district ?? location.district }
+                        : {}),
+                    }}
+                    className="group inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold text-[#15803D] transition-opacity hover:opacity-80 dark:text-[#34D399]"
+                  >
+                    <span>
+                      {lang === "mr" ? "अंदाज" : lang === "hi" ? "रुझान" : "Forecast"}
+                    </span>
+                    <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </Link>
+                </div>
 
-            {records.length > 1 ? (
-              <div className="mt-3 min-w-0 md:mt-4">
-                <MarketPulse records={records} lang={lang} />
-              </div>
-            ) : records.length === 1 ? (
-              <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3.5 text-xs text-muted-foreground md:mt-4 md:p-4">
-                <p className="font-bold text-foreground">{t("singleMarketReportTitle")}</p>
-                <p className="mt-1 leading-relaxed">{t("singleMarketReportBody")}</p>
-              </div>
+                <div className="mt-3 min-w-0 md:mt-4">
+                  <PriceTrendGraph points={trendPoints} lang={lang} />
+                </div>
+              </>
             ) : null}
           </div>
         </div>
@@ -1012,240 +1117,341 @@ const PriceRange = memo(function PriceRange({
 });
 
 /* =========================================================
-   PURE CSS GRID COLUMN CHART — DISTRICT MARKET PULSE (ZERO LAG)
+   SMOOTH EMERALD AREA TREND GRAPH (PURE SVG — ZERO LAG)
 ========================================================= */
 
-const MarketPulse = memo(function MarketPulse({
-  records,
+/** Builds a smooth Fritsch–Carlson monotone cubic Bezier SVG path (no overshoot). */
+function buildMonotoneCurvePath(pts: Array<{ x: number; y: number }>): string {
+  const n = pts.length;
+  if (n === 0) return "";
+  if (n === 1) return `M ${pts[0]!.x.toFixed(1)} ${pts[0]!.y.toFixed(1)}`;
+  if (n === 2) {
+    return `M ${pts[0]!.x.toFixed(1)} ${pts[0]!.y.toFixed(1)} L ${pts[1]!.x.toFixed(1)} ${pts[1]!.y.toFixed(1)}`;
+  }
+
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dxi = Math.max(pts[i + 1]!.x - pts[i]!.x, 0.001);
+    const dyi = pts[i + 1]!.y - pts[i]!.y;
+    dx.push(dxi);
+    dy.push(dyi);
+    m.push(dyi / dxi);
+  }
+
+  const tangents: number[] = new Array<number>(n).fill(0);
+  tangents[0] = m[0]!;
+  tangents[n - 1] = m[n - 2]!;
+  for (let i = 1; i < n - 1; i++) {
+    const mPrev = m[i - 1]!;
+    const mNext = m[i]!;
+    if (mPrev * mNext <= 0) {
+      tangents[i] = 0;
+    } else {
+      const w1 = 2 * dx[i]! + dx[i - 1]!;
+      const w2 = dx[i]! + 2 * dx[i - 1]!;
+      tangents[i] = (w1 + w2) / (w1 / mPrev + w2 / mNext);
+    }
+  }
+
+  let d = `M ${pts[0]!.x.toFixed(1)} ${pts[0]!.y.toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[i]!;
+    const p1 = pts[i + 1]!;
+    const h = dx[i]!;
+    const cp1x = p0.x + h / 3;
+    const cp1y = p0.y + (tangents[i]! * h) / 3;
+    const cp2x = p1.x - h / 3;
+    const cp2y = p1.y - (tangents[i + 1]! * h) / 3;
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+const PriceTrendGraph = memo(function PriceTrendGraph({
+  points,
   lang,
 }: {
-  records: PriceRecord[];
+  points: PricePoint[];
   lang: Lang;
 }) {
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const rawGradId = useId();
+  const gradientId = `mm-home-trend-${rawGradId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
-  const validRecords = useMemo(
-    () =>
-      records
-        .filter(
-          (record) =>
-            Boolean(record.market?.trim()) &&
-            Number.isFinite(Number(record.modalPrice)) &&
-            record.modalPrice > 0,
-        )
-        .sort((a, b) => b.modalPrice - a.modalPrice),
-    [records],
-  );
+  const model = useMemo(() => {
+    const clean = points.filter(
+      (p) => Boolean(p.date) && Number.isFinite(p.modal) && p.modal > 0,
+    );
+    if (clean.length < 2) return null;
 
-  const columns = useMemo(() => {
-    if (validRecords.length < 2) return [];
-    const picked =
-      validRecords.length <= 4
-        ? validRecords
-        : [...validRecords.slice(0, 3), validRecords[validRecords.length - 1]!];
+    const width = 340;
+    const height = 136;
+    const padLeft = 48;
+    const padRight = 10;
+    const padTop = 12;
+    const padBottom = 10;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
 
-    const values = picked.map((r) => Math.round(r.modalPrice));
-    const minShown = Math.min(...values);
-    const maxShown = Math.max(...values);
-    const span = maxShown - minShown;
+    const values = clean.map((p) => Math.round(p.modal));
+    const low = Math.min(...values);
+    const high = Math.max(...values);
+    const avg = Math.round(values.reduce((s, v) => s + v, 0) / values.length);
+    const rawSpan = Math.max(high - low, 100);
+    const yMin = Math.max(0, Math.floor((low - rawSpan * 0.22) / 50) * 50);
+    const yMax = Math.ceil((high + rawSpan * 0.22) / 50) * 50;
+    const ySpan = Math.max(yMax - yMin, 100);
+    const yMid = Math.round((yMin + yMax) / 2);
 
-    return picked.map((record, idx) => {
-      const price = Math.round(record.modalPrice);
-      const heightPct =
-        span <= 0 ? 76 : Math.round(54 + ((price - minShown) / span) * 40);
-      const fullLabel = localizeMarketName(record.market, lang);
-      const shortLabel = shortMandiChartLabel(record.market, lang);
-      const variety = record.variety ? localizeVariety(record.variety, lang) : "";
-      const key = `${record.market}-${record.variety || "std"}-${idx}`;
+    const timestamps = clean.map((p) => Date.parse(`${p.date}T00:00:00Z`));
+    const minTs = timestamps[0]!;
+    const maxTs = timestamps[timestamps.length - 1]!;
+    const tsSpan = Math.max(maxTs - minTs, 1);
+
+    const coords = clean.map((p, i) => {
+      const ratioX =
+        maxTs > minTs
+          ? (timestamps[i]! - minTs) / tsSpan
+          : i / Math.max(clean.length - 1, 1);
+      const x = padLeft + ratioX * plotW;
+      const y = padTop + plotH - ((Math.round(p.modal) - yMin) / ySpan) * plotH;
       return {
-        key,
-        fullLabel,
-        shortLabel,
-        variety,
-        price,
-        minPrice: Math.round(record.minPrice),
-        maxPrice: Math.round(record.maxPrice),
-        heightPct,
-        isHighest: idx === 0,
+        x,
+        y,
+        date: p.date,
+        label: formatShortChartDate(p.date, lang),
+        price: Math.round(p.modal),
       };
     });
-  }, [validRecords, lang]);
 
-  if (validRecords.length < 2 || columns.length < 2) return null;
+    const linePath = buildMonotoneCurvePath(coords);
+    const baseY = padTop + plotH;
+    const first = coords[0]!;
+    const last = coords[coords.length - 1]!;
+    const areaPath = `${linePath} L ${last.x.toFixed(1)} ${baseY.toFixed(1)} L ${first.x.toFixed(1)} ${baseY.toFixed(1)} Z`;
 
-  const allValues = validRecords.map((r) => Math.round(r.modalPrice));
-  const minPrice = Math.min(...allValues);
-  const maxPrice = Math.max(...allValues);
-  const avgPrice = Math.round(allValues.reduce((sum, v) => sum + v, 0) / allValues.length);
+    // Pick 2–3 non-overlapping X-axis date labels (first, temporal middle if >=3, latest)
+    let midLabel: string | null = null;
+    if (coords.length >= 3) {
+      const targetTs = (minTs + maxTs) / 2;
+      let bestMidIdx = 1;
+      let bestDist = Infinity;
+      for (let i = 1; i < coords.length - 1; i++) {
+        const dist = Math.abs(timestamps[i]! - targetTs);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestMidIdx = i;
+        }
+      }
+      midLabel = coords[bestMidIdx]!.label;
+    }
 
-  const shownPrices = columns.map((c) => c.price);
-  const minShown = Math.min(...shownPrices);
-  const maxShown = Math.max(...shownPrices);
-  const shownSpan = maxShown - minShown;
-  const avgLinePct =
-    shownSpan <= 0
-      ? 76
-      : Math.max(44, Math.min(95, Math.round(54 + ((avgPrice - minShown) / shownSpan) * 40)));
+    // Zero-layout-read SVG hit bands for tap/hover inspection
+    const hitBands = coords.map((pt, i) => {
+      const leftBound = i === 0 ? padLeft : (coords[i - 1]!.x + pt.x) / 2;
+      const rightBound =
+        i === coords.length - 1 ? width - padRight : (pt.x + coords[i + 1]!.x) / 2;
+      return {
+        x: leftBound,
+        w: Math.max(rightBound - leftBound, 8),
+      };
+    });
 
-  const selectedCol = selectedKey ? columns.find((c) => c.key === selectedKey) ?? null : null;
+    return {
+      width,
+      height,
+      padLeft,
+      padRight,
+      padTop,
+      baseY,
+      yTicks: [
+        { value: yMax, y: padTop },
+        { value: yMid, y: padTop + plotH / 2 },
+        { value: yMin, y: baseY },
+      ],
+      coords,
+      linePath,
+      areaPath,
+      hitBands,
+      firstLabel: first.label,
+      midLabel,
+      lastLabel: last.label,
+      low,
+      avg,
+      high,
+    };
+  }, [points, lang]);
 
-  const avgPillText =
-    lang === "mr"
-      ? `सरासरी ${inr(avgPrice)}`
-      : lang === "hi"
-        ? `औसत ${inr(avgPrice)}`
-        : `Avg ${inr(avgPrice)}`;
-  const lowestLabel = lang === "mr" ? "कमीत कमी" : lang === "hi" ? "न्यूनतम" : "Lowest";
+  if (!model) return null;
+
+  const activePoint =
+    activeIdx != null && activeIdx >= 0 && activeIdx < model.coords.length
+      ? model.coords[activeIdx]!
+      : null;
+
+  const lowLabel = lang === "mr" ? "कमी" : lang === "hi" ? "कम" : "Low";
   const avgLabel = lang === "mr" ? "सरासरी" : lang === "hi" ? "औसत" : "Average";
-  const highestLabel = lang === "mr" ? "जास्त" : lang === "hi" ? "अधिकतम" : "Highest";
-
-  const gridColsClass =
-    columns.length === 2
-      ? "grid-cols-2"
-      : columns.length === 3
-        ? "grid-cols-3"
-        : "grid-cols-4";
+  const highLabel = lang === "mr" ? "जास्त" : lang === "hi" ? "ज्यादा" : "High";
 
   return (
-    <div className="min-w-0 max-w-full rounded-xl bg-[#F8FAF9] px-3 pt-2.5 pb-3 dark:bg-[#1C2420]/45">
-      {/* Compact Average Legend Pill above the plot (never collides with bar values) */}
-      <div className="mb-1.5 flex items-center justify-end">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-white px-2 py-0.5 font-sans text-[10.5px] font-semibold tabular-nums text-muted-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]">
-          <span
-            aria-hidden="true"
-            className="inline-block w-3 border-t border-dashed border-slate-500/80 dark:border-[#9AA8A0]"
-          />
-          <span>{avgPillText}</span>
-        </span>
-      </div>
-
-      {/* Pure CSS Grid Vertical Column Plot (zero SVG / zero ResizeObserver) */}
-      <div className="pt-5">
-        <div className="relative h-[108px] w-full">
-          {/* Single subtle dashed horizontal average line at exact proportional height */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 z-0 border-t border-dashed border-slate-400/55 dark:border-[#9AA8A0]/35"
-            style={{ bottom: `${avgLinePct}%` }}
-          />
-
-          <div className={`relative z-10 grid h-full ${gridColsClass} gap-2`}>
-            {columns.map((col) => {
-              const isSelected = selectedCol?.key === col.key;
-              return (
-                <button
-                  key={col.key}
-                  type="button"
-                  onClick={() =>
-                    setSelectedKey((prev) => (prev === col.key ? null : col.key))
-                  }
-                  aria-pressed={isSelected}
-                  className="group relative flex h-full min-w-0 flex-col items-center justify-end overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                >
-                  <span
-                    className={`mb-1 shrink-0 whitespace-nowrap font-sans text-[11px] font-bold leading-none tabular-nums ${
-                      col.isHighest
-                        ? "text-[#15803D] dark:text-[#34D399]"
-                        : isSelected
-                          ? "text-foreground"
-                          : "text-foreground/75 dark:text-[#F2F5F3]/80"
-                    }`}
-                  >
-                    {inr(col.price)}
-                  </span>
-                  <div
-                    className={`w-8 shrink-0 rounded-t-lg transition-opacity sm:w-9 ${
-                      col.isHighest
-                        ? "bg-[#15803D] dark:bg-[#10B981]"
-                        : isSelected
-                          ? "bg-[#15803D]/45 dark:bg-[#10B981]/45"
-                          : "bg-[#15803D]/22 dark:bg-[#10B981]/24"
-                    } ${isSelected ? "ring-2 ring-[#15803D]/35 ring-offset-1 ring-offset-[#F8FAF9] dark:ring-[#34D399]/40 dark:ring-offset-[#141A17]" : ""}`}
-                    style={{ height: `${Math.round((col.heightPct / 100) * 108)}px` }}
-                  />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Baseline + Concise 2-Line X-Axis Labels */}
-        <div
-          className={`grid ${gridColsClass} gap-2 border-t border-border/60 pt-2 dark:border-white/[0.08]`}
-        >
-          {columns.map((col) => {
-            const isSelected = selectedCol?.key === col.key;
-            return (
-              <button
-                key={`${col.key}-label`}
-                type="button"
-                onClick={() =>
-                  setSelectedKey((prev) => (prev === col.key ? null : col.key))
-                }
-                className="min-w-0 text-center outline-none"
-              >
-                <span
-                  className={`line-clamp-2 block break-words font-sans text-[11px] leading-tight ${
-                    col.isHighest || isSelected
-                      ? "font-semibold text-foreground"
-                      : "font-medium text-muted-foreground"
-                  }`}
-                >
-                  {col.shortLabel}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Inline tap-to-inspect micro-detail line (full mandi name + variety + min–max range) */}
-      {selectedCol && (
-        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg border border-border/60 bg-white px-2.5 py-1.5 text-center font-sans text-[11px] text-muted-foreground dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#9AA8A0]">
-          <span className="font-semibold text-foreground dark:text-[#F2F5F3]">
-            {selectedCol.fullLabel}
+    <div className="min-w-0 max-w-full">
+      {/* Subtle fixed-height interactive readout slot (no jumping, no floating pill inside graph) */}
+      <div className="mb-1 flex h-5 items-center justify-end">
+        {activePoint && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2.5 py-0.5 font-sans text-[11px] font-semibold tabular-nums text-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]">
+            <span className="text-muted-foreground dark:text-[#9AA8A0]">
+              {activePoint.label}
+            </span>
+            <span aria-hidden="true" className="text-muted-foreground/60">
+              ·
+            </span>
+            <span className="text-[#15803D] dark:text-[#34D399]">
+              {inr(activePoint.price)}
+            </span>
           </span>
-          {selectedCol.variety && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{selectedCol.variety}</span>
-            </>
-          )}
-          {selectedCol.minPrice > 0 && selectedCol.maxPrice > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                {inr(selectedCol.minPrice)}–{inr(selectedCol.maxPrice)}
-              </span>
-            </>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Single Clean 3-Column Summary Row (Zero Jargon) */}
-      <div className="mt-3 grid grid-cols-3 gap-1.5 border-t border-border/60 pt-2.5 text-center dark:border-white/[0.08]">
+      {/* Pure Vector Smooth Emerald Area Graph (zero Recharts / zero ResizeObserver) */}
+      <svg
+        viewBox={`0 0 ${model.width} ${model.height}`}
+        className="block h-[136px] w-full select-none text-[#15803D] dark:text-[#10B981]"
+        role="img"
+        aria-label={lang === "mr" ? "भाव कल आलेख" : lang === "hi" ? "भाव रुझान ग्राफ़" : "Price trend chart"}
+        onPointerLeave={() => setActiveIdx(null)}
+      >
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="currentColor" stopOpacity={0.22} />
+            <stop offset="100%" stopColor="currentColor" stopOpacity={0.01} />
+          </linearGradient>
+        </defs>
+
+        {/* Minimal 3-tick Y-axis with ultra-subtle horizontal hairlines */}
+        {model.yTicks.map((tick) => (
+          <g key={tick.value}>
+            <line
+              x1={model.padLeft}
+              x2={model.width - model.padRight}
+              y1={tick.y}
+              y2={tick.y}
+              stroke="var(--color-border)"
+              strokeOpacity={0.55}
+              strokeDasharray="3 3"
+              strokeWidth={1}
+            />
+            <text
+              x={model.padLeft - 6}
+              y={tick.y + 3.5}
+              textAnchor="end"
+              fill="var(--color-muted-foreground)"
+              fontSize={10}
+              fontWeight={500}
+              style={{
+                fontFamily: "var(--font-sans, sans-serif)",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {inr(tick.value)}
+            </text>
+          </g>
+        ))}
+
+        {/* Soft emerald vertical fade fill */}
+        <path d={model.areaPath} fill={`url(#${gradientId})`} />
+
+        {/* Crisp smooth emerald stroke */}
+        <path
+          d={model.linePath}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2.2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Active or latest subtle indicator dot */}
+        {activePoint ? (
+          <g>
+            <line
+              x1={activePoint.x}
+              x2={activePoint.x}
+              y1={model.padTop}
+              y2={model.baseY}
+              stroke="currentColor"
+              strokeOpacity={0.28}
+              strokeDasharray="2 3"
+              strokeWidth={1}
+            />
+            <circle
+              cx={activePoint.x}
+              cy={activePoint.y}
+              r={4.5}
+              fill="currentColor"
+              stroke="var(--color-card)"
+              strokeWidth={2}
+            />
+          </g>
+        ) : (
+          <circle
+            cx={model.coords[model.coords.length - 1]!.x}
+            cy={model.coords[model.coords.length - 1]!.y}
+            r={3.5}
+            fill="currentColor"
+            stroke="var(--color-card)"
+            strokeWidth={1.75}
+          />
+        )}
+
+        {/* Zero-layout-read hit strips for instant tap/hover tooltip */}
+        {model.hitBands.map((band, idx) => (
+          <rect
+            key={model.coords[idx]!.date}
+            x={band.x}
+            y={0}
+            width={band.w}
+            height={model.height}
+            fill="transparent"
+            className="cursor-pointer"
+            onPointerEnter={() => setActiveIdx(idx)}
+            onClick={() => setActiveIdx((prev) => (prev === idx ? null : idx))}
+          />
+        ))}
+      </svg>
+
+      {/* Clean 2–3 Date X-Axis Labels aligned to plot area */}
+      <div className="mt-1 flex items-center justify-between pl-[44px] pr-1 font-sans text-[10.5px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
+        <span>{model.firstLabel}</span>
+        {model.midLabel && <span>{model.midLabel}</span>}
+        <span>{model.lastLabel}</span>
+      </div>
+
+      {/* Single Clean 3-Column Summary Row (Low | Average | High) */}
+      <div className="mt-3 grid grid-cols-3 gap-1.5 border-t border-border/70 pt-2.5 text-center dark:border-white/[0.08]">
         <div className="min-w-0 px-0.5">
-          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground">
-            {lowestLabel}
+          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground dark:text-[#9AA8A0]">
+            {lowLabel}
           </p>
-          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground">
-            {inr(minPrice)}
+          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
+            {inr(model.low)}
           </p>
         </div>
-        <div className="min-w-0 border-x border-border/60 px-1 dark:border-white/[0.08]">
-          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground">
+        <div className="min-w-0 border-x border-border/70 px-1 dark:border-white/[0.08]">
+          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground dark:text-[#9AA8A0]">
             {avgLabel}
           </p>
-          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground">
-            {inr(avgPrice)}
+          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
+            {inr(model.avg)}
           </p>
         </div>
         <div className="min-w-0 px-0.5">
-          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground">
-            {highestLabel}
+          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground dark:text-[#9AA8A0]">
+            {highLabel}
           </p>
           <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-[#15803D] dark:text-[#34D399]">
-            {inr(maxPrice)}
+            {inr(model.high)}
           </p>
         </div>
       </div>
@@ -1655,68 +1861,83 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
   );
 });
 
-const MobileDistrictMarketPulseCard = memo(function MobileDistrictMarketPulseCard({
+const MobilePriceTrendCard = memo(function MobilePriceTrendCard({
   primary,
   lang,
   district,
-  pricePending,
-  records,
-  marketCount,
-  avgModal,
-  spread,
-  t,
+  state,
+  market,
+  points,
+  spanDays,
+  loading,
 }: {
   primary: Crop;
   lang: Lang;
   district: string;
-  pricePending: boolean;
-  records: PriceRecord[];
-  marketCount: number;
-  avgModal: number;
-  spread: number;
-  t: (key: DictKey) => string;
+  state: string | undefined;
+  market: string;
+  points: PricePoint[];
+  spanDays: number;
+  loading: boolean;
 }) {
+  if (!loading && points.length < 2) return null;
+
+  const title = lang === "mr" ? "भाव कल" : lang === "hi" ? "भाव रुझान" : "Price Trend";
+  const forecastLabel = lang === "mr" ? "अंदाज" : lang === "hi" ? "रुझान" : "Forecast";
+  const subtitle = `${localizeDistrict(district, lang)} · ${
+    lang === "mr" ? `${spanDays} दिवस` : lang === "hi" ? `${spanDays} दिन` : `${spanDays} days`
+  }`;
+
+  const predictSearch = {
+    crop: primary.id,
+    ...(market ? { market } : {}),
+    ...(state ? { state } : {}),
+    ...(district ? { district } : {}),
+  };
+
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
-            {t("districtMarketPulse")}
-          </h3>
-          <p className="mt-0.5 truncate font-sans text-xs font-normal leading-snug text-muted-foreground">
-            {localizeDistrict(district, lang)} ·{" "}
-            {lang === "mr" ? "आजचे दर" : lang === "hi" ? "आज के भाव" : "Today's rates"}
-          </p>
-        </div>
-
-        {records.length > 0 && (
-          <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/70 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
-            {formatSimpleMarketCount(marketCount, lang)}
-          </span>
-        )}
-      </div>
-
-      {pricePending ? (
-        <div className="mt-3 space-y-3" role="status" aria-busy="true">
-          <Shimmer className="h-36 w-full rounded-xl" />
-          <div className="grid grid-cols-3 gap-2">
-            <Shimmer className="h-12 rounded-xl" />
-            <Shimmer className="h-12 rounded-xl" />
-            <Shimmer className="h-12 rounded-xl" />
+      {loading ? (
+        <div className="space-y-3" role="status" aria-busy="true">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1.5">
+              <Shimmer className="h-4.5 w-24 rounded-md" />
+              <Shimmer className="h-3.5 w-32 rounded-md" />
+            </div>
+            <Shimmer className="h-4 w-16 rounded-md" />
+          </div>
+          <Shimmer className="h-[156px] w-full rounded-xl" />
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <Shimmer className="h-10 rounded-lg" />
+            <Shimmer className="h-10 rounded-lg" />
+            <Shimmer className="h-10 rounded-lg" />
           </div>
         </div>
       ) : (
         <>
-          {records.length > 1 ? (
-            <div className="mt-3 min-w-0">
-              <MarketPulse records={records} lang={lang} />
-            </div>
-          ) : records.length === 1 ? (
-            <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-muted/15 p-3 text-xs text-muted-foreground">
-              <p className="font-bold text-foreground">{t("singleMarketReportTitle")}</p>
-              <p className="mt-1 leading-relaxed">{t("singleMarketReportBody")}</p>
-            </div>
-          ) : null}
+          <div className="flex items-start justify-between gap-2 border-b border-border/70 pb-3 dark:border-white/[0.08]">
+            <Link to="/predict" search={predictSearch} className="min-w-0 flex-1">
+              <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground dark:text-[#F2F5F3]">
+                {title}
+              </h3>
+              <p className="mt-0.5 truncate font-sans text-xs font-normal leading-snug text-muted-foreground dark:text-[#9AA8A0]">
+                {subtitle}
+              </p>
+            </Link>
+
+            <Link
+              to="/predict"
+              search={predictSearch}
+              className="group mt-0.5 inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold text-[#15803D] transition-opacity hover:opacity-80 dark:text-[#34D399]"
+            >
+              <span>{forecastLabel}</span>
+              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          </div>
+
+          <div className="mt-2 min-w-0">
+            <PriceTrendGraph points={points} lang={lang} />
+          </div>
         </>
       )}
     </section>
