@@ -10,9 +10,9 @@ import { track } from "@/lib/analytics";
 import { crops, findCrop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { noRecentMarketPricesMessage } from "@/lib/market-district";
-import { istToday } from "@/lib/market-freshness";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
+  buildRecentPriceHistoryWindow,
   findCachedDistrictMarketRecord,
   marketPricesQuery,
   pickMarketDetailRecord,
@@ -22,8 +22,13 @@ import {
   type ForecastFactor,
   type ForecastVerdict,
 } from "@/lib/predict.functions";
-import { formatIstDate, inr } from "@/lib/format";
-import { localizeDistrict, localizeMarketName, localizeUnit } from "@/lib/market-locale";
+import { inr } from "@/lib/format";
+import {
+  formatShortChartDate,
+  localizeDistrict,
+  localizeMarketName,
+  localizeUnit,
+} from "@/lib/market-locale";
 import {
   ArrowLeft,
   BarChart3,
@@ -347,58 +352,34 @@ function PredictPage() {
     officialLatestRecord?.modalPrice ??
     (predictionQuery.data?.ok ? predictionQuery.data.currentPrice : null);
 
-  // Strictly last 21 calendar days of recorded official history (merging today's validated live rate)
-  const recent21DayPoints = useMemo(() => {
-    const todayIso = istToday();
-    const cutoff = new Date(`${todayIso}T00:00:00Z`);
-    cutoff.setUTCDate(cutoff.getUTCDate() - 20);
-    const cutoffIso = cutoff.toISOString().slice(0, 10);
-
-    const byDate = new Map<string, { date: string; min: number; max: number; modal: number }>();
-    for (const p of points) {
-      if (
-        p.date >= cutoffIso &&
-        p.date <= todayIso &&
-        Number.isFinite(p.modal) &&
-        p.modal > 0
-      ) {
-        byDate.set(p.date, p);
-      }
-    }
-
-    if (
-      officialLatestRecord &&
-      officialLatestRecord.date >= cutoffIso &&
-      officialLatestRecord.date <= todayIso &&
-      Number.isFinite(officialLatestRecord.modalPrice) &&
-      officialLatestRecord.modalPrice > 0
-    ) {
-      byDate.set(officialLatestRecord.date, {
-        date: officialLatestRecord.date,
-        min: officialLatestRecord.minPrice,
-        max: officialLatestRecord.maxPrice,
-        modal: officialLatestRecord.modalPrice,
-      });
-    }
-
-    return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
-  }, [points, officialLatestRecord]);
+  // Shared 21-day official history window (synced 1:1 with Market Detail bar chart)
+  const historyWindow = useMemo(
+    () => buildRecentPriceHistoryWindow(points, officialLatestRecord, 21),
+    [points, officialLatestRecord],
+  );
+  const recent21DayPoints = historyWindow.points;
 
   const chart = useMemo(
     () =>
       recent21DayPoints.map((p) => ({
-        label: formatIstDate(p.date).slice(0, 6),
+        label: formatShortChartDate(p.date, lang),
+        ts: Date.parse(`${p.date}T00:00:00Z`),
         price: p.modal,
       })),
-    [recent21DayPoints],
+    [recent21DayPoints, lang],
   );
 
-  const avg21 = recent21DayPoints.length
-    ? Math.round(recent21DayPoints.reduce((s, p) => s + p.modal, 0) / recent21DayPoints.length)
-    : null;
-  const high21 = recent21DayPoints.length
-    ? Math.max(...recent21DayPoints.map((p) => p.modal))
-    : null;
+  const avg21 = historyWindow.avgModal;
+  const high21 = historyWindow.highModal;
+  const trendHeading = useMemo(() => {
+    if (recent21DayPoints.length < 2) return copy.trendTitle[lang];
+    const span = historyWindow.spanDays;
+    const count = recent21DayPoints.length;
+    if (span >= 19) return copy.trendTitle[lang];
+    if (lang === "mr") return `${span} दिवसांचा भाव कल (${count} नोंदी)`;
+    if (lang === "hi") return `${span} दिन का भाव रुझान (${count} रिकॉर्ड)`;
+    return `${span}-day price trend (${count} reports)`;
+  }, [recent21DayPoints.length, historyWindow.spanDays, lang]);
 
   const prediction = predictionQuery.data?.ok ? predictionQuery.data : null;
 
@@ -648,7 +629,7 @@ function PredictPage() {
           <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="font-display text-base font-bold tracking-tight text-foreground sm:text-lg">
-                {copy.trendTitle[lang]}
+                {trendHeading}
               </h3>
               {!historyQuery.isPending && avg21 != null && high21 != null && (
                 <p className="font-sans text-xs font-medium text-muted-foreground tabular-nums">

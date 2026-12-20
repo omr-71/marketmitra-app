@@ -1,6 +1,6 @@
 import type { Lang } from "./crops";
 import type { WeatherDay, WeatherResult } from "./weather.functions";
-import { formatIstWeekday, istDate } from "./format";
+import { formatIstTime, formatIstWeekday, istDate } from "./format";
 
 type Ok = Extract<WeatherResult, { ok: true }>;
 
@@ -55,12 +55,7 @@ export function bestFarmingWindow(data: Ok, lang: Lang = "en") {
   const sunrise = istDate(data.sunrise);
   const sunset = istDate(data.sunset);
   const fmt = (d: Date, addHours: number) =>
-    new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    }).format(new Date(d.getTime() + addHours * 3600_000));
+    formatIstTime(new Date(d.getTime() + addHours * 3600_000), lang);
 
   const today = data.days[0];
   const hot = (today?.max ?? 0) >= 36;
@@ -157,10 +152,8 @@ export function todayInsight(data: Ok, lang: Lang = "en") {
 export function farmingTips(data: Ok, lang: Lang = "en") {
   const tips: string[] = [];
   const today = data.days[0];
-  const windValues = [data.current.wind, data.current.windGust].filter(
-    (value): value is number => value !== null,
-  );
-  const wind = windValues.length ? Math.max(...windValues) : null;
+  const sustainedWind = data.current.wind;
+  const windGust = data.current.windGust;
 
   if (today?.rainMm !== null && today?.rainMm !== undefined && today.rainMm >= 10) {
     tips.push(
@@ -180,13 +173,39 @@ export function farmingTips(data: Ok, lang: Lang = "en") {
     );
   }
 
-  if (wind !== null && wind >= 20) {
+  if (sustainedWind !== null && sustainedWind >= 20) {
+    const gustSuffixMr =
+      windGust !== null && windGust > sustainedWind + 4
+        ? ` (वाऱ्याचा झोत ${windGust} km/h पर्यंत)`
+        : "";
+    const gustSuffixHi =
+      windGust !== null && windGust > sustainedWind + 4
+        ? ` (तेज़ हवा का झोंका ${windGust} km/h तक)`
+        : "";
+    const gustSuffixEn =
+      windGust !== null && windGust > sustainedWind + 4
+        ? ` (with wind gusts up to ${windGust} km/h)`
+        : "";
     tips.push(
       lang === "mr"
-        ? `वारा ${wind} km/h पर्यंत आहे — औषध दुसरीकडे उडू शकते, त्यामुळे फवारणी पुढे ढकला.`
+        ? `वारा ${sustainedWind} km/h वेगाने वाहत आहे${gustSuffixMr} — औषध दुसरीकडे उडू शकते, त्यामुळे फवारणी पुढे ढकला.`
         : lang === "hi"
-          ? `हवा ${wind} km/h तक तेज़ है — दवा उड़ सकती है, इसलिए छिड़काव अभी टाल दें।`
-          : `Wind up to ${wind} km/h can carry spray off target — postpone spraying and follow the product label for wind limits.`,
+          ? `हवा ${sustainedWind} km/h चल रही है${gustSuffixHi} — दवा उड़ सकती है, इसलिए छिड़काव अभी टाल दें।`
+          : `Sustained wind at ${sustainedWind} km/h${gustSuffixEn} can carry spray off target — postpone spraying and follow the product label for wind limits.`,
+    );
+  } else if (windGust !== null && windGust >= 22) {
+    const baseMr =
+      sustainedWind !== null ? ` (सध्याचा वारा ${sustainedWind} km/h)` : "";
+    const baseHi =
+      sustainedWind !== null ? ` (सामान्य हवा ${sustainedWind} km/h)` : "";
+    const baseEn =
+      sustainedWind !== null ? ` (steady wind ${sustainedWind} km/h)` : "";
+    tips.push(
+      lang === "mr"
+        ? `वाऱ्याचा झोत ${windGust} km/h पर्यंत आहे${baseMr} — झोतामुळे औषध उडू शकते, त्यामुळे फवारणी शांत वेळेत करा.`
+        : lang === "hi"
+          ? `तेज़ हवा का झोंका ${windGust} km/h तक है${baseHi} — झोंकों से दवा उड़ सकती है, इसलिए शांत समय में छिड़काव करें।`
+          : `Wind gusts up to ${windGust} km/h${baseEn} can cause spray drift — wait for calmer conditions before spraying.`,
     );
   }
   if (data.current.humidity !== null && data.current.humidity >= 80) {
@@ -216,13 +235,20 @@ export function farmingTips(data: Ok, lang: Lang = "en") {
           : `Peak ${today.max}°C — irrigate before sunrise or after sunset to cut evaporation loss.`,
     );
   }
-  if (data.current.pressure !== null && data.current.pressure < 1000) {
+  const hasWeatherSignal =
+    (today?.rainChance ?? 0) >= 25 ||
+    (data.current.code ?? 0) >= 3 ||
+    (windGust ?? 0) >= 25;
+  if (
+    data.current.pressure !== null &&
+    (data.current.pressure < 996 || (data.current.pressure < 1002 && hasWeatherSignal))
+  ) {
     tips.push(
       lang === "mr"
         ? "हवेचा दाब कमी आहे, हवामान बदलू शकते — माल बाजारात नेण्याचे काम लवकर आटपून घ्या."
         : lang === "hi"
           ? "हवा का दबाव कम है, मौसम बदल सकता है — मंडी का काम पहले निपटा लें।"
-          : "Air pressure is low, which often precedes unsettled weather — plan market trips earlier.",
+          : "Sea-level air pressure is low, which often precedes unsettled weather — plan market trips earlier.",
     );
   }
 
@@ -248,7 +274,7 @@ export function harvestAdvice(days: WeatherDay[], lang: Lang = "en") {
   if (dry.length > 0) {
     const dryDays = dry
       .slice(0, 3)
-      .map((d) => formatIstWeekday(d.date))
+      .map((d) => formatIstWeekday(d.date, lang))
       .join(", ");
     advice.push(
       lang === "mr"
@@ -259,7 +285,7 @@ export function harvestAdvice(days: WeatherDay[], lang: Lang = "en") {
     );
   }
   if (wet.length > 0) {
-    const wetDays = wet.map((d) => formatIstWeekday(d.date)).join(", ");
+    const wetDays = wet.map((d) => formatIstWeekday(d.date, lang)).join(", ");
     const rainTotals = wet
       .map((day) => day.rainMm)
       .filter((value): value is number => value !== null);
@@ -273,7 +299,7 @@ export function harvestAdvice(days: WeatherDay[], lang: Lang = "en") {
     );
   }
   if (hot.length > 0) {
-    const hotDays = hot.map((d) => formatIstWeekday(d.date)).join(", ");
+    const hotDays = hot.map((d) => formatIstWeekday(d.date, lang)).join(", ");
     advice.push(
       lang === "mr"
         ? `${hotDays} रोजी तापमान 38°C पेक्षा जास्त असेल — सकाळी लवकर पाणी द्या.`

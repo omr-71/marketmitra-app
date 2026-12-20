@@ -109,18 +109,24 @@ export const fetchPriceHistory = createServerFn({ method: "POST" })
     // (live official rows take precedence per date; stored rows backfill any missing days).
     const [dbSettled, liveSettled] = await Promise.allSettled([
       (async () => {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const [{ supabaseAdmin }, { normalizeMarketName }] = await Promise.all([
+          import("@/integrations/supabase/client.server"),
+          import("./market-adapters/normalize.server"),
+        ]);
+        const targetKey = normalizeMarketName(data.market);
         const { data: rows, error } = await supabaseAdmin
           .from("market_prices")
-          .select("district, arrival_date, min_price, max_price, modal_price")
+          .select("market, district, arrival_date, min_price, max_price, modal_price")
           .in("commodity", marketCommodityVariants(data.commodity))
           .eq("state", data.state)
           .in("district", marketDistrictVariants(data.district))
-          .eq("market", data.market)
           .order("arrival_date", { ascending: false })
-          .limit(60);
+          .limit(240);
         if (error) console.error("price history read failed", error.message);
-        return filterDistrictRecords(rows ?? [], data.district);
+        const districtRows = filterDistrictRecords(rows ?? [], data.district);
+        return districtRows.filter(
+          (row) => typeof row.market === "string" && normalizeMarketName(row.market) === targetKey,
+        );
       })(),
       (async () => {
         const { fetchAgmarknetHistory } = await import("./market-providers.server");

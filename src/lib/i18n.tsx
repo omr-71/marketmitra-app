@@ -734,7 +734,7 @@ const dict = {
   savedCropSingular: { en: "saved crop", mr: "निवडलेले पीक", hi: "चुनी हुई फसल" },
   savedCropPlural: { en: "saved crops", mr: "निवडलेली पिके", hi: "चुनी हुई फसलें" },
   accessibility: { en: "Display & Ease", mr: "वापर सोय", hi: "देखने की सुविधा" },
-  compactMode: { en: "Compact Mode", mr: "आटोपशीर मांडणी", hi: "कॉम्पैक्ट लेआउट" },
+  compactMode: { en: "Compact layout", mr: "सुटसुटीत मांडणी", hi: "कॉम्पैक्ट लेआउट" },
   compactModeHint: {
     en: "Tighter spacing so more information fits on screen.",
     mr: "एकाच स्क्रीनवर जास्त माहिती नीट दिसेल.",

@@ -483,15 +483,43 @@ function stripClientParentheticalDistrictTags(market: string): string {
 }
 
 export function clientMarketKey(market: string): string {
-  const cleaned = stripClientParentheticalDistrictTags(market)
+  const expanded = stripClientParentheticalDistrictTags(market)
+    .trim()
+    // Expand Marathi/Hindi/English abbreviations before stripping punctuation
+    .replace(/पिंपळगाव\s*\(\s*ब\.?\s*\)/gu, "pimpalgaon baswant")
+    .replace(/पिंपलगांव\s*\(\s*ब\.?\s*\)/gu, "pimpalgaon baswant")
+    .replace(/पिंपळगाव\s+बसवंत/gu, "pimpalgaon baswant")
+    .replace(/पिंपलगांव\s+बसवंत/gu, "pimpalgaon baswant")
+    .replace(/सायखेडा|सायखेड़ा/gu, "saykheda")
+    .replace(/चांदवड/gu, "chandwad")
+    .replace(/लासलगाव|लासलगांव/gu, "lasalgaon")
+    .replace(/विंचूर/gu, "vinchur")
+    .replace(/निफाड/gu, "niphad")
+    .replace(/येवला/gu, "yeola")
+    .replace(/अंदरसूल/gu, "andarsul")
+    .replace(/\s*(?:कृषी\s+उत्पन्न\s+)?बाजार\s+समिती\s*/gu, " ")
+    .replace(/\s*(?:कृषि\s+उपज\s+)?मंडी\s*(?:समिति)?\s*/gu, " ")
     .toLowerCase()
+    .replace(/\bpimpalgaon\s*\(\s*b\.?\s*\)/gi, "pimpalgaon baswant")
+    .replace(/\bpimpalgaon\s+b\.?(?=\s|$|[-/(])/gi, "pimpalgaon baswant")
+    .replace(/\bchandvad\b/gi, "chandwad")
+    .replace(/\byevla\b/gi, "yeola")
+    .replace(/\baandarsul\b/gi, "andarsul")
+    .replace(/\bsinner\b/gi, "sinnar")
+    .replace(/\bkalvan\b/gi, "kalwan")
+    .replace(/\bdeola\b/gi, "devala")
+    .replace(/\bnewasa\b/gi, "nevasa")
     .replace(/\bagricultur(?:e|al)\s+produce\s+market\s+comm?itt?ee\b/gi, " ")
     .replace(/\bkrishi\s+upaj\s+mandi(?:\s+samiti)?\b/gi, " ")
     .replace(/\bregulated\s+market(?:\s+comm?itt?ee)?\b/gi, " ")
     .replace(/\bmarket\s+comm?itt?ee\b/gi, " ")
     .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|samiti|kums|rmc|rbz)\b/gi, " ")
-    .replace(/[^a-z0-9]/g, "");
-  return cleaned || market.toLowerCase().replace(/[^a-z0-9]/g, "");
+    .replace(/[^a-z0-9\u0900-\u097f]/gu, "");
+
+  // Collapse Pimpalgaon(Saykheda) -> Pimpalgaon Baswant(Saykheda) while keeping distinct sub-yards separate
+  if (expanded === "pimpalgaonsaykheda") return "pimpalgaonbaswantsaykheda";
+  if (expanded === "pimpalgaon") return "pimpalgaonbaswant";
+  return expanded || market.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/gu, "");
 }
 
 /** Human-readable compact source label for UI badges (`MSAMB`, `AGMARKNET`, `Archive`, etc.). */
@@ -535,7 +563,29 @@ export function summarizeMarketSources(
     });
 }
 
-/** Latest official record per mandi strictly within today + yesterday (IST), newest date first. */
+function recordCompletenessScore(record: PriceRecord): number {
+  let score = 0;
+  if (record.arrival != null && record.arrival > 0) score += 3;
+  if (record.variety && record.variety.trim().length > 0 && !/^(other|standard|common)$/i.test(record.variety.trim())) {
+    score += 2;
+  }
+  if (record.minPrice > 0 && record.maxPrice > record.minPrice) score += 1;
+  if (record.sourceUpdatedAt) score += 1;
+  return score;
+}
+
+function isBetterMarketRecord(candidate: PriceRecord, existing: PriceRecord): boolean {
+  if (candidate.date !== existing.date) return candidate.date > existing.date;
+  const candArrival = candidate.arrival ?? -1;
+  const existArrival = existing.arrival ?? -1;
+  if (candArrival !== existArrival) return candArrival > existArrival;
+  const candScore = recordCompletenessScore(candidate);
+  const existScore = recordCompletenessScore(existing);
+  if (candScore !== existScore) return candScore > existScore;
+  return candidate.modalPrice > existing.modalPrice;
+}
+
+/** Latest official record per canonical mandi strictly within today + yesterday (IST), newest date first. */
 export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
   const byMarket = new Map<string, PriceRecord>();
   for (const record of records) {
@@ -548,17 +598,91 @@ export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
       : "";
     const key = `${districtKey}|${clientMarketKey(record.market)}`;
     const existing = byMarket.get(key);
-    if (
-      !existing ||
-      existing.date < record.date ||
-      (existing.date === record.date && record.modalPrice > existing.modalPrice)
-    ) {
+    if (!existing || isBetterMarketRecord(record, existing)) {
       byMarket.set(key, record);
     }
   }
   return [...byMarket.values()].sort((a, b) =>
     a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
   );
+}
+
+export type RecentHistoryPoint = { date: string; min: number; max: number; modal: number };
+
+/**
+ * Shared recent price history window helper used by BOTH Market Detail (`अलीकडील भाव`)
+ * and Forecast (`भाव अंदाज`) so both charts always show the exact same dates, points,
+ * span, average, and high price.
+ */
+export function buildRecentPriceHistoryWindow(
+  points: readonly RecentHistoryPoint[] | null | undefined,
+  latestRecord: PriceRecord | null | undefined,
+  windowDays = 21,
+): {
+  points: RecentHistoryPoint[];
+  avgModal: number | null;
+  highModal: number | null;
+  spanDays: number;
+} {
+  const todayIso = istToday();
+  const cutoff = new Date(`${todayIso}T00:00:00Z`);
+  cutoff.setUTCDate(cutoff.getUTCDate() - Math.max(1, windowDays - 1));
+  const cutoffIso = cutoff.toISOString().slice(0, 10);
+
+  const byDate = new Map<string, RecentHistoryPoint>();
+  for (const p of points ?? []) {
+    if (
+      p.date >= cutoffIso &&
+      p.date <= todayIso &&
+      Number.isFinite(p.modal) &&
+      p.modal > 0
+    ) {
+      byDate.set(p.date, {
+        date: p.date,
+        min: Number.isFinite(p.min) && p.min > 0 ? p.min : p.modal,
+        max: Number.isFinite(p.max) && p.max > 0 ? p.max : p.modal,
+        modal: p.modal,
+      });
+    }
+  }
+
+  if (
+    latestRecord &&
+    latestRecord.providerId !== "market_benchmark" &&
+    latestRecord.providerId !== "market_fallback" &&
+    latestRecord.date >= cutoffIso &&
+    latestRecord.date <= todayIso &&
+    Number.isFinite(latestRecord.modalPrice) &&
+    latestRecord.modalPrice > 0
+  ) {
+    byDate.set(latestRecord.date, {
+      date: latestRecord.date,
+      min: latestRecord.minPrice,
+      max: latestRecord.maxPrice,
+      modal: latestRecord.modalPrice,
+    });
+  }
+
+  const sorted = [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const avgModal = sorted.length
+    ? Math.round(sorted.reduce((sum, p) => sum + p.modal, 0) / sorted.length)
+    : null;
+  const highModal = sorted.length
+    ? Math.max(...sorted.map((p) => p.modal))
+    : null;
+
+  let spanDays = 0;
+  if (sorted.length >= 2) {
+    const firstMs = Date.parse(`${sorted[0]!.date}T00:00:00Z`);
+    const lastMs = Date.parse(`${sorted[sorted.length - 1]!.date}T00:00:00Z`);
+    if (Number.isFinite(firstMs) && Number.isFinite(lastMs)) {
+      spanDays = Math.max(1, Math.round((lastMs - firstMs) / 86_400_000) + 1);
+    }
+  } else if (sorted.length === 1) {
+    spanDays = 1;
+  }
+
+  return { points: sorted, avgModal, highModal, spanDays };
 }
 
 /**

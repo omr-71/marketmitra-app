@@ -308,13 +308,29 @@ function stripParentheticalDistrictTags(market: string): string {
  */
 export function normalizeMarketName(market: string): string {
   const cleaned = stripParentheticalDistrictTags(market)
+    .trim()
+    .replace(/पिंपळगाव\s*\(\s*ब\.?\s*\)/gu, "pimpalgaon baswant")
+    .replace(/पिंपलगांव\s*\(\s*ब\.?\s*\)/gu, "pimpalgaon baswant")
+    .replace(/\s*(?:कृषी\s+उत्पन्न\s+)?बाजार\s+समिती\s*/gu, " ")
+    .replace(/\s*(?:कृषि\s+उपज\s+)?मंडी\s*(?:समिति)?\s*/gu, " ")
     .toLowerCase()
+    .replace(/\bpimpalgaon\s*\(\s*b\.?\s*\)/gi, "pimpalgaon baswant")
+    .replace(/\bpimpalgaon\s+b\.?(?=\s|$|[-/(])/gi, "pimpalgaon baswant")
+    .replace(/\bchandvad\b/gi, "chandwad")
+    .replace(/\byevla\b/gi, "yeola")
+    .replace(/\baandarsul\b/gi, "andarsul")
+    .replace(/\bsinner\b/gi, "sinnar")
+    .replace(/\bkalvan\b/gi, "kalwan")
+    .replace(/\bdeola\b/gi, "devala")
+    .replace(/\bnewasa\b/gi, "nevasa")
     .replace(/\bagricultur(?:e|al)\s+produce\s+market\s+comm?itt?ee\b/gi, " ")
     .replace(/\bkrishi\s+upaj\s+mandi(?:\s+samiti)?\b/gi, " ")
     .replace(/\bregulated\s+market(?:\s+comm?itt?ee)?\b/gi, " ")
     .replace(/\bmarket\s+comm?itt?ee\b/gi, " ")
     .replace(/\b(?:apmc|mandi|market|mkt|yard|main\s+yard|samiti|kums|rmc|rbz)\b/gi, " ")
     .replace(NON_ALNUM, "");
+  if (cleaned === "pimpalgaonsaykheda") return "pimpalgaonbaswantsaykheda";
+  if (cleaned === "pimpalgaon") return "pimpalgaonbaswant";
   return cleaned || normalizeToken(market);
 }
 

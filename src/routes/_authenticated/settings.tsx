@@ -764,7 +764,12 @@ function SettingsPage() {
               onChange={(v) => setVoice({ autoPlay: v })}
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3.5">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3.5 transition-opacity ${
+                settings.voice.autoPlay ? "" : "opacity-45"
+              }`}
+              aria-disabled={!settings.voice.autoPlay}
+            >
               <span className="font-sans text-sm font-semibold text-foreground">
                 {t("speakingSpeed")}
               </span>
@@ -776,8 +781,9 @@ function SettingsPage() {
                     <button
                       key={opt.value}
                       type="button"
+                      disabled={!settings.voice.autoPlay}
                       onClick={() => setVoice({ speed: opt.value })}
-                      className={`press rounded-xl border px-3 py-1.5 font-sans text-xs font-medium transition-all ${
+                      className={`press rounded-xl border px-3 py-1.5 font-sans text-xs font-medium transition-all disabled:cursor-not-allowed ${
                         active
                           ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
                           : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
@@ -790,12 +796,17 @@ function SettingsPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-3">
+            <div
+              className={`flex items-center justify-between gap-3 border-t border-border/50 pt-3 transition-opacity ${
+                settings.voice.autoPlay ? "" : "opacity-45"
+              }`}
+              aria-disabled={!settings.voice.autoPlay}
+            >
               <button
                 type="button"
                 onClick={() => preview.speak(previewLine[lang])}
-                disabled={preview.loading || preview.speaking}
-                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/70 bg-background/80 px-3.5 py-2 font-sans text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                disabled={!settings.voice.autoPlay || preview.loading || preview.speaking}
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/70 bg-background/80 px-3.5 py-2 font-sans text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
               >
                 <Volume2 className="size-3.5 text-primary" />
                 <span>

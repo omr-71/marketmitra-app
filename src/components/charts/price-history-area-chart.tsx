@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { memo, useId, useMemo } from "react";
 import {
   Area,
   AreaChart,
@@ -10,13 +10,19 @@ import {
   YAxis,
 } from "recharts";
 
+export interface PriceHistoryPoint {
+  label: string;
+  price: number;
+  ts?: number;
+}
+
 export interface PriceHistoryAreaChartProps {
-  data: Array<{ label: string; price: number }>;
+  data: PriceHistoryPoint[];
   tooltipLabel: string;
   formatPrice: (v: number) => string;
 }
 
-export default function PriceHistoryAreaChart({
+const PriceHistoryAreaChart = memo(function PriceHistoryAreaChart({
   data,
   tooltipLabel,
   formatPrice,
@@ -26,11 +32,49 @@ export default function PriceHistoryAreaChart({
 
   const cleanData = useMemo(
     () =>
-      data.filter(
-        (d) => typeof d.price === "number" && Number.isFinite(d.price) && d.price > 0,
-      ),
+      data
+        .filter((d) => typeof d.price === "number" && Number.isFinite(d.price) && d.price > 0)
+        .map((d, idx) => ({
+          ...d,
+          xVal: typeof d.ts === "number" && Number.isFinite(d.ts) ? d.ts : idx,
+        })),
     [data],
   );
+
+  const hasTimeScale = useMemo(
+    () =>
+      cleanData.length >= 2 &&
+      cleanData.every((d) => typeof d.ts === "number" && Number.isFinite(d.ts)) &&
+      cleanData[cleanData.length - 1]!.xVal > cleanData[0]!.xVal,
+    [cleanData],
+  );
+
+  const xLabelByVal = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const d of cleanData) {
+      map.set(d.xVal, d.label);
+    }
+    return map;
+  }, [cleanData]);
+
+  // Pick non-overlapping ticks along the proportional calendar timeline
+  const xTicks = useMemo(() => {
+    if (!hasTimeScale || cleanData.length < 2) return undefined;
+    const minX = cleanData[0]!.xVal;
+    const maxX = cleanData[cleanData.length - 1]!.xVal;
+    const totalSpan = Math.max(maxX - minX, 1);
+    const minGap = totalSpan * 0.24;
+
+    const chosen: number[] = [minX];
+    for (let i = 1; i < cleanData.length - 1; i++) {
+      const candidate = cleanData[i]!.xVal;
+      if (candidate - chosen[chosen.length - 1]! >= minGap && maxX - candidate >= minGap) {
+        chosen.push(candidate);
+      }
+    }
+    chosen.push(maxX);
+    return chosen;
+  }, [cleanData, hasTimeScale]);
 
   const { yMin, yMax } = useMemo(() => {
     if (cleanData.length === 0) return { yMin: 0, yMax: 1000 };
@@ -38,7 +82,7 @@ export default function PriceHistoryAreaChart({
     const minVal = Math.min(...values);
     const maxVal = Math.max(...values);
     const span = maxVal - minVal;
-    const pad = Math.max(100, Math.round(span * 0.2));
+    const pad = Math.max(120, Math.round(span * 0.24));
     const lower = Math.max(0, Math.floor((minVal - pad) / 50) * 50);
     const upper = Math.ceil((maxVal + pad) / 50) * 50;
     return {
@@ -47,7 +91,45 @@ export default function PriceHistoryAreaChart({
     };
   }, [cleanData]);
 
-  const showDirectLabels = cleanData.length <= 7;
+  // Show direct labels ONLY on key milestones (max, min, latest) with collision guards
+  // so numbers never stack on top of each other or the line.
+  const labeledPoints = useMemo(() => {
+    const map = new Map<number, { placement: "above" | "below" }>();
+    if (cleanData.length < 2) return map;
+
+    const minX = cleanData[0]!.xVal;
+    const maxX = cleanData[cleanData.length - 1]!.xVal;
+    const xSpan = Math.max(maxX - minX, 1);
+    const posOf = (idx: number) => (cleanData[idx]!.xVal - minX) / xSpan;
+
+    let minIdx = 0;
+    let maxIdx = 0;
+    for (let i = 1; i < cleanData.length; i++) {
+      if (cleanData[i]!.price < cleanData[minIdx]!.price) minIdx = i;
+      if (cleanData[i]!.price > cleanData[maxIdx]!.price) maxIdx = i;
+    }
+    const lastIdx = cleanData.length - 1;
+
+    // Always prioritize latest point and peak high
+    map.set(lastIdx, { placement: lastIdx === minIdx && maxIdx !== minIdx ? "below" : "above" });
+
+    if (maxIdx !== lastIdx && Math.abs(posOf(maxIdx) - posOf(lastIdx)) >= 0.17) {
+      map.set(maxIdx, { placement: "above" });
+    }
+
+    if (
+      minIdx !== lastIdx &&
+      minIdx !== maxIdx &&
+      Math.abs(posOf(minIdx) - posOf(lastIdx)) >= 0.18
+    ) {
+      const nearMax = Math.abs(posOf(minIdx) - posOf(maxIdx)) < 0.18;
+      // If min is horizontally near max, placing min below its dot keeps them cleanly separated
+      map.set(minIdx, { placement: nearMax ? "below" : "below" });
+    }
+
+    return map;
+  }, [cleanData]);
+
   const lastIndex = cleanData.length - 1;
 
   if (cleanData.length < 2) return null;
@@ -57,11 +139,11 @@ export default function PriceHistoryAreaChart({
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart
           data={cleanData}
-          margin={{ top: showDirectLabels ? 24 : 12, right: 20, left: 0, bottom: 0 }}
+          margin={{ top: 24, right: 20, left: 0, bottom: 8 }}
         >
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.34} />
+              <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.32} />
               <stop offset="100%" stopColor="var(--color-primary)" stopOpacity={0.02} />
             </linearGradient>
           </defs>
@@ -71,18 +153,37 @@ export default function PriceHistoryAreaChart({
             strokeOpacity={0.65}
             strokeDasharray="3 3"
           />
-          <XAxis
-            dataKey="label"
-            tickLine={false}
-            axisLine={false}
-            minTickGap={16}
-            padding={{ left: 8, right: 8 }}
-            tick={{
-              fontSize: 11,
-              fill: "var(--color-muted-foreground)",
-              fontFamily: "var(--font-sans, sans-serif)",
-            }}
-          />
+          {hasTimeScale ? (
+            <XAxis
+              dataKey="xVal"
+              type="number"
+              scale="time"
+              domain={["dataMin", "dataMax"]}
+              {...(xTicks ? { ticks: xTicks } : {})}
+              tickFormatter={(v: number) => xLabelByVal.get(v) ?? ""}
+              tickLine={false}
+              axisLine={false}
+              padding={{ left: 10, right: 10 }}
+              tick={{
+                fontSize: 11,
+                fill: "var(--color-muted-foreground)",
+                fontFamily: "var(--font-sans, sans-serif)",
+              }}
+            />
+          ) : (
+            <XAxis
+              dataKey="label"
+              tickLine={false}
+              axisLine={false}
+              minTickGap={20}
+              padding={{ left: 10, right: 10 }}
+              tick={{
+                fontSize: 11,
+                fill: "var(--color-muted-foreground)",
+                fontFamily: "var(--font-sans, sans-serif)",
+              }}
+            />
+          )}
           <YAxis
             domain={[yMin, yMax]}
             tickLine={false}
@@ -107,6 +208,13 @@ export default function PriceHistoryAreaChart({
             }}
             labelStyle={{ color: "var(--color-muted-foreground)", fontWeight: 600 }}
             itemStyle={{ color: "var(--color-foreground)", fontWeight: 700 }}
+            labelFormatter={(label: unknown) => {
+              const num = Number(label);
+              if (hasTimeScale && Number.isFinite(num)) {
+                return xLabelByVal.get(num) ?? String(label ?? "");
+              }
+              return String(label ?? "");
+            }}
             formatter={(v: number) => [formatPrice(v), tooltipLabel]}
           />
           <Area
@@ -121,41 +229,44 @@ export default function PriceHistoryAreaChart({
             dot={{ r: 3.5, fill: "var(--color-primary)", strokeWidth: 0 }}
             activeDot={{ r: 5.5, fill: "var(--color-primary)" }}
           >
-            {showDirectLabels && (
-              <LabelList
-                dataKey="price"
-                content={(props) => {
-                  const x = Number(props.x);
-                  const y = Number(props.y);
-                  const value = typeof props.value === "number" ? props.value : Number(props.value);
-                  const index = typeof props.index === "number" ? props.index : -1;
-                  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(value)) {
-                    return null;
-                  }
-                  const textAnchor =
-                    index === 0 ? "start" : index === lastIndex ? "end" : "middle";
-                  return (
-                    <text
-                      x={x}
-                      y={y - 10}
-                      textAnchor={textAnchor}
-                      fill="var(--color-foreground)"
-                      fontSize={11}
-                      fontWeight={600}
-                      style={{
-                        fontFamily: "var(--font-sans, sans-serif)",
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {formatPrice(value)}
-                    </text>
-                  );
-                }}
-              />
-            )}
+            <LabelList
+              dataKey="price"
+              content={(props) => {
+                const index = typeof props.index === "number" ? props.index : -1;
+                const spec = labeledPoints.get(index);
+                if (!spec) return null;
+                const x = Number(props.x);
+                const y = Number(props.y);
+                const value = typeof props.value === "number" ? props.value : Number(props.value);
+                if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(value)) {
+                  return null;
+                }
+                const textAnchor =
+                  index === 0 ? "start" : index === lastIndex ? "end" : "middle";
+                const dy = spec.placement === "below" ? 16 : -10;
+                return (
+                  <text
+                    x={x}
+                    y={y + dy}
+                    textAnchor={textAnchor}
+                    fill="var(--color-foreground)"
+                    fontSize={11}
+                    fontWeight={600}
+                    style={{
+                      fontFamily: "var(--font-sans, sans-serif)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {formatPrice(value)}
+                  </text>
+                );
+              }}
+            />
           </Area>
         </AreaChart>
       </ResponsiveContainer>
     </div>
   );
-}
+});
+
+export default PriceHistoryAreaChart;

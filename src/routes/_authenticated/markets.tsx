@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion, AnimatePresence } from "motion/react";
@@ -10,6 +10,7 @@ import { useLang, type DictKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops, findCrop, type Crop } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
+import { fetchPriceHistory } from "@/lib/market.functions";
 import {
   latestPerMarket as pickLatestPerMarket,
   marketPricesQuery,
@@ -421,6 +422,35 @@ function MarketsPage() {
   const topNetRow = bestPractical ?? bestPrice;
   const topMarketName = topNetRow?.record.market ?? sortedRows[0]?.record.market;
 
+  const prefetchMarketHistory = useCallback(
+    (record: PriceRecord) => {
+      void queryClient.prefetchQuery({
+        queryKey: ["history", crop.commodity, record.state, record.district, record.market],
+        queryFn: () =>
+          fetchPriceHistory({
+            data: {
+              commodity: crop.commodity,
+              state: record.state,
+              district: record.district,
+              market: record.market,
+            },
+          }),
+        staleTime: 10 * 60 * 1000,
+      });
+    },
+    [queryClient, crop.commodity],
+  );
+
+  // Quietly warm the top market's history cache so tapping into Market Detail renders instantly
+  const topRecord = topNetRow?.record ?? sortedRows[0]?.record;
+  useEffect(() => {
+    if (!topRecord) return;
+    const timer = window.setTimeout(() => {
+      prefetchMarketHistory(topRecord);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [topRecord, prefetchMarketHistory]);
+
   return (
     <Screen>
       <div className="mm-market-page relative isolate min-h-full">
@@ -652,6 +682,7 @@ function MarketsPage() {
                   isBest={sortedRows.length > 1 && row.record.market === topMarketName}
                   lang={lang}
                   t={t}
+                  onPrefetch={prefetchMarketHistory}
                 />
               ))}
             </div>
@@ -679,6 +710,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   isBest,
   lang,
   t,
+  onPrefetch,
 }: {
   row: MarketRow;
   crop: Crop;
@@ -687,6 +719,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   isBest: boolean;
   lang: "en" | "mr" | "hi";
   t: (key: DictKey) => string;
+  onPrefetch: (record: PriceRecord) => void;
 }) {
   const displayMarket = localizeMarketName(row.record.market, lang);
   const displayVariety = row.record.variety
@@ -696,6 +729,8 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   return (
     <Link
       to="/market/$marketId"
+      onPointerDown={() => onPrefetch(row.record)}
+      onMouseEnter={() => onPrefetch(row.record)}
       params={{
         marketId: row.record.market,
       }}

@@ -717,9 +717,9 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
               >
                 <span
                   data-magnified={isMagnified ? "true" : "false"}
-                  className="liquid-glass-tab-content flex flex-col items-center justify-center gap-[3px]"
+                  className="liquid-glass-tab-content flex flex-col items-center justify-center gap-[2px] py-0.5"
                 >
-                  <span className="relative grid size-5 shrink-0 place-items-center">
+                  <span className="relative grid size-[21px] shrink-0 place-items-center">
                     <Icon
                       className="size-[19px]"
                       strokeWidth={isHighlighted ? 2.35 : 1.9}
@@ -727,7 +727,7 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
                   </span>
 
                   <span
-                    className={`max-w-full whitespace-nowrap text-[10px] leading-none tracking-[-0.01em] transition-colors duration-200 ease-out ${
+                    className={`max-w-full whitespace-nowrap text-[10px] leading-[1.12] tracking-[-0.01em] transition-colors duration-200 ease-out ${
                       isHighlighted
                         ? "font-semibold text-primary dark:text-[#34D399]"
                         : "font-medium text-[#334155] dark:text-[#9AA8A0]"

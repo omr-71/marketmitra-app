@@ -11,10 +11,10 @@ import { useLang } from "@/lib/i18n";
 import { crops, findCrop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { noRecentMarketPricesMessage } from "@/lib/market-district";
-import { istToday } from "@/lib/market-freshness";
 import { locateMarket, locateMarketSync } from "@/lib/market-geo";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
+  buildRecentPriceHistoryWindow,
   findCachedDistrictMarketRecord,
   marketPricesQuery,
   pickMarketDetailRecord,
@@ -32,8 +32,9 @@ import {
   type VehicleTypeId,
 } from "@/lib/transport";
 import { getLiveFuelRates, getRoadRoutes } from "@/lib/transport.functions";
-import { formatIstDate, inr } from "@/lib/format";
+import { inr } from "@/lib/format";
 import {
+  formatShortChartDate,
   localizeDistrict,
   localizeMarketName,
   localizeState,
@@ -340,24 +341,20 @@ function MarketDetailPage() {
 
   const points = historyQuery.data?.points ?? [];
 
-  // Strictly filter history bars to the last 14 calendar days (IST)
-  const recent14DayPoints = useMemo(() => {
-    const todayIso = istToday();
-    const cutoff = new Date(`${todayIso}T00:00:00Z`);
-    cutoff.setUTCDate(cutoff.getUTCDate() - 13);
-    const cutoffIso = cutoff.toISOString().slice(0, 10);
-    return points.filter(
-      (p) => p.date >= cutoffIso && p.date <= todayIso && Number.isFinite(p.modal) && p.modal > 0,
-    );
-  }, [points]);
+  // Shared 21-day official history window (synced 1:1 with Forecast screen)
+  const historyWindow = useMemo(
+    () => buildRecentPriceHistoryWindow(points, activeRecord, 21),
+    [points, activeRecord],
+  );
+  const recentHistoryPoints = historyWindow.points;
 
   const chartData = useMemo(
     () =>
-      recent14DayPoints.map((p) => ({
-        label: formatIstDate(p.date).slice(0, 6),
+      recentHistoryPoints.map((p) => ({
+        label: formatShortChartDate(p.date, lang),
         price: p.modal,
       })),
-    [recent14DayPoints],
+    [recentHistoryPoints, lang],
   );
 
   const exactRoute = cachedRoute ?? roadRouteQuery.data?.routes?.[0] ?? null;
@@ -399,26 +396,24 @@ function MarketDetailPage() {
   const netProfit = grossValue - transportDeduction - commissionCost;
   const netPerQuintal = batchQty > 0 ? Math.round(netProfit / batchQty) : 0;
 
-  // 24h price change: subtle skeleton until history/delta resolves (no stable flash)
-  const trendLoading = historyQuery.isPending || priceLoading;
+  // 24h price change: render badge ONLY once real trend data is available (no empty placeholder pill)
   const trend = useMemo(() => {
-    if (trendLoading || !activeRecord || recent14DayPoints.length < 2) return null;
-    const prev = recent14DayPoints[recent14DayPoints.length - 2]?.modal ?? 0;
-    const curr = recent14DayPoints[recent14DayPoints.length - 1]?.modal ?? activeRecord.modalPrice;
+    if (historyQuery.isPending || priceLoading || !activeRecord || recentHistoryPoints.length < 2) {
+      return null;
+    }
+    const prev = recentHistoryPoints[recentHistoryPoints.length - 2]?.modal ?? 0;
+    const curr =
+      recentHistoryPoints[recentHistoryPoints.length - 1]?.modal ?? activeRecord.modalPrice;
     const diff = curr - prev;
     return {
       diff,
       direction: diff > 0 ? ("up" as const) : diff < 0 ? ("down" as const) : ("flat" as const),
     };
-  }, [trendLoading, recent14DayPoints, activeRecord]);
+  }, [historyQuery.isPending, priceLoading, recentHistoryPoints, activeRecord]);
 
-  const avgHistoryModal = recent14DayPoints.length
-    ? Math.round(recent14DayPoints.reduce((sum, p) => sum + p.modal, 0) / recent14DayPoints.length)
-    : (activeRecord?.modalPrice ?? 0);
+  const avgHistoryModal = historyWindow.avgModal ?? activeRecord?.modalPrice ?? 0;
 
-  const maxHistoryModal = recent14DayPoints.length
-    ? Math.max(...recent14DayPoints.map((p) => p.modal))
-    : (activeRecord?.maxPrice ?? 0);
+  const maxHistoryModal = historyWindow.highModal ?? activeRecord?.maxPrice ?? 0;
 
   const handleShareWhatsApp = () => {
     if (!activeRecord) return;
@@ -611,12 +606,7 @@ function MarketDetailPage() {
                     / {unitLabel}
                   </span>
 
-                  {trendLoading ? (
-                    <span
-                      className="inline-block h-6 w-16 animate-pulse rounded-full bg-muted/70 align-middle"
-                      aria-hidden="true"
-                    />
-                  ) : trend ? (
+                  {trend ? (
                     trend.direction === "up" ? (
                       <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
                         {formatSignedInr(trend.diff)}
@@ -890,7 +880,7 @@ function MarketDetailPage() {
               <h3 className="font-display text-base font-bold text-foreground sm:text-lg">
                 {recentPricesTitles[lang]}
               </h3>
-              {!historyQuery.isPending && recent14DayPoints.length >= 2 && (
+              {!historyQuery.isPending && recentHistoryPoints.length >= 2 && (
                 <p className="mt-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums">
                   {t("avgShort")} {inr(avgHistoryModal)} · {t("highShort")} {inr(maxHistoryModal)}
                 </p>
@@ -905,13 +895,13 @@ function MarketDetailPage() {
                   <BarChart3 className="mx-auto mb-2 size-7 text-muted-foreground/60" />
                   <p className="font-medium text-foreground">{t("historyBuildingTitle")}</p>
                   <p className="mt-1">
-                    {recent14DayPoints.length === 0
+                    {recentHistoryPoints.length === 0
                       ? noRecentMarketPricesMessage(localizedDistrict, lang)
                       : lang === "mr"
-                        ? `${localizedMarket} चे मागील 14 दिवसांचे भाव जमा होत आहेत. आत्तापर्यंत ${recent14DayPoints.length} दिवसाची नोंद आहे.`
+                        ? `${localizedMarket} चे मागील 21 दिवसांचे भाव जमा होत आहेत. आत्तापर्यंत ${recentHistoryPoints.length} दिवसाची नोंद आहे.`
                         : lang === "hi"
-                          ? `${localizedMarket} के पिछले 14 दिनों के भाव जुड़ रहे हैं। अभी तक ${recent14DayPoints.length} दिन का रिकॉर्ड है।`
-                          : `History is accumulating over the last 14 days for ${localizedMarket}. ${recent14DayPoints.length} day recorded so far.`}
+                          ? `${localizedMarket} के पिछले 21 दिनों के भाव जुड़ रहे हैं। अभी तक ${recentHistoryPoints.length} दिन का रिकॉर्ड है।`
+                          : `History is accumulating over the last 21 days for ${localizedMarket}. ${recentHistoryPoints.length} day recorded so far.`}
                   </p>
                 </div>
               ) : (

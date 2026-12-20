@@ -4,6 +4,7 @@ import { marketCommodityVariants } from "./market-commodity";
 import { filterDistrictRecords, marketDistrictVariants } from "./market-district";
 import { locateMarketSync } from "./market-geo";
 import { istToday } from "./market-freshness";
+import { localizeDistrict, localizeMarketName } from "./market-locale";
 
 const schema = z.object({
   commodity: z.string().trim().min(1).max(80),
@@ -326,6 +327,8 @@ function buildGroundedFallbackForecast(input: {
 }): PredictionResult {
   const { stats, weather, news, lang, market, district } = input;
   const cropName = cleanCommodityForSearch(input.commodity);
+  const displayMarket = localizeMarketName(market, lang, { includeApmcSuffix: true });
+  const displayDistrict = localizeDistrict(district, lang);
 
   // Combine momentum + weather + news into a single bounded 3–7 day drift estimate
   let driftPct = stats.momentumPct * 0.7;
@@ -374,21 +377,21 @@ function buildGroundedFallbackForecast(input: {
       label: "आवक व भाव कल",
       summary:
         stats.momentumPct >= 1.5
-          ? `${market} मध्ये मागील काही दिवसांत भाव मजबूत राहिले आहेत.`
+          ? `${displayMarket} मध्ये मागील काही दिवसांत भाव मजबूत राहिले आहेत.`
           : stats.momentumPct <= -1.5
-            ? `${market} मध्ये ताजी आवक वाढल्याने भावावर थोडा दबाव आहे.`
-            : `${market} मध्ये आवक व लिलाव भाव सध्या स्थिर आहेत.`,
+            ? `${displayMarket} मध्ये ताजी आवक वाढल्याने भावावर थोडा दबाव आहे.`
+            : `${displayMarket} मध्ये आवक व लिलाव भाव सध्या स्थिर आहेत.`,
     });
     factors.push({
       category: "weather",
       label: "हवामान",
       summary:
         weather.signal === "heavy_rain"
-          ? `पुढील 5 दिवसांत ${district} मध्ये पावसाची शक्यता (${weather.totalRainMm} mm) — काढणी व वाहतूक मंदावू शकते.`
+          ? `पुढील 5 दिवसांत ${displayDistrict} मध्ये पावसाची शक्यता (${weather.totalRainMm} mm) — काढणी व वाहतूक मंदावू शकते.`
           : weather.signal === "light_rain"
-            ? `${district} मध्ये हलक्या सरींची शक्यता; माल कोरडा व झाकून ठेवा.`
+            ? `${displayDistrict} मध्ये हलक्या सरींची शक्यता; माल कोरडा व झाकून ठेवा.`
             : weather.signal === "heat"
-              ? `${district} मध्ये तापमान ${weather.maxTempC}°C पर्यंत वाढेल — काढणी वेगवान होईल.`
+              ? `${displayDistrict} मध्ये तापमान ${weather.maxTempC}°C पर्यंत वाढेल — काढणी वेगवान होईल.`
               : `पुढील 5 दिवस हवामान कोरडे राहील, त्यामुळे बाजारात वाहतूक सुरळीत राहील.`,
     });
     factors.push({
@@ -409,21 +412,21 @@ function buildGroundedFallbackForecast(input: {
       label: "आवक और भाव रुझान",
       summary:
         stats.momentumPct >= 1.5
-          ? `${market} में पिछले कुछ दिनों से भाव मजबूती के साथ ऊपर रहे हैं।`
+          ? `${displayMarket} में पिछले कुछ दिनों से भाव मजबूती के साथ ऊपर रहे हैं।`
           : stats.momentumPct <= -1.5
-            ? `${market} में ताज़ा आवक बढ़ने से भाव पर हल्का दबाव है।`
-            : `${market} में आवक और नीलामी भाव फिलहाल स्थिर बने हुए हैं।`,
+            ? `${displayMarket} में ताज़ा आवक बढ़ने से भाव पर हल्का दबाव है।`
+            : `${displayMarket} में आवक और नीलामी भाव फिलहाल स्थिर बने हुए हैं।`,
     });
     factors.push({
       category: "weather",
       label: "मौसम",
       summary:
         weather.signal === "heavy_rain"
-          ? `अगले 5 दिनों में ${district} में बारिश (${weather.totalRainMm} mm) से कटाई और ढुलाई धीमी हो सकती है।`
+          ? `अगले 5 दिनों में ${displayDistrict} में बारिश (${weather.totalRainMm} mm) से कटाई और ढुलाई धीमी हो सकती है।`
           : weather.signal === "light_rain"
-            ? `${district} में हल्की बारिश के आसार हैं; उपज सूखी और ढककर रखें।`
+            ? `${displayDistrict} में हल्की बारिश के आसार हैं; उपज सूखी और ढककर रखें।`
             : weather.signal === "heat"
-              ? `${district} में तापमान ${weather.maxTempC}°C तक रहेगा, जिससे कटाई तेज़ होगी।`
+              ? `${displayDistrict} में तापमान ${weather.maxTempC}°C तक रहेगा, जिससे कटाई तेज़ होगी।`
               : `अगले 5 दिन मौसम साफ रहेगा, मंडी तक माल पहुँचना आसान रहेगा।`,
     });
     factors.push({
@@ -444,22 +447,22 @@ function buildGroundedFallbackForecast(input: {
       label: "Arrivals",
       summary:
         stats.momentumPct >= 1.5
-          ? `Recent auctions at ${market} show steady buyer strength and firm rates.`
+          ? `Recent auctions at ${displayMarket} show steady buyer strength and firm rates.`
           : stats.momentumPct <= -1.5
-            ? `Higher fresh arrivals at ${market} are putting mild pressure on rates.`
-            : `Arrivals and auction rates at ${market} have been steady over recent days.`,
+            ? `Higher fresh arrivals at ${displayMarket} are putting mild pressure on rates.`
+            : `Arrivals and auction rates at ${displayMarket} have been steady over recent days.`,
     });
     factors.push({
       category: "weather",
       label: "Weather",
       summary:
         weather.signal === "heavy_rain"
-          ? `Rain expected in ${district} (${weather.totalRainMm} mm over 5 days) may slow harvest and tighten supply.`
+          ? `Rain expected in ${displayDistrict} (${weather.totalRainMm} mm over 5 days) may slow harvest and tighten supply.`
           : weather.signal === "light_rain"
-            ? `Light showers possible in ${district}; keep harvested lots dry and covered.`
+            ? `Light showers possible in ${displayDistrict}; keep harvested lots dry and covered.`
             : weather.signal === "heat"
-              ? `Hot dry spell up to ${weather.maxTempC}°C in ${district} favors quick harvest and higher supply.`
-              : `Clear weather across ${district} over the next 5 days keeps transport smooth.`,
+              ? `Hot dry spell up to ${weather.maxTempC}°C in ${displayDistrict} favors quick harvest and higher supply.`
+              : `Clear weather across ${displayDistrict} over the next 5 days keeps transport smooth.`,
     });
     factors.push({
       category: "demand",
@@ -562,9 +565,15 @@ async function synthesizeWithGateway(input: {
   const langLabel =
     input.lang === "mr" ? "Marathi" : input.lang === "hi" ? "Hindi" : "simple English";
 
+  const localizedMarket = localizeMarketName(input.market, input.lang, {
+    includeApmcSuffix: true,
+  });
+  const localizedDistrict = localizeDistrict(input.district, input.lang);
+
   const systemPrompt = [
     "You are an experienced Indian mandi market advisor helping a farmer decide when to sell.",
-    `Respond in ${langLabel}. Keep every sentence short, concrete, and easy for a farmer to scan in 3 seconds.`,
+    `Respond strictly in ${langLabel} (including mandi and district names — write "${localizedMarket}" and "${localizedDistrict}", never raw English "APMC ..."). Keep every sentence short, concrete, and easy for a farmer to scan in 3 seconds.`,
+    "Use Western digits (0-9) for numbers and prices.",
     "NEVER mention 'AI', 'algorithm', 'model', 'AGMARKNET', 'MSAMB', or technical finance jargon.",
     "Return strictly valid JSON with keys:",
     "- verdict: 'sell_now' | 'hold_3_5_days' | 'sell_partially'",
@@ -577,7 +586,7 @@ async function synthesizeWithGateway(input: {
   ].join("\n");
 
   const weatherSummary = input.weather.available
-    ? `5-day forecast for ${input.district}: total rain ${input.weather.totalRainMm}mm, max daily rain ${input.weather.maxDailyRainMm}mm, max rain chance ${input.weather.maxRainProb}%, max temp ${input.weather.maxTempC}°C (${input.weather.signal}).`
+    ? `5-day forecast for ${localizedDistrict}: total rain ${input.weather.totalRainMm}mm, max daily rain ${input.weather.maxDailyRainMm}mm, max rain chance ${input.weather.maxRainProb}%, max temp ${input.weather.maxTempC}°C (${input.weather.signal}).`
     : "Live regional weather unavailable.";
 
   const newsSummary =
@@ -592,7 +601,7 @@ async function synthesizeWithGateway(input: {
 
   const userPrompt = [
     `Crop: ${cleanCommodityForSearch(input.commodity)}`,
-    `Market: ${input.market}, ${input.district}, ${input.state}`,
+    `Market: ${localizedMarket}, ${localizedDistrict}, ${input.state}`,
     `Current Modal Rate: ₹${input.stats.currentPrice}/quintal`,
     input.stats.districtAvg ? `District Average Today: ₹${input.stats.districtAvg}/quintal` : "",
     `Recent Price Momentum: ${input.stats.momentumPct}% | Volatility: ${input.stats.volatilityPct}%`,
@@ -768,22 +777,25 @@ export const predictPrice = createServerFn({ method: "POST" })
       await Promise.allSettled([
         (async () => {
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { normalizeMarketName } = await import("./market-adapters/normalize.server");
+          const targetKey = normalizeMarketName(data.market).toLowerCase();
           const { data: dbRows, error } = await supabaseAdmin
             .from("market_prices")
-            .select("district, arrival_date, min_price, max_price, modal_price")
+            .select("market, district, arrival_date, min_price, max_price, modal_price")
             .in("commodity", marketCommodityVariants(data.commodity))
             .eq("state", data.state)
             .in("district", marketDistrictVariants(data.district))
-            .eq("market", data.market)
             .order("arrival_date", { ascending: false })
-            .limit(45);
+            .limit(400);
           if (error || !dbRows) return [] as HistoryPoint[];
-          return filterDistrictRecords(dbRows, data.district).map((r) => ({
-            date: r.arrival_date,
-            modal: Number(r.modal_price),
-            min: Number(r.min_price),
-            max: Number(r.max_price),
-          }));
+          return filterDistrictRecords(dbRows, data.district)
+            .filter((r) => normalizeMarketName(r.market).toLowerCase() === targetKey)
+            .map((r) => ({
+              date: r.arrival_date,
+              modal: Number(r.modal_price),
+              min: Number(r.min_price),
+              max: Number(r.max_price),
+            }));
         })(),
         (async () => {
           const { fetchAgmarknetHistory } = await import("./market-providers.server");

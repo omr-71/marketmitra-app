@@ -19,7 +19,7 @@ const DESC =
   "Plain-English Terms of Use for MarketMitra covering APMC market rates, farm weather guidance, crop checks, Mitra Link community rules, and account usage.";
 
 const TACTILE_CARD_CLASS =
-  "w-full rounded-2xl border border-slate-900/[0.07] bg-white shadow-[0_10px_25px_-5px_rgba(15,23,42,0.07),0_4px_10px_-4px_rgba(20,83,45,0.05),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-6px_rgba(15,23,42,0.10),0_6px_14px_-4px_rgba(20,83,45,0.08),inset_0_1px_0_rgba(255,255,255,1)] active:scale-[0.99] dark:border-white/10 dark:bg-card dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)] dark:hover:border-white/15";
+  "w-full rounded-2xl border border-slate-900/[0.08] bg-white shadow-[0_6px_18px_-6px_rgba(15,23,42,0.07)] transition-transform duration-200 md:hover:-translate-y-0.5 active:scale-[0.99] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:border-white/15";
 
 export const Route = createFileRoute("/terms")({
   head: () =>
@@ -426,11 +426,12 @@ function TermsPage() {
 
   return (
     <Screen className="!px-3 sm:!px-6 lg:!px-4">
-      <TopBar title={c.topTitle} subtitle={c.lastUpdatedLine} back="/settings" />
+      <TopBar title={c.topTitle} back="/settings" />
 
       <main className="mx-auto w-full max-w-4xl space-y-4 pb-6 pt-3 md:space-y-6 md:pb-12 md:pt-8">
-        {/* DOCUMENT HEADER CARD */}
+        {/* DOCUMENT HEADER CARD (single effective-date & intro — no duplicate title under TopBar) */}
         <header className={`${TACTILE_CARD_CLASS} p-4 sm:p-5 md:p-7`}>
+          <h1 className="sr-only">{c.heading}</h1>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#14532d] dark:text-emerald-400">
               <FileText className="size-3.5 shrink-0" aria-hidden="true" />
@@ -443,11 +444,7 @@ function TermsPage() {
             </span>
           </div>
 
-          <h1 className="mt-3 font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-foreground md:text-3xl">
-            {c.heading}
-          </h1>
-
-          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-muted-foreground md:text-[15px] md:leading-7">
+          <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-muted-foreground md:text-[15px] md:leading-7">
             {c.intro}
           </p>
         </header>

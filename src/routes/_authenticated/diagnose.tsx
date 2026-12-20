@@ -68,7 +68,7 @@ const L = {
   camera: { en: "Take photo", mr: "फोटो घ्या", hi: "फ़ोटो लें" },
   gallery: { en: "Upload from gallery", mr: "गॅलरीतून निवडा", hi: "गैलरी से चुनें" },
   cropHint: { en: "Crop (optional)", mr: "पीक (ऐच्छिक)", hi: "फसल (वैकल्पिक)" },
-  notSure: { en: "Not sure", mr: "माहिती नाही", hi: "पता नहीं" },
+  notSure: { en: "Not sure", mr: "पीक माहीत नाही", hi: "फसल पता नहीं" },
   analyse: { en: "Analyze crop", mr: "पीक तपासा", hi: "फसल जाँचें" },
   analysing: { en: "Checking photo…", mr: "फोटो तपासत आहे…", hi: "फ़ोटो जाँच रहे हैं…" },
   remove: { en: "Remove photo", mr: "फोटो काढा", hi: "फ़ोटो हटाएँ" },

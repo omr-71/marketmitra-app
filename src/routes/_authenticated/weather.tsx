@@ -12,7 +12,14 @@ import { track } from "@/lib/analytics";
 import { useLocationContext } from "@/lib/location";
 import type { WeatherDay, WeatherResult, HourlyForecast } from "@/lib/weather.functions";
 import { weatherQueryOptions } from "@/lib/weather-fetch";
-import { formatIstDateTime, formatIstTime, formatIstWeekday, istDate } from "@/lib/format";
+import {
+  formatIstDateTime,
+  formatIstHour,
+  formatIstTime,
+  formatIstWeekday,
+  istDate,
+} from "@/lib/format";
+import { localizeLocationLine } from "@/lib/market-locale";
 import {
   bestFarmingWindow,
   conditionLabel,
@@ -251,8 +258,20 @@ function generateAlerts(data: OkWeather, lang: Lang): WeatherAlert[] {
 /* ─── Main Page ─── */
 
 function WeatherPage() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { location } = useLocationContext();
+  const localizedHeaderPlace = useMemo(
+    () =>
+      localizeLocationLine(
+        {
+          place: location?.place ?? null,
+          district: location?.district ?? null,
+          state: location?.state ?? null,
+        },
+        lang,
+      ).primary,
+    [location?.place, location?.district, location?.state, lang],
+  );
 
   useEffect(() => {
     if (location?.latitude != null) {
@@ -270,7 +289,7 @@ function WeatherPage() {
     <Screen>
       <TopBar
         title={t("weather")}
-        subtitle={location?.place || location?.district || ""}
+        subtitle={localizedHeaderPlace}
         back="/home"
         action={
           <button
@@ -504,7 +523,11 @@ function WeatherHero({ data, atmosphere }: { data: OkWeather; atmosphere: string
               )}
               {today?.max !== null && today?.max !== undefined && today.min !== null && (
                 <span className="font-semibold">
-                  H:{today.max}° L:{today.min}°
+                  {lang === "mr"
+                    ? `कमाल ${today.max}° · किमान ${today.min}°`
+                    : lang === "hi"
+                      ? `अधिकतम ${today.max}° · न्यूनतम ${today.min}°`
+                      : `H:${today.max}° L:${today.min}°`}
                 </span>
               )}
             </div>
@@ -564,7 +587,7 @@ function QuickStat({
 /* ─── Hourly Forecast ─── */
 
 function HourlyForecastSection({ hourly }: { hourly: HourlyForecast[] }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Find current hour index
@@ -584,15 +607,8 @@ function HourlyForecastSection({ hourly }: { hourly: HourlyForecast[] }) {
 
       <div ref={scrollRef} className="weather-hourly-scroll px-4 pb-4">
         {hourly.map((h, i) => {
-          const hourTime = istDate(h.time);
           const isNow = i === currentIdx || (currentIdx === -1 && i === 0);
-          const timeLabel = isNow
-            ? t("nowLabel")
-            : new Intl.DateTimeFormat("en-IN", {
-                timeZone: "Asia/Kolkata",
-                hour: "numeric",
-                hour12: true,
-              }).format(hourTime);
+          const timeLabel = isNow ? t("nowLabel") : formatIstHour(h.time, lang);
 
           return (
             <div
@@ -786,7 +802,9 @@ function WeatherMetrics({ data }: { data: OkWeather }) {
       description:
         data.current.pressure === null
           ? unavail
-          : data.current.pressure < 1000
+          : data.current.pressure < 996 ||
+              (data.current.pressure < 1002 &&
+                ((data.days[0]?.rainChance ?? 0) >= 25 || (data.current.code ?? 0) >= 3))
             ? lang === "mr"
               ? "कमी — हवामान बदलू शकते"
               : lang === "hi"
@@ -882,7 +900,7 @@ function MetricCard({
 /* ─── Sunrise/Sunset ─── */
 
 function SunriseSunset({ sunrise, sunset }: { sunrise: string; sunset: string }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const sunriseTime = istDate(sunrise);
   const sunsetTime = istDate(sunset);
   const now = new Date();
@@ -941,13 +959,13 @@ function SunriseSunset({ sunrise, sunset }: { sunrise: string; sunset: string })
         <div className="flex items-center gap-1.5">
           <Sunrise className="size-4 text-amber-500" />
           <div>
-            <p className="text-xs font-extrabold">{formatIstTime(sunrise)}</p>
+            <p className="text-xs font-extrabold">{formatIstTime(sunrise, lang)}</p>
             <p className="text-[9px] text-muted-foreground">{t("sunrise")}</p>
           </div>
         </div>
         <div className="flex items-center gap-1.5">
           <div className="text-right">
-            <p className="text-xs font-extrabold">{formatIstTime(sunset)}</p>
+            <p className="text-xs font-extrabold">{formatIstTime(sunset, lang)}</p>
             <p className="text-[9px] text-muted-foreground">{t("sunset")}</p>
           </div>
           <Sunset className="size-4 text-orange-500" />
@@ -983,6 +1001,14 @@ function FarmingWindowCard({ data }: { data: OkWeather }) {
 /* ─── Weather Alerts ─── */
 
 function WeatherAlerts({ alerts }: { alerts: WeatherAlert[] }) {
+  const { lang } = useLang();
+  const severityLabel = (severity: WeatherAlert["severity"]) => {
+    if (severity === "high") return lang === "mr" ? "उच्च" : lang === "hi" ? "उच्च" : "High";
+    if (severity === "moderate")
+      return lang === "mr" ? "मध्यम" : lang === "hi" ? "मध्यम" : "Moderate";
+    return lang === "mr" ? "कमी" : lang === "hi" ? "कम" : "Low";
+  };
+
   return (
     <StaggerContainer className="space-y-2.5" staggerDelay={0.06}>
       {alerts.map((alert, i) => (
@@ -1022,7 +1048,7 @@ function WeatherAlerts({ alerts }: { alerts: WeatherAlert[] }) {
                     : "bg-sky/10 text-sky"
               }`}
             >
-              {alert.severity}
+              {severityLabel(alert.severity)}
             </span>
           </div>
         </StaggerItem>
@@ -1039,7 +1065,7 @@ function RainAlertBanner({ days }: { days: WeatherDay[] }) {
 
   if (wetDays.length === 0) return null;
 
-  const dayList = wetDays.map((d) => formatIstWeekday(d.date)).join(", ");
+  const dayList = wetDays.map((d) => formatIstWeekday(d.date, lang)).join(", ");
   const hasMm = wetDays.some((day) => day.rainMm !== null);
   const maxMm = Math.max(...wetDays.map((day) => day.rainMm ?? 0));
 
@@ -1097,7 +1123,7 @@ function SevenDayForecast({ days }: { days: WeatherDay[] }) {
               >
                 {/* Day name */}
                 <span className="w-10 shrink-0 text-xs font-bold sm:text-sm">
-                  {formatIstWeekday(day.date)}
+                  {formatIstWeekday(day.date, lang)}
                 </span>
 
                 {/* Icon */}
@@ -1239,6 +1265,36 @@ function FarmingTipsCard({ data }: { data: OkWeather }) {
 /* ─── Data Attribution ─── */
 
 function DataAttribution({ data }: { data: OkWeather }) {
+  const { lang } = useLang();
+  const lastDay = data.days.length > 0 ? formatIstWeekday(data.days[data.days.length - 1]!.date, lang) : "";
+
+  const observedText =
+    data.observedAt && data.source === "MET Norway"
+      ? lang === "mr"
+        ? `अंदाज: ${formatIstDateTime(data.observedAt, lang)}`
+        : lang === "hi"
+          ? `पूर्वानुमान: ${formatIstDateTime(data.observedAt, lang)}`
+          : `Forecast for ${formatIstDateTime(data.observedAt, lang)} IST`
+      : data.observedAt
+        ? lang === "mr"
+          ? `नोंद ${formatIstTime(data.observedAt, lang)}`
+          : lang === "hi"
+            ? `दर्ज समय ${formatIstTime(data.observedAt, lang)}`
+            : `Observed ${formatIstTime(data.observedAt, lang)} IST`
+        : lang === "mr"
+          ? `अद्ययावत ${formatIstDateTime(data.updatedAt, lang)}`
+          : lang === "hi"
+            ? `अपडेट ${formatIstDateTime(data.updatedAt, lang)}`
+            : `Updated ${formatIstDateTime(data.updatedAt, lang)} IST`;
+
+  const forecastToText = lastDay
+    ? lang === "mr"
+      ? ` · ${lastDay} पर्यंतचा अंदाज`
+      : lang === "hi"
+        ? ` · ${lastDay} तक पूर्वानुमान`
+        : ` · Forecast to ${lastDay}`
+    : "";
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 px-4 py-3">
       <div className="flex items-center gap-1.5">
@@ -1259,7 +1315,7 @@ function DataAttribution({ data }: { data: OkWeather }) {
         </span>
         {data.source === "MET Norway" && (
           <span className="text-[10px] text-muted-foreground">
-            · © MET Norway, adapted under{" "}
+            · © MET Norway,{" "}
             <a
               href="https://creativecommons.org/licenses/by/4.0/"
               target="_blank"
@@ -1272,13 +1328,8 @@ function DataAttribution({ data }: { data: OkWeather }) {
         )}
       </div>
       <span className="text-[11px] font-medium text-muted-foreground">
-        {data.observedAt && data.source === "MET Norway"
-          ? `Forecast for ${formatIstDateTime(data.observedAt)} IST`
-          : data.observedAt
-            ? `Observed ${formatIstTime(data.observedAt)} IST`
-            : `Updated ${formatIstDateTime(data.updatedAt)} IST`}
-        {data.days.length > 0 &&
-          ` · Forecast to ${formatIstWeekday(data.days[data.days.length - 1]!.date)}`}
+        {observedText}
+        {forecastToText}
       </span>
     </div>
   );

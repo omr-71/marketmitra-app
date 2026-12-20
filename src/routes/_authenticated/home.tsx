@@ -25,6 +25,7 @@ import {
   marketPricesQuery,
   prefetchCommonCrops,
 } from "@/lib/market-queries";
+import { fetchPriceHistory } from "@/lib/market.functions";
 import { readSwrCache, writeSwrCache } from "@/lib/swr-cache";
 import { weatherQueryOptions } from "@/lib/weather-fetch";
 import type { WeatherResult } from "@/lib/weather.functions";
@@ -172,7 +173,7 @@ export function HomePage() {
 
   const records = useMemo(() => {
     if (liveLatestRecords?.length) return liveLatestRecords;
-    if (cachedRecords?.length) return cachedRecords;
+    if (cachedRecords?.length) return latestPerMarket(cachedRecords);
     return [];
   }, [liveLatestRecords, cachedRecords]);
   const best = records[0];
@@ -878,8 +879,7 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
             <div className="mt-2 flex items-start gap-1.5 text-xs font-extrabold text-foreground md:mt-3">
               <Navigation className="mt-0.5 size-3.5 shrink-0 text-primary" />
               <span className="min-w-0 break-words leading-snug">
-                {localizeMarketName(best.market, lang, { includeApmcSuffix: true })} (
-                {localizeDistrict(best.district, lang)})
+                {localizeMarketName(best.market, lang)} ({localizeDistrict(best.district, lang)})
               </span>
             </div>
 
@@ -1032,121 +1032,149 @@ const PriceRange = memo(function PriceRange({
 });
 
 /* =========================================================
-   CLEAN, STATIC SVG MARKET PULSE CHART
+   CROSS-MANDI HORIZONTAL COMPARISON CHART (NO MISLEADING SLOPE)
 ========================================================= */
 
 const MarketPulse = memo(function MarketPulse({
   records,
   lang,
-  t,
+  t: _t,
 }: {
   records: Array<{ market: string; modalPrice: number }>;
   lang: Lang;
   t: (key: DictKey) => string;
 }) {
-  const validRecords = records.filter((record) => Number.isFinite(Number(record.modalPrice)));
+  const validRecords = useMemo(
+    () =>
+      records
+        .filter((record) => Number.isFinite(Number(record.modalPrice)) && record.modalPrice > 0)
+        .sort((a, b) => b.modalPrice - a.modalPrice),
+    [records],
+  );
 
   if (validRecords.length < 2) return null;
-
-  const width = 600;
-  const height = 180;
-  const paddingX = 20;
-  const paddingY = 24;
 
   const values = validRecords.map((r) => Number(r.modalPrice));
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const range = Math.max(max - min, 1);
+  const avg = Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
+  const scaleMax = Math.max(max, 1);
 
-  const points = validRecords.map((record, index) => {
-    const x = paddingX + (index / (validRecords.length - 1)) * (width - paddingX * 2);
-    const y =
-      height - paddingY - ((Number(record.modalPrice) - min) / range) * (height - paddingY * 2);
-    return { x, y, market: record.market, value: record.modalPrice };
-  });
+  // Pick up to 5 representative mandis: top 3 + lowest (or all if <= 5)
+  const displayBars =
+    validRecords.length <= 5
+      ? validRecords.map((r, i) => ({
+          ...r,
+          isTop: i === 0,
+          isLowest: i === validRecords.length - 1 && r.modalPrice < max,
+        }))
+      : [
+          ...validRecords.slice(0, 3).map((r, i) => ({
+            ...r,
+            isTop: i === 0,
+            isLowest: false,
+          })),
+          {
+            ...validRecords[validRecords.length - 1]!,
+            isTop: false,
+            isLowest: true,
+          },
+        ];
 
-  const linePoints = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-  const areaPoints = [
-    `${points[0]!.x.toFixed(1)},${height - paddingY}`,
-    ...points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`),
-    `${points[points.length - 1]!.x.toFixed(1)},${height - paddingY}`,
-  ].join(" ");
+  const lowestLabel =
+    lang === "mr"
+      ? "कमीत कमी सर्वसाधारण"
+      : lang === "hi"
+        ? "न्यूनतम मॉडल"
+        : "Lowest modal";
+  const avgLabel =
+    lang === "mr"
+      ? "जिल्हा सरासरी"
+      : lang === "hi"
+        ? "ज़िला औसत"
+        : "District avg";
+  const highestLabel =
+    lang === "mr"
+      ? "जास्तीत जास्त सर्वसाधारण"
+      : lang === "hi"
+        ? "अधिकतम मॉडल"
+        : "Highest modal";
 
   return (
-    <div className="relative min-w-0 max-w-full overflow-hidden rounded-xl border border-border/80 bg-muted/15 p-2.5">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="block h-36 w-full max-w-full sm:h-40"
-        role="img"
-        aria-label="District modal price trend"
-      >
-        <defs>
-          <linearGradient id="staticMarketGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.20" />
-            <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
+    <div className="relative min-w-0 max-w-full overflow-hidden rounded-xl border border-border/80 bg-muted/15 p-3 dark:border-white/[0.08] dark:bg-[#1C2420]/50">
+      <div className="space-y-2.5" role="list" aria-label={highestLabel}>
+        {displayBars.map((item, idx) => {
+          const pct = Math.max(18, Math.round((item.modalPrice / scaleMax) * 100));
+          const showEllipsisGap = validRecords.length > 5 && idx === 3;
+          return (
+            <div key={`${item.market}-${idx}`} role="listitem">
+              {showEllipsisGap && (
+                <div className="mb-2 flex items-center gap-2 text-[10px] font-medium text-muted-foreground/80">
+                  <span className="h-px flex-1 border-t border-dashed border-border/70" />
+                  <span>
+                    {lang === "mr"
+                      ? `आणखी ${validRecords.length - 4} बाजार`
+                      : lang === "hi"
+                        ? `+${validRecords.length - 4} अन्य मंडियाँ`
+                        : `+${validRecords.length - 4} more markets`}
+                  </span>
+                  <span className="h-px flex-1 border-t border-dashed border-border/70" />
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate font-sans font-semibold text-foreground">
+                  {localizeMarketName(item.market, lang)}
+                </span>
+                <span
+                  className={`shrink-0 font-display text-xs font-bold tabular-nums ${
+                    item.isTop ? "text-primary dark:text-[#34D399]" : "text-foreground"
+                  }`}
+                >
+                  {inr(item.modalPrice)}
+                </span>
+              </div>
+              <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-muted/80 dark:bg-[#141A17]">
+                <div
+                  className={`h-full rounded-full ${
+                    item.isTop
+                      ? "bg-primary dark:bg-[#10B981]"
+                      : item.isLowest
+                        ? "bg-muted-foreground/45 dark:bg-[#9AA8A0]/45"
+                        : "bg-primary/65 dark:bg-[#10B981]/65"
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
-        {/* Horizontal grid lines */}
-        {[0.25, 0.5, 0.75].map((ratio) => (
-          <line
-            key={ratio}
-            x1={paddingX}
-            x2={width - paddingX}
-            y1={paddingY + ratio * (height - paddingY * 2)}
-            y2={paddingY + ratio * (height - paddingY * 2)}
-            stroke="currentColor"
-            strokeOpacity="0.08"
-            strokeDasharray="4 4"
-            strokeWidth="1"
-          />
-        ))}
-
-        {/* Area fill */}
-        <polygon points={areaPoints} fill="url(#staticMarketGradient)" />
-
-        {/* Trend Polyline */}
-        <polyline
-          points={linePoints}
-          fill="none"
-          stroke="var(--primary)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Data points */}
-        {points.map((p, i) => (
-          <g key={`${p.market}-${i}`}>
-            <circle
-              cx={p.x}
-              cy={p.y}
-              r={i === 0 ? 4.5 : 3}
-              className={i === 0 ? "fill-primary stroke-background" : "fill-primary"}
-              strokeWidth={i === 0 ? 1.5 : 0}
-            >
-              <title>{`${p.market}: ${inr(p.value)}`}</title>
-            </circle>
-          </g>
-        ))}
-      </svg>
-
-      <div className="mt-1 flex items-center justify-between gap-2 border-t border-border/60 px-1.5 pt-1.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground">
-        <span className="min-w-0 truncate">
-          {t("minPrice")}:{" "}
-          <strong className="font-sans font-semibold tabular-nums text-foreground">
+      <div className="mt-3 grid grid-cols-3 gap-1.5 border-t border-border/60 pt-2.5 text-center dark:border-white/[0.08]">
+        <div className="min-w-0">
+          <p className="truncate font-sans text-[10px] font-medium text-muted-foreground">
+            {lowestLabel}
+          </p>
+          <p className="mt-0.5 font-display text-xs font-bold tabular-nums text-foreground">
             {inr(Math.round(min))}
-          </strong>
-        </span>
-        <span className="hidden sm:inline">
-          {formatApmcCount(validRecords.length, lang)}
-        </span>
-        <span className="min-w-0 truncate text-right">
-          {t("maxPrice")}:{" "}
-          <strong className="font-sans font-semibold tabular-nums text-foreground">
+          </p>
+        </div>
+        <div className="min-w-0 border-x border-border/60 px-1 dark:border-white/[0.08]">
+          <p className="truncate font-sans text-[10px] font-medium text-muted-foreground">
+            {avgLabel}
+          </p>
+          <p className="mt-0.5 font-display text-xs font-bold tabular-nums text-foreground">
+            {inr(avg)}
+          </p>
+        </div>
+        <div className="min-w-0">
+          <p className="truncate font-sans text-[10px] font-medium text-muted-foreground">
+            {highestLabel}
+          </p>
+          <p className="mt-0.5 font-display text-xs font-bold tabular-nums text-primary dark:text-[#34D399]">
             {inr(Math.round(max))}
-          </strong>
-        </span>
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -1171,6 +1199,26 @@ const MarketActivity = memo(function MarketActivity({
   location: FarmLocation | null;
   t: (key: DictKey) => string;
 }) {
+  const queryClient = useQueryClient();
+  const prefetchHistory = useCallback(
+    (record: PriceRecord) => {
+      void queryClient.prefetchQuery({
+        queryKey: ["history", primary.commodity, record.state, record.district, record.market],
+        queryFn: () =>
+          fetchPriceHistory({
+            data: {
+              commodity: primary.commodity,
+              state: record.state,
+              district: record.district,
+              market: record.market,
+            },
+          }),
+        staleTime: 10 * 60 * 1000,
+      });
+    },
+    [queryClient, primary.commodity],
+  );
+
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.08),0_4px_6px_-2px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none dark:hover:shadow-none md:p-6">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3 md:pb-4">
@@ -1207,6 +1255,8 @@ const MarketActivity = memo(function MarketActivity({
             <Link
               key={`${record.market}-${record.variety}-${record.date}-${index}`}
               to="/market/$marketId"
+              onPointerDown={() => prefetchHistory(record)}
+              onMouseEnter={() => prefetchHistory(record)}
               params={{
                 marketId: record.market,
               }}
@@ -1284,7 +1334,7 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
   t: (key: DictKey) => string;
 }) {
   const formattedMarketName = best
-    ? `${localizeMarketName(best.market, lang, { includeApmcSuffix: true })} (${localizeDistrict(best.district, lang)})`
+    ? `${localizeMarketName(best.market, lang)} (${localizeDistrict(best.district, lang)})`
     : "";
 
   return (

@@ -68,7 +68,7 @@ export const fetchWeather = createServerFn({ method: "POST" })
 
     url.searchParams.set(
       "current",
-      "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,is_day,surface_pressure,visibility",
+      "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,is_day,pressure_msl,surface_pressure,visibility",
     );
 
     url.searchParams.set(
@@ -163,7 +163,12 @@ export const fetchWeather = createServerFn({ method: "POST" })
           rainChance: Math.round(num("precipitation_probability")),
           code: num("weather_code"),
           isDay: num("is_day") === 1,
-          pressure: Math.round(num("surface_pressure")),
+          pressure:
+            json.current["pressure_msl"] != null
+              ? Math.round(Number(json.current["pressure_msl"]))
+              : json.current["surface_pressure"] != null
+                ? Math.round(Number(json.current["surface_pressure"]))
+                : null,
           uvIndex: days[0]?.uvIndex ?? 0,
           precipitation: Number(num("precipitation").toFixed(1)),
           windGust: Math.round(num("wind_gusts_10m")),

@@ -811,6 +811,27 @@ function ChatHistorySidebar({
   onClose?: () => void;
   isMobile?: boolean;
 }) {
+  const { lang } = useLang();
+  const sidebarCopy = {
+    newChat: lang === "mr" ? "नवीन संवाद" : lang === "hi" ? "नई बातचीत" : "New chat",
+    closeSidebar: lang === "mr" ? "बाजूची पट्टी बंद करा" : lang === "hi" ? "साइडबार बंद करें" : "Close sidebar",
+    history: lang === "mr" ? "जुने संवाद" : lang === "hi" ? "पिछली बातचीत" : "History",
+    emptyTitle:
+      lang === "mr"
+        ? "मागील संवाद नाहीत"
+        : lang === "hi"
+          ? "कोई पिछली बातचीत नहीं"
+          : "No past conversations",
+    emptySub:
+      lang === "mr"
+        ? "तुमचे संवाद येथे दिसतील"
+        : lang === "hi"
+          ? "आपकी बातचीत यहाँ दिखेगी"
+          : "Your chats will appear here",
+    untitled: lang === "mr" ? "शीर्षक नसलेला संवाद" : lang === "hi" ? "बिना शीर्षक चैट" : "Untitled Chat",
+    deleteChat: lang === "mr" ? "संवाद हटवा" : lang === "hi" ? "चैट हटाएँ" : "Delete chat",
+  };
+
   return (
     <aside
       data-no-tab-swipe="true"
@@ -828,13 +849,13 @@ function ChatHistorySidebar({
           className="press flex flex-1 items-center justify-center gap-2 rounded-full bg-[#14532D] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#114425] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
         >
           <Plus className="size-3.5 stroke-[2.25]" />
-          <span>New chat</span>
+          <span>{sidebarCopy.newChat}</span>
         </button>
         {isMobile && onClose && (
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close sidebar"
+            aria-label={sidebarCopy.closeSidebar}
             className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]"
           >
             <ChevronLeft className="size-4" />
@@ -846,7 +867,7 @@ function ChatHistorySidebar({
       <div className="flex-1 space-y-0.5 overflow-y-auto bg-white p-2 dark:bg-[#0B0F0D]">
         <div className="flex items-center justify-between px-2.5 pb-1.5 pt-2">
           <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B7280] dark:text-[#9AA8A0]">
-            History
+            {sidebarCopy.history}
           </p>
           <span className="text-[10px] font-medium tabular-nums text-[#9CA3AF] dark:text-[#9AA8A0]/80">
             {sessions.length}
@@ -862,8 +883,8 @@ function ChatHistorySidebar({
         ) : sessions.length === 0 ? (
           <div className="px-3 py-8 text-center">
             <MessageSquare className="mx-auto size-6 stroke-[1.5] text-[#D1D5DB] dark:text-[#9AA8A0]/45" />
-            <p className="mt-2 text-xs font-medium text-[#6B7280] dark:text-[#F2F5F3]">No past conversations</p>
-            <p className="mt-0.5 text-[11px] text-[#9CA3AF] dark:text-[#9AA8A0]">Your chats will appear here</p>
+            <p className="mt-2 text-xs font-medium text-[#6B7280] dark:text-[#F2F5F3]">{sidebarCopy.emptyTitle}</p>
+            <p className="mt-0.5 text-[11px] text-[#9CA3AF] dark:text-[#9AA8A0]">{sidebarCopy.emptySub}</p>
           </div>
         ) : (
           sessions.map((session) => {
@@ -887,7 +908,7 @@ function ChatHistorySidebar({
                         : "text-[#9CA3AF] group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
                     }`}
                   />
-                  <span className="truncate">{session.title || "Untitled Chat"}</span>
+                  <span className="truncate">{session.title || sidebarCopy.untitled}</span>
                 </div>
                 <button
                   type="button"
@@ -895,8 +916,8 @@ function ChatHistorySidebar({
                     e.stopPropagation();
                     onDelete(session.id);
                   }}
-                  title="Delete chat"
-                  aria-label="Delete chat"
+                  title={sidebarCopy.deleteChat}
+                  aria-label={sidebarCopy.deleteChat}
                   className="rounded-md p-1 text-[#9CA3AF] opacity-75 transition-all hover:bg-red-50 hover:text-destructive dark:text-[#9AA8A0] dark:hover:bg-red-950/50 dark:hover:text-red-400 md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Trash2 className="size-3.5" />

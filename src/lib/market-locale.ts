@@ -145,10 +145,20 @@ const MANDI_PLACES: Record<string, LocalizedName> = {
     hi: "पिंपलगांव बसवंत",
   },
   "pimpalgaon b": { en: "Pimpalgaon Baswant", mr: "पिंपळगाव बसवंत", hi: "पिंपलगांव बसवंत" },
+  "pimpalgaon baswant saykheda": {
+    en: "Pimpalgaon Baswant (Saykheda)",
+    mr: "पिंपळगाव बसवंत (सायखेडा)",
+    hi: "पिंपलगांव बसवंत (सायखेड़ा)",
+  },
+  "pimpalgaon b saykheda": {
+    en: "Pimpalgaon Baswant (Saykheda)",
+    mr: "पिंपळगाव बसवंत (सायखेडा)",
+    hi: "पिंपलगांव बसवंत (सायखेड़ा)",
+  },
   "pimpalgaon saykheda": {
-    en: "Pimpalgaon (Saykheda)",
-    mr: "पिंपळगाव (सायखेडा)",
-    hi: "पिंपलगांव (सायखेड़ा)",
+    en: "Pimpalgaon Baswant (Saykheda)",
+    mr: "पिंपळगाव बसवंत (सायखेडा)",
+    hi: "पिंपलगांव बसवंत (सायखेड़ा)",
   },
   saykheda: { en: "Saykheda", mr: "सायखेडा", hi: "सायखेड़ा" },
   yeola: { en: "Yeola", mr: "येवला", hi: "येवला" },
@@ -281,8 +291,8 @@ const VARIETY_NAMES: Record<string, LocalizedName> = {
   unhali: { en: "Unhali", mr: "उन्हाळी", hi: "उनालू" },
   unhal: { en: "Unhali", mr: "उन्हाळी", hi: "उनालू" },
   summer: { en: "Unhali", mr: "उन्हाळी", hi: "उनालू" },
-  pole: { en: "Pole", mr: "पोळ", hi: "पोळ (खरीफ)" },
-  pol: { en: "Pole", mr: "पोळ", hi: "पोळ (खरीफ)" },
+  pole: { en: "Pole", mr: "पोळ", hi: "पोल (खरीफ)" },
+  pol: { en: "Pole", mr: "पोळ", hi: "पोल (खरीफ)" },
   red: { en: "Red", mr: "लाल", hi: "लाल" },
   lal: { en: "Red", mr: "लाल", hi: "लाल" },
   "red onion": { en: "Red", mr: "लाल", hi: "लाल" },
@@ -534,7 +544,8 @@ export function localizeDistrict(district: string | null | undefined, lang: Lang
 
 /**
  * Localizes an APMC market / mandi name cleanly into English (standardizing
- * Yevla->Yeola, Sinner->Sinnar, Kalvan->Kalwan), Marathi, or Hindi.
+ * Yevla->Yeola, Sinner->Sinnar, Kalvan->Kalwan, Pimpalgaon (B)->Pimpalgaon Baswant),
+ * Marathi, or Hindi using one consistent format everywhere.
  */
 export function localizeMarketName(
   market: string | null | undefined,
@@ -544,11 +555,18 @@ export function localizeMarketName(
   const raw = market?.trim() ?? "";
   if (!raw) return "";
 
-  const hasApmcWord = /\bapmc\b/i.test(raw);
   const core = raw
     .replace(/^\s*apmc\s+/i, "")
     .replace(/\s+apmc\s*$/i, "")
     .replace(/\s*\(\s*apmc\s*\)\s*/gi, "")
+    .replace(/\s*(?:कृषी\s+उत्पन्न\s+)?बाजार\s+समिती\s*$/u, "")
+    .replace(/\s*(?:कृषि\s+उपज\s+)?मंडी\s*(?:समिति)?\s*$/u, "")
+    .replace(/\bmarket\s+comm?itt?ee\b/gi, "")
+    .replace(/पिंपळगाव\s*\(\s*ब\.?\s*\)/gu, "Pimpalgaon Baswant")
+    .replace(/पिंपलगांव\s*\(\s*ब\.?\s*\)/gu, "Pimpalgaon Baswant")
+    .replace(/\bpimpalgaon\s*\(\s*b\.?\s*\)/gi, "Pimpalgaon Baswant")
+    .replace(/\bpimpalgaon\s+b\.?(?=\s|$|[-/(])/gi, "Pimpalgaon Baswant")
+    .replace(/\s+/g, " ")
     .trim();
 
   const key = normKey(core);
@@ -560,7 +578,7 @@ export function localizeMarketName(
     localizedCore = lookupPlaceToken(core, lang);
   }
 
-  const wantsSuffix = options?.includeApmcSuffix ?? hasApmcWord;
+  const wantsSuffix = options?.includeApmcSuffix ?? false;
   if (!wantsSuffix) return localizedCore;
 
   if (lang === "mr") {
@@ -626,6 +644,22 @@ export function formatApmcCount(count: number, lang: Lang, compact = false): str
   return compact
     ? `${count} ${count === 1 ? "APMC" : "APMCs"}`
     : `${count} ${count === 1 ? "APMC market" : "APMC markets"}`;
+}
+
+const SHORT_MONTHS: Record<Lang, readonly string[]> = {
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  mr: ["जाने", "फेब्रु", "मार्च", "एप्रि", "मे", "जून", "जुलै", "ऑग", "सप्टें", "ऑक्टो", "नोव्हें", "डिसें"],
+  hi: ["जन", "फ़र", "मार्च", "अप्रै", "मई", "जून", "जुला", "अग", "सितं", "अक्टू", "नवं", "दिसं"],
+};
+
+/** Formats an ISO date ("2026-12-07") into a compact chart label with Western digits + localized month ("07 डिसें"). */
+export function formatShortChartDate(isoDate: string, lang: Lang): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const monthIdx = Number(match[2]) - 1;
+  const day = match[3]!;
+  const monthLabel = SHORT_MONTHS[lang][monthIdx] ?? SHORT_MONTHS.en[monthIdx] ?? match[2]!;
+  return `${day} ${monthLabel}`;
 }
 
 export function localizeLocationLine(

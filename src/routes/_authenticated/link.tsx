@@ -2233,7 +2233,23 @@ function IncomingRequestCard({
                     : "bg-primary/12 text-primary dark:bg-primary/18 dark:text-[#34D399]"
               }`}
             >
-              {isPending ? "Pending" : isCompleted ? "Completed" : "Accepted"}
+              {isPending
+                ? lang === "mr"
+                  ? "प्रलंबित"
+                  : lang === "hi"
+                    ? "लंबित"
+                    : "Pending"
+                : isCompleted
+                  ? lang === "mr"
+                    ? "पूर्ण"
+                    : lang === "hi"
+                      ? "पूर्ण"
+                      : "Completed"
+                  : lang === "mr"
+                    ? "स्वीकारले"
+                    : lang === "hi"
+                      ? "स्वीकृत"
+                      : "Accepted"}
             </span>
           </div>
 
@@ -2436,21 +2452,21 @@ function SentRequestCard({
 
   const pill = isPending
     ? {
-        label: "Pending",
+        label: lang === "mr" ? "प्रलंबित" : lang === "hi" ? "लंबित" : "Pending",
         cls: "bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
       }
     : isAccepted
       ? {
-          label: "Accepted",
+          label: lang === "mr" ? "स्वीकारले" : lang === "hi" ? "स्वीकृत" : "Accepted",
           cls: "bg-primary/12 text-primary dark:bg-primary/18 dark:text-[#34D399]",
         }
       : isDeclined
         ? {
-            label: "Declined",
+            label: lang === "mr" ? "नाकारले" : lang === "hi" ? "अस्वीकृत" : "Declined",
             cls: "bg-muted text-muted-foreground",
           }
         : {
-            label: "Completed",
+            label: lang === "mr" ? "पूर्ण" : lang === "hi" ? "पूर्ण" : "Completed",
             cls: "bg-muted text-muted-foreground",
           };
 
@@ -2859,7 +2875,19 @@ function MyListingCard({
           ) : (
             <Play className="size-3.5" />
           )}
-          <span>{isAvailable ? "Pause" : "Make Available"}</span>
+          <span>
+            {isAvailable
+              ? lang === "mr"
+                ? "तात्पुरते थांबवा"
+                : lang === "hi"
+                  ? "रोकें"
+                  : "Pause"
+              : lang === "mr"
+                ? "उपलब्ध करा"
+                : lang === "hi"
+                  ? "उपलब्ध करें"
+                  : "Make Available"}
+          </span>
         </button>
 
         {!confirmDelete ? (
