@@ -12,7 +12,7 @@ import { track } from "@/lib/analytics";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { marketDistrictMatches } from "@/lib/market-district";
-import { istToday } from "@/lib/market-freshness";
+import { istToday, marketRecordAgeDays } from "@/lib/market-freshness";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
   latestRollingPerMarket,
@@ -26,7 +26,7 @@ import {
 } from "@/lib/market-queries";
 import type { MarketScope, PriceRecord } from "@/lib/market-types";
 import { useServerFn } from "@tanstack/react-start";
-import { locateMarket, locateMarketSync, lookupDistrictCoords } from "@/lib/market-geo";
+import { locateMarketSyncWithMeta, lookupDistrictCoords, type MarketCoordMatch } from "@/lib/market-geo";
 import {
   estimateFuelTransport,
   getTransportVehicle,
@@ -37,7 +37,6 @@ import {
 import {
   getLiveFuelRates,
   getRoadRoutes,
-  type RoadRouteResult,
 } from "@/lib/transport.functions";
 import { inr } from "@/lib/format";
 import {
@@ -82,12 +81,19 @@ export const Route = createFileRoute("/_authenticated/markets")({
   component: MarketsPage,
 });
 
-/** How many mandis we resolve coordinates/OSRM routes for (keeps geocoding requests low). */
-const GEO_LIMIT = 15;
+/** How many mandis we quietly pre-warm OSRM road routes for (for Market Detail). */
+const GEO_LIMIT = 10;
 /** Radius (km) for classifying neighboring-district markets. */
 const NEARBY_RADIUS_KM = 220;
 /** Chunk size for smooth rendering on mobile `.cap-native` when State/All India returns 50+ mandis. */
 const PAGE_CHUNK = 30;
+/** Records aged 0–3 days count as fresh active auctions; 4–14 days render cleanly in "Earlier reports". */
+const FRESH_WINDOW_DAYS = 3;
+
+function isFreshAuctionDate(isoDate: string): boolean {
+  const age = marketRecordAgeDays(isoDate);
+  return age !== null && age >= 0 && age <= FRESH_WINDOW_DAYS;
+}
 
 function normalizeStateKey(state: string): string {
   const token = state.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -112,8 +118,10 @@ const SCOPE_COPY: Record<
     nearby: string;
     nearbyDistricts: string;
     allIndia: string;
+    indiaShort: string;
     moreIn: (state: string) => string;
     acrossIndia: string;
+    earlierReports: string;
     noDistrictExpanded: (district: string) => string;
     showMore: (remaining: number) => string;
     sugarcaneNote: string;
@@ -123,8 +131,10 @@ const SCOPE_COPY: Record<
     nearby: "Nearby",
     nearbyDistricts: "Nearby districts",
     allIndia: "All India",
+    indiaShort: "India",
     moreIn: (st) => `More in ${st}`,
     acrossIndia: "Across India",
+    earlierReports: "Earlier reports (4–14 days)",
     noDistrictExpanded: (dist) =>
       `No recent APMC reports in ${dist} — showing real verified markets nearby.`,
     showMore: (rem) => `Show more (${rem} more)`,
@@ -135,8 +145,10 @@ const SCOPE_COPY: Record<
     nearby: "जवळपास",
     nearbyDistricts: "जवळचे जिल्हे",
     allIndia: "संपूर्ण भारत",
+    indiaShort: "भारत",
     moreIn: (st) => `${st} मधील इतर बाजार`,
     acrossIndia: "भारतातील इतर बाजार",
+    earlierReports: "मागील नोंदी (4–14 दिवस)",
     noDistrictExpanded: (dist) =>
       `${dist} जिल्ह्यात अलीकडील नोंदी नाहीत — जवळपासचे अधिकृत बाजारभाव दाखवत आहोत.`,
     showMore: (rem) => `आणखी दाखवा (${rem} शिल्लक)`,
@@ -147,8 +159,10 @@ const SCOPE_COPY: Record<
     nearby: "आस-पास",
     nearbyDistricts: "नज़दीकी ज़िले",
     allIndia: "पूरा भारत",
+    indiaShort: "भारत",
     moreIn: (st) => `${st} की अन्य मंडियां`,
     acrossIndia: "भारत की अन्य मंडियां",
+    earlierReports: "पिछले भाव (4–14 दिन)",
     noDistrictExpanded: (dist) =>
       `${dist} ज़िले में हाल के भाव नहीं मिले — आस-पास की प्रमाणित मंडियां दिखाई जा रही हैं।`,
     showMore: (rem) => `और दिखाएं (${rem} बाकी)`,
@@ -221,7 +235,6 @@ function MarketsPage() {
     retry: false,
   });
 
-  const fuelReady = Boolean(fuelQuery.data) || !fuelQuery.isPending;
   const effectiveFuelPrice = fuelQuery.data?.diesel ?? 91.5;
   const effectiveMileage = defaultVehicle.defaultMileageKmL;
 
@@ -255,6 +268,7 @@ function MarketsPage() {
   );
 
   const result = priceQuery.data ?? null;
+  const isInitialLoading = priceQuery.isPending && !result;
 
   // Deduplicated rolling 14-day verified APMC records across India (never synthetic benchmarks)
   const allNationalRecords = useMemo<PriceRecord[]>(
@@ -289,7 +303,8 @@ function MarketsPage() {
         continue;
       }
       if (origin) {
-        const coords = locateMarketSync(r.market, r.district, r.state) ?? lookupDistrictCoords(r.district);
+        const match = locateMarketSyncWithMeta(r.market, r.district, r.state);
+        const coords = match?.coords ?? lookupDistrictCoords(r.district);
         if (coords) {
           const km = roadDistanceKm(origin, coords);
           if (km <= NEARBY_RADIUS_KM) {
@@ -364,88 +379,26 @@ function MarketsPage() {
 
   const visible = activePool;
 
-  const [resolvedCoordsMap, setResolvedCoordsMap] = useState<Record<string, Coords>>({});
-  const coordsCacheRef = useRef<Record<string, Coords>>({});
-
-  const geoTargets = visible.slice(0, GEO_LIMIT);
-  const geoKey = origin ? geoTargets.map((r) => r.market).join("|") : "";
-
-  // Synchronous 0ms mandi coordinates from built-in table
-  const syncCoords = useMemo(() => {
-    const out: Record<string, Coords> = {};
+  // Synchronous 0ms mandi coordinates + precision metadata (exact town vs district centroid fallback).
+  // Locking comparison-card distances to this deterministic synchronous path prevents mid-read jumps
+  // (e.g. 176.8 km -> 159.8 km 1s after opening) while Market Detail still uses exact OSRM road routes.
+  const syncCoordMeta = useMemo(() => {
+    const out: Record<string, MarketCoordMatch> = {};
     for (const record of visible) {
-      const coords = locateMarketSync(record.market, record.district, record.state);
-      if (coords) {
-        out[record.market] = coords;
+      const hit = locateMarketSyncWithMeta(record.market, record.district, record.state);
+      if (hit) {
+        out[record.market] = hit;
+      } else {
+        const fallback = lookupDistrictCoords(record.district);
+        if (fallback) {
+          out[record.market] = { coords: fallback, precision: "centroid" };
+        }
       }
     }
     return out;
   }, [visible]);
 
-  // Background coordinate lookup only for mandis missing from the sync table
-  useEffect(() => {
-    if (!origin || geoTargets.length === 0) return;
-
-    const pendingTargets = geoTargets.filter(
-      (record) =>
-        !syncCoords[record.market] &&
-        !coordsCacheRef.current[record.market] &&
-        !resolvedCoordsMap[record.market],
-    );
-
-    if (pendingTargets.length === 0) return;
-
-    let cancelled = false;
-
-    void (async () => {
-      const found: Record<string, Coords> = {};
-
-      await Promise.all(
-        pendingTargets.map(async (record) => {
-          const coords = await locateMarket(
-            record.market,
-            record.district,
-            record.state,
-          );
-          if (cancelled || !coords) return;
-          coordsCacheRef.current[record.market] = coords;
-          found[record.market] = coords;
-        }),
-      );
-
-      if (cancelled || Object.keys(found).length === 0) return;
-
-      setResolvedCoordsMap((prev) => ({ ...prev, ...found }));
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geoKey, origin?.latitude, origin?.longitude]);
-
-  const allMarketCoords = useMemo(
-    () => ({ ...syncCoords, ...coordsCacheRef.current, ...resolvedCoordsMap }),
-    [syncCoords, resolvedCoordsMap],
-  );
-
-  // Build OSRM routing payload for visible mandis with known coordinates
-  const routeDestinations = useMemo(() => {
-    if (!origin) return [];
-    const list: Array<{ id: string; latitude: number; longitude: number }> = [];
-    for (const record of geoTargets) {
-      const coords = allMarketCoords[record.market];
-      if (!coords) continue;
-      list.push({
-        id: record.market,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-      });
-    }
-    return list;
-  }, [origin, geoTargets, allMarketCoords]);
-
-  // Synchronously read any previously resolved road routes for this origin so net payout never jumps
+  // Synchronously read any previously cached exact OSRM road routes for this origin (0ms, zero mid-read jump)
   const cachedRoutesByMarket = useMemo(() => {
     const map: Record<string, CachedRoadRoute> = {};
     if (!origin) return map;
@@ -456,73 +409,71 @@ function MarketsPage() {
     return map;
   }, [origin, visible]);
 
-  const uncachedRouteDestinations = useMemo(
-    () => routeDestinations.filter((d) => !cachedRoutesByMarket[d.id]),
-    [routeDestinations, cachedRoutesByMarket],
-  );
+  // Silently warm OSRM routes into localStorage cache in the background for Market Detail
+  // WITHOUT mutating already-rendered comparison cards mid-read.
+  const geoTargets = visible.slice(0, GEO_LIMIT);
+  const uncachedExactDestinations = useMemo(() => {
+    if (!origin) return [];
+    const list: Array<{ id: string; latitude: number; longitude: number }> = [];
+    for (const record of geoTargets) {
+      if (cachedRoutesByMarket[record.market]) continue;
+      const match = syncCoordMeta[record.market];
+      if (!match || match.precision !== "exact") continue;
+      list.push({
+        id: record.market,
+        latitude: match.coords.latitude,
+        longitude: match.coords.longitude,
+      });
+    }
+    return list;
+  }, [origin, geoTargets, cachedRoutesByMarket, syncCoordMeta]);
 
   const routeSignature = origin
-    ? `${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}|${uncachedRouteDestinations
+    ? `${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}|${uncachedExactDestinations
         .map((d) => `${d.id}:${d.latitude.toFixed(3)},${d.longitude.toFixed(3)}`)
         .join(";")}`
     : "";
 
-  const roadRoutesQuery = useQuery({
-    queryKey: ["osrm-road-routes", routeSignature],
-    enabled: Boolean(origin && uncachedRouteDestinations.length > 0),
-    queryFn: async () => {
-      const res = await loadRoadRoutes({
-        data: {
-          origin: origin!,
-          destinations: uncachedRouteDestinations,
-        },
-      });
-      if (res?.routes?.length) {
-        writeCachedRoadRoutes(origin, res.routes);
-      }
-      return res;
-    },
-    staleTime: 6 * 60 * 60 * 1000,
-    retry: false,
-  });
-
-  const exactRoutesByMarket = useMemo(() => {
-    const map: Record<string, RoadRouteResult | CachedRoadRoute> = {
-      ...cachedRoutesByMarket,
-    };
-    for (const route of roadRoutesQuery.data?.routes ?? []) {
-      map[route.id] = route;
-    }
-    return map;
-  }, [cachedRoutesByMarket, roadRoutesQuery.data?.routes]);
+  const warmedRouteSigRef = useRef<string>("");
+  useEffect(() => {
+    if (!origin || uncachedExactDestinations.length === 0 || !routeSignature) return;
+    if (warmedRouteSigRef.current === routeSignature) return;
+    warmedRouteSigRef.current = routeSignature;
+    void loadRoadRoutes({
+      data: {
+        origin,
+        destinations: uncachedExactDestinations,
+      },
+    })
+      .then((res) => {
+        if (res?.routes?.length) {
+          writeCachedRoadRoutes(origin, res.routes);
+        }
+      })
+      .catch(() => undefined);
+  }, [origin, uncachedExactDestinations, routeSignature, loadRoadRoutes]);
 
   const rows = useMemo(
     () =>
       visible.map((record) => {
         const gross = record.modalPrice * batchQty;
-        const exactRoute = exactRoutesByMarket[record.market];
-        const coords = allMarketCoords[record.market];
-        const waitingForRoute = Boolean(
-          origin &&
-            coords &&
-            !exactRoute &&
-            uncachedRouteDestinations.some((d) => d.id === record.market) &&
-            roadRoutesQuery.isPending,
-        );
-        const netPending = Boolean(origin && coords && (waitingForRoute || !fuelReady));
-        const fallbackKm = origin && coords ? roadDistanceKm(origin, coords) : null;
-        const km = exactRoute?.distanceKm ?? fallbackKm;
+        const cachedExactRoute = cachedRoutesByMarket[record.market];
+        const coordMatch = syncCoordMeta[record.market];
+        const isExactRoute = Boolean(cachedExactRoute?.exact && coordMatch?.precision === "exact");
+        const fallbackKm = origin && coordMatch ? roadDistanceKm(origin, coordMatch.coords) : null;
+        const rawKm = isExactRoute ? cachedExactRoute!.distanceKm : fallbackKm;
+        const roundedKm = rawKm != null ? Math.max(1, Math.round(rawKm)) : null;
 
         const transport =
-          km != null
+          roundedKm != null
             ? estimateFuelTransport({
-                distanceKm: km,
+                distanceKm: roundedKm,
                 quintals: batchQty,
                 vehicleId: defaultVehicle.id,
                 fuelPricePerLitre: effectiveFuelPrice,
                 mileageKmPerLitre: effectiveMileage,
-                durationMin: exactRoute?.durationMin ?? null,
-                isExactRoute: Boolean(exactRoute?.exact),
+                durationMin: isExactRoute ? (cachedExactRoute?.durationMin ?? null) : null,
+                isExactRoute,
               })
             : null;
 
@@ -535,18 +486,17 @@ function MarketsPage() {
           transport,
           commissionCost,
           net,
-          netPending,
+          isFresh: isFreshAuctionDate(record.date),
+          distanceLabel:
+            roundedKm != null ? `${isExactRoute ? "" : "~"}${roundedKm} km` : null,
         };
       }),
     [
       visible,
       batchQty,
-      exactRoutesByMarket,
-      allMarketCoords,
+      cachedRoutesByMarket,
+      syncCoordMeta,
       origin,
-      uncachedRouteDestinations,
-      roadRoutesQuery.isPending,
-      fuelReady,
       defaultVehicle.id,
       effectiveFuelPrice,
       effectiveMileage,
@@ -575,8 +525,35 @@ function MarketsPage() {
     [sortBy],
   );
 
-  // Sort rows based on active sorting filter
-  const sortedRows = useMemo(() => sortMarketRows(rows), [rows, sortMarketRows]);
+  // Separate fresh auctions (<= 3 days) from earlier reports (4–14 days) so stale 12-day-old
+  // prices never hijack #1 over fresh today/yesterday auctions while staying visible below.
+  const { freshSortedRows, earlierSortedRows } = useMemo(() => {
+    const fresh: MarketRow[] = [];
+    const earlier: MarketRow[] = [];
+    for (const row of rows) {
+      if (row.isFresh) fresh.push(row);
+      else earlier.push(row);
+    }
+    return {
+      freshSortedRows: sortMarketRows(fresh),
+      earlierSortedRows: sortMarketRows(earlier),
+    };
+  }, [rows, sortMarketRows]);
+
+  // Flat sorted order always places fresh auctions first, then earlier reports below.
+  const sortedRows = useMemo(
+    () => [...freshSortedRows, ...earlierSortedRows],
+    [freshSortedRows, earlierSortedRows],
+  );
+
+  const sortFreshFirst = useCallback(
+    (inputRows: MarketRow[]) => {
+      const fresh = inputRows.filter((r) => r.isFresh);
+      const earlier = inputRows.filter((r) => !r.isFresh);
+      return [...sortMarketRows(fresh), ...sortMarketRows(earlier)];
+    },
+    [sortMarketRows],
+  );
 
   const rowByRecordKey = useMemo(() => {
     const map = new Map<string, MarketRow>();
@@ -599,17 +576,22 @@ function MarketsPage() {
         )
         .filter((r): r is MarketRow => Boolean(r));
 
-    const districtRows = sortMarketRows(toRows(buckets.district));
-    // Nearby districts stay distance-sorted by default so closest mandis always appear first!
+    const districtRows = sortFreshFirst(toRows(buckets.district));
+    // Nearby districts respect active sort (with fresh rows prioritized) or distance-sorted by default
     const nearbyRows =
       sortBy === "price" || sortBy === "profit"
-        ? sortMarketRows(toRows(buckets.nearby))
-        : [...toRows(buckets.nearby)].sort(
-            (a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999),
-          );
-    const moreInStateRows = sortMarketRows(toRows(buckets.moreInState));
+        ? sortFreshFirst(toRows(buckets.nearby))
+        : [
+            ...toRows(buckets.nearby)
+              .filter((r) => r.isFresh)
+              .sort((a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999)),
+            ...toRows(buckets.nearby)
+              .filter((r) => !r.isFresh)
+              .sort((a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999)),
+          ];
+    const moreInStateRows = sortFreshFirst(toRows(buckets.moreInState));
     const acrossIndiaRows =
-      buckets.state.length <= 2 ? sortMarketRows(toRows(buckets.outOfState)) : [];
+      buckets.state.length <= 2 ? sortFreshFirst(toRows(buckets.outOfState)) : [];
 
     const sections: Array<{
       id: string;
@@ -656,7 +638,7 @@ function MarketsPage() {
     autoExpanded,
     buckets,
     rowByRecordKey,
-    sortMarketRows,
+    sortFreshFirst,
     sortBy,
     currentDistrict,
     currentState,
@@ -664,29 +646,26 @@ function MarketsPage() {
     copy,
   ]);
 
-  const comparableDate = visible[0]?.date ?? "";
+  // Compute Best Rate, Top Net, and Best badge strictly from the primary active displayed pool
+  // (preferring fresh <= 3 day auctions when available) so header metrics NEVER contradict Card #1.
+  const primaryDisplayPool = useMemo(() => {
+    const base = groupedSections && groupedSections.length > 0 ? groupedSections[0]!.rows : sortedRows;
+    const freshInBase = base.filter((r) => r.isFresh);
+    return freshInBase.length > 0 ? freshInBase : base;
+  }, [groupedSections, sortedRows]);
 
-  const sameDay = rows.filter(
-    (r) => r.record.date === comparableDate,
+  const bestPrice = useMemo(
+    () => [...primaryDisplayPool].sort((a, b) => b.record.modalPrice - a.record.modalPrice)[0],
+    [primaryDisplayPool],
   );
 
-  const bestPrice = [...sameDay].sort(
-    (a, b) => b.record.modalPrice - a.record.modalPrice,
-  )[0] ?? rows[0];
-
-  const withTransport = sameDay.filter(
-    (r) => r.transport,
+  const topNetRow = useMemo(
+    () => [...primaryDisplayPool].sort((a, b) => b.net - a.net)[0] ?? bestPrice,
+    [primaryDisplayPool, bestPrice],
   );
 
-  const bestPractical =
-    withTransport.length > 1
-      ? [...withTransport].sort((a, b) => b.net - a.net)[0]
-      : undefined;
-
-  const topNetRow = bestPractical ?? bestPrice;
-  const topRowRecord = topNetRow?.record ?? sortedRows[0]?.record;
-  const topRowKey = topRowRecord
-    ? `${topRowRecord.market}|${topRowRecord.variety ?? ""}|${topRowRecord.date}`
+  const topRowKey = topNetRow
+    ? `${topNetRow.record.state}|${topNetRow.record.district}|${topNetRow.record.market}|${topNetRow.record.variety ?? ""}|${topNetRow.record.date}`
     : "";
 
   const prefetchMarketHistory = useCallback(
@@ -753,20 +732,27 @@ function MarketsPage() {
 
         <div className="relative px-0 pt-2 lg:pt-5 pb-10">
           {/* Compact 1-Row Highlight Strip */}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
-              <span>
-                {t("bestRateLabel")}{" "}
-                <strong className="font-semibold text-foreground tabular-nums">
-                  {bestPrice
-                    ? `${inr(bestPrice.record.modalPrice)}/${localizeUnitShort(lang)}`
-                    : "—"}
-                </strong>
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:px-3.5 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span>{t("bestRateLabel")}</span>
+                {isInitialLoading ? (
+                  <span
+                    className="inline-block h-4 w-14 animate-pulse rounded-md bg-muted align-middle dark:bg-[#1C2420]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <strong className="font-semibold text-foreground tabular-nums">
+                    {bestPrice
+                      ? `${inr(bestPrice.record.modalPrice)}/${localizeUnitShort(lang)}`
+                      : "—"}
+                  </strong>
+                )}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
-                {t("topNetLabel")}{" "}
-                {topNetRow?.netPending ? (
+              <span aria-hidden="true" className="text-muted-foreground/60">·</span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span>{t("topNetLabel")}</span>
+                {isInitialLoading ? (
                   <span
                     className="inline-block h-4 w-16 animate-pulse rounded-md bg-muted align-middle dark:bg-[#1C2420]"
                     aria-hidden="true"
@@ -777,10 +763,10 @@ function MarketsPage() {
                   </strong>
                 )}
               </span>
-            </p>
+            </div>
 
-            {visible.length > 0 && (
-              <span className="inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+            {!isInitialLoading && visible.length > 0 && (
+              <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
                 {formatApmcCount(visible.length, lang, true)}
               </span>
             )}
@@ -796,21 +782,25 @@ function MarketsPage() {
                 {
                   id: "district" as const,
                   label: localizeDistrict(currentDistrict, lang),
+                  shortLabel: localizeDistrict(currentDistrict, lang),
                   count: buckets.district.length,
                 },
                 {
                   id: "nearby" as const,
                   label: copy.nearby,
+                  shortLabel: copy.nearby,
                   count: buckets.nearby.length,
                 },
                 {
                   id: "state" as const,
                   label: localizeState(currentState, lang),
+                  shortLabel: localizeState(currentState, lang),
                   count: buckets.state.length,
                 },
                 {
                   id: "india" as const,
                   label: copy.allIndia,
+                  shortLabel: copy.indiaShort,
                   count: buckets.india.length,
                 },
               ] as const
@@ -824,22 +814,34 @@ function MarketsPage() {
                     if (query.trim()) setQuery("");
                     setScope(item.id);
                   }}
-                  className={`press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
+                  className={`press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-sans text-[11.5px] font-semibold transition-colors sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs ${
                     active
                       ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
                       : "border-slate-200/90 bg-white text-muted-foreground hover:text-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
                   }`}
                 >
-                  <span>{item.label}</span>
-                  <span
-                    className={`tabular-nums text-[11px] ${
-                      active
-                        ? "text-primary-foreground/85 dark:text-[#051A11]/80"
-                        : "text-muted-foreground/80 dark:text-[#9AA8A0]/80"
-                    }`}
-                  >
-                    {item.count}
-                  </span>
+                  <span className="sm:hidden">{item.shortLabel}</span>
+                  <span className="hidden sm:inline">{item.label}</span>
+                  {isInitialLoading ? (
+                    <span
+                      className={`inline-block h-3 w-4 animate-pulse rounded-full ${
+                        active
+                          ? "bg-primary-foreground/35 dark:bg-[#051A11]/30"
+                          : "bg-muted-foreground/25 dark:bg-white/15"
+                      }`}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <span
+                      className={`tabular-nums text-[10.5px] sm:text-[11px] ${
+                        active
+                          ? "text-primary-foreground/85 dark:text-[#051A11]/80"
+                          : "text-muted-foreground/80 dark:text-[#9AA8A0]/80"
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1043,7 +1045,6 @@ function MarketsPage() {
                       <div className="space-y-3">
                         {slice.map((row) => {
                           const rowKey = `${row.record.state}|${row.record.district}|${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
-                          const legacyBestKey = `${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
                           return (
                             <MarketComparisonCard
                               key={rowKey}
@@ -1051,7 +1052,7 @@ function MarketsPage() {
                               crop={crop}
                               qty={batchQty}
                               commission={commission}
-                              isBest={rows.length > 1 && legacyBestKey === topRowKey}
+                              isBest={primaryDisplayPool.length > 1 && rowKey === topRowKey}
                               showLocationSub={!section.inUserDistrict}
                               showStateSub={!sameState(row.record.state, currentState)}
                               todayIso={todayIso}
@@ -1077,30 +1078,60 @@ function MarketsPage() {
               )}
             </div>
           ) : (
-            <div className="space-y-3">
-              {sortedRows.slice(0, visibleLimit).map((row) => {
-                const rowKey = `${row.record.state}|${row.record.district}|${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
-                const legacyBestKey = `${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
-                const inUserDistrict =
-                  sameState(row.record.state, currentState) &&
-                  marketDistrictMatches(row.record.district, currentDistrict);
+            <div className="space-y-4">
+              {(() => {
+                const showEarlierDivider =
+                  freshSortedRows.length > 0 && earlierSortedRows.length > 0;
+                const freshSlice = freshSortedRows.slice(0, visibleLimit);
+                const remainingForEarlier = Math.max(0, visibleLimit - freshSlice.length);
+                const earlierSlice = earlierSortedRows.slice(0, remainingForEarlier);
+
+                const renderCard = (row: MarketRow) => {
+                  const rowKey = `${row.record.state}|${row.record.district}|${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
+                  const inUserDistrict =
+                    sameState(row.record.state, currentState) &&
+                    marketDistrictMatches(row.record.district, currentDistrict);
+                  return (
+                    <MarketComparisonCard
+                      key={rowKey}
+                      row={row}
+                      crop={crop}
+                      qty={batchQty}
+                      commission={commission}
+                      isBest={primaryDisplayPool.length > 1 && rowKey === topRowKey}
+                      showLocationSub={!inUserDistrict}
+                      showStateSub={!sameState(row.record.state, currentState)}
+                      todayIso={todayIso}
+                      lang={lang}
+                      t={t}
+                      onPrefetch={prefetchMarketHistory}
+                    />
+                  );
+                };
+
                 return (
-                  <MarketComparisonCard
-                    key={rowKey}
-                    row={row}
-                    crop={crop}
-                    qty={batchQty}
-                    commission={commission}
-                    isBest={sortedRows.length > 1 && legacyBestKey === topRowKey}
-                    showLocationSub={!inUserDistrict}
-                    showStateSub={!sameState(row.record.state, currentState)}
-                    todayIso={todayIso}
-                    lang={lang}
-                    t={t}
-                    onPrefetch={prefetchMarketHistory}
-                  />
+                  <>
+                    {freshSlice.length > 0 && (
+                      <div className="space-y-3">{freshSlice.map(renderCard)}</div>
+                    )}
+                    {earlierSlice.length > 0 && (
+                      <section className="space-y-2.5">
+                        {showEarlierDivider && (
+                          <div className="flex items-center justify-between px-1 pt-1">
+                            <h2 className="font-sans text-xs font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
+                              {copy.earlierReports}
+                            </h2>
+                            <span className="font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:text-[#9AA8A0]">
+                              {earlierSortedRows.length}
+                            </span>
+                          </div>
+                        )}
+                        <div className="space-y-3">{earlierSlice.map(renderCard)}</div>
+                      </section>
+                    )}
+                  </>
                 );
-              })}
+              })()}
               {sortedRows.length > visibleLimit && (
                 <button
                   type="button"
@@ -1124,7 +1155,8 @@ type MarketRow = {
   transport: TransportEstimate | null;
   commissionCost: number;
   net: number;
-  netPending: boolean;
+  isFresh: boolean;
+  distanceLabel: string | null;
 };
 
 const MarketComparisonCard = memo(function MarketComparisonCard({
@@ -1206,8 +1238,8 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
                 <span className="inline-flex items-center gap-1 truncate">
                   <MapPin className="size-3 shrink-0 opacity-75" />
                   <span className="truncate">{locationSubtitle}</span>
-                  {row.transport?.distanceKm != null && (
-                    <span className="shrink-0 tabular-nums">· {row.transport.distanceKm} km</span>
+                  {row.distanceLabel && (
+                    <span className="shrink-0 tabular-nums">· {row.distanceLabel}</span>
                   )}
                 </span>
               )}
@@ -1261,16 +1293,9 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-3">
         <p className="flex min-w-0 items-center gap-1.5 truncate font-sans text-xs font-medium text-muted-foreground sm:text-sm">
           <span>{t("netInHand")}</span>
-          {row.netPending ? (
-            <span
-              className="inline-block h-4 w-16 animate-pulse rounded-md bg-muted dark:bg-[#1C2420]"
-              aria-hidden="true"
-            />
-          ) : (
-            <strong className="font-display text-sm font-black text-emerald-700 tabular-nums dark:text-[#34D399] sm:text-base">
-              {inr(row.net)}
-            </strong>
-          )}
+          <strong className="font-display text-sm font-black text-emerald-700 tabular-nums dark:text-[#34D399] sm:text-base">
+            {inr(row.net)}
+          </strong>
         </p>
 
         <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-sans text-xs font-semibold text-primary dark:text-[#34D399] transition-transform group-hover:translate-x-0.5 sm:text-sm">

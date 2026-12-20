@@ -105,7 +105,7 @@ const KNOWN_MANDI_COORDS: Record<string, Coords> = {
   buldhana: { latitude: 20.5292, longitude: 76.1842 },
   yavatmal: { latitude: 20.3888, longitude: 78.1204 },
   wardha: { latitude: 20.7453, longitude: 78.6022 },
-  // Remaining Maharashtra districts for 100% instant coverage
+  // Remaining Maharashtra districts & major taluka mandis for instant 0ms resolution
   washim: { latitude: 20.1119, longitude: 77.1334 },
   hingoli: { latitude: 19.7173, longitude: 77.1494 },
   bhandara: { latitude: 21.1702, longitude: 79.6489 },
@@ -120,6 +120,64 @@ const KNOWN_MANDI_COORDS: Record<string, Coords> = {
   sindhudurg: { latitude: 16.3492, longitude: 73.5594 },
   mumbai: { latitude: 19.076, longitude: 72.8777 },
   vashi: { latitude: 19.0771, longitude: 72.9986 },
+  pathardi: { latitude: 19.1726, longitude: 75.1763 },
+  shevgaon: { latitude: 19.3496, longitude: 75.2179 },
+  parner: { latitude: 19.0022, longitude: 74.4424 },
+  jamkhed: { latitude: 18.7377, longitude: 75.3133 },
+  karjat: { latitude: 18.5536, longitude: 75.0043 },
+  shrigonda: { latitude: 18.6156, longitude: 74.6967 },
+  akole: { latitude: 19.5382, longitude: 74.0067 },
+  vambori: { latitude: 19.2869, longitude: 74.7364 },
+  nevasa: { latitude: 19.5536, longitude: 74.928 },
+  saykheda: { latitude: 20.0155, longitude: 74.0085 },
+  andarsul: { latitude: 20.0365, longitude: 74.3849 },
+  ozar: { latitude: 20.0956, longitude: 73.9242 },
+  nampur: { latitude: 20.7336, longitude: 74.2654 },
+  abhona: { latitude: 20.478, longitude: 73.9136 },
+  ghoti: { latitude: 19.7235, longitude: 73.6213 },
+  igatpuri: { latitude: 19.6961, longitude: 73.5621 },
+  chakan: { latitude: 18.7606, longitude: 73.8636 },
+  narayangaon: { latitude: 19.1204, longitude: 73.9721 },
+  hinganghat: { latitude: 20.5504, longitude: 78.8414 },
+  samudrapur: { latitude: 20.6305, longitude: 78.9838 },
+  sindi: { latitude: 20.7995, longitude: 78.8944 },
+  selu: { latitude: 20.8404, longitude: 78.7058 },
+  warora: { latitude: 20.2289, longitude: 79.0012 },
+  varora: { latitude: 20.2289, longitude: 79.0012 },
+  arvi: { latitude: 20.9922, longitude: 78.2279 },
+  pulgaon: { latitude: 20.7289, longitude: 78.3277 },
+  khamgaon: { latitude: 20.7069, longitude: 76.5644 },
+  malkapur: { latitude: 20.887, longitude: 76.201 },
+  shegaon: { latitude: 20.7931, longitude: 76.6974 },
+  chikhli: { latitude: 20.3497, longitude: 76.2569 },
+  mehekar: { latitude: 20.1563, longitude: 76.5673 },
+  vaijapur: { latitude: 19.9232, longitude: 74.7311 },
+  sillod: { latitude: 20.3036, longitude: 75.6524 },
+  paithan: { latitude: 19.4793, longitude: 75.3853 },
+  gangapur: { latitude: 19.7019, longitude: 75.0124 },
+  lasur: { latitude: 19.8396, longitude: 74.9896 },
+  tasgaon: { latitude: 17.0332, longitude: 74.6024 },
+  miraj: { latitude: 16.8222, longitude: 74.6509 },
+  islampur: { latitude: 17.0497, longitude: 74.2626 },
+  vita: { latitude: 17.2712, longitude: 74.5378 },
+  lonand: { latitude: 18.048, longitude: 74.1846 },
+  wai: { latitude: 17.9519, longitude: 73.891 },
+  pachora: { latitude: 20.6657, longitude: 75.351 },
+  amalner: { latitude: 21.0418, longitude: 75.0598 },
+  dondaicha: { latitude: 21.3267, longitude: 74.5653 },
+  shirpur: { latitude: 21.3495, longitude: 74.8805 },
+  sakri: { latitude: 20.9922, longitude: 74.3168 },
+  shahada: { latitude: 21.5453, longitude: 74.47 },
+  udgir: { latitude: 18.3943, longitude: 77.1126 },
+  majalgaon: { latitude: 19.1564, longitude: 76.2108 },
+  georai: { latitude: 19.2612, longitude: 75.7568 },
+  parli: { latitude: 18.8482, longitude: 76.5297 },
+  ambajogai: { latitude: 18.7336, longitude: 76.386 },
+  akot: { latitude: 21.0965, longitude: 77.0586 },
+  murtizapur: { latitude: 20.7318, longitude: 77.363 },
+  telhara: { latitude: 21.0285, longitude: 76.8421 },
+  balapur: { latitude: 20.6736, longitude: 76.7819 },
+  daryapur: { latitude: 20.9248, longitude: 77.3247 },
   // Major Indian agri districts & hubs across ALL states
   indore: { latitude: 22.7196, longitude: 75.8577 },
   ujjain: { latitude: 23.1765, longitude: 75.7885 },
@@ -368,21 +426,54 @@ export function marketPlaceName(market: string) {
   return name;
 }
 
-function lookupBuiltInCoords(market: string, district: string): Coords | null {
-  const cleaned = marketPlaceName(market).toLowerCase();
-  if (KNOWN_MANDI_COORDS[cleaned]) return KNOWN_MANDI_COORDS[cleaned]!;
+export type MarketCoordMatch = {
+  coords: Coords;
+  /** "exact" = matched specific mandi/town or cached geocode; "centroid" = district center fallback. */
+  precision: "exact" | "centroid";
+};
 
-  // Check individual tokens (e.g., "Pune Moshi" -> "moshi" first, then "pune")
-  const tokens = cleaned.split(/\s+/).filter(Boolean);
+function lookupBuiltInCoordsWithMeta(market: string, district: string): MarketCoordMatch | null {
+  const cleaned = marketPlaceName(market).toLowerCase();
+  if (KNOWN_MANDI_COORDS[cleaned]) {
+    return { coords: KNOWN_MANDI_COORDS[cleaned]!, precision: "exact" };
+  }
+
+  // Check individual tokens (including hyphen/slash sub-yards like "Yeola-Andarsul", "Sindi (Selu)", "Warora-Shegaon")
+  const tokens = cleaned.split(/[\s\-/]+/).filter(Boolean);
   for (let i = tokens.length - 1; i >= 0; i -= 1) {
     const token = tokens[i]!;
-    if (KNOWN_MANDI_COORDS[token]) return KNOWN_MANDI_COORDS[token]!;
+    if (KNOWN_MANDI_COORDS[token]) {
+      return { coords: KNOWN_MANDI_COORDS[token]!, precision: "exact" };
+    }
   }
 
   const distKey = district.trim().toLowerCase();
-  if (KNOWN_MANDI_COORDS[distKey]) return KNOWN_MANDI_COORDS[distKey]!;
+  if (KNOWN_MANDI_COORDS[distKey]) {
+    return { coords: KNOWN_MANDI_COORDS[distKey]!, precision: "centroid" };
+  }
 
   return null;
+}
+
+function lookupBuiltInCoords(market: string, district: string): Coords | null {
+  return lookupBuiltInCoordsWithMeta(market, district)?.coords ?? null;
+}
+
+/**
+ * Synchronous 0ms coordinate lookup with precision metadata ("exact" mandi/town vs "centroid" district fallback).
+ */
+export function locateMarketSyncWithMeta(
+  market: string,
+  district: string,
+  state: string,
+): MarketCoordMatch | null {
+  const key = `${market}|${district}|${state}`.toLowerCase();
+  const cache = readCache();
+  const cached = cache[key];
+  if (cached && cached !== MISS) {
+    return { coords: { latitude: cached.lat, longitude: cached.lon }, precision: "exact" };
+  }
+  return lookupBuiltInCoordsWithMeta(market, district);
 }
 
 /**
@@ -394,13 +485,7 @@ export function locateMarketSync(
   district: string,
   state: string,
 ): Coords | null {
-  const key = `${market}|${district}|${state}`.toLowerCase();
-  const cache = readCache();
-  const cached = cache[key];
-  if (cached && cached !== MISS) {
-    return { latitude: cached.lat, longitude: cached.lon };
-  }
-  return lookupBuiltInCoords(market, district);
+  return locateMarketSyncWithMeta(market, district, state)?.coords ?? null;
 }
 
 async function geocode(query: string, state: string): Promise<Coords | null> {

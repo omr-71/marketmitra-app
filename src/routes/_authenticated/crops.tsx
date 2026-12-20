@@ -13,7 +13,6 @@ import { useLocationContext } from "@/lib/location";
 import { marketDistrictMatches } from "@/lib/market-district";
 import { istToday } from "@/lib/market-freshness";
 import {
-  cropMarketCountsQuery,
   latestRollingPerMarket,
   prefetchCommonCrops,
   scopedMarketPricesQuery,
@@ -24,6 +23,7 @@ import {
   formatMandiDatePill,
   localizeDistrict,
   localizeUnit,
+  localizeUnitShort,
 } from "@/lib/market-locale";
 import { buildPageHead } from "@/lib/seo";
 import { ArrowRight, Check, Minus, Plus } from "lucide-react";
@@ -280,13 +280,6 @@ export function CropsPage() {
     }),
   );
 
-  const countsQuery = useQuery(
-    cropMarketCountsQuery({
-      state: location?.state,
-      district: location?.district,
-    }),
-  );
-
   const todayIso = istToday();
 
   const bestInfo = useMemo(() => {
@@ -299,7 +292,14 @@ export function CropsPage() {
       ? deduped.filter((r) => marketDistrictMatches(r.district, location.district!))
       : [];
     const pool = districtMatches.length > 0 ? districtMatches : deduped;
-    const top = [...pool].sort((a, b) =>
+    // Prefer fresh reports (<= 3 days) when available so 12-day-old prices never outrank today's auctions
+    const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+    const freshPool = pool.filter((r) => {
+      const ms = Date.parse(`${r.date}T00:00:00Z`);
+      return Number.isFinite(ms) && Math.round((todayMs - ms) / 86_400_000) <= 3;
+    });
+    const activePool = freshPool.length > 0 ? freshPool : pool;
+    const top = [...activePool].sort((a, b) =>
       a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
     )[0];
     if (!top) return undefined;
@@ -307,7 +307,7 @@ export function CropsPage() {
       record: top,
       inDistrict: districtMatches.length > 0,
     };
-  }, [priceQuery.data, location?.district]);
+  }, [priceQuery.data, location?.district, todayIso]);
 
   const best = bestInfo?.record;
 
@@ -321,9 +321,6 @@ export function CropsPage() {
         <div className="mt-5 grid grid-cols-3 gap-2.5">
           {crops.map((c) => {
             const active = c.id === selected;
-            const cropCount = countsQuery.data?.[c.id];
-            const districtCount = cropCount?.district ?? 0;
-            const broaderAvailable = !districtCount && ((cropCount?.state ?? 0) > 0 || (cropCount?.india ?? 0) > 0);
             return (
               <button
                 key={c.id}
@@ -337,19 +334,6 @@ export function CropsPage() {
                     : "border-border bg-card dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3]"
                 }`}
               >
-                {districtCount > 0 ? (
-                  <span
-                    className="absolute left-2 top-2 rounded-full bg-muted/85 px-1.5 py-0.5 font-sans text-[10px] font-semibold leading-none text-muted-foreground tabular-nums dark:bg-[#1C2420] dark:text-[#9AA8A0]"
-                    aria-hidden="true"
-                  >
-                    {districtCount}
-                  </span>
-                ) : broaderAvailable ? (
-                  <span
-                    className="absolute left-2.5 top-2.5 size-1.5 rounded-full bg-emerald-500/65 dark:bg-[#34D399]/70"
-                    aria-hidden="true"
-                  />
-                ) : null}
                 {active && (
                   <span className="absolute right-2 top-2 grid size-4.5 place-items-center rounded-full bg-primary dark:bg-[#22C55E]">
                     <Check className="size-3 text-primary-foreground dark:text-[#051A11]" strokeWidth={3} />
@@ -429,20 +413,29 @@ export function CropsPage() {
             ) : best ? (
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
                 <div className="min-w-0">
-                  <p className="truncate text-[11px] text-muted-foreground">
-                    {t("modalPrice")} · {formatCompactMandiName(best.market, lang)}
-                    {!bestInfo?.inDistrict && best.district
-                      ? ` (${localizeDistrict(best.district, lang)})`
-                      : ""}
-                    {best.date !== todayIso
-                      ? ` · ${formatMandiDatePill(best.date, todayIso, lang).label}`
-                      : ""}
+                  <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span className="truncate font-medium">
+                      {formatCompactMandiName(best.market, lang)}
+                      {!bestInfo?.inDistrict && best.district
+                        ? ` · ${localizeDistrict(best.district, lang)}`
+                        : ""}
+                    </span>
+                    {best.date !== todayIso && (
+                      <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums dark:bg-[#1C2420]">
+                        {formatMandiDatePill(best.date, todayIso, lang).label}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-base font-extrabold tabular-nums">
+                    {inr(best.modalPrice)}
+                    <span className="ml-1 text-[11px] font-medium text-muted-foreground">
+                      /{localizeUnitShort(lang)}
+                    </span>
                   </p>
-                  <p className="text-base font-extrabold tabular-nums">{inr(best.modalPrice)}</p>
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-[11px] text-muted-foreground">{t("grossValue")}</p>
-                  <p className="text-base font-extrabold tabular-nums text-primary dark:text-[#34D399]">
+                  <p className="mt-0.5 text-base font-extrabold tabular-nums text-primary dark:text-[#34D399]">
                     {inr(best.modalPrice * qty)}
                   </p>
                 </div>
@@ -458,12 +451,12 @@ export function CropsPage() {
           <button
             onClick={() => navigate({ to: "/markets", search: { crop: selected, qty } })}
             disabled={!location?.district}
-            className="press grad-primary flex h-12 w-full items-center justify-between gap-2 rounded-2xl px-4 text-sm font-bold text-primary-foreground shadow-[var(--shadow-float)] disabled:opacity-60 md:h-14 md:justify-center md:text-base"
+            className="press grad-primary flex h-12 w-full items-center justify-between gap-2 rounded-2xl px-3.5 text-sm font-bold text-primary-foreground shadow-[var(--shadow-float)] disabled:opacity-60 md:h-14 md:justify-center md:px-4 md:text-base"
           >
-            <span className="truncate font-sans text-xs font-semibold text-primary-foreground/90 md:hidden">
-              {crop.name[lang]} · {qty} {localizeUnit(crop.unit, lang)}
+            <span className="whitespace-nowrap font-sans text-xs font-semibold text-primary-foreground/95 tabular-nums md:hidden">
+              {crop.name[lang]} · {qty} {localizeUnitShort(lang)}
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5">
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
               {t("compareMarkets")}
               <ArrowRight className="size-4.5 md:size-5" />
             </span>

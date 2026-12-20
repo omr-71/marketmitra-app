@@ -514,6 +514,8 @@ function lookupPlaceToken(raw: string, lang: Lang): string {
   if (lang === "en") {
     return raw
       .trim()
+      .replace(/(\S)\(/g, "$1 (")
+      .replace(/\s+/g, " ")
       .replace(/\bYevla\b/gi, "Yeola")
       .replace(/\bSinner\b/gi, "Sinnar")
       .replace(/\bKalvan\b/gi, "Kalwan")
@@ -523,6 +525,7 @@ function lookupPlaceToken(raw: string, lang: Lang): string {
   // Split multi-word tokens cleanly (e.g. "Lasalgaon - Vinchur" or "Dindori (Vani)")
   return raw
     .trim()
+    .replace(/(\S)\(/g, "$1 (")
     .split(/(\s+|-|\/|\(|\))/)
     .map((part) => {
       if (!part || /^[\s\-/()]+$/.test(part)) return part;
@@ -577,6 +580,7 @@ export function localizeMarketName(
     .replace(/पिंपलगांव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "Pimpalgaon Baswant")
     .replace(/\bpimpalgaon\s*(?:\(\s*b\.?\s*\)|[-/]\s*b\.?(?=\s|$|[-/(])|\s+b\.?(?=\s|$|[-/(]))/gi, "Pimpalgaon Baswant")
     .replace(/\bbasawant\b/gi, "Baswant")
+    .replace(/(\S)\(/g, "$1 (")
     .replace(/\s+/g, " ")
     .trim();
 
