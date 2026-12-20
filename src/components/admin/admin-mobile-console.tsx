@@ -962,6 +962,12 @@ export function AdminMobileConsole({
             onClick={() => selectAndCloseMore("push")}
           />
           <SheetNavTile
+            label="Scheme Queue"
+            active={activeTab === "schemes"}
+            icon={<Activity className="size-4" />}
+            onClick={() => selectAndCloseMore("schemes")}
+          />
+          <SheetNavTile
             label="Feedback"
             active={activeTab === "feedback"}
             icon={<MessageSquare className="size-4" />}

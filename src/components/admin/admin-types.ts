@@ -3,6 +3,7 @@ export type AdminTabId =
   | "users"
   | "market"
   | "diagnostics"
+  | "schemes"
   | "push"
   | "feedback"
   | "errors"
@@ -45,6 +46,13 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     label: "Diagnostics & Schemes",
     shortLabel: "Diagnostics",
     description: "Crop diagnostics, advisory volume, Mitra Link network, and government schemes",
+    group: "Platform",
+  },
+  {
+    id: "schemes",
+    label: "Scheme Updates Queue",
+    shortLabel: "Scheme Queue",
+    description: "Daily PIB RSS discoveries, review queue, publishing, and deduped scheme push alerts",
     group: "Platform",
   },
   {

@@ -39,6 +39,7 @@ import {
   type AdminThemeMode,
 } from "@/components/admin/admin-types";
 import { AdminDiagnosticsSchemesView } from "@/components/admin/admin-views-diagnostics";
+import { AdminSchemesQueueView } from "@/components/admin/admin-views-schemes-queue";
 import { AdminErrorsLogsView } from "@/components/admin/admin-views-errors";
 import { AdminFeedbackView } from "@/components/admin/admin-views-feedback";
 import { AdminMarketView } from "@/components/admin/admin-views-market";
@@ -769,6 +770,8 @@ function AdminConsole({
       schemesData={schemeCatalogue.data}
       schemesLoading={schemeCatalogue.isLoading}
     />
+  ) : activeTab === "schemes" ? (
+    <AdminSchemesQueueView />
   ) : activeTab === "push" ? (
     <AdminPushAlertsView />
   ) : activeTab === "feedback" ? (
@@ -1127,6 +1130,8 @@ function RailIcon({ id }: { id: AdminTabId }) {
       return <Database className="size-4 shrink-0" />;
     case "diagnostics":
       return <ScanLine className="size-4 shrink-0" />;
+    case "schemes":
+      return <Database className="size-4 shrink-0" />;
     case "push":
       return <Bell className="size-4 shrink-0" />;
     case "feedback":
