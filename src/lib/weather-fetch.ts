@@ -1,9 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import {
+  OPEN_METEO_CURRENT_PARAMS,
+  OPEN_METEO_DAILY_PARAMS,
+  OPEN_METEO_HOURLY_PARAMS,
   fetchWeather,
-  type HourlyForecast,
-  type WeatherDay,
+  mapOpenMeteoPayload,
   type WeatherResult,
 } from "./weather.functions";
 import {
@@ -15,8 +17,9 @@ import {
 
 const WEATHER_SWR_TTL_MS = 2 * 60 * 60 * 1000;
 
+// v2 busts pre-fix localStorage snapshots that stored surface_pressure (~952 hPa) & 7-day-only arrays
 function weatherCacheKey(latitude: number, longitude: number): string {
-  return `weather:${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+  return `weather:v2:${latitude.toFixed(3)},${longitude.toFixed(3)}`;
 }
 
 /**
@@ -41,26 +44,13 @@ export function getWeather(
 
       url.searchParams.set("latitude", String(latitude));
       url.searchParams.set("longitude", String(longitude));
-
-      url.searchParams.set(
-        "current",
-        "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,is_day,surface_pressure,visibility",
-      );
-
-      url.searchParams.set(
-        "daily",
-        "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,uv_index_max,wind_speed_10m_max",
-      );
-
-      url.searchParams.set(
-        "hourly",
-        "temperature_2m,weather_code,precipitation_probability,is_day",
-      );
-
+      url.searchParams.set("current", OPEN_METEO_CURRENT_PARAMS);
+      url.searchParams.set("daily", OPEN_METEO_DAILY_PARAMS);
+      url.searchParams.set("hourly", OPEN_METEO_HOURLY_PARAMS);
       url.searchParams.set("timezone", "Asia/Kolkata");
-      url.searchParams.set("forecast_days", "7");
+      url.searchParams.set("forecast_days", "14");
 
-      const { signal: fetchSignal, cleanup } = combineAbortSignals(2500, signal);
+      const { signal: fetchSignal, cleanup } = combineAbortSignals(3500, signal);
 
       try {
         const response = await fetch(url.toString(), {
@@ -72,92 +62,8 @@ export function getWeather(
           throw new Error(`open-meteo ${response.status}`);
         }
 
-        const json = (await response.json()) as {
-          current: Record<string, number | string>;
-          hourly: {
-            time: string[];
-            temperature_2m: number[];
-            weather_code: number[];
-            precipitation_probability: (number | null)[];
-            is_day: number[];
-          };
-          daily: {
-            time: string[];
-            weather_code: number[];
-            temperature_2m_max: number[];
-            temperature_2m_min: number[];
-            precipitation_probability_max: (number | null)[];
-            precipitation_sum: (number | null)[];
-            sunrise: string[];
-            sunset: string[];
-            uv_index_max: (number | null)[];
-            wind_speed_10m_max: (number | null)[];
-          };
-        };
-
-        const num = (key: string) => Number(json.current[key] ?? 0);
-
-        const days: WeatherDay[] = json.daily.time.map((date, i) => ({
-          date,
-          max: Math.round(json.daily.temperature_2m_max[i] ?? 0),
-          min: Math.round(json.daily.temperature_2m_min[i] ?? 0),
-          rainChance: Math.round(json.daily.precipitation_probability_max[i] ?? 0),
-          rainMm: Number((json.daily.precipitation_sum[i] ?? 0).toFixed(1)),
-          code: json.daily.weather_code[i] ?? 0,
-          uvIndex: Number((json.daily.uv_index_max[i] ?? 0).toFixed(1)),
-          windMax: Math.round(json.daily.wind_speed_10m_max[i] ?? 0),
-        }));
-
-        // Parse hourly forecast – next 24 hours from current hour
-        const nowIso =
-          typeof json.current["time"] === "string"
-            ? json.current["time"]
-            : new Date().toISOString();
-        const nowHour = nowIso.slice(0, 13); // "YYYY-MM-DDTHH"
-        const startIdx = json.hourly.time.findIndex((t) =>
-          t.replace(" ", "T").startsWith(nowHour),
-        );
-        const hourlySlice = startIdx >= 0 ? startIdx : 0;
-        const hourly: HourlyForecast[] = json.hourly.time
-          .slice(hourlySlice, hourlySlice + 24)
-          .map((t, i) => {
-            const idx = hourlySlice + i;
-            return {
-              time: t,
-              temperature: Math.round(json.hourly.temperature_2m[idx] ?? 0),
-              code: json.hourly.weather_code[idx] ?? 0,
-              rainChance: Math.round(json.hourly.precipitation_probability[idx] ?? 0),
-              isDay: json.hourly.is_day[idx] === 1,
-            };
-          });
-
-        const result: WeatherResult = {
-          ok: true,
-          updatedAt: new Date().toISOString(),
-
-          current: {
-            temperature: Math.round(num("temperature_2m")),
-            apparent: Math.round(num("apparent_temperature")),
-            humidity: Math.round(num("relative_humidity_2m")),
-            wind: Math.round(num("wind_speed_10m")),
-            rainChance: Math.round(num("precipitation_probability")),
-            code: num("weather_code"),
-            isDay: num("is_day") === 1,
-            pressure: Math.round(num("surface_pressure")),
-            uvIndex: days[0]?.uvIndex ?? 0,
-            precipitation: Number(num("precipitation").toFixed(1)),
-            windGust: Math.round(num("wind_gusts_10m")),
-            visibility: Math.round(num("visibility") / 1000),
-          },
-
-          observedAt: typeof json.current["time"] === "string" ? json.current["time"] : "",
-
-          sunrise: json.daily.sunrise[0] ?? "",
-          sunset: json.daily.sunset[0] ?? "",
-          days,
-          hourly,
-          source: "Open-Meteo",
-        };
+        const payload = await response.json();
+        const result = mapOpenMeteoPayload(payload, "Open-Meteo");
 
         writeSwrCache(cacheKey, result);
         return result;
@@ -204,7 +110,7 @@ export function weatherQueryOptions(
     : null;
 
   return queryOptions({
-    queryKey: ["weather", latitude, longitude] as const,
+    queryKey: ["weather", "v2", latitude, longitude] as const,
     enabled: hasLocation,
     staleTime: 15 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
