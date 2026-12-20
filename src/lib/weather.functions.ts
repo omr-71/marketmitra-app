@@ -207,6 +207,15 @@ export function mapOpenMeteoPayload(payload: unknown, source = "Open-Meteo"): Ex
     });
 
   const isDayNow = num("is_day") === 1;
+  // Keep hourly[0] ("Now") strictly aligned with live current.is_day so sunset boundaries never contradict
+  if (hourly[0]) {
+    hourly[0] = {
+      ...hourly[0],
+      isDay: isDayNow,
+      wind: num("wind_speed_10m") !== null ? Math.round(num("wind_speed_10m")!) : hourly[0].wind ?? null,
+      windGust: num("wind_gusts_10m") !== null ? Math.round(num("wind_gusts_10m")!) : hourly[0].windGust ?? null,
+    };
+  }
   const hourlyUvNow = finiteNum(json.hourly?.uv_index?.[hourlySlice]);
   // Strictly 0 at night (is_day === 0); daytime uses live hourly UV index (never daily max)
   const currentUv = !isDayNow
