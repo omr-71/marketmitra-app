@@ -20,7 +20,6 @@ import {
 import { inr } from "@/lib/format";
 import {
   formatCompactMandiName,
-  formatMandiDatePill,
   localizeDistrict,
   localizeUnit,
   localizeUnitShort,
@@ -413,19 +412,12 @@ export function CropsPage() {
             ) : best ? (
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <span className="truncate font-medium">
-                      {formatCompactMandiName(best.market, lang)}
-                      {!bestInfo?.inDistrict && best.district
-                        ? ` · ${localizeDistrict(best.district, lang)}`
-                        : ""}
-                    </span>
-                    {best.date !== todayIso && (
-                      <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums dark:bg-[#1C2420]">
-                        {formatMandiDatePill(best.date, todayIso, lang).label}
-                      </span>
-                    )}
-                  </div>
+                  <p className="truncate text-[11px] font-medium text-muted-foreground">
+                    {formatCompactMandiName(best.market, lang)}
+                    {!bestInfo?.inDistrict && best.district
+                      ? ` · ${localizeDistrict(best.district, lang)}`
+                      : ""}
+                  </p>
                   <p className="mt-0.5 text-base font-extrabold tabular-nums">
                     {inr(best.modalPrice)}
                     <span className="ml-1 text-[11px] font-medium text-muted-foreground">
@@ -434,7 +426,7 @@ export function CropsPage() {
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="text-[11px] text-muted-foreground">{t("grossValue")}</p>
+                  <p className="text-[11px] font-medium text-muted-foreground">{t("grossValue")}</p>
                   <p className="mt-0.5 text-base font-extrabold tabular-nums text-primary dark:text-[#34D399]">
                     {inr(best.modalPrice * qty)}
                   </p>
@@ -446,8 +438,8 @@ export function CropsPage() {
           </div>
         </div>
 
-        {/* Compact sticky bottom CTA above floating bottom nav on mobile so users never have to scroll past all crops */}
-        <div className="sticky bottom-[calc(86px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] z-20 -mx-5 mt-6 bg-gradient-to-t from-background via-background/95 to-transparent px-5 pt-4 pb-2 dark:from-[#0B0F0D] dark:via-[#0B0F0D]/95 md:static md:mx-0 md:mt-6 md:bg-none md:p-0">
+        {/* Compact sticky bottom CTA above floating bottom nav on mobile with clean fade separating scrolled tiles */}
+        <div className="sticky bottom-[calc(86px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] z-20 -mx-5 mt-6 bg-gradient-to-t from-background via-background/98 to-transparent px-5 pt-5 pb-2.5 dark:from-[#0B0F0D] dark:via-[#0B0F0D]/98 md:static md:mx-0 md:mt-6 md:bg-none md:p-0">
           <button
             onClick={() => navigate({ to: "/markets", search: { crop: selected, qty } })}
             disabled={!location?.district}

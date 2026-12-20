@@ -42,7 +42,7 @@ export const LocationCard = memo(function LocationCard({ className = "" }: { cla
               {t("yourLocation")}
             </span>
             {location && (
-              <span className="rounded-md border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[9px] font-bold text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+              <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none tracking-normal text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
                 {location.source === "gps" ? t("autoLocation") : t("manualLocation")}
               </span>
             )}

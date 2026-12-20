@@ -12,7 +12,7 @@ import { track } from "@/lib/analytics";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { marketDistrictMatches } from "@/lib/market-district";
-import { istToday, marketRecordAgeDays } from "@/lib/market-freshness";
+import { marketRecordAgeDays } from "@/lib/market-freshness";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
   latestRollingPerMarket,
@@ -42,7 +42,6 @@ import { inr } from "@/lib/format";
 import {
   formatApmcCount,
   formatCompactMandiName,
-  formatMandiDatePill,
   localizeDistrict,
   localizeMarketName,
   localizeState,
@@ -134,9 +133,9 @@ const SCOPE_COPY: Record<
     indiaShort: "India",
     moreIn: (st) => `More in ${st}`,
     acrossIndia: "Across India",
-    earlierReports: "Earlier reports (4–14 days)",
+    earlierReports: "More markets",
     noDistrictExpanded: (dist) =>
-      `No recent APMC reports in ${dist} — showing real verified markets nearby.`,
+      `No active APMC listings in ${dist} — showing verified markets nearby.`,
     showMore: (rem) => `Show more (${rem} more)`,
     sugarcaneNote:
       "Sugarcane is mostly sold directly to sugar mills on government FRP rates rather than daily APMC auctions.",
@@ -148,9 +147,9 @@ const SCOPE_COPY: Record<
     indiaShort: "भारत",
     moreIn: (st) => `${st} मधील इतर बाजार`,
     acrossIndia: "भारतातील इतर बाजार",
-    earlierReports: "मागील नोंदी (4–14 दिवस)",
+    earlierReports: "इतर बाजार",
     noDistrictExpanded: (dist) =>
-      `${dist} जिल्ह्यात अलीकडील नोंदी नाहीत — जवळपासचे अधिकृत बाजारभाव दाखवत आहोत.`,
+      `${dist} जिल्ह्यात बाजारभाव उपलब्ध नाहीत — जवळपासचे अधिकृत बाजारभाव दाखवत आहोत.`,
     showMore: (rem) => `आणखी दाखवा (${rem} शिल्लक)`,
     sugarcaneNote:
       "ऊस बहुतांश साखर कारखान्यांना सरकारी FRP दराने थेट विकला जातो, त्यामुळे APMC लिलाव नोंदी कमी असतात.",
@@ -162,9 +161,9 @@ const SCOPE_COPY: Record<
     indiaShort: "भारत",
     moreIn: (st) => `${st} की अन्य मंडियां`,
     acrossIndia: "भारत की अन्य मंडियां",
-    earlierReports: "पिछले भाव (4–14 दिन)",
+    earlierReports: "अन्य मंडियां",
     noDistrictExpanded: (dist) =>
-      `${dist} ज़िले में हाल के भाव नहीं मिले — आस-पास की प्रमाणित मंडियां दिखाई जा रही हैं।`,
+      `${dist} ज़िले में मंडी भाव उपलब्ध नहीं हैं — आस-पास की प्रमाणित मंडियां दिखाई जा रही हैं।`,
     showMore: (rem) => `और दिखाएं (${rem} बाकी)`,
     sugarcaneNote:
       "गन्ना ज़्यादातर सीधे चीनी मिलों को सरकारी FRP दर पर बेचा जाता है, इसलिए APMC मंडी नीलामी कम होती है।",
@@ -182,7 +181,6 @@ function MarketsPage() {
 
   const crop = findCrop(cropId) ?? crops[0]!;
   const copy = SCOPE_COPY[lang];
-  const todayIso = istToday();
 
   const loadRoadRoutes = useServerFn(getRoadRoutes);
   const loadFuelRates = useServerFn(getLiveFuelRates);
@@ -1055,7 +1053,6 @@ function MarketsPage() {
                               isBest={primaryDisplayPool.length > 1 && rowKey === topRowKey}
                               showLocationSub={!section.inUserDistrict}
                               showStateSub={!sameState(row.record.state, currentState)}
-                              todayIso={todayIso}
                               lang={lang}
                               t={t}
                               onPrefetch={prefetchMarketHistory}
@@ -1101,7 +1098,6 @@ function MarketsPage() {
                       isBest={primaryDisplayPool.length > 1 && rowKey === topRowKey}
                       showLocationSub={!inUserDistrict}
                       showStateSub={!sameState(row.record.state, currentState)}
-                      todayIso={todayIso}
                       lang={lang}
                       t={t}
                       onPrefetch={prefetchMarketHistory}
@@ -1167,7 +1163,6 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   isBest,
   showLocationSub,
   showStateSub,
-  todayIso,
   lang,
   t,
   onPrefetch,
@@ -1179,7 +1174,6 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   isBest: boolean;
   showLocationSub: boolean;
   showStateSub: boolean;
-  todayIso: string;
   lang: "en" | "mr" | "hi";
   t: (key: DictKey) => string;
   onPrefetch: (record: PriceRecord) => void;
@@ -1188,7 +1182,6 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   const displayVariety = row.record.variety
     ? localizeVariety(row.record.variety, lang)
     : "";
-  const datePill = formatMandiDatePill(row.record.date, todayIso, lang);
   const locationSubtitle = showLocationSub
     ? showStateSub
       ? `${localizeDistrict(row.record.district, lang)}, ${localizeState(row.record.state, lang)}`
@@ -1217,7 +1210,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
           : "border-slate-200/80 bg-white shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/80 dark:md:bg-[#141A17]"
       } p-4 sm:p-5 md:backdrop-blur-xl`}
     >
-      {/* Card Header: Compact Market Name + Variety Tag + Date/Best Pill */}
+      {/* Card Header: Compact Market Name + Variety Tag + Best Pill */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1232,22 +1225,15 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
             )}
           </div>
 
-          {(locationSubtitle || !datePill.isToday) && (
+          {locationSubtitle && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-[11px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
-              {locationSubtitle && (
-                <span className="inline-flex items-center gap-1 truncate">
-                  <MapPin className="size-3 shrink-0 opacity-75" />
-                  <span className="truncate">{locationSubtitle}</span>
-                  {row.distanceLabel && (
-                    <span className="shrink-0 tabular-nums">· {row.distanceLabel}</span>
-                  )}
-                </span>
-              )}
-              {!datePill.isToday && (
-                <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
-                  {datePill.label}
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1 truncate">
+                <MapPin className="size-3 shrink-0 opacity-75" />
+                <span className="truncate">{locationSubtitle}</span>
+                {row.distanceLabel && (
+                  <span className="shrink-0 tabular-nums">· {row.distanceLabel}</span>
+                )}
+              </span>
             </div>
           )}
         </div>
