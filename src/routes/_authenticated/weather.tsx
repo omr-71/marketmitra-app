@@ -98,13 +98,24 @@ const WEATHER_CROP_OPTIONS: ReadonlyArray<{ id: string; label: Record<Lang, stri
   { id: "chilli", label: { en: "Chilli", mr: "मिरची", hi: "मिर्च" } },
   { id: "banana", label: { en: "Banana", mr: "केळी", hi: "केला" } },
   { id: "maize", label: { en: "Maize", mr: "मका", hi: "मक्का" } },
-  { id: "general", label: { en: "General", mr: "सामान्य", hi: "सामान्य" } },
+  { id: "all", label: { en: "All Crops", mr: "सर्व पिके", hi: "सभी फसलें" } },
 ];
+
+function normalizeWeatherCropId(raw: string | null | undefined): string {
+  const clean = (raw ?? "").trim().toLowerCase();
+  if (!clean || clean === "general" || clean === "all" || clean === "all crops") return "all";
+  if (clean === "grape") return "grapes";
+  const matched = WEATHER_CROP_OPTIONS.find(
+    (opt) => opt.id === clean || opt.label.en.toLowerCase() === clean,
+  );
+  return matched ? matched.id : "all";
+}
 
 function readSavedWeatherCrop(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return window.localStorage.getItem(WEATHER_CROP_STORAGE_KEY);
+    const raw = window.localStorage.getItem(WEATHER_CROP_STORAGE_KEY);
+    return raw ? normalizeWeatherCropId(raw) : null;
   } catch {
     return null;
   }
@@ -138,6 +149,9 @@ const WEATHER_COPY: Record<
     legendCaution: string;
     legendAvoid: string;
     legendNight: string;
+    gustShort: string;
+    gustLower: string;
+    daytimePrefix: string;
     next7DaysHeading: string;
     week2Heading: string;
     show14Day: string;
@@ -203,6 +217,9 @@ const WEATHER_COPY: Record<
     legendCaution: "Caution",
     legendAvoid: "Avoid",
     legendNight: "Night",
+    gustShort: "Gust",
+    gustLower: "gust",
+    daytimePrefix: "Daytime:",
     next7DaysHeading: "Next 7 days",
     week2Heading: "Week 2 · Rough trend",
     show14Day: "Show 14-day outlook",
@@ -267,6 +284,9 @@ const WEATHER_COPY: Record<
     legendCaution: "सावध",
     legendAvoid: "टाळा",
     legendNight: "रात्र",
+    gustShort: "झोत",
+    gustLower: "झोत",
+    daytimePrefix: "दिवसा:",
     next7DaysHeading: "पुढील 7 दिवस",
     week2Heading: "आठवडा 2 · प्राथमिक कल",
     show14Day: "14 दिवसांचा अंदाज पहा",
@@ -331,6 +351,9 @@ const WEATHER_COPY: Record<
     legendCaution: "सावधान",
     legendAvoid: "टालें",
     legendNight: "रात",
+    gustShort: "झोंके",
+    gustLower: "झोंके",
+    daytimePrefix: "दिन में:",
     next7DaysHeading: "अगले 7 दिन",
     week2Heading: "सप्ताह 2 · मोटा रुझान",
     show14Day: "14 दिन का रुझान देखें",
@@ -392,13 +415,19 @@ function WeatherIcon({
 }) {
   if (code === null) return <Cloud className={`${className} text-slate-400`} />;
   if (isDay === false) {
-    const nightColor = heroNight ? "text-[#B7E0CC]" : "text-slate-400 dark:text-[#9AA8A0]";
+    const nightColor = heroNight ? "text-[#E8FBF0] stroke-[2.2]" : "text-slate-400 dark:text-[#9AA8A0]";
     if (code <= 1) return <Moon className={`${className} ${nightColor}`} />;
     if (code <= 3) return <CloudMoon className={`${className} ${nightColor}`} />;
   }
   if (code === 0) return <Sun className={`${className} text-amber-500 dark:text-amber-400`} />;
   if (code <= 2) return <CloudSun className={`${className} text-amber-500 dark:text-amber-300`} />;
-  if (code === 3) return <Cloud className={`${className} text-slate-500 dark:text-slate-300`} />;
+  if (code === 3) {
+    return (
+      <Cloud
+        className={`${className} ${heroNight ? "text-[#E8FBF0] stroke-[2.2]" : "text-slate-500 dark:text-slate-300"}`}
+      />
+    );
+  }
   if (code <= 48) return <CloudFog className={`${className} text-slate-400`} />;
   if (code <= 57) return <CloudDrizzle className={`${className} text-sky-500 dark:text-sky-400`} />;
   if (code <= 67) return <CloudRain className={`${className} text-blue-500 dark:text-blue-400`} />;
@@ -486,7 +515,11 @@ const TodaysWorkStrip = memo(function TodaysWorkStrip({
         <button
           type="button"
           onClick={() => setSelectedId((prev) => (prev ? null : (tiles[0]?.id ?? null)))}
-          className="inline-flex items-center gap-1 rounded-full border border-border/75 bg-card px-2.5 py-0.5 text-[11px] font-semibold text-foreground/80 transition-transform duration-150 active:scale-95 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#9AA8A0]"
+          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-transform duration-150 active:scale-95 ${
+            selectedTile
+              ? "border-[#15803D]/35 bg-[#15803D]/10 text-[#15803D] dark:border-[#22C55E]/35 dark:bg-[#10261B] dark:text-[#34D399]"
+              : "border-border/75 bg-card text-foreground/80 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#9AA8A0]"
+          }`}
           style={{ WebkitTapHighlightColor: "transparent" }}
         >
           <span>{selectedTile ? copy.hideChip : copy.detailsChip}</span>
@@ -661,75 +694,82 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
         </div>
       )}
 
-      <div
-        ref={scrollRef}
-        data-no-tab-swipe
-        className="-mx-3.5 mt-3 flex gap-2 overflow-x-auto px-3.5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {next24.map((h, i) => {
-          const isNow = i === 0;
-          const rainPct = h.rainChance ?? 0;
-          const safety = evaluateHourSprayStatus(h);
-          const isNightHour = safety === "night";
+      <div className="relative -mx-3.5 mt-3">
+        <div
+          ref={scrollRef}
+          data-no-tab-swipe
+          className="flex gap-2 overflow-x-auto px-3.5 pr-8 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {next24.map((h, i) => {
+            const isNow = i === 0;
+            const rainPct = h.rainChance ?? 0;
+            const safety = evaluateHourSprayStatus(h);
+            const isNightHour = safety === "night";
 
-          return (
-            <div
-              key={h.time}
-              className={`flex w-[66px] shrink-0 flex-col items-center rounded-xl border px-2 py-2.5 text-center ${
-                isNow
-                  ? "border-[#15803D]/35 bg-[#15803D]/[0.06] dark:border-[#22C55E]/35 dark:bg-[#10261B]"
-                  : "border-border/60 bg-muted/25 dark:border-white/[0.06] dark:bg-[#1C2420]"
-              }`}
-            >
-              <span
-                className={`text-[11px] font-semibold tabular-nums ${
+            return (
+              <div
+                key={h.time}
+                className={`flex w-[74px] shrink-0 flex-col items-center rounded-xl border px-2 py-2.5 text-center ${
                   isNow
-                    ? "text-[#15803D] dark:text-[#34D399]"
-                    : "text-muted-foreground dark:text-[#9AA8A0]"
+                    ? "border-[#15803D]/35 bg-[#15803D]/[0.06] dark:border-[#22C55E]/35 dark:bg-[#10261B]"
+                    : "border-border/60 bg-muted/25 dark:border-white/[0.06] dark:bg-[#1C2420]"
                 }`}
               >
-                {isNow ? copy.nowLabel : formatIstHour(h.time, lang)}
-              </span>
+                <span
+                  className={`text-[11px] font-semibold tabular-nums ${
+                    isNow
+                      ? "text-[#15803D] dark:text-[#34D399]"
+                      : "text-muted-foreground dark:text-[#9AA8A0]"
+                  }`}
+                >
+                  {isNow ? copy.nowLabel : formatIstHour(h.time, lang)}
+                </span>
 
-              {mode === "temp" ? (
-                <>
-                  <div className="my-2">
-                    <WeatherIcon code={h.code} isDay={h.isDay} className="size-5" />
-                  </div>
-                  <span className="text-[14px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-                    {h.temperature}°
-                  </span>
-                  <span className="mt-1 h-3.5 text-[10.5px] font-semibold tabular-nums text-sky-600 dark:text-sky-400">
-                    {rainPct >= 10 ? `${rainPct}%` : ""}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <div className="my-2 flex items-center justify-center">
-                    <span className={`size-2.5 rounded-full ${sprayDotClass(safety)}`} />
-                  </div>
-                  <span
-                    className={`text-[13px] font-bold tabular-nums ${
-                      isNightHour
-                        ? "text-muted-foreground dark:text-[#9AA8A0]"
-                        : "text-foreground dark:text-[#F2F5F3]"
-                    }`}
-                  >
-                    {h.wind ?? "—"}
-                    <span className="text-[9px] font-medium text-muted-foreground"> km/h</span>
-                  </span>
-                  <span className="mt-1 text-[10px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-                    {isNightHour
-                      ? copy.legendNight
-                      : h.windGust != null
-                        ? `G ${h.windGust}`
-                        : `${h.temperature}°`}
-                  </span>
-                </>
-              )}
-            </div>
-          );
-        })}
+                {mode === "temp" ? (
+                  <>
+                    <div className="my-2">
+                      <WeatherIcon code={h.code} isDay={h.isDay} className="size-5" />
+                    </div>
+                    <span className="text-[14px] font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
+                      {h.temperature}°
+                    </span>
+                    <span className="mt-1 h-3.5 text-[10.5px] font-semibold tabular-nums text-sky-600 dark:text-sky-400">
+                      {rainPct >= 10 ? `${rainPct}%` : ""}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <div className="my-2 flex items-center justify-center">
+                      <span className={`size-2.5 rounded-full ${sprayDotClass(safety)}`} />
+                    </div>
+                    <span
+                      className={`text-[12.5px] font-bold tabular-nums ${
+                        isNightHour
+                          ? "text-muted-foreground dark:text-[#9AA8A0]"
+                          : "text-foreground dark:text-[#F2F5F3]"
+                      }`}
+                    >
+                      {h.wind ?? "—"}
+                      <span className="text-[9px] font-medium text-muted-foreground"> km/h</span>
+                    </span>
+                    <span className="mt-1 whitespace-nowrap text-[10px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
+                      {isNightHour
+                        ? copy.legendNight
+                        : h.windGust != null
+                          ? `${copy.gustShort} ${h.windGust}`
+                          : `${h.temperature}°`}
+                    </span>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {/* Subtle right-edge fade hinting horizontal scroll */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 right-0 bottom-0 w-7 bg-gradient-to-l from-card to-transparent dark:from-[#141A17]"
+        />
       </div>
     </section>
   );
@@ -737,9 +777,11 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
 
 const ForecastListCard = memo(function ForecastListCard({
   days,
+  currentIsDay,
   lang,
 }: {
   days: WeatherDay[];
+  currentIsDay: boolean | null;
   lang: Lang;
 }) {
   const copy = WEATHER_COPY[lang];
@@ -866,7 +908,9 @@ const ForecastListCard = memo(function ForecastListCard({
                       <span
                         className={`size-1.5 rounded-full ${toneDotClass(summary.sprayOk ? "emerald" : "amber")}`}
                       />
-                      {summary.sprayTag}
+                      {idx === 0 && currentIsDay === false
+                        ? `${copy.daytimePrefix} ${summary.sprayTag}`
+                        : summary.sprayTag}
                     </span>
                     <span className="text-border dark:text-white/15">·</span>
                     <span
@@ -889,8 +933,10 @@ const ForecastListCard = memo(function ForecastListCard({
                     <div>
                       <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.dayWind}</p>
                       <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
-                        {day.windMax ?? "—"}
-                        {day.windGustMax != null ? ` / ${day.windGustMax}` : ""} km/h
+                        {day.windMax != null ? `${day.windMax} km/h` : "—"}
+                        {day.windGustMax != null
+                          ? ` · ${copy.gustLower} ${day.windGustMax}`
+                          : ""}
                       </p>
                     </div>
                   </div>
@@ -936,13 +982,20 @@ const CropTipCard = memo(function CropTipCard({
   const copy = WEATHER_COPY[lang];
   const [pickerOpen, setPickerOpen] = useState(false);
 
+  const normalizedSelectedCrop = normalizeWeatherCropId(selectedCrop);
+
   const actions = useMemo(
-    () => buildCropWeatherActions(data, selectedCrop === "general" ? null : selectedCrop, lang),
-    [data, selectedCrop, lang],
+    () =>
+      buildCropWeatherActions(
+        data,
+        normalizedSelectedCrop === "all" ? null : normalizedSelectedCrop,
+        lang,
+      ),
+    [data, normalizedSelectedCrop, lang],
   );
 
   const activeCropOption =
-    WEATHER_CROP_OPTIONS.find((c) => c.id === selectedCrop) ??
+    WEATHER_CROP_OPTIONS.find((c) => c.id === normalizedSelectedCrop) ??
     WEATHER_CROP_OPTIONS[WEATHER_CROP_OPTIONS.length - 1]!;
 
   return (
@@ -973,7 +1026,7 @@ const CropTipCard = memo(function CropTipCard({
       {pickerOpen && (
         <div className="mt-2.5 flex flex-wrap gap-1.5 border-b border-border/60 pb-2.5 dark:border-white/[0.08]">
           {WEATHER_CROP_OPTIONS.map((crop) => {
-            const active = crop.id === selectedCrop;
+            const active = crop.id === normalizedSelectedCrop;
             return (
               <button
                 key={crop.id}
@@ -1028,11 +1081,10 @@ export function WeatherPage() {
 
   const defaultCrop = useMemo(() => {
     const saved = readSavedWeatherCrop();
-    if (saved && WEATHER_CROP_OPTIONS.some((c) => c.id === saved)) return saved;
-    const profCrop = profile?.saved_crops?.[0]?.toLowerCase();
+    if (saved) return saved;
+    const profCrop = profile?.saved_crops?.[0];
     if (profCrop) {
-      const normalized = profCrop === "grape" ? "grapes" : profCrop;
-      if (WEATHER_CROP_OPTIONS.some((c) => c.id === normalized)) return normalized;
+      return normalizeWeatherCropId(profCrop);
     }
     return "onion";
   }, [profile?.saved_crops]);
@@ -1042,21 +1094,16 @@ export function WeatherPage() {
   useEffect(() => {
     const saved = readSavedWeatherCrop();
     if (!saved && profile?.saved_crops?.[0]) {
-      const normalized =
-        profile.saved_crops[0].toLowerCase() === "grape"
-          ? "grapes"
-          : profile.saved_crops[0].toLowerCase();
-      if (WEATHER_CROP_OPTIONS.some((c) => c.id === normalized)) {
-        setSelectedCrop(normalized);
-      }
+      setSelectedCrop(normalizeWeatherCropId(profile.saved_crops[0]));
     }
   }, [profile?.saved_crops]);
 
   const handleSelectCrop = (cropId: string) => {
-    setSelectedCrop(cropId);
+    const clean = normalizeWeatherCropId(cropId);
+    setSelectedCrop(clean);
     if (typeof window !== "undefined") {
       try {
-        window.localStorage.setItem(WEATHER_CROP_STORAGE_KEY, cropId);
+        window.localStorage.setItem(WEATHER_CROP_STORAGE_KEY, clean);
       } catch {
         // Ignore storage errors
       }
@@ -1418,8 +1465,8 @@ const WeatherContent = memo(function WeatherContent({
           <div
             className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${
               isNight
-                ? "bg-white/10 dark:bg-white/[0.07]"
-                : "bg-white/85 dark:bg-white/[0.07]"
+                ? "bg-white/15 ring-1 ring-white/15 dark:bg-white/[0.10] dark:ring-white/10"
+                : "bg-white/85 dark:bg-white/[0.10]"
             }`}
           >
             <WeatherIcon code={cur.code} isDay={cur.isDay} heroNight={isNight} className="size-7" />
@@ -1526,7 +1573,7 @@ const WeatherContent = memo(function WeatherContent({
       />
 
       {/* 4. Interactive 14-Day Forecast Card */}
-      <ForecastListCard days={data.days} lang={lang} />
+      <ForecastListCard days={data.days} currentIsDay={cur.isDay} lang={lang} />
 
       {/* 5. Single-Purpose Crop Tip with 1-Tap Crop Switcher (`Onion ▾`) */}
       <CropTipCard
@@ -1670,6 +1717,9 @@ const WeatherContent = memo(function WeatherContent({
                 <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.dewTempLabel}</p>
                 <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
                   {Math.round(cur.dewPoint)}°C
+                </p>
+                <p className="text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
+                  {fungalInfo.label}
                 </p>
               </div>
             )}

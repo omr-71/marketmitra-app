@@ -277,20 +277,32 @@ function sameIstDay(isoA: string, isoB: string): boolean {
 
 /**
  * Finds the next upcoming daylight optimal spraying/field window from live hourly data.
- * Never returns an elapsed morning window at night — always prefixes "Today" or "Tomorrow".
+ * Uses the exact same contiguous green `good` hourly slots shown in `Wind & Spray`
+ * and formats both start & end with `formatIstHour` so time formats never mix.
  */
 export function findNextOptimalSprayWindow(
   data: Ok,
   lang: Lang = "en",
 ): { label: string; shortLabel: string; isTomorrow: boolean } | null {
   const todayDate = (data.observedAt || data.days[0]?.date || "").slice(0, 10);
-  const daylightHours = data.hourly
+  const syncedHourly = data.hourly.map((h, i) =>
+    i === 0
+      ? {
+          ...h,
+          isDay: data.current.isDay !== null ? data.current.isDay : h.isDay,
+          wind: data.current.wind !== null ? data.current.wind : (h.wind ?? null),
+          windGust: data.current.windGust !== null ? data.current.windGust : (h.windGust ?? null),
+        }
+      : h,
+  );
+
+  const daylightHours = syncedHourly
     .map((h, idx) => ({ h, idx, safety: evaluateHourSprayStatus(h) }))
     .filter((entry) => entry.h.isDay === true);
 
   if (daylightHours.length === 0) return null;
 
-  const findBestRun = (allowed: Set<SpraySafety>) => {
+  const findFirstFullRun = (allowed: Set<SpraySafety>) => {
     let best: typeof daylightHours = [];
     let current: typeof daylightHours = [];
     for (const item of daylightHours) {
@@ -298,25 +310,25 @@ export function findNextOptimalSprayWindow(
         if (current.length === 0 || item.idx === current[current.length - 1]!.idx + 1) {
           current.push(item);
         } else {
+          // Return the earliest usable 2h+ contiguous run once it completes (never truncate mid-run!)
+          if (current.length >= 2) return current;
           if (current.length > best.length) best = current;
           current = [item];
         }
-        // Prefer the earliest usable 2h+ window so farmers get actionable next timing
-        if (current.length >= 3) {
-          return current.slice(0, 4);
-        }
       } else {
+        if (current.length >= 2) return current;
         if (current.length > best.length) best = current;
         current = [];
       }
     }
+    if (current.length >= 2) return current;
     if (current.length > best.length) best = current;
     return best;
   };
 
-  let run = findBestRun(new Set<SpraySafety>(["good"]));
+  let run = findFirstFullRun(new Set<SpraySafety>(["good"]));
   if (run.length === 0) {
-    run = findBestRun(new Set<SpraySafety>(["good", "caution"]));
+    run = findFirstFullRun(new Set<SpraySafety>(["good", "caution"]));
   }
   if (run.length === 0) return null;
 
@@ -349,8 +361,11 @@ export function findNextOptimalSprayWindow(
         : "today";
 
   const startStr = formatIstHour(first.time, lang);
-  const endDate = new Date(istDate(last.time).getTime() + 3600_000);
-  const endStr = formatIstTime(endDate, lang);
+  // If single hour, show start to start+1h using formatIstHour; if multi-hour, show first–last green slot cleanly
+  const endStr =
+    run.length === 1
+      ? formatIstHour(new Date(istDate(first.time).getTime() + 3600_000).toISOString(), lang)
+      : formatIstHour(last.time, lang);
 
   return {
     label: `${dayWord} · ${startStr} – ${endStr}`,
@@ -533,13 +548,14 @@ export function computeFarmReadiness(data: Ok, lang: Lang = "en"): FarmActionTil
   } else {
     irrStatus = lang === "mr" ? "हलके पाणी" : lang === "hi" ? "हल्की सिंचाई" : "Light";
     irrTone = "emerald";
-    irrSub = lang === "mr" ? "कोरडे · पाऊस नाही" : lang === "hi" ? "सूखा · बारिश नहीं" : "Dry · no rain";
+    irrSub =
+      lang === "mr" ? "कोरडी हवा · पाऊस नाही" : lang === "hi" ? "सूखी हवा · बारिश नहीं" : "Dry air · no rain";
     irrDetail =
       lang === "mr"
-        ? "हवामान सौम्य आणि कोरडे आहे — नेहमीच्या वेळापत्रकानुसार ठिबक किंवा हलके पाणी द्या."
+        ? "लवकर पावसाची शक्यता नाही. आज हलके पाणी द्या किंवा नेहमीप्रमाणे ठिबक सुरू ठेवा."
         : lang === "hi"
-          ? "मौसम आरामदायक और सूखा है — तय समय के अनुसार ड्रिप या हल्की सिंचाई करें।"
-          : "No rain ahead and mild air — stick to your regular light or drip schedule.";
+          ? "जल्द बारिश के आसार नहीं हैं। हल्की सिंचाई दें, या रोज़ की तरह ड्रिप चलाएँ।"
+          : "No rain expected soon. Give light watering, or run drip as usual.";
   }
 
   // 3. HARVEST
@@ -750,61 +766,133 @@ export function buildCropWeatherActions(
       );
     }
   } else if (key === "grape" || key === "grapes") {
-    bullets.push(
-      fungal.level !== "low" || next48hRainProb >= 35
-        ? lang === "mr"
+    if (fungal.level !== "low" || next48hRainProb >= 35) {
+      bullets.push(
+        lang === "mr"
           ? "दव व ढगाळ हवामानामुळे द्राक्ष बागेत डाऊनी मिल्ड्यूची सकाळी तपासणी करा."
           : lang === "hi"
             ? "ओस और बादलों में अंगूर बाग़ में डाउनी मिल्ड्यू की सुबह जाँच करें।"
-            : "Check grape leaves early for downy mildew during damp or cloudy spells."
-        : lang === "mr"
+            : "Check grape leaves early for downy mildew during damp or cloudy spells.",
+      );
+      bullets.push(
+        lang === "mr"
+          ? "वेलीतील अनावश्यक पाने काढून हवा खेळती ठेवा."
+          : lang === "hi"
+            ? "बेलों के बीच हवा आने के लिए घनी पत्तियाँ हल्की करें।"
+            : "Keep canopy open so air dries leaves quickly after morning dew.",
+      );
+    } else {
+      bullets.push(
+        lang === "mr"
           ? "कोरड्या हवेमुळे द्राक्ष वेलीत हवा खेळती राहील व घड निरोगी वाढतील."
           : lang === "hi"
             ? "सूखे मौसम में अंगूर बेलों में हवा अच्छी रहेगी और गुच्छे स्वस्थ बढ़ेंगे।"
             : "Dry air keeps grape canopies healthy with low leaf-spot pressure.",
-    );
+      );
+      bullets.push(
+        lang === "mr"
+          ? "सकाळी लवकर बागेची पाहणी करून घडांना पुरेसा आधार द्या."
+          : lang === "hi"
+            ? "सुबह बाग़ का मुआयना करें और गुच्छों को सही सहारा दें।"
+            : "Good clear spell for canopy work, bunch thinning, and clean harvesting.",
+      );
+    }
   } else if (key === "tomato" || key === "potato" || key === "chilli") {
-    bullets.push(
-      fungal.level !== "low"
-        ? lang === "mr"
+    if (fungal.level !== "low") {
+      bullets.push(
+        lang === "mr"
           ? "दमटपणामुळे पानांच्या खालच्या बाजूला करपा (Blight) डाग तपासा."
           : lang === "hi"
             ? "नमी बढ़ने पर पत्तियों के नीचे झुलसा (Blight) के धब्बे जाँचें।"
-            : "Check undersides of leaves for early blight spots while moisture is up."
-        : lang === "mr"
+            : "Check undersides of leaves for early blight spots while moisture is up.",
+      );
+      bullets.push(
+        lang === "mr"
+          ? "पानांवर पाणी पडणार नाही असे मुळाशीच पाणी द्या."
+          : lang === "hi"
+            ? "पत्तियों को गीला किए बिना जड़ के पास ही सिंचाई करें।"
+            : "Water at the root zone instead of wetting foliage.",
+      );
+    } else {
+      bullets.push(
+        lang === "mr"
           ? "सकाळी तोडणी करून माल सावलीत प्रतवारी केल्यास ताजेपणा टिकतो."
           : lang === "hi"
             ? "सुबह तुड़ाई कर छाया में छँटाई करने से उपज ताज़ा रहती है।"
-            : "Morning picking and shade grading keep produce fresh for market.",
-    );
+            : "Pick in the cool morning and grade in the shade to keep produce firm.",
+      );
+      bullets.push(
+        lang === "mr"
+          ? "कोरड्या हवेमुळे करप्याचा धोका कमी आहे — मुळाशी ओलावा समान ठेवा."
+          : lang === "hi"
+            ? "सूखे मौसम में झुलसा का खतरा कम है — जड़ों में हल्की नमी बनाए रखें।"
+            : "Dry air keeps blight risk low — keep root moisture steady to avoid fruit cracking.",
+      );
+    }
   } else if (key === "cotton" || key === "soybean" || key === "wheat") {
-    bullets.push(
-      next48hRainProb >= 40
-        ? lang === "mr"
+    if (next48hRainProb >= 40) {
+      bullets.push(
+        lang === "mr"
           ? "पावसाचा धोका असल्याने मळलेला माल किंवा कापूस झाकून ठेवा."
           : lang === "hi"
             ? "बारिश के आसार देखते हुए अनाज या कपास को ढककर रखें।"
-            : "Keep picked cotton or threshed grain covered away from dampness."
-        : lang === "mr"
+            : "Keep picked cotton or threshed grain covered away from dampness.",
+      );
+      bullets.push(
+        lang === "mr"
+          ? "पोती थेट जमिनीवर न ठेवता फळीवर किंवा उंच जागी ठेवा."
+          : lang === "hi"
+            ? "बोरियाँ सीधे ज़मीन पर न रखकर लकड़ी या ऊँची जगह पर रखें।"
+            : "Stack bags off the ground on pallets or dry sheets.",
+      );
+    } else {
+      bullets.push(
+        lang === "mr"
           ? "कोरड्या दिवसांत माल वाळवून सुरक्षित साठवणूक करण्यास चांगली संधी आहे."
           : lang === "hi"
             ? "सूखे दिनों में उपज अच्छी तरह सुखाकर भंडारण करने का बढ़िया समय है।"
             : "Dry spell ahead is ideal for sun-drying and clean storage.",
-    );
+      );
+      bullets.push(
+        lang === "mr"
+          ? "पोत्यात भरण्यापूर्वी दाण्यातील ओलावा हाताने तपासून घ्या."
+          : lang === "hi"
+            ? "बोरियों में भरने से पहले अनाज पूरी तरह सूखा है यह जाँच लें।"
+            : "Check grain dryness before bagging to prevent storage pests.",
+      );
+    }
   } else {
-    bullets.push(
-      fungal.level !== "low"
-        ? lang === "mr"
+    if (fungal.level !== "low") {
+      bullets.push(
+        lang === "mr"
           ? "हवेत दमटपणा असल्याने कोवळ्या पानांवर बुरशी किंवा डाग तपासा."
           : lang === "hi"
             ? "नमी होने के कारण नई पत्तियों पर फफूंद या धब्बे जाँचते रहें।"
-            : "Watch tender leaves for early fungal spots under damp air."
-        : lang === "mr"
+            : "Watch tender leaves for early fungal spots under damp air.",
+      );
+      bullets.push(
+        lang === "mr"
+          ? "साठवलेल्या मालाला हवा खेळती ठेवा व ओलावा लागू देऊ नका."
+          : lang === "hi"
+            ? "भंडारित फसल में हवा आने दें और नमी से बचाएँ।"
+            : "Keep stored produce airy and off damp floors.",
+      );
+    } else {
+      bullets.push(
+        lang === "mr"
           ? "हवामान कोरडे व स्वच्छ आहे — साठवलेला माल हवेशीर ठेवा."
           : lang === "hi"
             ? "मौसम सूखा और साफ़ है — भंडारित फसल में हवा आने दें।"
             : "Dry, calm air keeps stored produce fresh and fungal pressure low.",
-    );
+      );
+      bullets.push(
+        lang === "mr"
+          ? "पिकांच्या मुळाशी हलके मल्चिंग किंवा ओलावा टिकवण्यावर लक्ष द्या."
+          : lang === "hi"
+            ? "पौधों की जड़ों के पास हल्की नमी और मल्चिंग बनाए रखें।"
+            : "Good clear stretch for weeding, top-dressing, and checking field bunds.",
+      );
+    }
   }
 
   if (minT <= 11 && bullets.length < 2) {
@@ -885,21 +973,21 @@ export function summarizeDayForFarmer(day: WeatherDay, lang: Lang = "en") {
   const irrigationNote =
     rainMm >= 8 || rainProb >= 60
       ? lang === "mr"
-        ? "पावसामुळे सिंचन थांबवा"
+        ? "पावसामुळे आज पाणी देणे थांबवा."
         : lang === "hi"
-          ? "बारिश के कारण सिंचाई रोकें"
-          : "Skip watering — rain expected"
+          ? "बारिश के आसार हैं — आज सिंचाई रोक दें।"
+          : "Skip watering — rain is expected."
       : maxT >= 36 || (day.et0Mm != null && day.et0Mm >= 5.5)
         ? lang === "mr"
-          ? "उष्ण दिवस — सकाळी लवकर किंवा संध्याकाळी पाणी द्या"
+          ? "उष्ण दिवस — सकाळी लवकर किंवा संध्याकाळी पाणी द्या."
           : lang === "hi"
-            ? "गर्म दिन — सुबह जल्दी या शाम को सिंचाई करें"
-            : "Warm day — water early morning or evening"
+            ? "गर्म दिन — सुबह जल्दी या शाम को सिंचाई करें।"
+            : "Warm day — water early morning or evening."
         : lang === "mr"
-          ? "नेहमीचे हलके किंवा ठिबक सिंचन"
+          ? "आज हलके पाणी द्या किंवा ठिबक सुरू ठेवा."
           : lang === "hi"
-            ? "सामान्य हल्की या ड्रिप सिंचाई"
-            : "Normal light or drip watering";
+            ? "आज हल्की सिंचाई दें या ड्रिप चलाएँ।"
+            : "Give light watering or use drip today.";
 
   return {
     sprayOk,
