@@ -3,19 +3,28 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Screen, TopBar } from "@/components/app-shell";
 import { LocationCard } from "@/components/location-card";
+import { SafeRangeSlider } from "@/components/safe-range-slider";
 import { CropPricePreviewSkeleton } from "@/components/skeletons";
 import { isPagerTabActive } from "@/hooks/useTabSwipeNavigation";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
+import { marketDistrictMatches } from "@/lib/market-district";
+import { istToday } from "@/lib/market-freshness";
 import {
-  latestPerMarket,
-  marketPricesQuery,
+  cropMarketCountsQuery,
+  latestRollingPerMarket,
   prefetchCommonCrops,
+  scopedMarketPricesQuery,
 } from "@/lib/market-queries";
 import { inr } from "@/lib/format";
-import { localizeMarketName, localizeUnit } from "@/lib/market-locale";
+import {
+  formatCompactMandiName,
+  formatMandiDatePill,
+  localizeDistrict,
+  localizeUnit,
+} from "@/lib/market-locale";
 import { buildPageHead } from "@/lib/seo";
 import { ArrowRight, Check, Minus, Plus } from "lucide-react";
 
@@ -262,21 +271,45 @@ export function CropsPage() {
   }, [router, queryClient, location?.state, location?.district, crop.id, crop.commodity, qty]);
 
   const priceQuery = useQuery(
-    marketPricesQuery({
+    scopedMarketPricesQuery({
       commodity: crop.commodity,
       ...(location?.state ? { state: location.state } : {}),
       ...(location?.district ? { district: location.district } : {}),
+      userLat: location?.latitude ?? null,
+      userLon: location?.longitude ?? null,
     }),
   );
 
-  const best = useMemo(() => {
+  const countsQuery = useQuery(
+    cropMarketCountsQuery({
+      state: location?.state,
+      district: location?.district,
+    }),
+  );
+
+  const todayIso = istToday();
+
+  const bestInfo = useMemo(() => {
     const records = priceQuery.data?.records ?? [];
-    const official = records.filter(
-      (r) => r.providerId !== "market_benchmark" && r.providerId !== "market_fallback",
-    );
-    if (official.length === 0) return undefined;
-    return latestPerMarket(official)[0];
-  }, [priceQuery.data]);
+    if (records.length === 0) return undefined;
+    const deduped = latestRollingPerMarket(records);
+    if (deduped.length === 0) return undefined;
+
+    const districtMatches = location?.district
+      ? deduped.filter((r) => marketDistrictMatches(r.district, location.district!))
+      : [];
+    const pool = districtMatches.length > 0 ? districtMatches : deduped;
+    const top = [...pool].sort((a, b) =>
+      a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
+    )[0];
+    if (!top) return undefined;
+    return {
+      record: top,
+      inDistrict: districtMatches.length > 0,
+    };
+  }, [priceQuery.data, location?.district]);
+
+  const best = bestInfo?.record;
 
   return (
     <Screen>
@@ -288,6 +321,9 @@ export function CropsPage() {
         <div className="mt-5 grid grid-cols-3 gap-2.5">
           {crops.map((c) => {
             const active = c.id === selected;
+            const cropCount = countsQuery.data?.[c.id];
+            const districtCount = cropCount?.district ?? 0;
+            const broaderAvailable = !districtCount && ((cropCount?.state ?? 0) > 0 || (cropCount?.india ?? 0) > 0);
             return (
               <button
                 key={c.id}
@@ -301,6 +337,19 @@ export function CropsPage() {
                     : "border-border bg-card dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#F2F5F3]"
                 }`}
               >
+                {districtCount > 0 ? (
+                  <span
+                    className="absolute left-2 top-2 rounded-full bg-muted/85 px-1.5 py-0.5 font-sans text-[10px] font-semibold leading-none text-muted-foreground tabular-nums dark:bg-[#1C2420] dark:text-[#9AA8A0]"
+                    aria-hidden="true"
+                  >
+                    {districtCount}
+                  </span>
+                ) : broaderAvailable ? (
+                  <span
+                    className="absolute left-2.5 top-2.5 size-1.5 rounded-full bg-emerald-500/65 dark:bg-[#34D399]/70"
+                    aria-hidden="true"
+                  />
+                ) : null}
                 {active && (
                   <span className="absolute right-2 top-2 grid size-4.5 place-items-center rounded-full bg-primary dark:bg-[#22C55E]">
                     <Check className="size-3 text-primary-foreground dark:text-[#051A11]" strokeWidth={3} />
@@ -323,16 +372,34 @@ export function CropsPage() {
                 {crop.name[lang]} · {localizeUnit(crop.unit, lang)}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2.5 md:gap-3">
+            <div className="flex shrink-0 items-center gap-2 md:gap-2.5">
               <button
+                type="button"
                 onClick={() => setQty((q) => Math.max(1, q - 5))}
-                className="press grid size-9 place-items-center rounded-full bg-muted md:size-10"
+                className="press grid size-9 place-items-center rounded-full bg-muted md:size-10 dark:bg-[#1C2420]"
                 aria-label="Decrease"
               >
                 <Minus className="size-4" />
               </button>
-              <span className="w-11 text-center text-lg font-extrabold tabular-nums md:w-12 md:text-xl">{qty}</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={500}
+                value={qty}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (!raw) return;
+                  const parsed = Number(raw);
+                  if (Number.isFinite(parsed)) {
+                    setQty(Math.max(1, Math.min(500, Math.round(parsed))));
+                  }
+                }}
+                aria-label={`${t("quantity")} (${localizeUnit(crop.unit, lang)})`}
+                className="h-9 w-14 rounded-xl border border-border/70 bg-background text-center text-base font-extrabold tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] md:h-10 md:w-16 md:text-lg"
+              />
               <button
+                type="button"
                 onClick={() => setQty((q) => Math.min(500, q + 5))}
                 className="press grid size-9 place-items-center rounded-full bg-primary text-primary-foreground md:size-10"
                 aria-label="Increase"
@@ -342,17 +409,17 @@ export function CropsPage() {
             </div>
           </div>
 
-          <input
-            type="range"
+          <SafeRangeSlider
             min={1}
             max={200}
-            value={qty}
-            onChange={(e) => setQty(Number(e.target.value))}
-            className="mt-3.5 h-1.5 w-full appearance-none rounded-full bg-muted accent-primary md:mt-5"
-            aria-label={t("quantity")}
+            step={1}
+            value={Math.min(qty, 200)}
+            onChange={setQty}
+            ariaLabel={t("quantity")}
+            className="mt-2.5 md:mt-4"
           />
 
-          <div className="mt-3.5 border-t border-border pt-3 md:mt-5 md:pt-4">
+          <div className="mt-3 border-t border-border pt-3 md:mt-4 md:pt-4">
             {!location?.district ? (
               <p className="text-xs text-muted-foreground">
                 {t("selectDistrictForPrices")}
@@ -363,7 +430,13 @@ export function CropsPage() {
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-[11px] text-muted-foreground">
-                    {t("modalPrice")} · {localizeMarketName(best.market, lang)}
+                    {t("modalPrice")} · {formatCompactMandiName(best.market, lang)}
+                    {!bestInfo?.inDistrict && best.district
+                      ? ` (${localizeDistrict(best.district, lang)})`
+                      : ""}
+                    {best.date !== todayIso
+                      ? ` · ${formatMandiDatePill(best.date, todayIso, lang).label}`
+                      : ""}
                   </p>
                   <p className="text-base font-extrabold tabular-nums">{inr(best.modalPrice)}</p>
                 </div>

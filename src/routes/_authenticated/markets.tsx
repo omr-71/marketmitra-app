@@ -4,26 +4,29 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion, AnimatePresence } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { SafeRangeSlider } from "@/components/safe-range-slider";
 import { buildPageHead } from "@/lib/seo";
 import { Reveal } from "@/components/reveal";
 import { useLang, type DictKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
-import { crops, findCrop, type Crop } from "@/lib/crops";
+import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
+import { marketDistrictMatches } from "@/lib/market-district";
+import { istToday } from "@/lib/market-freshness";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
-  latestPerMarket as pickLatestPerMarket,
-  marketPricesQuery,
+  latestRollingPerMarket,
   prefetchCommonCrops,
   readCachedFuelRates,
   readCachedRoadRoute,
+  scopedMarketPricesQuery,
   writeCachedFuelRates,
   writeCachedRoadRoutes,
   type CachedRoadRoute,
 } from "@/lib/market-queries";
-import type { PriceRecord } from "@/lib/market-types";
+import type { MarketScope, PriceRecord } from "@/lib/market-types";
 import { useServerFn } from "@tanstack/react-start";
-import { locateMarket, locateMarketSync } from "@/lib/market-geo";
+import { locateMarket, locateMarketSync, lookupDistrictCoords } from "@/lib/market-geo";
 import {
   estimateFuelTransport,
   getTransportVehicle,
@@ -39,8 +42,11 @@ import {
 import { inr } from "@/lib/format";
 import {
   formatApmcCount,
+  formatCompactMandiName,
+  formatMandiDatePill,
   localizeDistrict,
   localizeMarketName,
+  localizeState,
   localizeUnit,
   localizeUnitShort,
   localizeVariety,
@@ -49,6 +55,8 @@ import {
   Building2,
   ChevronRight,
   Filter,
+  Info,
+  MapPin,
   Package,
   RefreshCw,
   Search,
@@ -74,8 +82,80 @@ export const Route = createFileRoute("/_authenticated/markets")({
   component: MarketsPage,
 });
 
-/** How many mandis we resolve coordinates for (keeps geocoding requests low). */
+/** How many mandis we resolve coordinates/OSRM routes for (keeps geocoding requests low). */
 const GEO_LIMIT = 15;
+/** Radius (km) for classifying neighboring-district markets. */
+const NEARBY_RADIUS_KM = 220;
+/** Chunk size for smooth rendering on mobile `.cap-native` when State/All India returns 50+ mandis. */
+const PAGE_CHUNK = 30;
+
+function normalizeStateKey(state: string): string {
+  const token = state.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (token === "chattisgarh") return "chhattisgarh";
+  if (token === "uttrakhand") return "uttarakhand";
+  if (token === "pondicherry") return "puducherry";
+  if (token === "orissa") return "odisha";
+  if (token === "delhi") return "nctofdelhi";
+  if (token === "jammukashmir") return "jammuandkashmir";
+  return token;
+}
+
+function sameState(a: string, b: string): boolean {
+  const left = normalizeStateKey(a);
+  const right = normalizeStateKey(b);
+  return Boolean(left && right && left === right);
+}
+
+const SCOPE_COPY: Record<
+  Lang,
+  {
+    nearby: string;
+    nearbyDistricts: string;
+    allIndia: string;
+    moreIn: (state: string) => string;
+    acrossIndia: string;
+    noDistrictExpanded: (district: string) => string;
+    showMore: (remaining: number) => string;
+    sugarcaneNote: string;
+  }
+> = {
+  en: {
+    nearby: "Nearby",
+    nearbyDistricts: "Nearby districts",
+    allIndia: "All India",
+    moreIn: (st) => `More in ${st}`,
+    acrossIndia: "Across India",
+    noDistrictExpanded: (dist) =>
+      `No recent APMC reports in ${dist} — showing real verified markets nearby.`,
+    showMore: (rem) => `Show more (${rem} more)`,
+    sugarcaneNote:
+      "Sugarcane is mostly sold directly to sugar mills on government FRP rates rather than daily APMC auctions.",
+  },
+  mr: {
+    nearby: "जवळपास",
+    nearbyDistricts: "जवळचे जिल्हे",
+    allIndia: "संपूर्ण भारत",
+    moreIn: (st) => `${st} मधील इतर बाजार`,
+    acrossIndia: "भारतातील इतर बाजार",
+    noDistrictExpanded: (dist) =>
+      `${dist} जिल्ह्यात अलीकडील नोंदी नाहीत — जवळपासचे अधिकृत बाजारभाव दाखवत आहोत.`,
+    showMore: (rem) => `आणखी दाखवा (${rem} शिल्लक)`,
+    sugarcaneNote:
+      "ऊस बहुतांश साखर कारखान्यांना सरकारी FRP दराने थेट विकला जातो, त्यामुळे APMC लिलाव नोंदी कमी असतात.",
+  },
+  hi: {
+    nearby: "आस-पास",
+    nearbyDistricts: "नज़दीकी ज़िले",
+    allIndia: "पूरा भारत",
+    moreIn: (st) => `${st} की अन्य मंडियां`,
+    acrossIndia: "भारत की अन्य मंडियां",
+    noDistrictExpanded: (dist) =>
+      `${dist} ज़िले में हाल के भाव नहीं मिले — आस-पास की प्रमाणित मंडियां दिखाई जा रही हैं।`,
+    showMore: (rem) => `और दिखाएं (${rem} बाकी)`,
+    sugarcaneNote:
+      "गन्ना ज़्यादातर सीधे चीनी मिलों को सरकारी FRP दर पर बेचा जाता है, इसलिए APMC मंडी नीलामी कम होती है।",
+  },
+};
 
 function MarketsPage() {
   const { t, lang } = useLang();
@@ -87,6 +167,8 @@ function MarketsPage() {
   const currentState = searchState || location?.state || "Maharashtra";
 
   const crop = findCrop(cropId) ?? crops[0]!;
+  const copy = SCOPE_COPY[lang];
+  const todayIso = istToday();
 
   const loadRoadRoutes = useServerFn(getRoadRoutes);
   const loadFuelRates = useServerFn(getLiveFuelRates);
@@ -96,10 +178,22 @@ function MarketsPage() {
   const [commission, setCommission] = useState(2);
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<"profit" | "price" | "distance" | "name">("profit");
+  const [scope, setScope] = useState<MarketScope>("district");
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_CHUNK);
 
   useEffect(() => {
     setBatchQty(qty);
   }, [qty]);
+
+  // Reset scope & chunk limit when user switches crop or location
+  useEffect(() => {
+    setScope("district");
+    setVisibleLimit(PAGE_CHUNK);
+  }, [crop.id, currentDistrict, currentState]);
+
+  useEffect(() => {
+    setVisibleLimit(PAGE_CHUNK);
+  }, [scope, sortBy, query]);
 
   const defaultVehicle = useMemo(() => getTransportVehicle("pickup"), []);
 
@@ -151,45 +245,124 @@ function MarketsPage() {
   }, [queryClient, currentState, currentDistrict, crop.commodity]);
 
   const priceQuery = useQuery(
-    marketPricesQuery({
+    scopedMarketPricesQuery({
       commodity: crop.commodity,
       state: currentState,
       district: currentDistrict,
+      userLat: location?.latitude ?? null,
+      userLon: location?.longitude ?? null,
     }),
   );
 
   const result = priceQuery.data ?? null;
 
-  // Validated real APMC records only — never fabricate benchmark prices while loading
-  const latestPerMarket = useMemo<PriceRecord[]>(
-    () => (result?.records?.length ? pickLatestPerMarket(result.records) : []),
+  // Deduplicated rolling 14-day verified APMC records across India (never synthetic benchmarks)
+  const allNationalRecords = useMemo<PriceRecord[]>(
+    () => (result?.records?.length ? latestRollingPerMarket(result.records) : []),
     [result],
   );
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-
-    return latestPerMarket.filter(
-      (r) =>
-        !q ||
-        r.market.toLowerCase().includes(q) ||
-        r.district.toLowerCase().includes(q) ||
-        localizeMarketName(r.market, lang).toLowerCase().includes(q) ||
-        localizeDistrict(r.district, lang).toLowerCase().includes(q),
-    );
-  }, [latestPerMarket, query, lang]);
-
-  /* Resolve mandi coordinates (instant sync table + background geocoding) and exact OSRM road routes. */
-  const origin = useMemo(
+  /* Resolve user origin (live GPS or district centroid fallback for accurate Nearby sorting). */
+  const origin = useMemo<Coords | null>(
     () =>
       location?.latitude != null && location?.longitude != null
         ? {
             latitude: location.latitude,
             longitude: location.longitude,
           }
-        : null,
-    [location?.latitude, location?.longitude],
+        : lookupDistrictCoords(currentDistrict),
+    [location?.latitude, location?.longitude, currentDistrict],
   );
+
+  // Partition all verified records into honest geographic tiers
+  const buckets = useMemo(() => {
+    const districtList: PriceRecord[] = [];
+    const nearbyList: Array<{ record: PriceRecord; km: number }> = [];
+    const stateList: PriceRecord[] = [];
+
+    for (const r of allNationalRecords) {
+      const inState = sameState(r.state, currentState);
+      const inDistrict = inState && marketDistrictMatches(r.district, currentDistrict);
+      if (inState) stateList.push(r);
+      if (inDistrict) {
+        districtList.push(r);
+        continue;
+      }
+      if (origin) {
+        const coords = locateMarketSync(r.market, r.district, r.state) ?? lookupDistrictCoords(r.district);
+        if (coords) {
+          const km = roadDistanceKm(origin, coords);
+          if (km <= NEARBY_RADIUS_KM) {
+            nearbyList.push({ record: r, km });
+          }
+        }
+      }
+    }
+
+    nearbyList.sort((a, b) => a.km - b.km);
+    const nearbyRecords = nearbyList.map((item) => item.record);
+    const nearbyKeys = new Set(
+      nearbyRecords.map((r) => `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`),
+    );
+    const districtKeys = new Set(
+      districtList.map((r) => `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`),
+    );
+    const moreInStateRecords = stateList.filter(
+      (r) => {
+        const k = `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`;
+        return !districtKeys.has(k) && !nearbyKeys.has(k);
+      },
+    );
+    const outOfStateRecords = allNationalRecords.filter(
+      (r) => {
+        const k = `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`;
+        return !sameState(r.state, currentState) && !nearbyKeys.has(k);
+      },
+    );
+
+    return {
+      district: districtList,
+      nearby: nearbyRecords,
+      state: stateList,
+      moreInState: moreInStateRecords,
+      outOfState: outOfStateRecords,
+      india: allNationalRecords,
+    };
+  }, [allNationalRecords, currentState, currentDistrict, origin]);
+
+  const autoExpanded = scope === "district" && !query.trim() && buckets.district.length < 5;
+
+  // Determine the active pool of records for search, geo resolution, and highlight stats
+  const activePool = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const matchQuery = (r: PriceRecord) =>
+      !q ||
+      r.market.toLowerCase().includes(q) ||
+      r.district.toLowerCase().includes(q) ||
+      r.state.toLowerCase().includes(q) ||
+      formatCompactMandiName(r.market, lang).toLowerCase().includes(q) ||
+      localizeMarketName(r.market, lang).toLowerCase().includes(q) ||
+      localizeDistrict(r.district, lang).toLowerCase().includes(q) ||
+      localizeState(r.state, lang).toLowerCase().includes(q);
+
+    if (q) {
+      // Searching searches across the entire All-India pool so farmers can find ANY mandi instantly
+      return buckets.india.filter(matchQuery);
+    }
+    if (scope === "nearby") return buckets.nearby;
+    if (scope === "state") return buckets.state;
+    if (scope === "india") return buckets.india;
+
+    // Default `district` scope: if sparse (< 5), include auto-expanded nearby/state/(india) records
+    if (buckets.district.length >= 5) return buckets.district;
+    const expanded: PriceRecord[] = [...buckets.district, ...buckets.nearby, ...buckets.moreInState];
+    if (buckets.state.length <= 2) {
+      expanded.push(...buckets.outOfState);
+    }
+    return expanded;
+  }, [buckets, scope, query, lang]);
+
+  const visible = activePool;
 
   const [resolvedCoordsMap, setResolvedCoordsMap] = useState<Record<string, Coords>>({});
   const coordsCacheRef = useRef<Record<string, Coords>>({});
@@ -381,24 +554,115 @@ function MarketsPage() {
     ],
   );
 
+  const sortMarketRows = useCallback(
+    (inputRows: MarketRow[]) => {
+      const list = [...inputRows];
+      if (sortBy === "profit") {
+        return list.sort((a, b) => b.net - a.net);
+      }
+      if (sortBy === "price") {
+        return list.sort((a, b) => b.record.modalPrice - a.record.modalPrice);
+      }
+      if (sortBy === "distance") {
+        return list.sort((a, b) => {
+          const distA = a.transport?.distanceKm ?? 9999;
+          const distB = b.transport?.distanceKm ?? 9999;
+          return distA - distB;
+        });
+      }
+      return list.sort((a, b) => a.record.market.localeCompare(b.record.market));
+    },
+    [sortBy],
+  );
+
   // Sort rows based on active sorting filter
-  const sortedRows = useMemo(() => {
-    const list = [...rows];
-    if (sortBy === "profit") {
-      return list.sort((a, b) => b.net - a.net);
+  const sortedRows = useMemo(() => sortMarketRows(rows), [rows, sortMarketRows]);
+
+  const rowByRecordKey = useMemo(() => {
+    const map = new Map<string, MarketRow>();
+    for (const row of rows) {
+      map.set(
+        `${row.record.state}|${row.record.district}|${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`,
+        row,
+      );
     }
-    if (sortBy === "price") {
-      return list.sort((a, b) => b.record.modalPrice - a.record.modalPrice);
-    }
-    if (sortBy === "distance") {
-      return list.sort((a, b) => {
-        const distA = a.transport?.distanceKm ?? 9999;
-        const distB = b.transport?.distanceKm ?? 9999;
-        return distA - distB;
+    return map;
+  }, [rows]);
+
+  // Grouped sections for automatic universal expansion when the selected district has < 5 mandis
+  const groupedSections = useMemo(() => {
+    if (!autoExpanded) return null;
+    const toRows = (list: PriceRecord[]) =>
+      list
+        .map((r) =>
+          rowByRecordKey.get(`${r.state}|${r.district}|${r.market}|${r.variety ?? ""}|${r.date}`),
+        )
+        .filter((r): r is MarketRow => Boolean(r));
+
+    const districtRows = sortMarketRows(toRows(buckets.district));
+    // Nearby districts stay distance-sorted by default so closest mandis always appear first!
+    const nearbyRows =
+      sortBy === "price" || sortBy === "profit"
+        ? sortMarketRows(toRows(buckets.nearby))
+        : [...toRows(buckets.nearby)].sort(
+            (a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999),
+          );
+    const moreInStateRows = sortMarketRows(toRows(buckets.moreInState));
+    const acrossIndiaRows =
+      buckets.state.length <= 2 ? sortMarketRows(toRows(buckets.outOfState)) : [];
+
+    const sections: Array<{
+      id: string;
+      title: string;
+      rows: MarketRow[];
+      inUserDistrict: boolean;
+    }> = [];
+
+    if (districtRows.length > 0) {
+      sections.push({
+        id: "district",
+        title: localizeDistrict(currentDistrict, lang),
+        rows: districtRows,
+        inUserDistrict: true,
       });
     }
-    return list.sort((a, b) => a.record.market.localeCompare(b.record.market));
-  }, [rows, sortBy]);
+    if (nearbyRows.length > 0) {
+      sections.push({
+        id: "nearby",
+        title: copy.nearbyDistricts,
+        rows: nearbyRows,
+        inUserDistrict: false,
+      });
+    }
+    if (moreInStateRows.length > 0) {
+      sections.push({
+        id: "state",
+        title: copy.moreIn(localizeState(currentState, lang)),
+        rows: moreInStateRows,
+        inUserDistrict: false,
+      });
+    }
+    if (acrossIndiaRows.length > 0) {
+      sections.push({
+        id: "india",
+        title: copy.acrossIndia,
+        rows: acrossIndiaRows,
+        inUserDistrict: false,
+      });
+    }
+
+    return sections;
+  }, [
+    autoExpanded,
+    buckets,
+    rowByRecordKey,
+    sortMarketRows,
+    sortBy,
+    currentDistrict,
+    currentState,
+    lang,
+    copy,
+  ]);
 
   const comparableDate = visible[0]?.date ?? "";
 
@@ -522,6 +786,65 @@ function MarketsPage() {
             )}
           </div>
 
+          {/* Scope Switcher Chips: District | Nearby | State | All India */}
+          <div
+            data-no-tab-swipe
+            className="no-scrollbar mb-3 flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          >
+            {(
+              [
+                {
+                  id: "district" as const,
+                  label: localizeDistrict(currentDistrict, lang),
+                  count: buckets.district.length,
+                },
+                {
+                  id: "nearby" as const,
+                  label: copy.nearby,
+                  count: buckets.nearby.length,
+                },
+                {
+                  id: "state" as const,
+                  label: localizeState(currentState, lang),
+                  count: buckets.state.length,
+                },
+                {
+                  id: "india" as const,
+                  label: copy.allIndia,
+                  count: buckets.india.length,
+                },
+              ] as const
+            ).map((item) => {
+              const active = !query.trim() && scope === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (query.trim()) setQuery("");
+                    setScope(item.id);
+                  }}
+                  className={`press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
+                    active
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
+                      : "border-slate-200/90 bg-white text-muted-foreground hover:text-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <span
+                    className={`tabular-nums text-[11px] ${
+                      active
+                        ? "text-primary-foreground/85 dark:text-[#051A11]/80"
+                        : "text-muted-foreground/80 dark:text-[#9AA8A0]/80"
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           {/* Search, Sort & Filters Bar */}
           <div className="mb-3.5 flex flex-col sm:flex-row gap-2 sm:gap-2.5 items-stretch sm:items-center justify-between">
             <div className="relative flex-1 min-w-0">
@@ -611,15 +934,14 @@ function MarketsPage() {
                       </span>
                     </div>
 
-                    <input
-                      type="range"
+                    <SafeRangeSlider
                       min={1}
                       max={200}
                       step={1}
                       value={Math.min(batchQty, 200)}
-                      onChange={(e) => setBatchQty(Number(e.target.value))}
-                      className="mt-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
-                      aria-label={t("batchLabel")}
+                      onChange={setBatchQty}
+                      ariaLabel={t("batchLabel")}
+                      className="mt-1.5"
                     />
                   </div>
 
@@ -633,15 +955,14 @@ function MarketsPage() {
                       </span>
                     </div>
 
-                    <input
-                      type="range"
+                    <SafeRangeSlider
                       min={0}
                       max={10}
                       step={0.5}
                       value={commission}
-                      onChange={(e) => setCommission(Number(e.target.value))}
-                      className="mt-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
-                      aria-label={t("commissionRate")}
+                      onChange={setCommission}
+                      ariaLabel={t("commissionRate")}
+                      className="mt-1.5"
                     />
                   </div>
                 </div>
@@ -649,12 +970,20 @@ function MarketsPage() {
             )}
           </AnimatePresence>
 
+          {/* Honest FRP Mill-Sale Context for Sugarcane when national APMC rows are sparse */}
+          {crop.id === "sugarcane" && !priceQuery.isPending && buckets.india.length <= 5 && (
+            <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
+              <Info className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+              <p>{copy.sugarcaneNote}</p>
+            </div>
+          )}
+
           {/* Market Comparison List */}
           {priceQuery.isPending && rows.length === 0 ? (
             <MarketCardSkeleton count={3} />
           ) : rows.length === 0 ? (
             <Reveal className="mt-5" y={18}>
-              <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-card p-8 text-center shadow-xs md:bg-white/80 md:backdrop-blur-xl dark:md:bg-card/80">
+              <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#141A17] p-8 text-center shadow-xs dark:shadow-none md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
                 <Building2 className="mx-auto size-10 text-muted-foreground/60" />
                 <h3 className="mt-3 font-display text-lg font-bold text-foreground">
                   {t("noActiveMandis")}
@@ -662,21 +991,99 @@ function MarketsPage() {
                 <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
                   {t("noPrices")}
                 </p>
-                <button
-                  onClick={() => {
-                    setQuery("");
-                    void priceQuery.refetch();
-                  }}
-                  className="mt-4 press inline-flex items-center gap-2 rounded-2xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm"
-                >
-                  <RefreshCw className="size-3.5" /> {t("resetFilters")}
-                </button>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  {scope !== "india" && buckets.india.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        setScope("india");
+                      }}
+                      className="press inline-flex items-center gap-1.5 rounded-2xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm dark:bg-[#10B981] dark:text-[#051A11]"
+                    >
+                      <MapPin className="size-3.5" /> {copy.allIndia} ({buckets.india.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      void priceQuery.refetch();
+                    }}
+                    className="press inline-flex items-center gap-2 rounded-2xl border border-border/70 bg-muted/60 px-4 py-2 font-sans text-xs font-semibold text-foreground dark:border-white/10 dark:bg-[#1C2420]"
+                  >
+                    <RefreshCw className="size-3.5" /> {t("resetFilters")}
+                  </button>
+                </div>
               </div>
             </Reveal>
+          ) : groupedSections && groupedSections.length > 0 ? (
+            <div className="space-y-4">
+              {buckets.district.length === 0 && (
+                <p className="rounded-2xl border border-border/60 bg-muted/40 px-3.5 py-2 font-sans text-xs font-medium text-muted-foreground dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#9AA8A0]">
+                  {copy.noDistrictExpanded(localizeDistrict(currentDistrict, lang))}
+                </p>
+              )}
+              {(() => {
+                let remainingBudget = visibleLimit;
+                return groupedSections.map((section) => {
+                  if (remainingBudget <= 0) return null;
+                  const slice = section.rows.slice(0, remainingBudget);
+                  remainingBudget -= slice.length;
+                  return (
+                    <section key={section.id} className="space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="font-sans text-xs font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
+                          {section.title}
+                        </h2>
+                        <span className="font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:text-[#9AA8A0]">
+                          {section.rows.length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {slice.map((row) => {
+                          const rowKey = `${row.record.state}|${row.record.district}|${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
+                          const legacyBestKey = `${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
+                          return (
+                            <MarketComparisonCard
+                              key={rowKey}
+                              row={row}
+                              crop={crop}
+                              qty={batchQty}
+                              commission={commission}
+                              isBest={rows.length > 1 && legacyBestKey === topRowKey}
+                              showLocationSub={!section.inUserDistrict}
+                              showStateSub={!sameState(row.record.state, currentState)}
+                              todayIso={todayIso}
+                              lang={lang}
+                              t={t}
+                              onPrefetch={prefetchMarketHistory}
+                            />
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                });
+              })()}
+              {rows.length > visibleLimit && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + PAGE_CHUNK)}
+                  className="press mt-2 w-full rounded-2xl border border-slate-200/90 bg-white py-3 font-sans text-xs font-semibold text-foreground shadow-2xs transition-colors hover:bg-muted/40 dark:border-white/10 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:shadow-none"
+                >
+                  {copy.showMore(rows.length - visibleLimit)}
+                </button>
+              )}
+            </div>
           ) : (
             <div className="space-y-3">
-              {sortedRows.map((row) => {
-                const rowKey = `${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
+              {sortedRows.slice(0, visibleLimit).map((row) => {
+                const rowKey = `${row.record.state}|${row.record.district}|${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
+                const legacyBestKey = `${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
+                const inUserDistrict =
+                  sameState(row.record.state, currentState) &&
+                  marketDistrictMatches(row.record.district, currentDistrict);
                 return (
                   <MarketComparisonCard
                     key={rowKey}
@@ -684,13 +1091,25 @@ function MarketsPage() {
                     crop={crop}
                     qty={batchQty}
                     commission={commission}
-                    isBest={sortedRows.length > 1 && rowKey === topRowKey}
+                    isBest={sortedRows.length > 1 && legacyBestKey === topRowKey}
+                    showLocationSub={!inUserDistrict}
+                    showStateSub={!sameState(row.record.state, currentState)}
+                    todayIso={todayIso}
                     lang={lang}
                     t={t}
                     onPrefetch={prefetchMarketHistory}
                   />
                 );
               })}
+              {sortedRows.length > visibleLimit && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + PAGE_CHUNK)}
+                  className="press mt-2 w-full rounded-2xl border border-slate-200/90 bg-white py-3 font-sans text-xs font-semibold text-foreground shadow-2xs transition-colors hover:bg-muted/40 dark:border-white/10 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:shadow-none"
+                >
+                  {copy.showMore(sortedRows.length - visibleLimit)}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -714,6 +1133,9 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   qty,
   commission,
   isBest,
+  showLocationSub,
+  showStateSub,
+  todayIso,
   lang,
   t,
   onPrefetch,
@@ -723,13 +1145,22 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   qty: number;
   commission: number;
   isBest: boolean;
+  showLocationSub: boolean;
+  showStateSub: boolean;
+  todayIso: string;
   lang: "en" | "mr" | "hi";
   t: (key: DictKey) => string;
   onPrefetch: (record: PriceRecord) => void;
 }) {
-  const displayMarket = localizeMarketName(row.record.market, lang);
+  const displayMarket = formatCompactMandiName(row.record.market, lang);
   const displayVariety = row.record.variety
     ? localizeVariety(row.record.variety, lang)
+    : "";
+  const datePill = formatMandiDatePill(row.record.date, todayIso, lang);
+  const locationSubtitle = showLocationSub
+    ? showStateSub
+      ? `${localizeDistrict(row.record.district, lang)}, ${localizeState(row.record.state, lang)}`
+      : localizeDistrict(row.record.district, lang)
     : "";
 
   return (
@@ -754,17 +1185,38 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
           : "border-slate-200/80 bg-white shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/80 dark:md:bg-[#141A17]"
       } p-4 sm:p-5 md:backdrop-blur-xl`}
     >
-      {/* Card Header: Market Name + Small Variety Tag + Best Badge (only on #1) */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <h3 className="font-display text-[15px] font-bold leading-snug text-foreground break-words transition-colors group-hover:text-primary sm:text-lg">
-            {displayMarket}
-          </h3>
+      {/* Card Header: Compact Market Name + Variety Tag + Date/Best Pill */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <h3 className="font-display text-[15px] font-bold leading-snug text-foreground break-words transition-colors group-hover:text-primary sm:text-lg">
+              {displayMarket}
+            </h3>
 
-          {displayVariety && (
-            <span className="inline-flex max-w-full items-center truncate rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 font-sans text-[11px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
-              {displayVariety}
-            </span>
+            {displayVariety && (
+              <span className="inline-flex max-w-full items-center truncate rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 font-sans text-[11px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
+                {displayVariety}
+              </span>
+            )}
+          </div>
+
+          {(locationSubtitle || !datePill.isToday) && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-[11px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
+              {locationSubtitle && (
+                <span className="inline-flex items-center gap-1 truncate">
+                  <MapPin className="size-3 shrink-0 opacity-75" />
+                  <span className="truncate">{locationSubtitle}</span>
+                  {row.transport?.distanceKm != null && (
+                    <span className="shrink-0 tabular-nums">· {row.transport.distanceKm} km</span>
+                  )}
+                </span>
+              )}
+              {!datePill.isToday && (
+                <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+                  {datePill.label}
+                </span>
+              )}
+            </div>
           )}
         </div>
 

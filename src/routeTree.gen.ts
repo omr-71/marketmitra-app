@@ -35,6 +35,7 @@ import { Route as ApiTtsRouteImport } from './routes/api/tts'
 import { Route as AuthenticatedMarketMarketIdRouteImport } from './routes/_authenticated/market.$marketId'
 import { Route as AuthenticatedSchemesIndexRouteImport } from './routes/_authenticated/schemes.index'
 import { Route as AuthenticatedSchemesSchemeIdRouteImport } from './routes/_authenticated/schemes.$schemeId'
+import { Route as ApiMarketsSyncRouteImport } from './routes/api/markets/sync'
 import { Route as ApiNotificationsRunRouteImport } from './routes/api/notifications/run'
 import { Route as ApiSchemesSyncRouteImport } from './routes/api/schemes/sync'
 import { Route as ApiVionlyKnowledgeSyncRouteImport } from './routes/api/vionly-knowledge/sync'
@@ -174,6 +175,11 @@ const AuthenticatedSchemesSchemeIdRoute =
     path: '/$schemeId',
     getParentRoute: () => AuthenticatedSchemesRoute,
   } as any)
+const ApiMarketsSyncRoute = ApiMarketsSyncRouteImport.update({
+  id: '/api/markets/sync',
+  path: '/api/markets/sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiNotificationsRunRoute = ApiNotificationsRunRouteImport.update({
   id: '/api/notifications/run',
   path: '/api/notifications/run',
@@ -221,6 +227,7 @@ export interface FileRoutesByFullPath {
   '/api/tts': typeof ApiTtsRoute
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
+  '/api/markets/sync': typeof ApiMarketsSyncRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
   '/api/schemes/sync': typeof ApiSchemesSyncRoute
   '/api/vionly-knowledge/sync': typeof ApiVionlyKnowledgeSyncRoute
@@ -251,6 +258,7 @@ export interface FileRoutesByTo {
   '/api/tts': typeof ApiTtsRoute
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
+  '/api/markets/sync': typeof ApiMarketsSyncRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
   '/api/schemes/sync': typeof ApiSchemesSyncRoute
   '/api/vionly-knowledge/sync': typeof ApiVionlyKnowledgeSyncRoute
@@ -284,6 +292,7 @@ export interface FileRoutesById {
   '/api/tts': typeof ApiTtsRoute
   '/_authenticated/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/_authenticated/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
+  '/api/markets/sync': typeof ApiMarketsSyncRoute
   '/api/notifications/run': typeof ApiNotificationsRunRoute
   '/api/schemes/sync': typeof ApiSchemesSyncRoute
   '/api/vionly-knowledge/sync': typeof ApiVionlyKnowledgeSyncRoute
@@ -317,6 +326,7 @@ export interface FileRouteTypes {
     | '/api/tts'
     | '/market/$marketId'
     | '/schemes/$schemeId'
+    | '/api/markets/sync'
     | '/api/notifications/run'
     | '/api/schemes/sync'
     | '/api/vionly-knowledge/sync'
@@ -347,6 +357,7 @@ export interface FileRouteTypes {
     | '/api/tts'
     | '/market/$marketId'
     | '/schemes/$schemeId'
+    | '/api/markets/sync'
     | '/api/notifications/run'
     | '/api/schemes/sync'
     | '/api/vionly-knowledge/sync'
@@ -379,6 +390,7 @@ export interface FileRouteTypes {
     | '/api/tts'
     | '/_authenticated/market/$marketId'
     | '/_authenticated/schemes/$schemeId'
+    | '/api/markets/sync'
     | '/api/notifications/run'
     | '/api/schemes/sync'
     | '/api/vionly-knowledge/sync'
@@ -398,6 +410,7 @@ export interface RootRouteChildren {
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiTtsRoute: typeof ApiTtsRoute
+  ApiMarketsSyncRoute: typeof ApiMarketsSyncRoute
   ApiNotificationsRunRoute: typeof ApiNotificationsRunRoute
   ApiSchemesSyncRoute: typeof ApiSchemesSyncRoute
   ApiVionlyKnowledgeSyncRoute: typeof ApiVionlyKnowledgeSyncRoute
@@ -588,6 +601,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSchemesSchemeIdRouteImport
       parentRoute: typeof AuthenticatedSchemesRoute
     }
+    '/api/markets/sync': {
+      id: '/api/markets/sync'
+      path: '/api/markets/sync'
+      fullPath: '/api/markets/sync'
+      preLoaderRoute: typeof ApiMarketsSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/notifications/run': {
       id: '/api/notifications/run'
       path: '/api/notifications/run'
@@ -679,6 +699,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiChatRoute: ApiChatRoute,
   ApiTtsRoute: ApiTtsRoute,
+  ApiMarketsSyncRoute: ApiMarketsSyncRoute,
   ApiNotificationsRunRoute: ApiNotificationsRunRoute,
   ApiSchemesSyncRoute: ApiSchemesSyncRoute,
   ApiVionlyKnowledgeSyncRoute: ApiVionlyKnowledgeSyncRoute,

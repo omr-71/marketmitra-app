@@ -30,13 +30,32 @@ function daysBetween(fromIso: string, toIso: string) {
 /** Only today's and yesterday's official mandi reports are strictly current. */
 export const MAX_FRESHNESS_DAYS = 1;
 
-/** Strict live trading window (today + yesterday only — 2+ day old reports are never shown). */
+/** Rolling latest-per-market lookback window (days) so closed days / 2-3x weekly crops never vanish. */
+export const ROLLING_MARKET_WINDOW_DAYS = 14;
+
+/** Strict live trading window (today + yesterday only — 2+ day old reports are never shown as live). */
 export const RECENT_TRADING_WINDOW_DAYS = MAX_FRESHNESS_DAYS;
+
+/** Whole IST days between `dataDate` and today (0 = today, 1 = yesterday, null = invalid). */
+export function marketRecordAgeDays(dataDate: string, now: Date = new Date()): number | null {
+  return daysBetween(dataDate, istToday(now));
+}
 
 /** True for an official report dated strictly today or yesterday in India time. */
 export function isCurrentMarketDate(dataDate: string, now: Date = new Date()): boolean {
   const ageDays = daysBetween(dataDate, istToday(now));
   return ageDays !== null && ageDays >= 0 && ageDays <= MAX_FRESHNESS_DAYS;
+}
+
+/** True for a verified official report within the rolling lookback window (default 14 days, IST). */
+export function isRollingMarketDate(
+  dataDate: string,
+  now: Date = new Date(),
+  maxAgeDays: number = ROLLING_MARKET_WINDOW_DAYS,
+): boolean {
+  const effectiveMaxAge = Math.max(0, Math.min(maxAgeDays, ROLLING_MARKET_WINDOW_DAYS));
+  const ageDays = daysBetween(dataDate, istToday(now));
+  return ageDays !== null && ageDays >= 0 && ageDays <= effectiveMaxAge;
 }
 
 /** True only for an official report dated strictly today or yesterday in India time. */

@@ -17,8 +17,10 @@
 import {
   computeFreshness,
   isCurrentMarketDate,
+  isRollingMarketDate,
   istToday,
   MAX_FRESHNESS_DAYS,
+  ROLLING_MARKET_WINDOW_DAYS,
   type Freshness,
 } from "./market-freshness";
 import {
@@ -28,7 +30,10 @@ import {
   marketCommodityVariants,
   normalizeMarketCommodity,
 } from "./market-commodity";
-import { getDefaultCropPrice } from "./crops";
+import { crops, getDefaultCropPrice } from "./crops";
+import { lookupDistrictCoords } from "./market-geo";
+import { roadDistanceKm } from "./transport";
+import type { CropMarketCountsMap, ScopedMarketResult } from "./market-types";
 import { clearEnamCache, ENAM_PROVIDER_ID, fetchEnamPrices } from "./market-adapters/enam.server";
 import {
   clearMsambCache,
@@ -489,8 +494,8 @@ export function normalizeRows(
 async function getJson(url: URL, deadlineAtMs?: number) {
   const method = "GET";
   const timeoutMs = DATA_GOV_REQUEST_TIMEOUT_MS;
-  const retryDelayMs = 150;
-  const maxAttempts = 1;
+  const retryDelayMs = 300;
+  const maxAttempts = 2;
   const startedAt = Date.now();
   const requestDeadlineAtMs = deadlineAtMs ?? startedAt + DATA_GOV_REQUEST_BUDGET_MS;
   const cacheUrl = new URL(url);
@@ -526,7 +531,8 @@ async function getJson(url: URL, deadlineAtMs?: number) {
       const retryable = isTimeoutError(error, signal) || isTransientNetworkError(error);
       const kind = isTimeoutError(error, signal) ? "timeout" : retryable ? "network" : "request";
       const causeCode = getNetworkErrorCode(error);
-      const hasRetryBudget = requestDeadlineAtMs - Date.now() >= retryDelayMs + timeoutMs;
+      const backoffMs = retryDelayMs * attempt;
+      const hasRetryBudget = requestDeadlineAtMs - Date.now() >= backoffMs + 1_500;
       const willRetry = retryable && attempt < maxAttempts && hasRetryBudget;
       console.error("[market] data.gov.in request diagnostic", {
         hostname: url.hostname,
@@ -540,7 +546,7 @@ async function getJson(url: URL, deadlineAtMs?: number) {
         causeCode,
       });
       if (willRetry) {
-        await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs));
+        await new Promise<void>((resolve) => setTimeout(resolve, backoffMs));
         continue;
       }
       throw new DataGovRequestError(
@@ -554,6 +560,17 @@ async function getJson(url: URL, deadlineAtMs?: number) {
     }
 
     if (!response.ok) {
+      const retryableHttp =
+        response.status === 429 ||
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504;
+      const backoffMs = retryDelayMs * attempt * (response.status === 429 ? 2 : 1);
+      const hasRetryBudget = requestDeadlineAtMs - Date.now() >= backoffMs + 1_500;
+      if (retryableHttp && attempt < maxAttempts && hasRetryBudget) {
+        await new Promise<void>((resolve) => setTimeout(resolve, backoffMs));
+        continue;
+      }
       console.error("[market] data.gov.in HTTP error", {
         hostname: url.hostname,
         pathname: url.pathname,
@@ -1955,44 +1972,130 @@ async function logAttempts(attempts: ProviderAttempt[], filters: MarketFilters) 
   }
 }
 
-async function persist(records: PriceRecord[]) {
-  const live = records.filter((r) => r.providerId !== storedArchive.id);
+let hasExtendedMarketPriceColumns = true;
 
-  if (live.length === 0) return;
+/**
+ * Batch-upserts verified live market records into `public.market_prices`.
+ * Deduplicates within each chunk so Postgres ON CONFLICT never hits duplicate-row conflicts,
+ * stores non-null normalized variety strings (`""` when blank), populates extended metadata
+ * columns when available, and gracefully falls back to core columns if the optional SQL
+ * migration hasn't been applied yet. Never overwrites a newer date with an older date because
+ * `arrival_date` is part of the unique key.
+ */
+export async function persistMarketRecords(records: PriceRecord[]): Promise<number> {
+  const live = records.filter(
+    (r) =>
+      r.providerId !== storedArchive.id &&
+      r.providerId !== "market_benchmark" &&
+      r.providerId !== "market_fallback" &&
+      isValid(r),
+  );
+
+  if (live.length === 0) return 0;
+
+  // Deduplicate on the exact DB unique key `(commodity, state, district, market, variety, arrival_date)`
+  const uniqueRows = new Map<string, PriceRecord>();
+  for (const r of live) {
+    const varietyVal = r.variety?.trim() ?? "";
+    const dbKey = `${r.commodity}|${r.state}|${r.district}|${r.market}|${varietyVal}|${r.date}`;
+    const existing = uniqueRows.get(dbKey);
+    if (!existing || (r.arrival ?? -1) > (existing.arrival ?? -1)) {
+      uniqueRows.set(dbKey, { ...r, variety: varietyVal });
+    }
+  }
+
+  const deduped = [...uniqueRows.values()];
+  if (deduped.length === 0) return 0;
+
+  const CHUNK_SIZE = 500;
+  let persistedCount = 0;
 
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const nowIso = new Date().toISOString();
 
-    const { error } = await supabaseAdmin.from("market_prices").upsert(
-      live.map((r) => ({
+    for (let i = 0; i < deduped.length; i += CHUNK_SIZE) {
+      const chunk = deduped.slice(i, i + CHUNK_SIZE);
+      const corePayload = chunk.map((r) => ({
         commodity: r.commodity,
-
-        variety: r.variety,
-
+        variety: r.variety ?? "",
         state: r.state,
-
         district: r.district,
-
         market: r.market,
-
         min_price: r.minPrice,
-
         max_price: r.maxPrice,
-
         modal_price: r.modalPrice,
-
         arrival_date: r.date,
-
         fetched_at: r.fetchedAt,
-      })),
+      }));
 
-      { onConflict: "commodity,state,district,market,variety,arrival_date" },
-    );
+      if (hasExtendedMarketPriceColumns) {
+        const extendedPayload = chunk.map((r) => ({
+          commodity: r.commodity,
+          variety: r.variety ?? "",
+          state: r.state,
+          district: r.district,
+          market: r.market,
+          min_price: r.minPrice,
+          max_price: r.maxPrice,
+          modal_price: r.modalPrice,
+          arrival_date: r.date,
+          fetched_at: r.fetchedAt,
+          arrivals: r.arrival,
+          canonical_crop: normalizeCommodityName(r.commodity),
+          canonical_market: normalizeMarketName(r.market),
+          canonical_variety: normalizeVarietyName(r.variety),
+          source: r.source,
+          updated_at: nowIso,
+        }));
 
-    if (error) console.error("[market] upsert failed", error.message);
+        // Cast table insert payload cleanly since optional migration columns may not yet be in generated types
+        const { error } = await (supabaseAdmin.from("market_prices") as unknown as {
+          upsert: (
+            values: Record<string, unknown>[],
+            opts: { onConflict: string },
+          ) => Promise<{ error: { code?: string; message: string } | null }>;
+        }).upsert(extendedPayload, {
+          onConflict: "commodity,state,district,market,variety,arrival_date",
+        });
+
+        if (!error) {
+          persistedCount += chunk.length;
+          continue;
+        }
+
+        const isMissingColumn =
+          error.code === "42703" ||
+          error.code === "PGRST204" ||
+          /column .* does not exist|could not find the .* column/i.test(error.message);
+        if (!isMissingColumn) {
+          console.error("[market] upsert failed", error.message);
+          continue;
+        }
+        hasExtendedMarketPriceColumns = false;
+      }
+
+      const { error: fallbackError } = await supabaseAdmin
+        .from("market_prices")
+        .upsert(corePayload, {
+          onConflict: "commodity,state,district,market,variety,arrival_date",
+        });
+
+      if (fallbackError) {
+        console.error("[market] upsert failed", fallbackError.message);
+      } else {
+        persistedCount += chunk.length;
+      }
+    }
   } catch (error) {
     console.error("[market] upsert threw", error);
   }
+
+  return persistedCount;
+}
+
+async function persist(records: PriceRecord[]) {
+  await persistMarketRecords(records);
 }
 
 const marketKey = (r: PriceRecord) =>
@@ -2030,6 +2133,10 @@ const inFlightAggregations = new Map<string, Promise<AggregateResult>>();
 export function clearMarketCaches() {
   mergedResultCache.clear();
   inFlightAggregations.clear();
+  scopedResultCache.clear();
+  inFlightScoped.clear();
+  nationalCommodityCache.clear();
+  cropCountsCache.clear();
   dataGovCache.clear();
   clearCedaCaches();
   clearMsambCache();
@@ -2407,6 +2514,46 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
   };
 
   if (pool.length === 0) {
+    if (filters.market) {
+      const rollingSingle = await readRollingMarketRecordsFromDb(filters.commodity, {
+        state: filters.state,
+        district: filters.district,
+        market: filters.market,
+        lookbackDays: ROLLING_MARKET_WINDOW_DAYS,
+      });
+      if (rollingSingle.length > 0) {
+        const selected = selectLatestPerMarket(rollingSingle);
+        const newestDate = selected[0]?.date ?? "";
+        if (selected.length > 0 && newestDate) {
+          const age = Math.max(
+            0,
+            Math.round(
+              (Date.parse(`${istToday()}T00:00:00Z`) - Date.parse(`${newestDate}T00:00:00Z`)) /
+                86_400_000,
+            ),
+          );
+          return {
+            records: selected,
+            todayRecords: selected.filter((r) => r.date === istToday()),
+            yesterdayRecords: selected.filter((r) => r.date === shiftIsoDate(istToday(), -1)),
+            todayAvailable: selected.some((r) => r.date === istToday()),
+            attempts,
+            providerId: storedArchive.id,
+            source: selected[0]?.source ?? "AGMARKNET · Government of India",
+            archive: true,
+            latestDate: newestDate,
+            sourceUpdatedAt: null,
+            fetchedAt: new Date().toISOString(),
+            freshness:
+              age <= 1
+                ? computeFreshness({ dataDate: newestDate })
+                : { level: "recent", label: `${age}d ago`, ageDays: age },
+            corroboratedBy: [],
+            consensus: "single",
+          };
+        }
+      }
+    }
     return buildFallbackResult();
   }
 
@@ -2537,4 +2684,627 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
 
     consensus: hasConflict ? "conflict" : corroboratedBy.length > 0 ? "corroborated" : "single",
   };
+}
+
+/* ------------------------------------------- All-India rolling & scoped API */
+
+const SCOPED_CACHE_TTL_MS = 2 * 60_000;
+const SCOPED_CACHE_MAX = 150;
+const NATIONAL_COMMODITY_CACHE_TTL_MS = 5 * 60_000;
+const CROP_COUNTS_CACHE_TTL_MS = 3 * 60_000;
+const NEARBY_RADIUS_KM = 220;
+
+const scopedResultCache = new Map<string, { expiresAt: number; result: ScopedMarketResult }>();
+const inFlightScoped = new Map<string, Promise<ScopedMarketResult>>();
+const nationalCommodityCache = new Map<
+  string,
+  { expiresAt: number; records: PriceRecord[]; sourceUpdatedAt: string | null }
+>();
+const cropCountsCache = new Map<string, { expiresAt: number; counts: CropMarketCountsMap }>();
+
+/**
+ * Full paginated sweep of AGMARKNET Daily across ALL Indian states and ALL commodities
+ * (`limit=1000`, iterating all offsets up to upstream `total` / `maxRecords`).
+ * Used by daily hands-off background sync so Supabase always holds full national coverage.
+ */
+export async function fetchAgmarknetAllIndiaSnapshot(options?: {
+  deadlineAtMs?: number;
+  maxRecords?: number;
+}): Promise<{
+  records: PriceRecord[];
+  rawRows: number;
+  sourceUpdatedAt: string | null;
+}> {
+  const apiKey = getAgmarknetApiKey();
+  if (!apiKey) {
+    throw new Error(`${AGMARKNET_KEY_ENV} is not configured`);
+  }
+
+  const fetchedAt = new Date().toISOString();
+  const maxRecords = options?.maxRecords ?? 25_000;
+  const deadlineAtMs = options?.deadlineAtMs ?? Date.now() + 18_000;
+
+  const response = await fetchAgmarknetRows(
+    AGMARKNET_DAILY,
+    apiKey,
+    { commodity: "", state: "" },
+    maxRecords,
+    undefined,
+    deadlineAtMs,
+    { includeDailyCommodity: false },
+  );
+
+  const sourceUpdatedAt = datasetUpdatedAt((response.payload ?? {}) as Record<string, unknown>);
+  const normalized = normalizeRows(response.rows, {
+    providerId: "agmarknet_daily",
+    source: "AGMARKNET daily snapshot · Government of India",
+    sourceUpdatedAt,
+    fetchedAt,
+  }).filter((r) => isRollingMarketDate(r.date, new Date(), ROLLING_MARKET_WINDOW_DAYS));
+
+  return {
+    records: normalized,
+    rawRows: response.rows.length,
+    sourceUpdatedAt,
+  };
+}
+
+/**
+ * On-demand All-India AGMARKNET fetch for a single catalog crop (server-cached 5 min).
+ * Queries `AGMARKNET_DAILY` across India without state filtering first, then falls back
+ * to `AGMARKNET_VARIETY` sorted newest-first (stopping before 14 days ago) when daily
+ * national records are sparse (e.g. off-season / 2-3x weekly crops).
+ */
+export async function fetchAgmarknetAllIndiaCommodity(
+  commodity: string,
+  options?: {
+    deadlineAtMs?: number;
+    lookbackDays?: number;
+    maxRecords?: number;
+  },
+): Promise<{ records: PriceRecord[]; sourceUpdatedAt: string | null }> {
+  const apiKey = getAgmarknetApiKey();
+  if (!apiKey) return { records: [], sourceUpdatedAt: null };
+
+  const lookbackDays = options?.lookbackDays ?? ROLLING_MARKET_WINDOW_DAYS;
+  const cropKey = normalizeCommodityName(commodity);
+  const cacheKey = `${istToday()}|${cropKey}|${lookbackDays}`;
+  const cached = nationalCommodityCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { records: cached.records, sourceUpdatedAt: cached.sourceUpdatedAt };
+  }
+  if (cached) nationalCommodityCache.delete(cacheKey);
+
+  const fetchedAt = new Date().toISOString();
+  const today = istToday();
+  const stopBeforeIsoDate = shiftIsoDate(today, -lookbackDays);
+  const deadlineAtMs = options?.deadlineAtMs ?? Date.now() + 7_500;
+  const maxRecords = options?.maxRecords ?? 4_000;
+  const plan = agmarknetCommodityPlan(commodity);
+
+  const collected: PriceRecord[] = [];
+  let latestSourceUpdatedAt: string | null = null;
+
+  // 1. All-India AGMARKNET Daily across co-active aliases (bounded concurrency 3)
+  const MAX_CONCURRENCY = 3;
+  for (let i = 0; i < plan.active.length; i += MAX_CONCURRENCY) {
+    if (deadlineAtMs - Date.now() < 800) break;
+    const chunk = plan.active.slice(i, i + MAX_CONCURRENCY);
+    const settled = await Promise.allSettled(
+      chunk.map((alias) =>
+        fetchAgmarknetRows(
+          AGMARKNET_DAILY,
+          apiKey,
+          { commodity: alias, state: "" },
+          maxRecords,
+          undefined,
+          deadlineAtMs,
+          { includeDailyCommodity: true },
+        ),
+      ),
+    );
+    for (const item of settled) {
+      if (item.status !== "fulfilled") continue;
+      const updated = datasetUpdatedAt((item.value.payload ?? {}) as Record<string, unknown>);
+      if (updated) latestSourceUpdatedAt = updated;
+      const rows = normalizeRows(item.value.rows, {
+        providerId: "agmarknet_daily",
+        source: "AGMARKNET daily snapshot · Government of India",
+        sourceUpdatedAt: updated,
+        fetchedAt,
+      }).filter(
+        (r) =>
+          marketCommodityMatches(r.commodity, commodity) &&
+          isRollingMarketDate(r.date, new Date(), lookbackDays),
+      );
+      collected.push(...rows);
+    }
+  }
+
+  // Try fallback aliases in Daily if active names returned zero national rows
+  if (collected.length === 0 && plan.fallback.length > 0) {
+    for (const alias of plan.fallback) {
+      if (deadlineAtMs - Date.now() < 800) break;
+      try {
+        const res = await fetchAgmarknetRows(
+          AGMARKNET_DAILY,
+          apiKey,
+          { commodity: alias, state: "" },
+          maxRecords,
+          undefined,
+          deadlineAtMs,
+          { includeDailyCommodity: true },
+        );
+        const updated = datasetUpdatedAt((res.payload ?? {}) as Record<string, unknown>);
+        if (updated) latestSourceUpdatedAt = updated;
+        const rows = normalizeRows(res.rows, {
+          providerId: "agmarknet_daily",
+          source: "AGMARKNET daily snapshot · Government of India",
+          sourceUpdatedAt: updated,
+          fetchedAt,
+        }).filter(
+          (r) =>
+            marketCommodityMatches(r.commodity, commodity) &&
+            isRollingMarketDate(r.date, new Date(), lookbackDays),
+        );
+        if (rows.length > 0) {
+          collected.push(...rows);
+          break;
+        }
+      } catch {
+        // continue to next alias
+      }
+    }
+  }
+
+  // 2. If national Daily still has < 5 rows (e.g. Sunday/holiday or 2-3x/week crop), query
+  //    AGMARKNET Variety archive sorted newest-first within the 14-day window.
+  if (collected.length < 5 && deadlineAtMs - Date.now() >= 1_200) {
+    const varietyAliases = [...plan.active.slice(0, 2), ...plan.fallback.slice(0, 1)];
+    for (const alias of varietyAliases) {
+      if (deadlineAtMs - Date.now() < 1_000) break;
+      try {
+        const res = await fetchAgmarknetRows(
+          AGMARKNET_VARIETY,
+          apiKey,
+          { commodity: alias, state: "" },
+          1_000,
+          undefined,
+          deadlineAtMs,
+          { stopBeforeIsoDate },
+        );
+        const updated = datasetUpdatedAt((res.payload ?? {}) as Record<string, unknown>);
+        if (updated) latestSourceUpdatedAt = updated;
+        const rows = normalizeRows(res.rows, {
+          providerId: "agmarknet_variety",
+          source: "AGMARKNET · Government of India",
+          sourceUpdatedAt: updated,
+          fetchedAt,
+        }).filter(
+          (r) =>
+            marketCommodityMatches(r.commodity, commodity) &&
+            isRollingMarketDate(r.date, new Date(), lookbackDays),
+        );
+        collected.push(...rows);
+        if (collected.length >= 15) break;
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  const deduped = selectLatestPerMarket(collected);
+  if (nationalCommodityCache.size >= 40) {
+    const oldest = nationalCommodityCache.keys().next().value;
+    if (oldest) nationalCommodityCache.delete(oldest);
+  }
+  nationalCommodityCache.set(cacheKey, {
+    expiresAt: Date.now() + NATIONAL_COMMODITY_CACHE_TTL_MS,
+    records: deduped,
+    sourceUpdatedAt: latestSourceUpdatedAt,
+  });
+
+  return { records: deduped, sourceUpdatedAt: latestSourceUpdatedAt };
+}
+
+/**
+ * Reads verified official market records from Supabase `market_prices` within the rolling
+ * 14-day window for a crop (optionally scoped by state/district/market).
+ */
+export async function readRollingMarketRecordsFromDb(
+  commodity: string,
+  options?: {
+    state?: string | undefined;
+    district?: string | undefined;
+    market?: string | undefined;
+    lookbackDays?: number | undefined;
+    deadlineAtMs?: number | undefined;
+  },
+): Promise<PriceRecord[]> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const today = istToday();
+    const lookbackDays = options?.lookbackDays ?? ROLLING_MARKET_WINDOW_DAYS;
+    const minDate = shiftIsoDate(today, -lookbackDays);
+    const fetchedAt = new Date().toISOString();
+    const commodityVariants = marketCommodityVariants(commodity);
+    const stateAttempts = options?.state ? agmarknetStateAttempts(options.state) : null;
+    const districtVariants = options?.district ? expandDistrictVariants(options.district) : null;
+
+    const PAGE_SIZE = 1000;
+    const MAX_PAGES = 6;
+    const allRows: Record<string, unknown>[] = [];
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      if (page > 0 && options?.deadlineAtMs && options.deadlineAtMs - Date.now() < 300) break;
+      const offset = page * PAGE_SIZE;
+      let query = supabaseAdmin
+        .from("market_prices")
+        .select("commodity, variety, state, district, market, min_price, max_price, modal_price, arrival_date, fetched_at")
+        .in("commodity", commodityVariants)
+        .gte("arrival_date", minDate)
+        .lte("arrival_date", today)
+        .order("arrival_date", { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1);
+
+      if (stateAttempts && stateAttempts.some(Boolean)) {
+        query = query.in("state", stateAttempts);
+      }
+      if (districtVariants && districtVariants.length > 0) {
+        query = query.in("district", districtVariants);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        console.error("[market] rolling db read failed", error.message);
+        break;
+      }
+      const pageRows = (data ?? []) as unknown as Record<string, unknown>[];
+      allRows.push(...pageRows);
+      if (pageRows.length < PAGE_SIZE) break;
+    }
+
+    const normalized = normalizeRows(allRows, {
+      providerId: storedArchive.id,
+      source: "AGMARKNET · Government of India",
+      sourceUpdatedAt: null,
+      fetchedAt,
+    }).filter((r) => {
+      if (!isRollingMarketDate(r.date, new Date(), lookbackDays)) return false;
+      if (!marketCommodityMatches(r.commodity, commodity)) return false;
+      if (options?.state && !statesMatch(r.state, options.state)) return false;
+      if (options?.district && !districtEq(r.district, options.district)) return false;
+      if (options?.market && normalizeMarketName(r.market) !== normalizeMarketName(options.market)) {
+        return false;
+      }
+      return true;
+    });
+
+    return selectLatestPerMarket(normalized);
+  } catch (error) {
+    console.error("[market] rolling db read threw", error);
+    return [];
+  }
+}
+
+function collapseRollingLatestRecords(records: PriceRecord[]): PriceRecord[] {
+  const valid = records.filter(
+    (r) =>
+      r.providerId !== "market_benchmark" &&
+      r.providerId !== "market_fallback" &&
+      isValid(r) &&
+      isRollingMarketDate(r.date, new Date(), ROLLING_MARKET_WINDOW_DAYS),
+  );
+  if (valid.length === 0) return [];
+
+  // Prefer live providers over storedArchive on identical dates; always prefer newest arrival_date first.
+  const entries = valid.map((record) => ({
+    record,
+    priority:
+      record.providerId === "agmarknet_variety"
+        ? 2
+        : record.providerId === "agmarknet_daily"
+          ? 3
+          : record.providerId === MSAMB_PROVIDER_ID
+            ? 4
+            : record.providerId === ENAM_PROVIDER_ID
+              ? 5
+              : 9,
+    archive: record.providerId === storedArchive.id,
+  }));
+
+  const sameDateMerged = dedupeMergedRecords(entries).records;
+
+  // Keep only the single newest date per canonical `(state, district, market, crop, variety)`
+  const byKey = new Map<string, { record: PriceRecord; baseKey: string; varietyKey: string }>();
+  for (const record of sortRecords(sameDateMerged)) {
+    const stateKey = canonicalStateToken(record.state);
+    const distKey = canonicalDistrictToken(record.district);
+    const mktKey = normalizeMarketName(record.market);
+    const cropKey = normalizeCommodityName(record.commodity);
+    const varietyKey = normalizeVarietyName(record.variety);
+    const baseKey = `${stateKey}|${distKey}|${mktKey}|${cropKey}`;
+    const fullKey = `${baseKey}|${varietyKey}`;
+    const existing = byKey.get(fullKey);
+    if (!existing) {
+      byKey.set(fullKey, { record, baseKey, varietyKey });
+    } else if (
+      record.date > existing.record.date ||
+      (record.date === existing.record.date &&
+        ((record.arrival ?? -1) > (existing.record.arrival ?? -1) ||
+          (existing.record.providerId === storedArchive.id && record.providerId !== storedArchive.id)))
+    ) {
+      byKey.set(fullKey, { record, baseKey, varietyKey });
+    }
+  }
+
+  // Drop redundant blank-variety rows when a named-variety row exists on the same or newer date
+  const latestNamedDateByBase = new Map<string, string>();
+  for (const entry of byKey.values()) {
+    if (!entry.varietyKey) continue;
+    const prev = latestNamedDateByBase.get(entry.baseKey);
+    if (!prev || entry.record.date > prev) {
+      latestNamedDateByBase.set(entry.baseKey, entry.record.date);
+    }
+  }
+
+  const out: PriceRecord[] = [];
+  for (const entry of byKey.values()) {
+    if (!entry.varietyKey) {
+      const namedDate = latestNamedDateByBase.get(entry.baseKey);
+      if (namedDate && entry.record.date <= namedDate) continue;
+    }
+    out.push(entry.record);
+  }
+
+  return sortRecords(out);
+}
+
+/**
+ * Universal All-India rolling 14-day market aggregator for `Compare markets` and `Select crop`.
+ * Combines live district/state feeds + MSAMB state grid + rolling 14-day Supabase pool +
+ * on-demand All-India AGMARKNET fallback when sparse, returning honest geographic counts
+ * (`District`, `Nearby`, `State`, `All India`) without ever inventing prices.
+ */
+export async function aggregateScopedMarketPrices(input: {
+  commodity: string;
+  state: string;
+  district?: string | undefined;
+  userLat?: number | undefined;
+  userLon?: number | undefined;
+}): Promise<ScopedMarketResult> {
+  const cacheKey = [
+    istToday(),
+    normalizeCommodityName(input.commodity),
+    canonicalStateToken(input.state),
+    input.district ? canonicalDistrictToken(input.district) : "",
+    input.userLat != null ? input.userLat.toFixed(1) : "",
+    input.userLon != null ? input.userLon.toFixed(1) : "",
+  ].join("|");
+
+  const cached = scopedResultCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.result;
+  }
+  if (cached) scopedResultCache.delete(cacheKey);
+
+  const existing = inFlightScoped.get(cacheKey);
+  if (existing) return existing;
+
+  const run = (async (): Promise<ScopedMarketResult> => {
+    const fetchedAt = new Date().toISOString();
+    const collected: PriceRecord[] = [];
+    let sourceUpdatedAt: string | null = null;
+
+    // 1. Fetch rolling 14-day All-India DB pool + live user-district/state feed (+ MSAMB state grid if MH) in parallel
+    const tasks: Array<Promise<void>> = [
+      readRollingMarketRecordsFromDb(input.commodity, {
+        lookbackDays: ROLLING_MARKET_WINDOW_DAYS,
+      }).then((rows) => {
+        collected.push(...rows);
+      }),
+      aggregateMarketPrices({
+        commodity: input.commodity,
+        state: input.state,
+        ...(input.district ? { district: input.district } : {}),
+      })
+        .then((res) => {
+          if (res.sourceUpdatedAt) sourceUpdatedAt = res.sourceUpdatedAt;
+          const real = res.records.filter(
+            (r) => r.providerId !== "market_benchmark" && r.providerId !== "market_fallback",
+          );
+          collected.push(...real);
+        })
+        .catch(() => undefined),
+    ];
+
+    if (isMaharashtraState(input.state)) {
+      tasks.push(
+        fetchMsambPrices({ commodity: input.commodity, state: "Maharashtra" }, Date.now() + 5_000)
+          .then((res) => {
+            if (res.records.length > 0) {
+              collected.push(...res.records);
+              void persistMarketRecords(res.records);
+            }
+          })
+          .catch(() => undefined),
+      );
+    }
+
+    await Promise.allSettled(tasks);
+
+    let merged = collapseRollingLatestRecords(collected);
+    const stateCountBeforeFallback = merged.filter((r) => statesMatch(r.state, input.state)).length;
+
+    // 2. On-demand All-India AGMARKNET fallback when state has < 5 or India has < 10 active rows
+    if (stateCountBeforeFallback < 5 || merged.length < 10) {
+      try {
+        const national = await fetchAgmarknetAllIndiaCommodity(input.commodity, {
+          deadlineAtMs: Date.now() + 7_000,
+          lookbackDays: ROLLING_MARKET_WINDOW_DAYS,
+        });
+        if (national.sourceUpdatedAt) sourceUpdatedAt = national.sourceUpdatedAt;
+        if (national.records.length > 0) {
+          collected.push(...national.records);
+          merged = collapseRollingLatestRecords(collected);
+          // Persist freshly fetched national rows asynchronously so subsequent queries hit Supabase in <150ms
+          void persistMarketRecords(national.records);
+        }
+      } catch (error) {
+        console.warn("[market] on-demand national fallback failed", {
+          commodity: input.commodity,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    // 3. Compute exact honest scope counts using user coordinates or user district centroid
+    const origin =
+      input.userLat != null && input.userLon != null
+        ? { latitude: input.userLat, longitude: input.userLon }
+        : input.district
+          ? lookupDistrictCoords(input.district)
+          : null;
+
+    let districtCount = 0;
+    let nearbyCount = 0;
+    let stateCount = 0;
+
+    for (const r of merged) {
+      const inState = statesMatch(r.state, input.state);
+      const inDistrict = Boolean(input.district && inState && districtEq(r.district, input.district));
+      if (inState) stateCount += 1;
+      if (inDistrict) {
+        districtCount += 1;
+        continue;
+      }
+      if (origin) {
+        const coords = lookupDistrictCoords(r.district, r.market);
+        if (coords && roadDistanceKm(origin, coords) <= NEARBY_RADIUS_KM) {
+          nearbyCount += 1;
+        }
+      }
+    }
+
+    const sources = [...new Set(merged.map((r) => r.source).filter(Boolean))];
+    const result: ScopedMarketResult = {
+      records: merged,
+      counts: {
+        district: districtCount,
+        nearby: nearbyCount,
+        state: stateCount,
+        india: merged.length,
+      },
+      latestDate: merged[0]?.date ?? "",
+      fetchedAt,
+      sourceUpdatedAt,
+      sources,
+    };
+
+    if (merged.length > 0) {
+      if (scopedResultCache.size >= SCOPED_CACHE_MAX) {
+        const oldest = scopedResultCache.keys().next().value;
+        if (oldest) scopedResultCache.delete(oldest);
+      }
+      scopedResultCache.set(cacheKey, {
+        expiresAt: Date.now() + SCOPED_CACHE_TTL_MS,
+        result,
+      });
+    }
+
+    return result;
+  })().finally(() => {
+    inFlightScoped.delete(cacheKey);
+  });
+
+  inFlightScoped.set(cacheKey, run);
+  return run;
+}
+
+/**
+ * Lightweight per-crop verified market count summary (district / state / India)
+ * over the rolling 14-day window for quiet preview badges on `Select crop`.
+ */
+export async function readCropMarketCounts(input: {
+  state: string;
+  district?: string | undefined;
+}): Promise<CropMarketCountsMap> {
+  const key = `${istToday()}|${canonicalStateToken(input.state)}|${input.district ? canonicalDistrictToken(input.district) : ""}`;
+  const cached = cropCountsCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.counts;
+  }
+  if (cached) cropCountsCache.delete(key);
+
+  const counts: CropMarketCountsMap = {};
+  for (const crop of crops) {
+    counts[crop.id] = { district: 0, state: 0, india: 0 };
+  }
+
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const today = istToday();
+    const minDate = shiftIsoDate(today, -ROLLING_MARKET_WINDOW_DAYS);
+    const seenIndia = new Map<string, Set<string>>();
+    const seenState = new Map<string, Set<string>>();
+    const seenDistrict = new Map<string, Set<string>>();
+
+    for (const crop of crops) {
+      seenIndia.set(crop.id, new Set());
+      seenState.set(crop.id, new Set());
+      seenDistrict.set(crop.id, new Set());
+    }
+
+    const PAGE_SIZE = 1000;
+    const MAX_PAGES = 8;
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const offset = page * PAGE_SIZE;
+      const { data, error } = await supabaseAdmin
+        .from("market_prices")
+        .select("commodity, state, district, market, variety")
+        .gte("arrival_date", minDate)
+        .lte("arrival_date", today)
+        .order("arrival_date", { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1);
+
+      if (error || !data || data.length === 0) break;
+
+      for (const row of data) {
+        const crop = cropForCommodity(row.commodity);
+        if (!crop) continue;
+        const mktKey = `${canonicalStateToken(row.state)}|${canonicalDistrictToken(row.district)}|${normalizeMarketName(row.market)}|${normalizeVarietyName(row.variety)}`;
+        seenIndia.get(crop.id)?.add(mktKey);
+        if (statesMatch(row.state, input.state)) {
+          seenState.get(crop.id)?.add(mktKey);
+          if (input.district && districtEq(row.district, input.district)) {
+            seenDistrict.get(crop.id)?.add(mktKey);
+          }
+        }
+      }
+
+      if (data.length < PAGE_SIZE) break;
+    }
+
+    for (const crop of crops) {
+      counts[crop.id] = {
+        district: seenDistrict.get(crop.id)?.size ?? 0,
+        state: seenState.get(crop.id)?.size ?? 0,
+        india: seenIndia.get(crop.id)?.size ?? 0,
+      };
+    }
+
+    if (cropCountsCache.size >= 40) {
+      const oldest = cropCountsCache.keys().next().value;
+      if (oldest) cropCountsCache.delete(oldest);
+    }
+    cropCountsCache.set(key, {
+      expiresAt: Date.now() + CROP_COUNTS_CACHE_TTL_MS,
+      counts,
+    });
+  } catch (error) {
+    console.warn("[market] crop counts summary failed", error);
+  }
+
+  return counts;
 }

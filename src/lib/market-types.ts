@@ -97,6 +97,31 @@ export type ProviderDiagnostic = {
   successes24h: number;
 };
 
+export type MarketScope = "district" | "nearby" | "state" | "india";
+
+export type ScopedMarketResult = {
+  /** Deduplicated verified rolling-14-day records across India for the requested crop. */
+  records: PriceRecord[];
+  counts: {
+    district: number;
+    nearby: number;
+    state: number;
+    india: number;
+  };
+  latestDate: string;
+  fetchedAt: string;
+  sourceUpdatedAt: string | null;
+  sources: string[];
+};
+
+export type CropMarketCount = {
+  district: number;
+  state: number;
+  india: number;
+};
+
+export type CropMarketCountsMap = Record<string, CropMarketCount>;
+
 export type MarketServiceStatus = {
   generatedAt: string;
   /** Overall roll-up across non-archive providers. */

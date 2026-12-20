@@ -2,20 +2,34 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import { findCrop, getDefaultCropPrice } from "./crops";
 import { canonicalDistrictName } from "./market-district";
-import { isCurrentMarketDate, istToday } from "./market-freshness";
-import { getMarketPrices, getMarketStatus } from "./market-prices.functions";
+import {
+  isCurrentMarketDate,
+  isRollingMarketDate,
+  istToday,
+  ROLLING_MARKET_WINDOW_DAYS,
+} from "./market-freshness";
+import {
+  getCropMarketCounts,
+  getMarketPrices,
+  getMarketStatus,
+  getScopedMarketPrices,
+} from "./market-prices.functions";
 import type {
   AggregateResult,
+  CropMarketCountsMap,
   MarketFilters,
   MarketServiceStatus,
   PriceRecord,
+  ScopedMarketResult,
 } from "./market-types";
 import { dedupedFetch, readSwrCache, writeSwrCache } from "./swr-cache";
 
 /** Short fresh TTL for instant intra-session hydration; stale cached lists past fresh TTL are never served. */
 const MARKET_PRICES_FRESH_TTL_MS = 2 * 60 * 1000;
+const SCOPED_PRICES_SWR_TTL_MS = 5 * 60 * 1000;
+const CROP_COUNTS_SWR_TTL_MS = 10 * 60 * 1000;
 const MARKET_STATUS_SWR_TTL_MS = 30 * 60 * 1000;
-const MARKET_FETCH_TIMEOUT_MS = 10_000;
+const MARKET_FETCH_TIMEOUT_MS = 12_000;
 
 /** Core crops pre-warmed in idle time so switching crops in Compare markets renders in 0ms. */
 export const COMMON_PREWARM_CROPS = [
@@ -312,6 +326,156 @@ export function marketPricesQuery(filters: Partial<MarketFilters>) {
 
 const warmedDistrictKeys = new Set<string>();
 
+function scopedPricesCacheKey(params: {
+  commodity?: string;
+  state?: string;
+  district?: string;
+}): string {
+  const canonicalDistrict = params.district ? canonicalDistrictName(params.district) : "";
+  return [
+    "scoped-market-prices",
+    istToday(),
+    params.commodity ?? "",
+    params.state ?? "",
+    canonicalDistrict,
+  ].join("|");
+}
+
+function emptyScopedResult(): ScopedMarketResult {
+  return {
+    records: [],
+    counts: { district: 0, nearby: 0, state: 0, india: 0 },
+    latestDate: "",
+    fetchedAt: new Date().toISOString(),
+    sourceUpdatedAt: null,
+    sources: [],
+  };
+}
+
+/**
+ * Rolling 14-day All-India scoped market prices query for `Compare markets` & `Select crop`.
+ * Cached smoothly (2 min staleTime + 5 min SWR) so switching crops and scopes is instant.
+ * Never fabricates benchmark prices.
+ */
+export function scopedMarketPricesQuery(params: {
+  commodity?: string;
+  state?: string;
+  district?: string;
+  userLat?: number | null;
+  userLon?: number | null;
+}) {
+  const enabled = Boolean(params.commodity && params.state);
+  const cacheKey = scopedPricesCacheKey(params);
+  const cached = enabled
+    ? readSwrCache<ScopedMarketResult>(cacheKey, SCOPED_PRICES_SWR_TTL_MS)
+    : null;
+
+  return queryOptions({
+    queryKey: [
+      "scoped-market-prices",
+      istToday(),
+      params.commodity ?? "",
+      params.state ?? "",
+      params.district ? canonicalDistrictName(params.district) : "",
+    ],
+    enabled,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    retry: 1,
+    ...(cached?.data
+      ? {
+          initialData: cached.data,
+          initialDataUpdatedAt: cached.updatedAt,
+        }
+      : {}),
+    queryFn: ({ signal }): Promise<ScopedMarketResult> =>
+      dedupedFetch(
+        cacheKey,
+        async () => {
+          try {
+            const result = await raceWithTimeout(
+              getScopedMarketPrices({
+                data: {
+                  commodity: params.commodity ?? "",
+                  state: params.state ?? "",
+                  ...(params.district ? { district: params.district } : {}),
+                  ...(params.userLat != null && Number.isFinite(params.userLat)
+                    ? { userLat: params.userLat }
+                    : {}),
+                  ...(params.userLon != null && Number.isFinite(params.userLon)
+                    ? { userLon: params.userLon }
+                    : {}),
+                },
+              }),
+              MARKET_FETCH_TIMEOUT_MS,
+            );
+            if (result.records.length > 0) {
+              writeSwrCache(cacheKey, result);
+            }
+            return result;
+          } catch {
+            const swr = readSwrCache<ScopedMarketResult>(cacheKey, SCOPED_PRICES_SWR_TTL_MS);
+            return swr?.data ?? emptyScopedResult();
+          }
+        },
+        signal,
+      ),
+  });
+}
+
+/**
+ * Lightweight per-crop verified market count query for quiet count badges on `Select crop`.
+ */
+export function cropMarketCountsQuery(params: {
+  state?: string | null | undefined;
+  district?: string | null | undefined;
+}) {
+  const state = params.state?.trim() ?? "";
+  const district = params.district?.trim() ?? "";
+  const enabled = Boolean(state);
+  const cacheKey = `crop-market-counts|${istToday()}|${state.toLowerCase()}|${district ? canonicalDistrictName(district).toLowerCase() : ""}`;
+  const cached = enabled
+    ? readSwrCache<CropMarketCountsMap>(cacheKey, CROP_COUNTS_SWR_TTL_MS)
+    : null;
+
+  return queryOptions({
+    queryKey: [
+      "crop-market-counts",
+      istToday(),
+      state,
+      district ? canonicalDistrictName(district) : "",
+    ],
+    enabled,
+    staleTime: 3 * 60 * 1000,
+    gcTime: 20 * 60 * 1000,
+    retry: false,
+    ...(cached?.data
+      ? {
+          initialData: cached.data,
+          initialDataUpdatedAt: cached.updatedAt,
+        }
+      : {}),
+    queryFn: ({ signal }): Promise<CropMarketCountsMap> =>
+      dedupedFetch(
+        cacheKey,
+        async () => {
+          const result = await raceWithTimeout(
+            getCropMarketCounts({
+              data: {
+                state,
+                ...(district ? { district } : {}),
+              },
+            }),
+            8_000,
+          );
+          writeSwrCache(cacheKey, result);
+          return result;
+        },
+        signal,
+      ),
+  });
+}
+
 /**
  * Pre-warms common crops (Onion, Tomato, Potato, Wheat, Paddy, Cotton, Soybean)
  * for the active district in small idle batches so switching crops in Compare markets
@@ -348,10 +512,9 @@ export function prefetchCommonCrops(
       if (cancelled) return;
       const batch = commodities.slice(i, i + CONCURRENCY);
       await Promise.allSettled(
-        batch.map((commodity) => {
-          const opts = marketPricesQuery({ commodity, state, district });
-          return queryClient.prefetchQuery(opts);
-        }),
+        batch.map((commodity) =>
+          queryClient.prefetchQuery(scopedMarketPricesQuery({ commodity, state, district })),
+        ),
       );
     }
   };
@@ -563,6 +726,18 @@ const CANONICAL_VARIETY_ALIASES: Record<string, string> = {
   gavran: "local",
   gavras: "local",
   "गावरान": "local",
+  lok1: "lokwan",
+  lokvan: "lokwan",
+  lokwan: "lokwan",
+  sharbati: "sharbati",
+  sarbati: "sharbati",
+  hd2189: "2189",
+  maharashtra2189: "2189",
+  maha2189: "2189",
+  mh2189: "2189",
+  "147average": "147",
+  maharashtra147: "147",
+  maha147: "147",
 };
 
 const EMPTY_VARIETY_TOKENS = new Set([
@@ -577,12 +752,21 @@ const EMPTY_VARIETY_TOKENS = new Set([
   "faqstandard",
 ]);
 
-/** Canonical variety token used for client deduplication and Market Detail row matching. */
+/**
+ * Canonical variety token used for client deduplication and Market Detail row matching.
+ * Collapses state-prefixed cultivar aliases (e.g. "Maharashtra 2189" == "2189", "HD-2189" == "2189",
+ * "Lok-1" == "Lokwan") while keeping distinct varieties ("Deshi Red" vs "Red" vs "Yellow",
+ * "Pole" vs "Red") completely separate.
+ */
 export function canonicalVarietyKey(variety: string | null | undefined): string {
   if (!variety) return "";
-  const trimmed = variety.trim();
+  const trimmed = variety.trim().replace(/\s+/g, " ");
   if (!trimmed || /^[-–—_.]+$/.test(trimmed)) return "";
-  const token = trimmed.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/gu, "");
+  const stripped = trimmed.replace(
+    /^(?:maharashtra|maha\.?|mh|madhya\s*pradesh|mp|gujarat|gj|rajasthan|rj|karnataka|ka|punjab|pb|haryana|hr|uttar\s*pradesh|up)\s+(?=(?:hd[\s-]*)?\d{2,5}\b)/i,
+    "",
+  );
+  const token = stripped.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/gu, "");
   if (EMPTY_VARIETY_TOKENS.has(token)) return "";
   return CANONICAL_VARIETY_ALIASES[token] ?? token;
 }
@@ -713,6 +897,58 @@ export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
   );
 }
 
+/**
+ * Latest verified official record per canonical (state + district + mandi + variety + crop)
+ * within the rolling 14-day lookback window (newest date first).
+ */
+export function latestRollingPerMarket(
+  records: PriceRecord[],
+  maxAgeDays = ROLLING_MARKET_WINDOW_DAYS,
+): PriceRecord[] {
+  const byKey = new Map<string, { record: PriceRecord; baseKey: string; varietyKey: string }>();
+  for (const record of records) {
+    if (record.providerId === "market_benchmark" || record.providerId === "market_fallback") {
+      continue;
+    }
+    if (!isRollingMarketDate(record.date, new Date(), maxAgeDays)) continue;
+    const stateKey = record.state ? record.state.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+    const districtKey = record.district
+      ? canonicalDistrictName(record.district).toLowerCase().replace(/[^a-z0-9]/g, "")
+      : "";
+    const marketKey = clientMarketKey(record.market);
+    const cropKey = canonicalCropKey(record.commodity);
+    const varietyKey = canonicalVarietyKey(record.variety);
+    const baseKey = `${stateKey}|${districtKey}|${marketKey}|${cropKey}`;
+    const key = `${baseKey}|${varietyKey}`;
+    const existing = byKey.get(key);
+    if (!existing || isBetterMarketRecord(record, existing.record)) {
+      byKey.set(key, { record, baseKey, varietyKey });
+    }
+  }
+
+  const latestNamedDateByBase = new Map<string, string>();
+  for (const entry of byKey.values()) {
+    if (!entry.varietyKey) continue;
+    const prev = latestNamedDateByBase.get(entry.baseKey);
+    if (!prev || entry.record.date > prev) {
+      latestNamedDateByBase.set(entry.baseKey, entry.record.date);
+    }
+  }
+
+  const deduped: PriceRecord[] = [];
+  for (const entry of byKey.values()) {
+    if (!entry.varietyKey) {
+      const namedDate = latestNamedDateByBase.get(entry.baseKey);
+      if (namedDate && entry.record.date <= namedDate) continue;
+    }
+    deduped.push(entry.record);
+  }
+
+  return deduped.sort((a, b) =>
+    a.date === b.date ? b.modalPrice - a.modalPrice : a.date < b.date ? 1 : -1,
+  );
+}
+
 export type RecentHistoryPoint = { date: string; min: number; max: number; modal: number };
 
 /**
@@ -806,7 +1042,7 @@ export function pickMarketDetailRecord(
     (r) =>
       r.providerId !== "market_benchmark" &&
       r.providerId !== "market_fallback" &&
-      isCurrentMarketDate(r.date) &&
+      isRollingMarketDate(r.date) &&
       clientMarketKey(r.market) === targetMarketKey,
   );
   if (official.length === 0) return null;
@@ -837,9 +1073,10 @@ export function pickMarketDetailRecord(
 }
 
 /**
- * Synchronously finds a validated market row already loaded in the district query
+ * Synchronously finds a validated market row already loaded in the district/scoped query
  * (React Query cache or fresh SWR cache) so navigating from Markets -> Market Detail
- * opens immediately on the exact same mandi/variety row with zero price flash.
+ * opens immediately on the exact same mandi/variety row with zero price flash — including
+ * expanded Nearby / State / All-India rows and rolling 14-day verified records.
  */
 export function findCachedDistrictMarketRecord(
   queryClient: QueryClient,
@@ -854,6 +1091,18 @@ export function findCachedDistrictMarketRecord(
   const { commodity, state, district, market, variety } = params;
   if (!commodity || !state || !district || !market) return null;
 
+  // 1. Check any cached scoped-market-prices query for this commodity (covers District/Nearby/State/All India)
+  const scopedQueries = queryClient.getQueriesData<ScopedMarketResult>({
+    queryKey: ["scoped-market-prices", istToday(), commodity],
+  });
+  for (const [, scopedData] of scopedQueries) {
+    if (scopedData?.records?.length) {
+      const hit = pickMarketDetailRecord(scopedData.records, market, variety);
+      if (hit) return hit;
+    }
+  }
+
+  // 2. Check district market-prices query cache
   const districtQueryKey = [
     "market-prices",
     istToday(),
@@ -868,6 +1117,17 @@ export function findCachedDistrictMarketRecord(
     if (hit) return hit;
   }
 
+  // 3. Check scoped SWR cache
+  const scopedSwr = readSwrCache<ScopedMarketResult>(
+    scopedPricesCacheKey({ commodity, state, district }),
+    SCOPED_PRICES_SWR_TTL_MS,
+  );
+  if (scopedSwr?.data?.records?.length) {
+    const hit = pickMarketDetailRecord(scopedSwr.data.records, market, variety);
+    if (hit) return hit;
+  }
+
+  // 4. Check legacy district & single-market SWR cache
   const districtSwr = readSwrCache<AggregateResult>(
     marketPricesCacheKey({ commodity, state, district }),
     MARKET_PRICES_FRESH_TTL_MS,

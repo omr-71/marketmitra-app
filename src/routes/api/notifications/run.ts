@@ -132,7 +132,40 @@ async function handleCron(request: Request) {
   const results = await Promise.all(requestedJobs.map((job) =>
     executeJob(job, Object.keys(jobOptions).length > 0 ? jobOptions : undefined),
   ));
-  return Response.json({ status: results.every((result) => result.status === "completed") ? "completed" : "partial", jobs: results });
+
+  // Piggyback a bounded, error-isolated daily All-India market sync on the existing
+  // Vercel Cron (`job=all`) so all Indian districts & crops stay fresh without needing
+  // an extra cron slot in `vercel.json` or affecting push notification delivery.
+  let marketSync: Record<string, unknown> | undefined;
+  if (jobType === "all" && !isControlledTest) {
+    try {
+      const { syncAllIndiaMarketPrices } = await import("@/lib/market-sync.server");
+      const syncResult = await syncAllIndiaMarketPrices({ timeBudgetMs: 20_000 });
+      marketSync = {
+        ok: syncResult.ok,
+        skipped: Boolean(syncResult.skipped),
+        persistedRows: syncResult.persistedRows,
+        distinctMarkets: syncResult.distinctMarkets,
+        statesCovered: syncResult.statesCovered,
+        cropsCovered: syncResult.cropsCovered,
+        latestArrivalDate: syncResult.latestArrivalDate,
+        durationMs: syncResult.durationMs,
+      };
+      console.info(`[notifications/run] market_sync=${JSON.stringify(marketSync)}`);
+    } catch (error) {
+      marketSync = {
+        ok: false,
+        error: error instanceof Error ? error.message.slice(0, 160) : "market sync failed",
+      };
+      console.warn("[notifications/run] market_sync failed (isolated)", marketSync);
+    }
+  }
+
+  return Response.json({
+    status: results.every((result) => result.status === "completed") ? "completed" : "partial",
+    jobs: results,
+    ...(marketSync ? { marketSync } : {}),
+  });
 }
 
 export const Route = createFileRoute("/api/notifications/run")({

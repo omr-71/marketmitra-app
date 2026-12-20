@@ -183,6 +183,7 @@ const MANDI_PLACES: Record<string, LocalizedName> = {
   sinner: { en: "Sinnar", mr: "सिन्नर", hi: "सिन्नर" },
   kalwan: { en: "Kalwan", mr: "कळवण", hi: "कलवण" },
   kalvan: { en: "Kalwan", mr: "कळवण", hi: "कलवण" },
+  abhona: { en: "Abhona", mr: "अभोणा", hi: "अभोणा" },
   chandwad: { en: "Chandwad", mr: "चांदवड", hi: "चांदवड" },
   chandvad: { en: "Chandwad", mr: "चांदवड", hi: "चांदवड" },
   satana: { en: "Satana", mr: "सटाणा", hi: "सटाणा" },
@@ -691,6 +692,117 @@ export function shortMandiChartLabel(market: string | null | undefined, lang: La
   }
 
   return full;
+}
+
+/**
+ * Formats verbose Private / FPO / Producer Company APMC legal names into crisp,
+ * 1–2 line comparison-card display names while preserving the full legal name on
+ * Market Detail (`localizeMarketName`).
+ *
+ * Example:
+ * "Shivsiddha Govind Producer Company Ltd Sanchalit Khagi Krushi Utpann Bajar Samati-Abhona-Kalwan"
+ *   -> "Abhona-Kalwan (Shivsiddha FPO)"
+ */
+export function formatCompactMandiName(
+  market: string | null | undefined,
+  lang: Lang,
+): string {
+  const raw = market?.trim() ?? "";
+  if (!raw) return "";
+
+  const isFpoOrProducer =
+    /\b(?:farmers?\s+)?producer\s+comp(?:any|ny)|fpo\b/i.test(raw);
+  const isPrivateMandi =
+    /\b(?:sanchalit|khajgi|khagi|khasgi|private\s+(?:market|mandi|apmc)|krushi\s+utpann\s+bajar\s+sam[ai]ti|krishi\s+upaj\s+mandi\s+samiti)\b/i.test(
+      raw,
+    );
+
+  if (isFpoOrProducer || (isPrivateMandi && raw.length > 36)) {
+    // 1. Extract trailing location after Samati/Samiti/Market/Committee + dash/comma/space
+    const trailingMatch =
+      /(?:sam[ai]ti|committee|mandi|market|bajar|bazar|sanchalit)\s*[-–—,:]+\s*(.+)$/i.exec(raw) ??
+      /\s*[-–—]\s*([A-Za-z][A-Za-z\s-]{2,36})$/.exec(raw);
+
+    const rawLocation = trailingMatch?.[1]
+      ?.replace(/\b(?:apmc|market|mandi|yard|private|ltd\.?|limited)\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    // 2. Extract short brand/org name before "Producer Company" / "Sanchalit" / "Khajgi"
+    const orgPart = raw
+      .split(/\b(?:farmers?\s+)?(?:producer\s+comp(?:any|ny)|sanchalit|khajgi|khagi|khasgi|private|krushi|krishi)\b/i)[0]
+      ?.replace(/\b(?:shri|shree|m\/s\.?|messrs|the)\b/gi, "")
+      .replace(/[^A-Za-z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const orgFirstWord = orgPart ? orgPart.split(" ")[0] ?? "" : "";
+
+    if (rawLocation && rawLocation.length >= 2) {
+      const localizedLoc = localizeMarketName(rawLocation, lang);
+      if (isFpoOrProducer) {
+        const localizedOrg = orgFirstWord
+          ? lang === "en"
+            ? orgFirstWord
+            : lookupPlaceToken(orgFirstWord, lang)
+          : "";
+        const suffix = localizedOrg ? `${localizedOrg} FPO` : "FPO";
+        return `${localizedLoc} (${suffix})`;
+      }
+      const privateTag = lang === "mr" ? "खाजगी" : lang === "hi" ? "निजी" : "Private";
+      return `${localizedLoc} (${privateTag})`;
+    }
+
+    // Fallback: strip bureaucratic filler words even when no trailing location delimiter exists
+    const stripped = raw
+      .replace(
+        /\b(?:farmers?\s+)?producer\s+comp(?:any|ny)(?:\s+(?:ltd\.?|limited))?\b/gi,
+        "FPO",
+      )
+      .replace(
+        /\b(?:sanchalit|khajgi|khagi|khasgi|krushi\s+utpann\s+bajar\s+sam[ai]ti|krishi\s+upaj\s+mandi\s+samiti|agricultural\s+produce\s+market\s+comm?itt?ee)\b/gi,
+        "",
+      )
+      .replace(/\s+/g, " ")
+      .trim();
+    if (stripped) {
+      return localizeMarketName(stripped, lang);
+    }
+  }
+
+  return localizeMarketName(raw, lang);
+}
+
+/**
+ * Formats a verified mandi arrival date into a crisp localized freshness pill:
+ * "Today" / "Yesterday" / "18 Dec" (Western digits 0-9).
+ */
+export function formatMandiDatePill(
+  isoDate: string,
+  todayIso: string,
+  lang: Lang,
+): { label: string; isToday: boolean; isYesterday: boolean } {
+  if (isoDate === todayIso) {
+    return {
+      label: lang === "mr" ? "आज" : lang === "hi" ? "आज" : "Today",
+      isToday: true,
+      isYesterday: false,
+    };
+  }
+  const a = Date.parse(`${isoDate}T00:00:00Z`);
+  const b = Date.parse(`${todayIso}T00:00:00Z`);
+  if (Number.isFinite(a) && Number.isFinite(b) && Math.round((b - a) / 86_400_000) === 1) {
+    return {
+      label: lang === "mr" ? "काल" : lang === "hi" ? "कल" : "Yesterday",
+      isToday: false,
+      isYesterday: true,
+    };
+  }
+  return {
+    label: formatShortChartDate(isoDate, lang),
+    isToday: false,
+    isYesterday: false,
+  };
 }
 
 const SHORT_MONTHS: Record<Lang, readonly string[]> = {

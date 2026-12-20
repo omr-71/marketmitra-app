@@ -380,14 +380,36 @@ const SERVER_VARIETY_ALIASES: Record<string, string> = {
   deshi: "local",
   gavran: "local",
   gavras: "local",
+  lok1: "lokwan",
+  lokvan: "lokwan",
+  lokwan: "lokwan",
+  sharbati: "sharbati",
+  sarbati: "sharbati",
+  hd2189: "2189",
+  maharashtra2189: "2189",
+  maha2189: "2189",
+  mh2189: "2189",
+  "147average": "147",
+  maharashtra147: "147",
+  maha147: "147",
 };
 
-/** Standardizes variety labels; placeholders like "----", "NA", "Other" become "". */
+/**
+ * Standardizes variety labels; placeholders like "----", "NA", "Other" become "".
+ * Also collapses equivalent state-prefixed cultivar codes (e.g. "Maharashtra 2189" == "2189",
+ * "HD-2189" == "2189", "Lok-1" == "Lokwan") while keeping genuinely distinct varieties
+ * ("Deshi Red" vs "Red" vs "Yellow", "Pole" vs "Red") completely separate.
+ */
 export function normalizeVarietyName(variety: string | null | undefined): string {
   if (!variety) return "";
-  const trimmed = variety.trim();
+  const trimmed = variety.trim().replace(/\s+/g, " ");
   if (!trimmed || /^[-–—_.]+$/.test(trimmed)) return "";
-  const token = normalizeToken(trimmed);
+  // Strip redundant leading state prefix when directly preceding a numeric cultivar code (e.g. "Maharashtra 2189" -> "2189")
+  const stripped = trimmed.replace(
+    /^(?:maharashtra|maha\.?|mh|madhya\s*pradesh|mp|gujarat|gj|rajasthan|rj|karnataka|ka|punjab|pb|haryana|hr|uttar\s*pradesh|up)\s+(?=(?:hd[\s-]*)?\d{2,5}\b)/i,
+    "",
+  );
+  const token = normalizeToken(stripped);
   if (
     token === "na" ||
     token === "nil" ||

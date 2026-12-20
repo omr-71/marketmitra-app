@@ -33,10 +33,18 @@ test("maps source spellings to the selected catalog commodity", () => {
     ["Bengal Gram(Gram)(Whole)", "Chana"],
     ["Groundnut", "Ground Nut Seed"],
     ["Groundnut", "Groundnut pods(raw)"],
+    ["Groundnut", "Groundnut pods (raw)"],
     ["Groundnut", "Groundnut(Split)"],
+    ["Groundnut", "Groundnut (Split)"],
+    ["Bengal Gram(Gram)(Whole)", "Gram Raw(Chholia)"],
+    ["Bengal Gram(Gram)(Whole)", "Kabuli Chana(Chickpeas-White)"],
+    ["Arhar (Tur/Red Gram)(Whole)", "Arhar Dal(Tur Dal)"],
     ["Banana", "Banana - Green"],
     ["Green Chilli", "Chilli Green"],
+    ["Green Chilli", "Chilli Red"],
+    ["Green Chilli", "Chillies"],
     ["Turmeric", "Turmeric(raw)"],
+    ["Turmeric", "Turmeric (raw)"],
   ] as const;
 
   for (const [selected, reported] of cases) {
@@ -47,16 +55,23 @@ test("maps source spellings to the selected catalog commodity", () => {
 
 test("prioritizes live AGMARKNET spellings and co-active names per crop", () => {
   assert.deepEqual(agmarknetCommodityPlan("Arhar (Tur/Red Gram)(Whole)"), {
-    active: ["Red gram/Arhar/Tur(whole)"],
-    fallback: ["Arhar (Tur/Red Gram)(Whole)"],
+    active: ["Arhar (Tur/Red Gram)(Whole)", "Red gram/Arhar/Tur(whole)"],
+    fallback: ["Arhar Dal(Tur Dal)", "Red Gram", "Tur(Arhar)"],
   });
   assert.deepEqual(agmarknetCommodityPlan("Paddy(Dhan)(Common)"), {
-    active: ["Paddy(Common)", "Paddy(Fine/Superfine/Grade A)", "Paddy(Basmati)", "Rice"],
-    fallback: ["Paddy(Dhan)(Common)", "Paddy(Dhan)(Basmati)"],
+    active: [
+      "Paddy(Dhan)(Common)",
+      "Paddy(Common)",
+      "Paddy(Dhan)(Basmati)",
+      "Paddy(Fine/Superfine/Grade A)",
+      "Paddy(Basmati)",
+      "Rice",
+    ],
+    fallback: ["Paddy(Dhan)", "Paddy (Dhan)(Common)", "Paddy (Dhan)(Basmati)"],
   });
   assert.deepEqual(agmarknetCommodityPlan("Groundnut"), {
-    active: ["Groundnut", "Ground Nut Seed", "Groundnut pods(raw)", "Groundnut(Split)"],
-    fallback: [],
+    active: ["Groundnut", "Ground Nut Seed", "Groundnut pods (raw)", "Groundnut (Split)"],
+    fallback: ["Groundnut pods(raw)", "Groundnut(Split)"],
   });
 });
 
