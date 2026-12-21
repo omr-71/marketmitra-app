@@ -3,10 +3,11 @@ import { useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { DefaultChatTransport } from "ai";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
   ArrowUp,
+  AudioLines,
   Check,
   ChevronLeft,
   Copy,
@@ -48,6 +49,8 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
+import { MitraLiveVoicePanel, type MitraLiveDisplayMode } from "@/components/MitraLiveVoicePanel";
+import type { MitraLiveCaption } from "@/hooks/useMitraLive";
 import { track } from "@/lib/analytics";
 import { useFeature } from "@/lib/features";
 import { useLang } from "@/lib/i18n";
@@ -368,13 +371,7 @@ function getGreetingName(
 /**
  * Flat, solid deep forest green (#14532D) "Leaf & Insight Dot" brand mark for Mitra AI.
  */
-function LeafInsightMark({
-  size = 24,
-  className = "",
-}: {
-  size?: number;
-  className?: string;
-}) {
+function LeafInsightMark({ size = 24, className = "" }: { size?: number; className?: string }) {
   return (
     <svg
       width={size}
@@ -814,7 +811,8 @@ function ChatHistorySidebar({
   const { lang } = useLang();
   const sidebarCopy = {
     newChat: lang === "mr" ? "नवीन संवाद" : lang === "hi" ? "नई बातचीत" : "New chat",
-    closeSidebar: lang === "mr" ? "बाजूची पट्टी बंद करा" : lang === "hi" ? "साइडबार बंद करें" : "Close sidebar",
+    closeSidebar:
+      lang === "mr" ? "बाजूची पट्टी बंद करा" : lang === "hi" ? "साइडबार बंद करें" : "Close sidebar",
     history: lang === "mr" ? "जुने संवाद" : lang === "hi" ? "पिछली बातचीत" : "History",
     emptyTitle:
       lang === "mr"
@@ -828,7 +826,8 @@ function ChatHistorySidebar({
         : lang === "hi"
           ? "आपकी बातचीत यहाँ दिखेगी"
           : "Your chats will appear here",
-    untitled: lang === "mr" ? "शीर्षक नसलेला संवाद" : lang === "hi" ? "बिना शीर्षक चैट" : "Untitled Chat",
+    untitled:
+      lang === "mr" ? "शीर्षक नसलेला संवाद" : lang === "hi" ? "बिना शीर्षक चैट" : "Untitled Chat",
     deleteChat: lang === "mr" ? "संवाद हटवा" : lang === "hi" ? "चैट हटाएँ" : "Delete chat",
   };
 
@@ -883,8 +882,12 @@ function ChatHistorySidebar({
         ) : sessions.length === 0 ? (
           <div className="px-3 py-8 text-center">
             <MessageSquare className="mx-auto size-6 stroke-[1.5] text-[#D1D5DB] dark:text-[#9AA8A0]/45" />
-            <p className="mt-2 text-xs font-medium text-[#6B7280] dark:text-[#F2F5F3]">{sidebarCopy.emptyTitle}</p>
-            <p className="mt-0.5 text-[11px] text-[#9CA3AF] dark:text-[#9AA8A0]">{sidebarCopy.emptySub}</p>
+            <p className="mt-2 text-xs font-medium text-[#6B7280] dark:text-[#F2F5F3]">
+              {sidebarCopy.emptyTitle}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#9CA3AF] dark:text-[#9AA8A0]">
+              {sidebarCopy.emptySub}
+            </p>
           </div>
         ) : (
           sessions.map((session) => {
@@ -1078,7 +1081,10 @@ function clampPanelSize(size: Size): Size {
   };
 }
 
-function getDefaultPanelPosition(panelWidth = PANEL_DEFAULT_WIDTH, panelHeight = PANEL_DEFAULT_HEIGHT): Position {
+function getDefaultPanelPosition(
+  panelWidth = PANEL_DEFAULT_WIDTH,
+  panelHeight = PANEL_DEFAULT_HEIGHT,
+): Position {
   const actualHeight = Math.min(panelHeight, getMaxPanelHeight());
   const actualWidth = Math.min(panelWidth, getMaxPanelWidth());
 
@@ -1088,7 +1094,11 @@ function getDefaultPanelPosition(panelWidth = PANEL_DEFAULT_WIDTH, panelHeight =
   };
 }
 
-function clampPanelPosition(position: Position, panelWidth = PANEL_DEFAULT_WIDTH, panelHeight = PANEL_DEFAULT_HEIGHT): Position {
+function clampPanelPosition(
+  position: Position,
+  panelWidth = PANEL_DEFAULT_WIDTH,
+  panelHeight = PANEL_DEFAULT_HEIGHT,
+): Position {
   const actualWidth = Math.min(panelWidth, getMaxPanelWidth());
   const actualHeight = Math.min(panelHeight, getMaxPanelHeight());
 
@@ -1173,6 +1183,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const { setTranscript: setMicTranscript } = mic;
 
   const [open, setOpen] = useState(initialOpen);
+  const [liveVoiceMode, setLiveVoiceMode] = useState<MitraLiveDisplayMode | null>(null);
+  const [liveInterimTurns, setLiveInterimTurns] = useState<MitraLiveCaption[]>([]);
   const [text, setText] = useState("");
   const [orbPosition, setOrbPosition] = useState<Position | null>(null);
   const [panelPosition, setPanelPosition] = useState<Position | null>(null);
@@ -1198,6 +1210,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const responseRendererPreloadRef = useRef(false);
   const conversationIdRef = useRef<string | null>(null);
   const savedIdsRef = useRef<Set<string>>(new Set());
+  const committedVoiceTurnIdsRef = useRef<Set<string>>(new Set());
   const savingIdsRef = useRef<Set<string>>(new Set());
   const restoredForUserIdRef = useRef<string | null>(null);
   const isSendingRef = useRef(false);
@@ -1244,7 +1257,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   }, [profile?.saved_crops, lang]);
 
   const dynamicSuggestions = useMemo(() => {
-    const latestSession = sessions.find((s) => s.id !== currentConversationId) ?? sessions[0] ?? null;
+    const latestSession =
+      sessions.find((s) => s.id !== currentConversationId) ?? sessions[0] ?? null;
     return buildDynamicSuggestions({
       lang,
       pathname,
@@ -1343,9 +1357,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     };
 
     if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(cleanText).then(markCopied).catch(() => {
-        // Ignore clipboard errors on restricted contexts
-      });
+      void navigator.clipboard
+        .writeText(cleanText)
+        .then(markCopied)
+        .catch(() => {
+          // Ignore clipboard errors on restricted contexts
+        });
     }
   }, []);
 
@@ -1443,7 +1460,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     const initialSize = clampPanelSize(savedSize ?? getDefaultPanelSize());
     setPanelSize(initialSize);
 
-    setPanelPosition(clampPanelPosition(savedPanel ?? getDefaultPanelPosition(initialSize.width, initialSize.height), initialSize.width, initialSize.height));
+    setPanelPosition(
+      clampPanelPosition(
+        savedPanel ?? getDefaultPanelPosition(initialSize.width, initialSize.height),
+        initialSize.width,
+        initialSize.height,
+      ),
+    );
 
     setOrbPosition(
       clampOrbPosition(
@@ -1533,27 +1556,34 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     [isDesktop, panelPosition],
   );
 
-  const handlePanelPointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    const drag = panelDragRef.current;
+  const handlePanelPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const drag = panelDragRef.current;
 
-    if (!drag.active || drag.pointerId !== event.pointerId) {
-      return;
-    }
+      if (!drag.active || drag.pointerId !== event.pointerId) {
+        return;
+      }
 
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
 
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-      drag.moved = true;
-    }
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        drag.moved = true;
+      }
 
-    const next = clampPanelPosition({
-      x: drag.originX + dx,
-      y: drag.originY + dy,
-    }, panelSize.width, panelSize.height);
+      const next = clampPanelPosition(
+        {
+          x: drag.originX + dx,
+          y: drag.originY + dy,
+        },
+        panelSize.width,
+        panelSize.height,
+      );
 
-    setPanelPosition(next);
-  }, [panelSize.width, panelSize.height]);
+      setPanelPosition(next);
+    },
+    [panelSize.width, panelSize.height],
+  );
 
   const handlePanelPointerUp = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
@@ -1776,12 +1806,96 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   }, [openMitra]);
 
   const closeMitra = useCallback(() => {
+    setLiveVoiceMode(null);
+    setLiveInterimTurns([]);
     setOpen(false);
 
     if (panelPosition) {
       savePosition(PANEL_STORAGE_KEY, panelPosition);
     }
   }, [panelPosition]);
+
+  const enterLiveVoice = useCallback(
+    (mode: MitraLiveDisplayMode) => {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try {
+          navigator.vibrate(8);
+        } catch {
+          // Ignore vibration block
+        }
+      }
+      if (mic.listening) mic.stop();
+      speech.stop();
+      setSidebarOpen(false);
+      committedVoiceTurnIdsRef.current.clear();
+      setLiveInterimTurns([]);
+      setLiveVoiceMode(mode);
+    },
+    [mic, speech],
+  );
+
+  const exitLiveVoice = useCallback(() => {
+    setLiveInterimTurns([]);
+    setLiveVoiceMode(null);
+  }, []);
+
+  const commitVoiceTurns = useCallback(
+    (turns: MitraLiveCaption[], forceAll: boolean) => {
+      const toAppend: Array<{
+        id: string;
+        role: "user" | "assistant";
+        parts: Array<{ type: "text"; text: string }>;
+      }> = [];
+      const nextInterim: MitraLiveCaption[] = [];
+
+      for (const turn of turns) {
+        const cleaned = turn.text.trim();
+        if (!cleaned) continue;
+        const msgId = `voice-${turn.id}`;
+        if (committedVoiceTurnIdsRef.current.has(msgId)) continue;
+
+        if (turn.isFinal || forceAll) {
+          committedVoiceTurnIdsRef.current.add(msgId);
+          toAppend.push({
+            id: msgId,
+            role: turn.speaker === "user" ? "user" : "assistant",
+            parts: [{ type: "text", text: cleaned }],
+          });
+        } else {
+          nextInterim.push(turn);
+        }
+      }
+
+      if (toAppend.length > 0) {
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const unique = toAppend.filter((m) => !existingIds.has(m.id));
+          if (unique.length === 0) return prev;
+          return [...prev, ...unique];
+        });
+      }
+
+      setLiveInterimTurns(forceAll ? [] : nextInterim);
+    },
+    [setMessages],
+  );
+
+  const handleSyncPopupTurns = useCallback(
+    (turns: MitraLiveCaption[]) => {
+      commitVoiceTurns(turns, false);
+    },
+    [commitVoiceTurns],
+  );
+
+  const handleFlushPopupTurns = useCallback(
+    (turns: MitraLiveCaption[]) => {
+      commitVoiceTurns(turns, true);
+    },
+    [commitVoiceTurns],
+  );
+
+  const isDirectCall = liveVoiceMode === "call";
+  const isPopupVoice = liveVoiceMode === "popup";
 
   /*
    * ---------------------------------------------------------
@@ -1855,7 +1969,11 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       try {
         const thread = await loadThread(activeSessionChatId, userId);
 
-        if (cancelled || activeRequestIdRef.current !== restoreRequestEpoch || isSendingRef.current) {
+        if (
+          cancelled ||
+          activeRequestIdRef.current !== restoreRequestEpoch ||
+          isSendingRef.current
+        ) {
           return;
         }
 
@@ -1983,6 +2101,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     activeRequestIdRef.current += 1;
     isSendingRef.current = false;
     clearError();
+    setLiveVoiceMode(null);
+    setLiveInterimTurns([]);
     void stopChat();
     speech.stop();
     cancelLongPress();
@@ -2033,7 +2153,17 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
         console.error("Unable to load chat session", err);
       }
     },
-    [user, currentConversationId, busy, clearError, stopChat, speech, cancelLongPress, setMessages, isDesktop],
+    [
+      user,
+      currentConversationId,
+      busy,
+      clearError,
+      stopChat,
+      speech,
+      cancelLongPress,
+      setMessages,
+      isDesktop,
+    ],
   );
 
   const handleDeleteSession = useCallback((sessionId: string) => {
@@ -2154,9 +2284,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       const message = messages[i];
       if (!message) continue;
       if (message.role !== "user" && message.role !== "assistant") continue;
-      const rawBody = message.parts
-        .map((part) => (part.type === "text" ? part.text : ""))
-        .join("");
+      const rawBody = message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
       const isStreamingThisMessage = busy && message.role === "assistant" && i === lastIdx;
       const body =
         message.role === "assistant"
@@ -2291,6 +2419,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
     activeRequestIdRef.current += 1;
     clearError();
+    setLiveVoiceMode(null);
+    setLiveInterimTurns([]);
     void stopChat();
     cancelLongPress();
     speech.stop();
@@ -2324,6 +2454,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     const requestId = ++activeRequestIdRef.current;
 
     clearError();
+    setLiveVoiceMode(null);
+    setLiveInterimTurns([]);
     void stopChat();
     cancelLongPress();
     speech.stop();
@@ -2384,9 +2516,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
       track("mitra_ai_retry");
 
-      void Promise.resolve(
-        messageId ? regenerate({ messageId }) : regenerate(),
-      )
+      void Promise.resolve(messageId ? regenerate({ messageId }) : regenerate())
         .catch((cause) => {
           console.error("Unable to regenerate Mitra reply", cause);
         })
@@ -2422,23 +2552,18 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const latestAssistantStreamingBody =
     latestMessage?.role === "assistant"
       ? cleanStreamingMarkdown(
-          latestMessage.parts
-            .map((part) => (part.type === "text" ? part.text : ""))
-            .join(""),
+          latestMessage.parts.map((part) => (part.type === "text" ? part.text : "")).join(""),
           true,
         ).trim()
       : "";
   const showWaitingLoader = busy && latestAssistantStreamingBody.length === 0;
 
   const isAbortError =
-    error instanceof Error &&
-    (error.name === "AbortError" || /abort/i.test(error.message));
+    error instanceof Error && (error.name === "AbortError" || /abort/i.test(error.message));
   const latestRendered = renderedMessages[renderedMessages.length - 1];
   const hasValidLatestAssistantReply =
-    latestRendered?.message.role === "assistant" &&
-    latestRendered.body.trim().length > 0;
-  const showErrorCard =
-    Boolean(error) && !busy && !isAbortError && !hasValidLatestAssistantReply;
+    latestRendered?.message.role === "assistant" && latestRendered.body.trim().length > 0;
+  const showErrorCard = Boolean(error) && !busy && !isAbortError && !hasValidLatestAssistantReply;
 
   /*
    * ---------------------------------------------------------
@@ -2554,23 +2679,33 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               : "translate-y-3 scale-[0.985] opacity-0",
           ].join(" ")}
         >
-          <div className="mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden rounded-[20px] border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_24px_60px_-20px_rgba(17,24,39,0.14)] dark:border-white/[0.08] dark:bg-[#0B0F0D] dark:shadow-none">
+          <div className="mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden rounded-[20px] border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_24px_60px_-20px_rgba(17,24,39,0.14)] dark:border-white/[0.08] dark:bg-[#000000] dark:shadow-none">
             <header
               onPointerDown={handlePanelPointerDown}
               onPointerMove={handlePanelPointerMove}
               onPointerUp={handlePanelPointerUp}
-              className="relative z-10 flex shrink-0 cursor-grab touch-none select-none items-center gap-2.5 border-b border-[#EEF0F2] bg-[#FFFFFF] px-4 py-3 active:cursor-grabbing dark:border-white/[0.08] dark:bg-[#141A17]"
+              className={`relative z-10 flex shrink-0 cursor-grab touch-none select-none items-center gap-2.5 border-b px-4 py-3 active:cursor-grabbing ${
+                isDirectCall
+                  ? "border-black/[0.06] bg-[#FFFFFF] dark:border-white/[0.06] dark:bg-[#000000]"
+                  : "border-[#EEF0F2] bg-[#FFFFFF] dark:border-white/[0.08] dark:bg-[#141A17]"
+              }`}
             >
-              <button
-                type="button"
-                onClick={toggleSidebar}
-                title={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                aria-expanded={sidebarOpen}
-                className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
-              >
-                {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeft className="size-4" />}
-              </button>
+              {!isDirectCall && (
+                <button
+                  type="button"
+                  onClick={toggleSidebar}
+                  title={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                  aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                  aria-expanded={sidebarOpen}
+                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
+                >
+                  {sidebarOpen ? (
+                    <PanelLeftClose className="size-4" />
+                  ) : (
+                    <PanelLeft className="size-4" />
+                  )}
+                </button>
+              )}
 
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <LeafInsightMark size={18} className="shrink-0" />
@@ -2580,15 +2715,17 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               </div>
 
               <div className="relative flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={handleNewChat}
-                  title={copy.newChat[lang]}
-                  aria-label={copy.newChat[lang]}
-                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
-                >
-                  <Plus className="size-4" />
-                </button>
+                {!isDirectCall && (
+                  <button
+                    type="button"
+                    onClick={handleNewChat}
+                    title={copy.newChat[lang]}
+                    aria-label={copy.newChat[lang]}
+                    className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
+                  >
+                    <Plus className="size-4" />
+                  </button>
+                )}
 
                 <div
                   className="mx-0.5 hidden items-center text-[#9CA3AF] dark:text-[#9AA8A0]/60 xl:flex"
@@ -2608,388 +2745,549 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               </div>
             </header>
 
-            <div className="relative flex min-h-0 flex-1 overflow-hidden bg-white dark:bg-[#0B0F0D]">
-              {sidebarOpen && (
-                <ChatHistorySidebar
-                  sessions={sessions}
-                  currentId={currentConversationId}
-                  loading={loadingSessions}
-                  onSelect={handleSelectSession}
-                  onNewChat={handleNewChat}
-                  onDelete={handleDeleteSession}
-                />
-              )}
-
-              <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#0B0F0D]">
-                {messages.length === 0 ? (
-                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-6 dark:bg-[#0B0F0D]">
-                    <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 flex-col items-center justify-center py-8">
-                      <div className="flex w-full flex-col items-center">
-                        <div className="flex flex-col items-center text-center">
-                          <LeafInsightMark size={38} className="mb-4" />
-                          <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] sm:max-w-md sm:text-[28px]">
-                            {copy.mobileGreetingPrompt[lang]}
-                          </h2>
-                        </div>
-
-                        <div
-                          data-active={text.trim().length > 0 ? "true" : undefined}
-                          className="mm-mitra-glow-shell mt-7 w-full max-w-[31rem] transition-all duration-300"
-                        >
-                          <span aria-hidden="true" className="mm-mitra-glow-ring" />
-                          <form
-                            onSubmit={(event) => {
-                              event.preventDefault();
-                              if (!text.trim()) {
-                                inputRef.current?.focus();
-                                return;
-                              }
-                              if (!busy) {
-                                send(text);
-                              }
-                            }}
-                            className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5 dark:bg-[#1C2420]"
-                          >
-                            <textarea
-                              ref={inputRef}
-                              value={text}
-                              rows={1}
-                              onChange={(event) => {
-                                const val = event.currentTarget.value;
-                                if (val.trim()) preloadResponseRenderer();
-                                setText(val);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.shiftKey) {
-                                  e.preventDefault();
-                                  if (text.trim() && !busy) {
-                                    send(text);
-                                  }
-                                }
-                              }}
-                              placeholder={copy.placeholder[lang]}
-                              className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
-                            />
-
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={!mic.supported}
-                                onClick={() => (mic.listening ? mic.stop() : mic.start())}
-                                aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                                title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                                className={[
-                                  "press relative grid size-9 place-items-center rounded-full transition-colors disabled:opacity-35",
-                                  mic.listening
-                                    ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
-                                    : "text-[#14532D] hover:bg-[#F3F7F4] dark:text-[#34D399] dark:hover:bg-[#25302B]",
-                                ].join(" ")}
-                              >
-                                {mic.listening ? (
-                                  <Square className="size-3 fill-current" />
-                                ) : (
-                                  <Mic className="size-[18px]" strokeWidth={1.9} />
-                                )}
-                              </button>
-
-                              <button
-                                type="submit"
-                                disabled={busy}
-                                aria-label="Send message"
-                                className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
-                              >
-                                <ArrowUp className="size-[18px] stroke-[2.2]" />
-                              </button>
-                            </div>
-                          </form>
-                        </div>
-
-                        <ul className="mt-7 mb-4 w-full max-w-[29.5rem] divide-y divide-[#F3F4F6] dark:divide-white/[0.08]">
-                          {dynamicSuggestions.slice(0, 3).map((item) => (
-                            <li key={item.label}>
-                              <button
-                                type="button"
-                                onClick={() => send(item.prompt)}
-                                className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out hover:bg-[#F8FAFC] active:scale-[0.99] active:bg-[#F8FAFC] dark:hover:bg-[#1C2420] dark:active:bg-[#1C2420]"
-                              >
-                                <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] dark:text-[#9AA8A0] dark:group-hover:text-[#F2F5F3] md:text-[13.5px]">
-                                  {item.label}
-                                </span>
-                                <ArrowRight
-                                  className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
-                                  strokeWidth={1.75}
-                                />
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
+            <div
+              className={`relative flex min-h-0 flex-1 overflow-hidden transition-colors duration-200 ${
+                isDirectCall ? "bg-[#FFFFFF] dark:bg-[#000000]" : "bg-white dark:bg-[#0B0F0D]"
+              }`}
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                {isDirectCall ? (
+                  <motion.div
+                    key="desktop-live-call"
+                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex h-full min-h-0 flex-1 overflow-hidden"
+                  >
+                    <MitraLiveVoicePanel
+                      mode="call"
+                      onExit={exitLiveVoice}
+                      onNavigateClose={closeMitra}
+                    />
+                  </motion.div>
                 ) : (
-                  <>
-                <Conversation className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]">
-                  <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-5 pb-16 dark:bg-[#0B0F0D] sm:px-6">
+                  <motion.div
+                    key="desktop-chat"
+                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex h-full min-w-0 flex-1 overflow-hidden"
+                  >
+                    {sidebarOpen && (
+                      <ChatHistorySidebar
+                        sessions={sessions}
+                        currentId={currentConversationId}
+                        loading={loadingSessions}
+                        onSelect={handleSelectSession}
+                        onNewChat={handleNewChat}
+                        onDelete={handleDeleteSession}
+                      />
+                    )}
 
-                    {renderedMessages.map(({ message, id, body }) => {
-                      const isAssistant = message.role === "assistant";
-                      const isLatestUser = !isAssistant && id === lastUserMessageId;
-                      const isStreamingMessage = busy && isAssistant && id === lastAssistantId;
+                    <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#0B0F0D]">
+                      {messages.length === 0 ? (
+                        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-6 dark:bg-[#0B0F0D]">
+                          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 flex-col items-center justify-center py-8">
+                            <div className="flex w-full flex-col items-center">
+                              <div className="flex flex-col items-center text-center">
+                                <LeafInsightMark size={38} className="mb-4" />
+                                <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] sm:max-w-md sm:text-[28px]">
+                                  {copy.mobileGreetingPrompt[lang]}
+                                </h2>
+                              </div>
 
-                      return (
-                        <Message
-                          from={message.role}
-                          key={id}
-                          className={isAssistant ? "w-full max-w-full" : "max-w-[85%]"}
-                        >
-                          {isAssistant ? (
-                            <div className="w-full min-w-0">
-                              <MessageContent
-                                data-selectable="true"
-                                data-streaming={isStreamingMessage ? "true" : undefined}
-                                className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
+                              <div
+                                data-active={text.trim().length > 0 ? "true" : undefined}
+                                className="mm-mitra-glow-shell mt-7 w-full max-w-[31rem] transition-all duration-300"
                               >
-                                <MessageResponse isAnimating={isStreamingMessage}>{body}</MessageResponse>
-                              </MessageContent>
+                                <span aria-hidden="true" className="mm-mitra-glow-ring" />
+                                <form
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    if (!text.trim()) {
+                                      inputRef.current?.focus();
+                                      return;
+                                    }
+                                    if (!busy) {
+                                      send(text);
+                                    }
+                                  }}
+                                  className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5 dark:bg-[#1C2420]"
+                                >
+                                  <textarea
+                                    ref={inputRef}
+                                    value={text}
+                                    rows={1}
+                                    onChange={(event) => {
+                                      const val = event.currentTarget.value;
+                                      if (val.trim()) preloadResponseRenderer();
+                                      setText(val);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" && !e.shiftKey) {
+                                        e.preventDefault();
+                                        if (text.trim() && !busy) {
+                                          send(text);
+                                        }
+                                      }
+                                    }}
+                                    placeholder={copy.placeholder[lang]}
+                                    className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
+                                  />
 
-                              {!busy && (
-                                <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopyMessage(id, body)}
-                                    aria-label={copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
-                                    className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
-                                  >
-                                    {copiedMessageId === id ? (
-                                      <Check className="size-3 text-[#14532D] dark:text-[#34D399]" />
-                                    ) : (
-                                      <Copy className="size-3" />
-                                    )}
-                                    <span className={copiedMessageId === id ? "text-[#14532D] dark:text-[#34D399]" : ""}>
-                                      {copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
-                                    </span>
-                                  </button>
-
-                                  {id === lastAssistantId && (
+                                  <div className="flex shrink-0 items-center gap-1.5">
                                     <button
                                       type="button"
-                                      onClick={() => retry(id)}
-                                      aria-label={copy.retry[lang]}
-                                      className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
+                                      disabled={!mic.supported}
+                                      onClick={() => (mic.listening ? mic.stop() : mic.start())}
+                                      aria-label={
+                                        mic.listening ? copy.stopMic[lang] : copy.mic[lang]
+                                      }
+                                      title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                                      className={[
+                                        "press relative grid size-9 place-items-center rounded-full transition-colors disabled:opacity-35",
+                                        mic.listening
+                                          ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+                                          : "text-[#14532D] hover:bg-[#F3F7F4] dark:text-[#34D399] dark:hover:bg-[#25302B]",
+                                      ].join(" ")}
+                                    >
+                                      {mic.listening ? (
+                                        <Square className="size-3 fill-current" />
+                                      ) : (
+                                        <Mic className="size-[18px]" strokeWidth={1.9} />
+                                      )}
+                                    </button>
+
+                                    {text.trim().length > 0 ? (
+                                      <button
+                                        type="submit"
+                                        disabled={busy}
+                                        aria-label="Send message"
+                                        className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
+                                      >
+                                        <ArrowUp className="size-[18px] stroke-[2.2]" />
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => enterLiveVoice("call")}
+                                        aria-label={
+                                          lang === "mr"
+                                            ? "व्हॉइस मोड"
+                                            : lang === "hi"
+                                              ? "वॉइस मोड"
+                                              : "Voice mode"
+                                        }
+                                        className="press grid size-10 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                      >
+                                        <AudioLines className="size-[18px]" strokeWidth={2.1} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </form>
+                              </div>
+
+                              <ul className="mt-7 mb-4 w-full max-w-[29.5rem] divide-y divide-[#F3F4F6] dark:divide-white/[0.08]">
+                                {dynamicSuggestions.slice(0, 3).map((item) => (
+                                  <li key={item.label}>
+                                    <button
+                                      type="button"
+                                      onClick={() => send(item.prompt)}
+                                      className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out hover:bg-[#F8FAFC] active:scale-[0.99] active:bg-[#F8FAFC] dark:hover:bg-[#1C2420] dark:active:bg-[#1C2420]"
+                                    >
+                                      <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] dark:text-[#9AA8A0] dark:group-hover:text-[#F2F5F3] md:text-[13.5px]">
+                                        {item.label}
+                                      </span>
+                                      <ArrowRight
+                                        className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
+                                        strokeWidth={1.75}
+                                      />
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <Conversation className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]">
+                            <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-5 pb-16 dark:bg-[#0B0F0D] sm:px-6">
+                              {renderedMessages.map(({ message, id, body }) => {
+                                const isAssistant = message.role === "assistant";
+                                const isLatestUser = !isAssistant && id === lastUserMessageId;
+                                const isStreamingMessage =
+                                  busy && isAssistant && id === lastAssistantId;
+
+                                return (
+                                  <Message
+                                    from={message.role}
+                                    key={id}
+                                    className={isAssistant ? "w-full max-w-full" : "max-w-[85%]"}
+                                  >
+                                    {isAssistant ? (
+                                      <div className="w-full min-w-0">
+                                        <MessageContent
+                                          data-selectable="true"
+                                          data-streaming={isStreamingMessage ? "true" : undefined}
+                                          className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
+                                        >
+                                          <MessageResponse isAnimating={isStreamingMessage}>
+                                            {body}
+                                          </MessageResponse>
+                                        </MessageContent>
+
+                                        {!busy && (
+                                          <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleCopyMessage(id, body)}
+                                              aria-label={
+                                                copiedMessageId === id
+                                                  ? copy.copied[lang]
+                                                  : copy.copy[lang]
+                                              }
+                                              className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
+                                            >
+                                              {copiedMessageId === id ? (
+                                                <Check className="size-3 text-[#14532D] dark:text-[#34D399]" />
+                                              ) : (
+                                                <Copy className="size-3" />
+                                              )}
+                                              <span
+                                                className={
+                                                  copiedMessageId === id
+                                                    ? "text-[#14532D] dark:text-[#34D399]"
+                                                    : ""
+                                                }
+                                              >
+                                                {copiedMessageId === id
+                                                  ? copy.copied[lang]
+                                                  : copy.copy[lang]}
+                                              </span>
+                                            </button>
+
+                                            {id === lastAssistantId && (
+                                              <button
+                                                type="button"
+                                                onClick={() => retry(id)}
+                                                aria-label={copy.retry[lang]}
+                                                className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
+                                              >
+                                                <RefreshCw className="size-3" />
+                                                <span>{copy.retry[lang]}</span>
+                                              </button>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : editingMessageId === id ? (
+                                      <div className="ml-auto w-full max-w-[92%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm dark:border-[#22C55E]/40 dark:bg-[#141A17] dark:shadow-none">
+                                        <textarea
+                                          value={editingText}
+                                          rows={3}
+                                          autoFocus
+                                          onChange={(e) => setEditingText(e.currentTarget.value)}
+                                          onKeyDown={(e) => {
+                                            if (e.key === "Escape") {
+                                              e.preventDefault();
+                                              cancelEditingMessage();
+                                            } else if (e.key === "Enter" && !e.shiftKey) {
+                                              e.preventDefault();
+                                              saveAndRegenerateEditedMessage();
+                                            }
+                                          }}
+                                          className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0 dark:text-[#F2F5F3]"
+                                        />
+                                        <div className="mt-2 flex items-center justify-end gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={cancelEditingMessage}
+                                            className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#25302B]"
+                                          >
+                                            {copy.cancelMic[lang]}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={!editingText.trim() || busy}
+                                            onClick={saveAndRegenerateEditedMessage}
+                                            className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
+                                          >
+                                            {copy.saveAndRegenerate[lang]}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div
+                                        className={
+                                          isLatestUser
+                                            ? "group/latest-user ml-auto flex max-w-full flex-col items-end"
+                                            : "ml-auto flex max-w-full flex-col items-end"
+                                        }
+                                      >
+                                        <MessageContent
+                                          data-selectable="true"
+                                          className="mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]"
+                                        >
+                                          <MessageResponse>{body}</MessageResponse>
+                                        </MessageContent>
+
+                                        {isLatestUser && !busy && (
+                                          <div className="mm-mitra-control pointer-events-none flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] opacity-0 transition-opacity duration-150 group-hover/latest-user:pointer-events-auto group-hover/latest-user:opacity-100 group-focus-within/latest-user:pointer-events-auto group-focus-within/latest-user:opacity-100 dark:text-[#9AA8A0]">
+                                            <button
+                                              type="button"
+                                              onClick={() => startEditingLatestMessage(id, body)}
+                                              aria-label={copy.edit[lang]}
+                                              className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
+                                            >
+                                              <Pencil className="size-3" />
+                                              <span>{copy.edit[lang]}</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={deleteLatestUserMessage}
+                                              aria-label={copy.delete[lang]}
+                                              className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600 dark:text-[#9AA8A0] dark:hover:text-red-400"
+                                            >
+                                              <Trash2 className="size-3" />
+                                              <span>{copy.delete[lang]}</span>
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </Message>
+                                );
+                              })}
+
+                              {showWaitingLoader && (
+                                <div
+                                  className="flex items-center gap-2.5 py-1"
+                                  role="status"
+                                  aria-label={activeLoadingLabel}
+                                >
+                                  <span className="mm-mitra-loader-orb shrink-0">
+                                    <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
+                                    <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
+                                    <span aria-hidden="true" className="mm-mitra-aura-core" />
+                                    <span className="mm-mitra-loader-leaf">
+                                      <LeafInsightMark size={17} />
+                                    </span>
+                                  </span>
+                                  <span
+                                    key={activeLoadingLabel}
+                                    className="mm-mitra-control mm-mitra-status-shimmer mm-mitra-stage-text text-[13.5px] font-medium tracking-[-0.01em]"
+                                  >
+                                    {activeLoadingLabel}
+                                  </span>
+                                </div>
+                              )}
+
+                              {isPopupVoice &&
+                                liveInterimTurns.map((turn) => (
+                                  <Message
+                                    key={`live-interim-${turn.id}`}
+                                    from={turn.speaker === "user" ? "user" : "assistant"}
+                                  >
+                                    {turn.speaker === "user" ? (
+                                      <div className="ml-auto flex max-w-full flex-col items-end">
+                                        <MessageContent className="mm-mitra-user-msg opacity-80 group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]">
+                                          <p className="text-[14.5px] leading-relaxed">
+                                            {turn.text}
+                                          </p>
+                                        </MessageContent>
+                                      </div>
+                                    ) : (
+                                      <div className="w-full max-w-full">
+                                        <MessageContent className="mm-mitra-prose opacity-90 group-[.is-assistant]:w-full group-[.is-assistant]:rounded-none group-[.is-assistant]:bg-transparent group-[.is-assistant]:p-0 group-[.is-assistant]:text-[#111827] dark:group-[.is-assistant]:text-[#F2F5F3]">
+                                          <p className="text-[14.5px] leading-relaxed">
+                                            {turn.text}
+                                          </p>
+                                        </MessageContent>
+                                      </div>
+                                    )}
+                                  </Message>
+                                ))}
+
+                              {showErrorCard && (
+                                <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3 dark:border-red-500/30 dark:bg-red-950/35">
+                                  <p className="text-sm leading-relaxed text-red-700 dark:text-red-200">
+                                    {copy.error[lang]}
+                                  </p>
+
+                                  {renderedMessages.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => retry(lastAssistantId ?? undefined)}
+                                      className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline dark:text-[#34D399]"
                                     >
                                       <RefreshCw className="size-3" />
-                                      <span>{copy.retry[lang]}</span>
+                                      {copy.retry[lang]}
                                     </button>
                                   )}
                                 </div>
                               )}
-                            </div>
-                          ) : editingMessageId === id ? (
-                            <div className="ml-auto w-full max-w-[92%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm dark:border-[#22C55E]/40 dark:bg-[#141A17] dark:shadow-none">
-                              <textarea
-                                value={editingText}
-                                rows={3}
-                                autoFocus
-                                onChange={(e) => setEditingText(e.currentTarget.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Escape") {
-                                    e.preventDefault();
-                                    cancelEditingMessage();
-                                  } else if (e.key === "Enter" && !e.shiftKey) {
-                                    e.preventDefault();
-                                    saveAndRegenerateEditedMessage();
-                                  }
-                                }}
-                                className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0 dark:text-[#F2F5F3]"
-                              />
-                              <div className="mt-2 flex items-center justify-end gap-2">
-                                <button
-                                  type="button"
-                                  onClick={cancelEditingMessage}
-                                  className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#25302B]"
-                                >
-                                  {copy.cancelMic[lang]}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={!editingText.trim() || busy}
-                                  onClick={saveAndRegenerateEditedMessage}
-                                  className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
-                                >
-                                  {copy.saveAndRegenerate[lang]}
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <div
-                              className={
-                                isLatestUser
-                                  ? "group/latest-user ml-auto flex max-w-full flex-col items-end"
-                                  : "ml-auto flex max-w-full flex-col items-end"
-                              }
-                            >
-                              <MessageContent
-                                data-selectable="true"
-                                className="mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]"
+                              {isPopupVoice && <div aria-hidden="true" className="h-44 shrink-0" />}
+                            </ConversationContent>
+
+                            <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
+                          </Conversation>
+
+                          <AnimatePresence initial={false}>
+                            {isPopupVoice ? (
+                              <motion.div
+                                key="desktop-live-popup"
+                                initial={
+                                  reducedMotion
+                                    ? { opacity: 0 }
+                                    : { opacity: 0, y: 14, scale: 0.96 }
+                                }
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={
+                                  reducedMotion
+                                    ? { opacity: 0 }
+                                    : { opacity: 0, y: 12, scale: 0.96 }
+                                }
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                className="pointer-events-none absolute inset-x-0 bottom-0 z-30"
                               >
-                                <MessageResponse>{body}</MessageResponse>
-                              </MessageContent>
+                                <MitraLiveVoicePanel
+                                  mode="popup"
+                                  onExit={exitLiveVoice}
+                                  onNavigateClose={closeMitra}
+                                  onSyncTurns={handleSyncPopupTurns}
+                                  onFlushTurns={handleFlushPopupTurns}
+                                />
+                              </motion.div>
+                            ) : (
+                              <motion.div
+                                key="desktop-text-composer"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.16, ease: "easeOut" }}
+                                className="shrink-0 border-t border-[#EEF0F2] bg-white px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#0B0F0D]"
+                              >
+                                <form
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    send(text);
+                                  }}
+                                  className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12 dark:border-white/10 dark:bg-[#1C2420] dark:shadow-none dark:focus-within:border-[#22C55E]/60 dark:focus-within:ring-[#22C55E]/15"
+                                >
+                                  <textarea
+                                    ref={inputRef}
+                                    value={text}
+                                    rows={1}
+                                    onChange={(event) => {
+                                      const val = event.currentTarget.value;
+                                      if (val.trim()) preloadResponseRenderer();
+                                      setText(val);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" && !e.shiftKey) {
+                                        e.preventDefault();
+                                        if (text.trim() && !busy) {
+                                          send(text);
+                                        }
+                                      }
+                                    }}
+                                    placeholder={copy.placeholder[lang]}
+                                    className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[14.5px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
+                                  />
 
-                              {isLatestUser && !busy && (
-                                <div className="mm-mitra-control pointer-events-none flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] opacity-0 transition-opacity duration-150 group-hover/latest-user:pointer-events-auto group-hover/latest-user:opacity-100 group-focus-within/latest-user:pointer-events-auto group-focus-within/latest-user:opacity-100 dark:text-[#9AA8A0]">
-                                  <button
-                                    type="button"
-                                    onClick={() => startEditingLatestMessage(id, body)}
-                                    aria-label={copy.edit[lang]}
-                                    className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
-                                  >
-                                    <Pencil className="size-3" />
-                                    <span>{copy.edit[lang]}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={deleteLatestUserMessage}
-                                    aria-label={copy.delete[lang]}
-                                    className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600 dark:text-[#9AA8A0] dark:hover:text-red-400"
-                                  >
-                                    <Trash2 className="size-3" />
-                                    <span>{copy.delete[lang]}</span>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </Message>
-                      );
-                    })}
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    {lastAssistantText && !mic.listening && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          speech.speaking
+                                            ? speech.stop()
+                                            : speech.speak(lastAssistantText)
+                                        }
+                                        aria-label={
+                                          speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]
+                                        }
+                                        title={
+                                          speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]
+                                        }
+                                        className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]"
+                                      >
+                                        {speech.speaking ? (
+                                          <VolumeX className="size-4 animate-pulse text-[#14532D] dark:text-[#34D399]" />
+                                        ) : spokenRef.current === lastAssistantText ? (
+                                          <RotateCcw className="size-4" />
+                                        ) : (
+                                          <Volume2 className="size-4" />
+                                        )}
+                                      </button>
+                                    )}
 
-                    {showWaitingLoader && (
-                      <div className="flex items-center gap-2.5 py-1" role="status" aria-label={activeLoadingLabel}>
-                        <span className="mm-mitra-loader-orb shrink-0">
-                          <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
-                          <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
-                          <span aria-hidden="true" className="mm-mitra-aura-core" />
-                          <span className="mm-mitra-loader-leaf">
-                            <LeafInsightMark size={17} />
-                          </span>
-                        </span>
-                        <span
-                          key={activeLoadingLabel}
-                          className="mm-mitra-control mm-mitra-status-shimmer mm-mitra-stage-text text-[13.5px] font-medium tracking-[-0.01em]"
-                        >
-                          {activeLoadingLabel}
-                        </span>
-                      </div>
-                    )}
+                                    <button
+                                      type="button"
+                                      disabled={!mic.supported}
+                                      onClick={() => (mic.listening ? mic.stop() : mic.start())}
+                                      aria-label={
+                                        mic.listening ? copy.stopMic[lang] : copy.mic[lang]
+                                      }
+                                      title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                                      className={[
+                                        "press relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-35",
+                                        mic.listening
+                                          ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+                                          : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]",
+                                      ].join(" ")}
+                                    >
+                                      {mic.listening ? (
+                                        <Square className="size-3 fill-current" />
+                                      ) : (
+                                        <Mic className="size-4" />
+                                      )}
+                                    </button>
 
-                    {showErrorCard && (
-                      <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3 dark:border-red-500/30 dark:bg-red-950/35">
-                        <p className="text-sm leading-relaxed text-red-700 dark:text-red-200">{copy.error[lang]}</p>
-
-                        {renderedMessages.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => retry(lastAssistantId ?? undefined)}
-                            className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline dark:text-[#34D399]"
-                          >
-                            <RefreshCw className="size-3" />
-                            {copy.retry[lang]}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </ConversationContent>
-
-                  <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
-                </Conversation>
-
-                <div className="shrink-0 border-t border-[#EEF0F2] bg-white px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#0B0F0D]">
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      send(text);
-                    }}
-                    className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12 dark:border-white/10 dark:bg-[#1C2420] dark:shadow-none dark:focus-within:border-[#22C55E]/60 dark:focus-within:ring-[#22C55E]/15"
-                  >
-                    <textarea
-                      ref={inputRef}
-                      value={text}
-                      rows={1}
-                      onChange={(event) => {
-                        const val = event.currentTarget.value;
-                        if (val.trim()) preloadResponseRenderer();
-                        setText(val);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          if (text.trim() && !busy) {
-                            send(text);
-                          }
-                        }
-                      }}
-                      placeholder={copy.placeholder[lang]}
-                      className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[14.5px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
-                    />
-
-                    <div className="flex shrink-0 items-center gap-1">
-                      {lastAssistantText && !mic.listening && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            speech.speaking ? speech.stop() : speech.speak(lastAssistantText)
-                          }
-                          aria-label={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                          title={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                          className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]"
-                        >
-                          {speech.speaking ? (
-                            <VolumeX className="size-4 animate-pulse text-[#14532D] dark:text-[#34D399]" />
-                          ) : spokenRef.current === lastAssistantText ? (
-                            <RotateCcw className="size-4" />
-                          ) : (
-                            <Volume2 className="size-4" />
-                          )}
-                        </button>
+                                    {text.trim().length > 0 ? (
+                                      <button
+                                        type="submit"
+                                        disabled={busy}
+                                        aria-label="Send message"
+                                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:disabled:bg-[#141A17] dark:disabled:text-[#5F6E66]"
+                                      >
+                                        <ArrowUp className="size-4 stroke-[2.25]" />
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => enterLiveVoice("popup")}
+                                        aria-label={
+                                          lang === "mr"
+                                            ? "व्हॉइस मोड"
+                                            : lang === "hi"
+                                              ? "वॉइस मोड"
+                                              : "Voice mode"
+                                        }
+                                        className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                      >
+                                        <AudioLines className="size-4" strokeWidth={2.15} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </form>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </>
                       )}
-
-                      <button
-                        type="button"
-                        disabled={!mic.supported}
-                        onClick={() => (mic.listening ? mic.stop() : mic.start())}
-                        aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                        title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                        className={[
-                          "press relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-35",
-                          mic.listening
-                            ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
-                            : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]",
-                        ].join(" ")}
-                      >
-                        {mic.listening ? (
-                          <Square className="size-3 fill-current" />
-                        ) : (
-                          <Mic className="size-4" />
-                        )}
-                      </button>
-
-                      <button
-                        type="submit"
-                        disabled={!text.trim() || busy}
-                        aria-label="Send message"
-                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:disabled:bg-[#141A17] dark:disabled:text-[#5F6E66]"
-                      >
-                        <ArrowUp className="size-4 stroke-[2.25]" />
-                      </button>
                     </div>
-                  </form>
-                </div>
-                  </>
+                  </motion.div>
                 )}
-              </div>
+              </AnimatePresence>
             </div>
 
-        {/* Custom 3D Resize Handle (Bottom-Right Corner) */}
+            {/* Custom 3D Resize Handle (Bottom-Right Corner) */}
             <div
               onPointerDown={handleResizePointerDown}
               onPointerMove={handleResizePointerMove}
@@ -3052,530 +3350,711 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 : "translate-y-4 scale-[0.968] rounded-t-[28px] opacity-0",
             ].join(" ")}
           >
-          <div className="mm-mitra-pure-white mm-mitra-ui flex h-full min-h-0 flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#0B0F0D]">
-            <header className="relative z-10 flex shrink-0 select-none items-center gap-2 border-b border-[#EEF0F2] bg-[#FFFFFF] px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)] dark:border-white/[0.08] dark:bg-[#141A17]">
-              <button
-                type="button"
-                onClick={closeMitra}
-                aria-label={copy.close[lang]}
-                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]"
+            <div className="mm-mitra-pure-white mm-mitra-ui flex h-full min-h-0 flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#000000]">
+              <header
+                className={`relative z-10 flex shrink-0 select-none items-center gap-2 border-b px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)] ${
+                  isDirectCall
+                    ? "border-black/[0.06] bg-[#FFFFFF] dark:border-white/[0.06] dark:bg-[#000000]"
+                    : "border-[#EEF0F2] bg-[#FFFFFF] dark:border-white/[0.08] dark:bg-[#141A17]"
+                }`}
               >
-                <ChevronLeft className="size-5" />
-              </button>
+                <button
+                  type="button"
+                  onClick={isDirectCall ? exitLiveVoice : closeMitra}
+                  aria-label={copy.close[lang]}
+                  className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]"
+                >
+                  <ChevronLeft className="size-5" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setSidebarOpen((prev) => !prev)}
-                title={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
-              >
-                {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeft className="size-4" />}
-              </button>
+                {!isDirectCall && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen((prev) => !prev)}
+                    title={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                    aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                    className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
+                  >
+                    {sidebarOpen ? (
+                      <PanelLeftClose className="size-4" />
+                    ) : (
+                      <PanelLeft className="size-4" />
+                    )}
+                  </button>
+                )}
 
-              <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
-                <LeafInsightMark size={18} className="shrink-0" />
-                <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
-                  {copy.title[lang]}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleNewChat}
-                title={copy.newChat[lang]}
-                aria-label={copy.newChat[lang]}
-                className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
-              >
-                <Plus className="size-[18px]" />
-              </button>
-            </header>
-
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#0B0F0D]">
-              {sidebarOpen && (
-                <>
-                  <div
-                    onClick={() => setSidebarOpen(false)}
-                    className="absolute inset-0 z-20 bg-black/20 backdrop-blur-[2px] transition-opacity dark:bg-[#050807]/72"
-                  />
-                  <ChatHistorySidebar
-                    sessions={sessions}
-                    currentId={currentConversationId}
-                    loading={loadingSessions}
-                    onSelect={handleSelectSession}
-                    onNewChat={handleNewChat}
-                    onDelete={handleDeleteSession}
-                    onClose={() => setSidebarOpen(false)}
-                    isMobile={true}
-                  />
-                </>
-              )}
-
-              {messages.length === 0 ? (
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-5 dark:bg-[#0B0F0D] md:px-8">
-                  <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 select-none flex-col items-center justify-center pt-6 pb-[calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+2.5rem)] md:py-10">
-                    <div className="flex w-full flex-col items-center">
-                      <motion.div
-                        initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.22, ease: "easeOut" }}
-                        className="flex flex-col items-center text-center"
-                      >
-                        <LeafInsightMark size={38} className="mb-4" />
-                        <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] md:max-w-md md:text-[28px]">
-                          {copy.mobileGreetingPrompt[lang]}
-                        </h2>
-                      </motion.div>
-
-                      <div
-                        data-active={text.trim().length > 0 ? "true" : undefined}
-                        className="mm-mitra-glow-shell mt-7 w-full max-w-[29rem] transition-all duration-300 md:max-w-[31rem]"
-                      >
-                        <span aria-hidden="true" className="mm-mitra-glow-ring" />
-                        <form
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            if (!text.trim()) {
-                              inputRef.current?.focus();
-                              return;
-                            }
-                            if (!busy) {
-                              send(text);
-                            }
-                          }}
-                          className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5 dark:bg-[#1C2420]"
-                        >
-                          <textarea
-                            ref={inputRef}
-                            value={text}
-                            rows={1}
-                            onChange={(event) => {
-                              const val = event.currentTarget.value;
-                              if (val.trim()) preloadResponseRenderer();
-                              setText(val);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" && !e.shiftKey) {
-                                e.preventDefault();
-                                if (text.trim() && !busy) {
-                                  send(text);
-                                }
-                              }
-                            }}
-                            placeholder={copy.placeholder[lang]}
-                            className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
-                          />
-
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={!mic.supported}
-                              onClick={() => (mic.listening ? mic.stop() : mic.start())}
-                              aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                              title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                              className={[
-                                "press relative grid size-9 place-items-center rounded-full transition-colors disabled:opacity-35",
-                                mic.listening
-                                  ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
-                                  : "text-[#14532D] hover:bg-[#F3F7F4] dark:text-[#34D399] dark:hover:bg-[#25302B]",
-                              ].join(" ")}
-                            >
-                              {mic.listening ? (
-                                <Square className="size-3 fill-current" />
-                              ) : (
-                                <Mic className="size-[18px]" strokeWidth={1.9} />
-                              )}
-                            </button>
-
-                            <button
-                              type="submit"
-                              disabled={busy}
-                              aria-label="Send message"
-                              className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
-                            >
-                              <ArrowUp className="size-[18px] stroke-[2.2]" />
-                            </button>
-                          </div>
-                        </form>
-                      </div>
-
-                      <ul className="mt-7 mb-4 w-full max-w-[27.5rem] divide-y divide-[#F3F4F6] dark:divide-white/[0.08] md:max-w-[29.5rem]">
-                        {dynamicSuggestions.slice(0, 3).map((item) => (
-                          <li key={item.label}>
-                            <button
-                              type="button"
-                              data-app-control="true"
-                              onClick={() => send(item.prompt)}
-                              className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] active:bg-[#F8FAFC] dark:active:bg-[#1C2420] md:hover:bg-[#F8FAFC] dark:md:hover:bg-[#1C2420]"
-                            >
-                              <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] dark:text-[#9AA8A0] dark:group-hover:text-[#F2F5F3] md:text-[13.5px]">
-                                {item.label}
-                              </span>
-                              <ArrowRight
-                                className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
-                                strokeWidth={1.75}
-                              />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
+                <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
+                  <LeafInsightMark size={18} className="shrink-0" />
+                  <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
+                    {copy.title[lang]}
+                  </p>
                 </div>
-              ) : (
-                <>
-              <Conversation
-                onClick={() => {
-                  if (revealedUserActionsId) {
-                    dismissRevealedActions();
-                  }
-                }}
-                className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]"
+
+                {!isDirectCall && (
+                  <button
+                    type="button"
+                    onClick={handleNewChat}
+                    title={copy.newChat[lang]}
+                    aria-label={copy.newChat[lang]}
+                    className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
+                  >
+                    <Plus className="size-[18px]" />
+                  </button>
+                )}
+              </header>
+
+              <div
+                className={`relative flex min-h-0 flex-1 flex-col overflow-hidden transition-colors duration-200 ${
+                  isDirectCall ? "bg-[#FFFFFF] dark:bg-[#000000]" : "bg-white dark:bg-[#0B0F0D]"
+                }`}
               >
-                <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-5 pb-16 dark:bg-[#0B0F0D] sm:px-6 md:gap-5 md:pt-6">
-
-                  {renderedMessages.map(({ message, id, body }) => {
-                    const isAssistant = message.role === "assistant";
-                    const isLatestUser = !isAssistant && id === lastUserMessageId;
-                    const isStreamingMessage = busy && isAssistant && id === lastAssistantId;
-                    const isMobileActionsVisible = isLatestUser && revealedUserActionsId === id;
-
-                    return (
-                      <Message
-                        from={message.role}
-                        key={id}
-                        className={isAssistant ? "w-full max-w-full" : "max-w-[85%]"}
-                      >
-                        {isAssistant ? (
-                          <div className="w-full min-w-0">
-                            <MessageContent
-                              data-selectable="true"
-                              data-streaming={isStreamingMessage ? "true" : undefined}
-                              className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
-                            >
-                              <MessageResponse isAnimating={isStreamingMessage}>{body}</MessageResponse>
-                            </MessageContent>
-
-                            {!busy && (
-                              <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopyMessage(id, body)}
-                                  aria-label={copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
-                                  className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
-                                >
-                                  {copiedMessageId === id ? (
-                                    <Check className="size-3 text-[#14532D] dark:text-[#34D399]" />
-                                  ) : (
-                                    <Copy className="size-3" />
-                                  )}
-                                  <span className={copiedMessageId === id ? "text-[#14532D] dark:text-[#34D399]" : ""}>
-                                    {copiedMessageId === id ? copy.copied[lang] : copy.copy[lang]}
-                                  </span>
-                                </button>
-
-                                {id === lastAssistantId && (
-                                  <button
-                                    type="button"
-                                    onClick={() => retry(id)}
-                                    aria-label={copy.retry[lang]}
-                                    className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
-                                  >
-                                    <RefreshCw className="size-3" />
-                                    <span>{copy.retry[lang]}</span>
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        ) : editingMessageId === id ? (
+                <AnimatePresence mode="wait" initial={false}>
+                  {isDirectCall ? (
+                    <motion.div
+                      key="mobile-live-call"
+                      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+                    >
+                      <MitraLiveVoicePanel
+                        mode="call"
+                        onExit={exitLiveVoice}
+                        onNavigateClose={closeMitra}
+                      />
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="mobile-chat"
+                      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+                    >
+                      {sidebarOpen && (
+                        <>
                           <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="ml-auto w-full max-w-[94%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm dark:border-[#22C55E]/40 dark:bg-[#141A17] dark:shadow-none"
-                          >
-                            <textarea
-                              value={editingText}
-                              rows={3}
-                              autoFocus
-                              onChange={(e) => setEditingText(e.currentTarget.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Escape") {
-                                  e.preventDefault();
-                                  cancelEditingMessage();
-                                } else if (e.key === "Enter" && !e.shiftKey) {
-                                  e.preventDefault();
-                                  saveAndRegenerateEditedMessage();
-                                }
-                              }}
-                              className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0 dark:text-[#F2F5F3]"
-                            />
-                            <div className="mt-2 flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={cancelEditingMessage}
-                                className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors active:bg-[#F8FAFC] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:active:bg-[#25302B]"
+                            onClick={() => setSidebarOpen(false)}
+                            className="absolute inset-0 z-20 bg-black/20 backdrop-blur-[2px] transition-opacity dark:bg-[#050807]/72"
+                          />
+                          <ChatHistorySidebar
+                            sessions={sessions}
+                            currentId={currentConversationId}
+                            loading={loadingSessions}
+                            onSelect={handleSelectSession}
+                            onNewChat={handleNewChat}
+                            onDelete={handleDeleteSession}
+                            onClose={() => setSidebarOpen(false)}
+                            isMobile={true}
+                          />
+                        </>
+                      )}
+
+                      {messages.length === 0 ? (
+                        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-5 dark:bg-[#0B0F0D] md:px-8">
+                          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 select-none flex-col items-center justify-center pt-6 pb-[calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+2.5rem)] md:py-10">
+                            <div className="flex w-full flex-col items-center">
+                              <motion.div
+                                initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.22, ease: "easeOut" }}
+                                className="flex flex-col items-center text-center"
                               >
-                                {copy.cancelMic[lang]}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!editingText.trim() || busy}
-                                onClick={saveAndRegenerateEditedMessage}
-                                className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
+                                <LeafInsightMark size={38} className="mb-4" />
+                                <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] md:max-w-md md:text-[28px]">
+                                  {copy.mobileGreetingPrompt[lang]}
+                                </h2>
+                              </motion.div>
+
+                              <div
+                                data-active={text.trim().length > 0 ? "true" : undefined}
+                                className="mm-mitra-glow-shell mt-7 w-full max-w-[29rem] transition-all duration-300 md:max-w-[31rem]"
                               >
-                                {copy.saveAndRegenerate[lang]}
-                              </button>
+                                <span aria-hidden="true" className="mm-mitra-glow-ring" />
+                                <form
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    if (!text.trim()) {
+                                      inputRef.current?.focus();
+                                      return;
+                                    }
+                                    if (!busy) {
+                                      send(text);
+                                    }
+                                  }}
+                                  className="relative z-10 flex w-full items-center gap-2 rounded-full bg-white py-1.5 pl-5 pr-1.5 dark:bg-[#1C2420]"
+                                >
+                                  <textarea
+                                    ref={inputRef}
+                                    value={text}
+                                    rows={1}
+                                    onChange={(event) => {
+                                      const val = event.currentTarget.value;
+                                      if (val.trim()) preloadResponseRenderer();
+                                      setText(val);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" && !e.shiftKey) {
+                                        e.preventDefault();
+                                        if (text.trim() && !busy) {
+                                          send(text);
+                                        }
+                                      }
+                                    }}
+                                    placeholder={copy.placeholder[lang]}
+                                    className="max-h-24 min-h-[38px] flex-1 resize-none border-0 bg-transparent px-0 py-2 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
+                                  />
+
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={!mic.supported}
+                                      onClick={() => (mic.listening ? mic.stop() : mic.start())}
+                                      aria-label={
+                                        mic.listening ? copy.stopMic[lang] : copy.mic[lang]
+                                      }
+                                      title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                                      className={[
+                                        "press relative grid size-9 place-items-center rounded-full transition-colors disabled:opacity-35",
+                                        mic.listening
+                                          ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+                                          : "text-[#14532D] hover:bg-[#F3F7F4] dark:text-[#34D399] dark:hover:bg-[#25302B]",
+                                      ].join(" ")}
+                                    >
+                                      {mic.listening ? (
+                                        <Square className="size-3 fill-current" />
+                                      ) : (
+                                        <Mic className="size-[18px]" strokeWidth={1.9} />
+                                      )}
+                                    </button>
+
+                                    {text.trim().length > 0 ? (
+                                      <button
+                                        type="submit"
+                                        disabled={busy}
+                                        aria-label="Send message"
+                                        className="press grid size-10 place-items-center rounded-full bg-[#14532D] text-white transition-[background-color,transform] duration-150 hover:bg-[#114425] active:scale-95 disabled:pointer-events-none disabled:opacity-60 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
+                                      >
+                                        <ArrowUp className="size-[18px] stroke-[2.2]" />
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => enterLiveVoice("call")}
+                                        aria-label={
+                                          lang === "mr"
+                                            ? "व्हॉइस मोड"
+                                            : lang === "hi"
+                                              ? "वॉइस मोड"
+                                              : "Voice mode"
+                                        }
+                                        className="press grid size-10 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                      >
+                                        <AudioLines className="size-[18px]" strokeWidth={2.1} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </form>
+                              </div>
+
+                              <ul className="mt-7 mb-4 w-full max-w-[27.5rem] divide-y divide-[#F3F4F6] dark:divide-white/[0.08] md:max-w-[29.5rem]">
+                                {dynamicSuggestions.slice(0, 3).map((item) => (
+                                  <li key={item.label}>
+                                    <button
+                                      type="button"
+                                      data-app-control="true"
+                                      onClick={() => send(item.prompt)}
+                                      className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] active:bg-[#F8FAFC] dark:active:bg-[#1C2420] md:hover:bg-[#F8FAFC] dark:md:hover:bg-[#1C2420]"
+                                    >
+                                      <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] dark:text-[#9AA8A0] dark:group-hover:text-[#F2F5F3] md:text-[13.5px]">
+                                        {item.label}
+                                      </span>
+                                      <ArrowRight
+                                        className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
+                                        strokeWidth={1.75}
+                                      />
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
                             </div>
                           </div>
-                        ) : (
-                          <div
-                            onClick={(e) => {
-                              if (isLatestUser && revealedUserActionsId === id) {
-                                e.stopPropagation();
+                        </div>
+                      ) : (
+                        <>
+                          <Conversation
+                            onClick={() => {
+                              if (revealedUserActionsId) {
+                                dismissRevealedActions();
                               }
                             }}
-                            className={
-                              isLatestUser
-                                ? "group/latest-user ml-auto flex max-w-full flex-col items-end"
-                                : "ml-auto flex max-w-full flex-col items-end"
-                            }
+                            className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]"
                           >
-                            <MessageContent
-                              data-selectable={isLatestUser ? undefined : "true"}
-                              onPointerDown={
-                                isLatestUser
-                                  ? (e) => handleLatestUserPointerDown(e, id)
-                                  : undefined
-                              }
-                              onPointerMove={isLatestUser ? handleLatestUserPointerMove : undefined}
-                              onPointerUp={isLatestUser ? cancelLongPress : undefined}
-                              onPointerCancel={isLatestUser ? cancelLongPress : undefined}
-                              onPointerLeave={isLatestUser ? cancelLongPress : undefined}
-                              onContextMenu={
-                                isLatestUser
-                                  ? (e) => {
-                                      e.preventDefault();
-                                    }
-                                  : undefined
-                              }
-                              className={[
-                                "mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]",
-                                isLatestUser
-                                  ? "select-none [-webkit-touch-callout:none] md:select-text"
-                                  : "",
-                              ].join(" ")}
-                            >
-                              <MessageResponse>{body}</MessageResponse>
-                            </MessageContent>
+                            <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-5 pb-16 dark:bg-[#0B0F0D] sm:px-6 md:gap-5 md:pt-6">
+                              {renderedMessages.map(({ message, id, body }) => {
+                                const isAssistant = message.role === "assistant";
+                                const isLatestUser = !isAssistant && id === lastUserMessageId;
+                                const isStreamingMessage =
+                                  busy && isAssistant && id === lastAssistantId;
+                                const isMobileActionsVisible =
+                                  isLatestUser && revealedUserActionsId === id;
 
-                            {isLatestUser && !busy && (
-                              <div
-                                className={[
-                                  "mm-mitra-control flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] transition-opacity duration-150 dark:text-[#9AA8A0]",
-                                  isMobileActionsVisible
-                                    ? "pointer-events-auto opacity-100"
-                                    : "pointer-events-none max-h-0 overflow-hidden pt-0 opacity-0 md:max-h-10 md:overflow-visible md:pt-1.5 md:group-hover/latest-user:pointer-events-auto md:group-hover/latest-user:opacity-100 md:group-focus-within/latest-user:pointer-events-auto md:group-focus-within/latest-user:opacity-100",
-                                ].join(" ")}
+                                return (
+                                  <Message
+                                    from={message.role}
+                                    key={id}
+                                    className={isAssistant ? "w-full max-w-full" : "max-w-[85%]"}
+                                  >
+                                    {isAssistant ? (
+                                      <div className="w-full min-w-0">
+                                        <MessageContent
+                                          data-selectable="true"
+                                          data-streaming={isStreamingMessage ? "true" : undefined}
+                                          className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
+                                        >
+                                          <MessageResponse isAnimating={isStreamingMessage}>
+                                            {body}
+                                          </MessageResponse>
+                                        </MessageContent>
+
+                                        {!busy && (
+                                          <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleCopyMessage(id, body)}
+                                              aria-label={
+                                                copiedMessageId === id
+                                                  ? copy.copied[lang]
+                                                  : copy.copy[lang]
+                                              }
+                                              className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
+                                            >
+                                              {copiedMessageId === id ? (
+                                                <Check className="size-3 text-[#14532D] dark:text-[#34D399]" />
+                                              ) : (
+                                                <Copy className="size-3" />
+                                              )}
+                                              <span
+                                                className={
+                                                  copiedMessageId === id
+                                                    ? "text-[#14532D] dark:text-[#34D399]"
+                                                    : ""
+                                                }
+                                              >
+                                                {copiedMessageId === id
+                                                  ? copy.copied[lang]
+                                                  : copy.copy[lang]}
+                                              </span>
+                                            </button>
+
+                                            {id === lastAssistantId && (
+                                              <button
+                                                type="button"
+                                                onClick={() => retry(id)}
+                                                aria-label={copy.retry[lang]}
+                                                className="press inline-flex items-center gap-1.5 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
+                                              >
+                                                <RefreshCw className="size-3" />
+                                                <span>{copy.retry[lang]}</span>
+                                              </button>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : editingMessageId === id ? (
+                                      <div
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="ml-auto w-full max-w-[94%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm dark:border-[#22C55E]/40 dark:bg-[#141A17] dark:shadow-none"
+                                      >
+                                        <textarea
+                                          value={editingText}
+                                          rows={3}
+                                          autoFocus
+                                          onChange={(e) => setEditingText(e.currentTarget.value)}
+                                          onKeyDown={(e) => {
+                                            if (e.key === "Escape") {
+                                              e.preventDefault();
+                                              cancelEditingMessage();
+                                            } else if (e.key === "Enter" && !e.shiftKey) {
+                                              e.preventDefault();
+                                              saveAndRegenerateEditedMessage();
+                                            }
+                                          }}
+                                          className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0 dark:text-[#F2F5F3]"
+                                        />
+                                        <div className="mt-2 flex items-center justify-end gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={cancelEditingMessage}
+                                            className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors active:bg-[#F8FAFC] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:active:bg-[#25302B]"
+                                          >
+                                            {copy.cancelMic[lang]}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={!editingText.trim() || busy}
+                                            onClick={saveAndRegenerateEditedMessage}
+                                            className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
+                                          >
+                                            {copy.saveAndRegenerate[lang]}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div
+                                        onClick={(e) => {
+                                          if (isLatestUser && revealedUserActionsId === id) {
+                                            e.stopPropagation();
+                                          }
+                                        }}
+                                        className={
+                                          isLatestUser
+                                            ? "group/latest-user ml-auto flex max-w-full flex-col items-end"
+                                            : "ml-auto flex max-w-full flex-col items-end"
+                                        }
+                                      >
+                                        <MessageContent
+                                          data-selectable={isLatestUser ? undefined : "true"}
+                                          onPointerDown={
+                                            isLatestUser
+                                              ? (e) => handleLatestUserPointerDown(e, id)
+                                              : undefined
+                                          }
+                                          onPointerMove={
+                                            isLatestUser ? handleLatestUserPointerMove : undefined
+                                          }
+                                          onPointerUp={isLatestUser ? cancelLongPress : undefined}
+                                          onPointerCancel={
+                                            isLatestUser ? cancelLongPress : undefined
+                                          }
+                                          onPointerLeave={
+                                            isLatestUser ? cancelLongPress : undefined
+                                          }
+                                          onContextMenu={
+                                            isLatestUser
+                                              ? (e) => {
+                                                  e.preventDefault();
+                                                }
+                                              : undefined
+                                          }
+                                          className={[
+                                            "mm-mitra-user-msg group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]",
+                                            isLatestUser
+                                              ? "select-none [-webkit-touch-callout:none] md:select-text"
+                                              : "",
+                                          ].join(" ")}
+                                        >
+                                          <MessageResponse>{body}</MessageResponse>
+                                        </MessageContent>
+
+                                        {isLatestUser && !busy && (
+                                          <div
+                                            className={[
+                                              "mm-mitra-control flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12.5px] font-medium text-[#6B7280] transition-opacity duration-150 dark:text-[#9AA8A0]",
+                                              isMobileActionsVisible
+                                                ? "pointer-events-auto opacity-100"
+                                                : "pointer-events-none max-h-0 overflow-hidden pt-0 opacity-0 md:max-h-10 md:overflow-visible md:pt-1.5 md:group-hover/latest-user:pointer-events-auto md:group-hover/latest-user:opacity-100 md:group-focus-within/latest-user:pointer-events-auto md:group-focus-within/latest-user:opacity-100",
+                                            ].join(" ")}
+                                          >
+                                            <button
+                                              type="button"
+                                              onClick={() => startEditingLatestMessage(id, body)}
+                                              aria-label={copy.edit[lang]}
+                                              className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
+                                            >
+                                              <Pencil className="size-3" />
+                                              <span>{copy.edit[lang]}</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={deleteLatestUserMessage}
+                                              aria-label={copy.delete[lang]}
+                                              className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600 dark:text-[#9AA8A0] dark:hover:text-red-400"
+                                            >
+                                              <Trash2 className="size-3" />
+                                              <span>{copy.delete[lang]}</span>
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </Message>
+                                );
+                              })}
+
+                              {showWaitingLoader && (
+                                <div
+                                  className="flex items-center gap-2.5 py-1"
+                                  role="status"
+                                  aria-label={activeLoadingLabel}
+                                >
+                                  <span className="mm-mitra-loader-orb shrink-0">
+                                    <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
+                                    <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
+                                    <span aria-hidden="true" className="mm-mitra-aura-core" />
+                                    <span className="mm-mitra-loader-leaf">
+                                      <LeafInsightMark size={17} />
+                                    </span>
+                                  </span>
+                                  <span
+                                    key={activeLoadingLabel}
+                                    className="mm-mitra-control mm-mitra-status-shimmer mm-mitra-stage-text text-[13.5px] font-medium tracking-[-0.01em]"
+                                  >
+                                    {activeLoadingLabel}
+                                  </span>
+                                </div>
+                              )}
+
+                              {isPopupVoice &&
+                                liveInterimTurns.map((turn) => (
+                                  <Message
+                                    key={`mobile-live-interim-${turn.id}`}
+                                    from={turn.speaker === "user" ? "user" : "assistant"}
+                                  >
+                                    {turn.speaker === "user" ? (
+                                      <div className="ml-auto flex max-w-full flex-col items-end">
+                                        <MessageContent className="mm-mitra-user-msg opacity-80 group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]">
+                                          <p className="text-[15px] leading-relaxed">{turn.text}</p>
+                                        </MessageContent>
+                                      </div>
+                                    ) : (
+                                      <div className="w-full max-w-full">
+                                        <MessageContent className="mm-mitra-prose opacity-90 group-[.is-assistant]:w-full group-[.is-assistant]:rounded-none group-[.is-assistant]:bg-transparent group-[.is-assistant]:p-0 group-[.is-assistant]:text-[#111827] dark:group-[.is-assistant]:text-[#F2F5F3]">
+                                          <p className="text-[15px] leading-relaxed">{turn.text}</p>
+                                        </MessageContent>
+                                      </div>
+                                    )}
+                                  </Message>
+                                ))}
+
+                              {showErrorCard && (
+                                <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3 dark:border-red-500/30 dark:bg-red-950/35">
+                                  <p className="text-sm text-red-700 dark:text-red-200">
+                                    {copy.error[lang]}
+                                  </p>
+
+                                  {renderedMessages.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => retry(lastAssistantId ?? undefined)}
+                                      className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline dark:text-[#34D399]"
+                                    >
+                                      <RefreshCw className="size-3" />
+                                      {copy.retry[lang]}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              {isPopupVoice && <div aria-hidden="true" className="h-44 shrink-0" />}
+                            </ConversationContent>
+
+                            <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
+                          </Conversation>
+
+                          <AnimatePresence initial={false}>
+                            {isPopupVoice ? (
+                              <motion.div
+                                key="mobile-live-popup"
+                                initial={
+                                  reducedMotion
+                                    ? { opacity: 0 }
+                                    : { opacity: 0, y: 14, scale: 0.96 }
+                                }
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={
+                                  reducedMotion
+                                    ? { opacity: 0 }
+                                    : { opacity: 0, y: 12, scale: 0.96 }
+                                }
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                className="pointer-events-none absolute inset-x-0 bottom-0 z-30"
                               >
-                                <button
-                                  type="button"
-                                  onClick={() => startEditingLatestMessage(id, body)}
-                                  aria-label={copy.edit[lang]}
-                                  className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
+                                <MitraLiveVoicePanel
+                                  mode="popup"
+                                  onExit={exitLiveVoice}
+                                  onNavigateClose={closeMitra}
+                                  onSyncTurns={handleSyncPopupTurns}
+                                  onFlushTurns={handleFlushPopupTurns}
+                                />
+                              </motion.div>
+                            ) : (
+                              <motion.div
+                                key="mobile-text-composer"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.16, ease: "easeOut" }}
+                                className="shrink-0 border-t border-[#EEF0F2] bg-white px-4 pt-2.5 pb-[max(0.75rem,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] dark:border-white/[0.08] dark:bg-[#0B0F0D] md:px-8 md:py-3.5"
+                              >
+                                <form
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    send(text);
+                                  }}
+                                  className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12 dark:border-white/10 dark:bg-[#1C2420] dark:shadow-none dark:focus-within:border-[#22C55E]/60 dark:focus-within:ring-[#22C55E]/15"
                                 >
-                                  <Pencil className="size-3" />
-                                  <span>{copy.edit[lang]}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={deleteLatestUserMessage}
-                                  aria-label={copy.delete[lang]}
-                                  className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600 dark:text-[#9AA8A0] dark:hover:text-red-400"
-                                >
-                                  <Trash2 className="size-3" />
-                                  <span>{copy.delete[lang]}</span>
-                                </button>
-                              </div>
+                                  <textarea
+                                    ref={inputRef}
+                                    value={text}
+                                    rows={1}
+                                    onChange={(event) => {
+                                      const val = event.currentTarget.value;
+                                      if (val.trim()) preloadResponseRenderer();
+                                      setText(val);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" && !e.shiftKey) {
+                                        e.preventDefault();
+                                        if (text.trim() && !busy) {
+                                          send(text);
+                                        }
+                                      }
+                                    }}
+                                    placeholder={copy.placeholder[lang]}
+                                    className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
+                                  />
+
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    {lastAssistantText && !mic.listening && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          speech.speaking
+                                            ? speech.stop()
+                                            : speech.speak(lastAssistantText)
+                                        }
+                                        aria-label={
+                                          speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]
+                                        }
+                                        title={
+                                          speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]
+                                        }
+                                        className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]"
+                                      >
+                                        {speech.speaking ? (
+                                          <VolumeX className="size-4 animate-pulse text-[#14532D] dark:text-[#34D399]" />
+                                        ) : spokenRef.current === lastAssistantText ? (
+                                          <RotateCcw className="size-4" />
+                                        ) : (
+                                          <Volume2 className="size-4" />
+                                        )}
+                                      </button>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      disabled={!mic.supported}
+                                      onClick={() => (mic.listening ? mic.stop() : mic.start())}
+                                      aria-label={
+                                        mic.listening ? copy.stopMic[lang] : copy.mic[lang]
+                                      }
+                                      title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
+                                      className={[
+                                        "press relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-35",
+                                        mic.listening
+                                          ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
+                                          : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]",
+                                      ].join(" ")}
+                                    >
+                                      {mic.listening ? (
+                                        <Square className="size-3 fill-current" />
+                                      ) : (
+                                        <Mic className="size-4" />
+                                      )}
+                                    </button>
+
+                                    {text.trim().length > 0 ? (
+                                      <button
+                                        type="submit"
+                                        disabled={busy}
+                                        aria-label="Send message"
+                                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:disabled:bg-[#141A17] dark:disabled:text-[#5F6E66]"
+                                      >
+                                        <ArrowUp className="size-4 stroke-[2.25]" />
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => enterLiveVoice("popup")}
+                                        aria-label={
+                                          lang === "mr"
+                                            ? "व्हॉइस मोड"
+                                            : lang === "hi"
+                                              ? "वॉइस मोड"
+                                              : "Voice mode"
+                                        }
+                                        className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                      >
+                                        <AudioLines className="size-4" strokeWidth={2.15} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </form>
+                              </motion.div>
                             )}
-                          </div>
-                        )}
-                      </Message>
-                    );
-                  })}
-
-                  {showWaitingLoader && (
-                    <div className="flex items-center gap-2.5 py-1" role="status" aria-label={activeLoadingLabel}>
-                      <span className="mm-mitra-loader-orb shrink-0">
-                        <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
-                        <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
-                        <span aria-hidden="true" className="mm-mitra-aura-core" />
-                        <span className="mm-mitra-loader-leaf">
-                          <LeafInsightMark size={17} />
-                        </span>
-                      </span>
-                      <span
-                        key={activeLoadingLabel}
-                        className="mm-mitra-control mm-mitra-status-shimmer mm-mitra-stage-text text-[13.5px] font-medium tracking-[-0.01em]"
-                      >
-                        {activeLoadingLabel}
-                      </span>
-                    </div>
-                  )}
-
-                  {showErrorCard && (
-                    <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3 dark:border-red-500/30 dark:bg-red-950/35">
-                      <p className="text-sm text-red-700 dark:text-red-200">{copy.error[lang]}</p>
-
-                      {renderedMessages.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => retry(lastAssistantId ?? undefined)}
-                          className="press mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline dark:text-[#34D399]"
-                        >
-                          <RefreshCw className="size-3" />
-                          {copy.retry[lang]}
-                        </button>
+                          </AnimatePresence>
+                        </>
                       )}
-                    </div>
+                    </motion.div>
                   )}
-                </ConversationContent>
-
-                <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
-              </Conversation>
-
-              <div className="shrink-0 border-t border-[#EEF0F2] bg-white px-4 pt-2.5 pb-[max(0.75rem,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] dark:border-white/[0.08] dark:bg-[#0B0F0D] md:px-8 md:py-3.5">
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    send(text);
-                  }}
-                  className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-full border border-[#E5E7EB] bg-white py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow] focus-within:border-[#14532D]/60 focus-within:ring-2 focus-within:ring-[#14532D]/12 dark:border-white/10 dark:bg-[#1C2420] dark:shadow-none dark:focus-within:border-[#22C55E]/60 dark:focus-within:ring-[#22C55E]/15"
-                >
-                  <textarea
-                    ref={inputRef}
-                    value={text}
-                    rows={1}
-                    onChange={(event) => {
-                      const val = event.currentTarget.value;
-                      if (val.trim()) preloadResponseRenderer();
-                      setText(val);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        if (text.trim() && !busy) {
-                          send(text);
-                        }
-                      }
-                    }}
-                    placeholder={copy.placeholder[lang]}
-                    className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[15px] leading-snug text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0]"
-                  />
-
-                  <div className="flex shrink-0 items-center gap-1">
-                    {lastAssistantText && !mic.listening && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          speech.speaking ? speech.stop() : speech.speak(lastAssistantText)
-                        }
-                        aria-label={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                        title={speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]}
-                        className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]"
-                      >
-                        {speech.speaking ? (
-                          <VolumeX className="size-4 animate-pulse text-[#14532D] dark:text-[#34D399]" />
-                        ) : spokenRef.current === lastAssistantText ? (
-                          <RotateCcw className="size-4" />
-                        ) : (
-                          <Volume2 className="size-4" />
-                        )}
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={!mic.supported}
-                      onClick={() => (mic.listening ? mic.stop() : mic.start())}
-                      aria-label={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                      title={mic.listening ? copy.stopMic[lang] : copy.mic[lang]}
-                      className={[
-                        "press relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-35",
-                        mic.listening
-                          ? "bg-[#14532D] text-white dark:bg-[#0D7A43] dark:text-[#F2F5F3]"
-                          : "text-[#4B5563] hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]",
-                      ].join(" ")}
-                    >
-                      {mic.listening ? (
-                        <Square className="size-3 fill-current" />
-                      ) : (
-                        <Mic className="size-4" />
-                      )}
-                    </button>
-
-                    <button
-                      type="submit"
-                      disabled={!text.trim() || busy}
-                      aria-label="Send message"
-                      className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:disabled:bg-[#141A17] dark:disabled:text-[#5F6E66]"
-                    >
-                      <ArrowUp className="size-4 stroke-[2.25]" />
-                    </button>
-                  </div>
-                </form>
+                </AnimatePresence>
               </div>
-                </>
-              )}
             </div>
           </div>
-          </div>
         </>
-    )}
+      )}
 
-    {pendingDeleteSessionId && (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="mm-delete-chat-title"
-        aria-describedby="mm-delete-chat-desc"
-        data-no-tab-swipe="true"
-        onClick={cancelDeleteSession}
-        className="mm-mitra-ui fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px] dark:bg-[#050807]/80"
-      >
+      {pendingDeleteSessionId && (
         <div
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-[340px] rounded-2xl border border-[#EAECEB] bg-white p-5 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.22)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mm-delete-chat-title"
+          aria-describedby="mm-delete-chat-desc"
+          data-no-tab-swipe="true"
+          onClick={cancelDeleteSession}
+          className="mm-mitra-ui fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px] dark:bg-[#050807]/80"
         >
-          <h3
-            id="mm-delete-chat-title"
-            className="text-[16px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]"
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[340px] rounded-2xl border border-[#EAECEB] bg-white p-5 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.22)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
           >
-            {copy.deleteChatTitle[lang]}
-          </h3>
-          <p id="mm-delete-chat-desc" className="mt-1.5 text-[13.5px] leading-relaxed text-[#4B5563] dark:text-[#9AA8A0]">
-            {copy.deleteChatDesc[lang]}
-          </p>
-          <div className="mt-5 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              disabled={deletingSession}
-              onClick={cancelDeleteSession}
-              className="press rounded-full border border-[#E5E7EB] bg-white px-4 py-2 text-[13px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC] disabled:opacity-50 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#25302B]"
+            <h3
+              id="mm-delete-chat-title"
+              className="text-[16px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]"
             >
-              {copy.cancelMic[lang]}
-            </button>
-            <button
-              type="button"
-              disabled={deletingSession}
-              onClick={() => void confirmDeleteSession()}
-              className="press rounded-full bg-[#DC2626] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#B91C1C] disabled:opacity-60"
+              {copy.deleteChatTitle[lang]}
+            </h3>
+            <p
+              id="mm-delete-chat-desc"
+              className="mt-1.5 text-[13.5px] leading-relaxed text-[#4B5563] dark:text-[#9AA8A0]"
             >
-              {copy.delete[lang]}
-            </button>
+              {copy.deleteChatDesc[lang]}
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingSession}
+                onClick={cancelDeleteSession}
+                className="press rounded-full border border-[#E5E7EB] bg-white px-4 py-2 text-[13px] font-medium text-[#374151] transition-colors hover:bg-[#F8FAFC] disabled:opacity-50 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#25302B]"
+              >
+                {copy.cancelMic[lang]}
+              </button>
+              <button
+                type="button"
+                disabled={deletingSession}
+                onClick={() => void confirmDeleteSession()}
+                className="press rounded-full bg-[#DC2626] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#B91C1C] disabled:opacity-60"
+              >
+                {copy.delete[lang]}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    )}
+      )}
     </>
   );
 }
