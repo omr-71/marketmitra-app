@@ -17,15 +17,18 @@ export function conditionLabel(code: number | null, lang: Lang = "en"): string {
         : "Unavailable";
   }
   if (code === 0) return lang === "mr" ? "स्वच्छ आकाश" : lang === "hi" ? "साफ़ मौसम" : "Clear sky";
-  if (code === 1) return lang === "mr" ? "स्वच्छ आकाश" : lang === "hi" ? "साफ़ मौसम" : "Mainly clear";
-  if (code === 2) return lang === "mr" ? "अंशतः ढगाळ" : lang === "hi" ? "आंशिक बादल" : "Partly cloudy";
+  if (code === 1)
+    return lang === "mr" ? "स्वच्छ आकाश" : lang === "hi" ? "साफ़ मौसम" : "Mainly clear";
+  if (code === 2)
+    return lang === "mr" ? "अंशतः ढगाळ" : lang === "hi" ? "आंशिक बादल" : "Partly cloudy";
   if (code === 3) return lang === "mr" ? "ढगाळ" : lang === "hi" ? "घने बादल" : "Overcast";
   if (code <= 48) return lang === "mr" ? "धुके" : lang === "hi" ? "कोहरा" : "Fog";
   if (code <= 57) return lang === "mr" ? "रिमझिम पाऊस" : lang === "hi" ? "बूंदाबांदी" : "Drizzle";
   if (code <= 67) return lang === "mr" ? "पाऊस" : lang === "hi" ? "बारिश" : "Rain";
   if (code <= 77) return lang === "mr" ? "बर्फवृष्टी" : lang === "hi" ? "बर्फ़बारी" : "Snow";
   if (code <= 82) return lang === "mr" ? "पावसाच्या सरी" : lang === "hi" ? "बौछारें" : "Showers";
-  if (code <= 86) return lang === "mr" ? "बर्फाच्या सरी" : lang === "hi" ? "बर्फ़बारी" : "Snow showers";
+  if (code <= 86)
+    return lang === "mr" ? "बर्फाच्या सरी" : lang === "hi" ? "बर्फ़बारी" : "Snow showers";
   return lang === "mr" ? "वादळी पाऊस" : lang === "hi" ? "आँधी-तूफ़ान" : "Thunderstorm";
 }
 
@@ -36,7 +39,8 @@ export function conditionLabel(code: number | null, lang: Lang = "en"): string {
 export function shortConditionLabel(code: number | null, lang: Lang = "en"): string {
   if (code === null) return lang === "mr" ? "हवामान" : lang === "hi" ? "मौसम" : "Weather";
   if (code <= 1) return lang === "mr" ? "स्वच्छ आकाश" : lang === "hi" ? "साफ़ मौसम" : "Clear sky";
-  if (code === 2) return lang === "mr" ? "अंशतः ढगाळ" : lang === "hi" ? "आंशिक बादल" : "Partly cloudy";
+  if (code === 2)
+    return lang === "mr" ? "अंशतः ढगाळ" : lang === "hi" ? "आंशिक बादल" : "Partly cloudy";
   if (code === 3) return lang === "mr" ? "ढगाळ" : lang === "hi" ? "घने बादल" : "Overcast";
   return conditionLabel(code, lang);
 }
@@ -55,7 +59,10 @@ export type WindClassification = {
  * Single shared Beaufort / agri wind scale used for BOTH sustained wind AND gusts
  * so gusts can never display a calmer label than a slower sustained wind.
  */
-export function classifyWindSpeed(kmh: number | null | undefined, lang: Lang = "en"): WindClassification {
+export function classifyWindSpeed(
+  kmh: number | null | undefined,
+  lang: Lang = "en",
+): WindClassification {
   if (kmh == null || !Number.isFinite(kmh)) {
     return {
       label: lang === "mr" ? "—" : lang === "hi" ? "—" : "—",
@@ -121,7 +128,11 @@ export function compassDirection(deg: number | null | undefined, lang: Lang = "e
   return dirs[lang][idx] ?? "N";
 }
 
-export function uvLabel(uv: number | null, lang: Lang = "en", isDay: boolean | null = true): string {
+export function uvLabel(
+  uv: number | null,
+  lang: Lang = "en",
+  isDay: boolean | null = true,
+): string {
   if (isDay === false) {
     return lang === "mr" ? "नाही (रात्र)" : lang === "hi" ? "शून्य (रात)" : "None (Night)";
   }
@@ -185,11 +196,7 @@ export function classifySeaLevelPressure(
   }
   return {
     label:
-      lang === "mr"
-        ? "सामान्य · स्थिर"
-        : lang === "hi"
-          ? "सामान्य · स्थिर"
-          : "Normal · steady",
+      lang === "mr" ? "सामान्य · स्थिर" : lang === "hi" ? "सामान्य · स्थिर" : "Normal · steady",
     trendArrow,
     isUnsettled: false,
     tone: "emerald",
@@ -212,14 +219,16 @@ export function assessFungalRisk(
   if ((spread !== null && spread <= 2.5) || (humidity !== null && humidity >= 85)) {
     return {
       level: "high",
-      label: lang === "mr" ? "जास्त बुरशी धोका" : lang === "hi" ? "अधिक फफूंद खतरा" : "High fungal risk",
+      label:
+        lang === "mr" ? "जास्त बुरशी धोका" : lang === "hi" ? "अधिक फफूंद खतरा" : "High fungal risk",
       tone: "red",
     };
   }
   if ((spread !== null && spread <= 5.5) || (humidity !== null && humidity >= 72)) {
     return {
       level: "moderate",
-      label: lang === "mr" ? "मध्यम दव/बुरशी" : lang === "hi" ? "मध्यम ओस/फफूंद" : "Moderate dew risk",
+      label:
+        lang === "mr" ? "मध्यम दव/बुरशी" : lang === "hi" ? "मध्यम ओस/फफूंद" : "Moderate dew risk",
       tone: "amber",
     };
   }
@@ -389,7 +398,8 @@ export function bestFarmingWindow(data: Ok, lang: Lang = "en") {
     };
   }
   if (!data.sunrise || !data.sunset) return null;
-  const refSunrise = data.current.isDay === false && data.nextSunrise ? data.nextSunrise : data.sunrise;
+  const refSunrise =
+    data.current.isDay === false && data.nextSunrise ? data.nextSunrise : data.sunrise;
   const sunrise = istDate(refSunrise);
   const isTom = data.current.isDay === false;
   const prefix = isTom
@@ -434,10 +444,7 @@ export function computeFarmReadiness(data: Ok, lang: Lang = "en"): FarmActionTil
   const next24hRainMm = data.days[0]?.rainMm ?? 0;
   const next48hRainMm = (data.days[0]?.rainMm ?? 0) + (data.days[1]?.rainMm ?? 0);
   const next48hMaxRainProb = Math.max(data.days[0]?.rainChance ?? 0, data.days[1]?.rainChance ?? 0);
-  const rainNext6hProb = Math.max(
-    cur.rainChance ?? 0,
-    ...next6h.map((h) => h.rainChance ?? 0),
-  );
+  const rainNext6hProb = Math.max(cur.rainChance ?? 0, ...next6h.map((h) => h.rainChance ?? 0));
   const wind = cur.wind ?? 0;
   const gust = cur.windGust ?? wind;
   const temp = cur.temperature;
@@ -549,7 +556,11 @@ export function computeFarmReadiness(data: Ok, lang: Lang = "en"): FarmActionTil
     irrStatus = lang === "mr" ? "हलके पाणी" : lang === "hi" ? "हल्की सिंचाई" : "Light";
     irrTone = "emerald";
     irrSub =
-      lang === "mr" ? "कोरडी हवा · पाऊस नाही" : lang === "hi" ? "सूखी हवा · बारिश नहीं" : "Dry air · no rain";
+      lang === "mr"
+        ? "कोरडी हवा · पाऊस नाही"
+        : lang === "hi"
+          ? "सूखी हवा · बारिश नहीं"
+          : "Dry air · no rain";
     irrDetail =
       lang === "mr"
         ? "लवकर पावसाची शक्यता नाही. आज हलके पाणी द्या किंवा नेहमीप्रमाणे ठिबक सुरू ठेवा."
@@ -592,7 +603,7 @@ export function computeFarmReadiness(data: Ok, lang: Lang = "en"): FarmActionTil
       lang === "mr"
         ? "पुढील 2 दिवस हवामान कोरडे राहील — कापणी, वाळवणी आणि बाजार वाहतुकीसाठी उत्तम वेळ."
         : lang === "hi"
-          ? "अगले 2 दिन मौसम सूखा रहेगा — कटाई, सुखाने और मंडी ले जाने के लिए बढ़िया समय।"
+          ? "अगले 2 दिन मौसम सूखा रहेगा — कटाई, सुखाने और मार्केट ले जाने के लिए बढ़िया समय।"
           : "Dry weather ahead — great for harvesting, drying, and early travel.";
   }
 
@@ -677,7 +688,7 @@ export function heroFarmerVerdict(data: Ok, lang: Lang = "en"): string {
   return lang === "mr"
     ? "शांत, कोरडे हवामान. शेती कामे व बाजार प्रवासासाठी चांगला दिवस."
     : lang === "hi"
-      ? "शांत, सूखा मौसम। खेत के काम और मंडी जाने के लिए बढ़िया दिन।"
+      ? "शांत, सूखा मौसम। खेत के काम और मार्केट जाने के लिए बढ़िया दिन।"
       : "Calm, dry weather. Good day for field work and market trips.";
 }
 

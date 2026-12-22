@@ -52,14 +52,8 @@ const COPY: Record<
     retryIn: (sec: number) => string;
     openSettings: string;
     limitNote: string;
-    connecting: string;
+    slowConnect: string;
     switching: string;
-    listening: string;
-    speaking: string;
-    thinkingPrices: string;
-    thinkingWeather: string;
-    thinkingScheme: string;
-    thinking: string;
     muted: string;
     voiceSettings: string;
     maleLabel: string;
@@ -95,14 +89,8 @@ const COPY: Record<
     retryIn: (sec) => `Retry (${sec}s)`,
     openSettings: "Open Settings",
     limitNote: "Voice limit hit — try again shortly or after daily reset.",
-    connecting: "Connecting",
-    switching: "Switching voice",
-    listening: "Listening",
-    speaking: "Speaking",
-    thinkingPrices: "Checking live rates",
-    thinkingWeather: "Checking weather",
-    thinkingScheme: "Checking scheme checklist",
-    thinking: "Checking",
+    slowConnect: "Taking a moment to connect...",
+    switching: "Switching voice...",
     muted: "Muted",
     voiceSettings: "Voice settings",
     maleLabel: "Male",
@@ -114,9 +102,9 @@ const COPY: Record<
     closeSettings: "Close settings",
     quickActionsLabel: "Quick topics",
     quickMandi: {
-      label: "Mandi rates",
-      chip: "Today's onion mandi rate",
-      prompt: "Check today's onion mandi prices and net in hand near me.",
+      label: "Market rates",
+      chip: "Today's onion market rate",
+      prompt: "Check today's onion market prices and net in hand near me.",
     },
     quickWeather: {
       label: "Today's weather",
@@ -149,14 +137,8 @@ const COPY: Record<
     retryIn: (sec) => `पुन्हा प्रयत्न (${sec}s)`,
     openSettings: "सेटिंग्ज उघडा",
     limitNote: "व्हॉइस मर्यादा संपली आहे — थोड्या वेळाने पुन्हा प्रयत्न करा.",
-    connecting: "जोडत आहे",
-    switching: "आवाज बदलत आहे",
-    listening: "ऐकत आहे",
-    speaking: "बोलत आहे",
-    thinkingPrices: "थेट बाजारभाव तपासत आहे",
-    thinkingWeather: "हवामान तपासत आहे",
-    thinkingScheme: "योजना कागदपत्रे तपासत आहे",
-    thinking: "तपासत आहे",
+    slowConnect: "जोडायला थोडा वेळ लागत आहे...",
+    switching: "आवाज बदलत आहे...",
     muted: "म्यूट",
     voiceSettings: "व्हॉइस सेटिंग्ज",
     maleLabel: "पुरुष",
@@ -203,14 +185,8 @@ const COPY: Record<
     retryIn: (sec) => `फिर कोशिश करें (${sec}s)`,
     openSettings: "सेटिंग्स खोलें",
     limitNote: "वॉइस सीमा पूरी हो गई है — थोड़ी देर बाद फिर प्रयास करें।",
-    connecting: "जुड़ रहा है",
-    switching: "आवाज़ बदल रही है",
-    listening: "सुन रहा है",
-    speaking: "बोल रहा है",
-    thinkingPrices: "लाइव मंडी भाव जाँच रहा है",
-    thinkingWeather: "मौसम जाँच रहा है",
-    thinkingScheme: "योजना कागज़ात जाँच रहा है",
-    thinking: "जाँच रहा है",
+    slowConnect: "जुड़ने में थोड़ा समय लग रहा है...",
+    switching: "आवाज़ बदल रही है...",
     muted: "म्यूट",
     voiceSettings: "वॉइस सेटिंग्स",
     maleLabel: "पुरुष",
@@ -222,9 +198,9 @@ const COPY: Record<
     closeSettings: "सेटिंग्स बंद करें",
     quickActionsLabel: "त्वरित विषय",
     quickMandi: {
-      label: "मंडी भाव",
+      label: "बाजारभाव",
       chip: "आज का कांदा भाव",
-      prompt: "मेरे आस-पास आज के प्याज़ मंडी भाव और हाथ में शुद्ध रकम बताओ।",
+      prompt: "मेरे आस-पास आज के प्याज़ के बाजारभाव और हाथ में शुद्ध रकम बताओ।",
     },
     quickWeather: {
       label: "आज का मौसम",
@@ -267,30 +243,16 @@ function tonePillClass(tone: ReadinessTone): string {
   return "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-400/12 dark:text-rose-300";
 }
 
-function liveStatusPhrase(
+function inlineStatusNotice(
   status: MitraLiveStatus,
-  activeToolName: string | null,
+  isSlowConnect: boolean,
   isSwitchingVoice: boolean,
   copy: (typeof COPY)["en"],
 ): string | null {
   if (isSwitchingVoice) return copy.switching;
-  switch (status) {
-    case "connecting":
-      return copy.connecting;
-    case "listening":
-      return copy.listening;
-    case "speaking":
-      return copy.speaking;
-    case "muted":
-      return copy.muted;
-    case "thinking":
-      if (activeToolName === "get_mandi_prices") return copy.thinkingPrices;
-      if (activeToolName === "get_weather_today") return copy.thinkingWeather;
-      if (activeToolName === "get_scheme_checklist") return copy.thinkingScheme;
-      return copy.thinking;
-    default:
-      return null;
-  }
+  if (status === "connecting" && isSlowConnect) return copy.slowConnect;
+  if (status === "muted") return copy.muted;
+  return null;
 }
 
 function MandiResultCard({
@@ -579,12 +541,13 @@ export function MitraLiveVoicePanel({
   const {
     status,
     isActive,
+    isConnected,
+    isSlowConnect,
     isMuted,
     errorMessage,
     micErrorKind,
     canOpenAppSettings,
     openAppSettings,
-    activeToolName,
     audioLevelsRef,
     captions,
     sessionTurns,
@@ -798,14 +761,13 @@ export function MitraLiveVoicePanel({
 
   const c = COPY[lang];
   const isPopup = mode === "popup";
-  const statusPhrase = liveStatusPhrase(status, activeToolName, isSwitchingVoice, c);
+  const statusNotice = inlineStatusNotice(status, isSlowConnect, isSwitchingVoice, c);
   const latestCaptions = captions.slice(-2);
   const showFirstTimePrivacy = !privacyAccepted && status === "idle";
   const isRetryDisabled = retryCooldownSec > 0 || isSwitchingVoice;
-  const activeInterimCaption =
-    status === "speaking" || status === "listening"
-      ? ([...captions].reverse().find((cap) => !cap.isFinal && cap.text.trim().length > 0) ?? null)
-      : null;
+  // Strictly tie crimson/red mic styling ONLY to an active muted state (zero flicker during connecting/listening)
+  const isMutedActive = isMuted === true && isConnected;
+  const isLiveListeningPulse = status === "listening" && !isMutedActive;
 
   const showIdleQuickChips =
     !isPopup &&
@@ -905,32 +867,18 @@ export function MitraLiveVoicePanel({
   return isPopup ? (
     /* MODE A: IN-CHAT POPUP MODE
        Transparent floating bottom overlay directly over the scrollable chat thread:
-       NO opaque drawer wall, NO horizontal waveform lines, NO `+ Type` bar, NO heavy boxed card. */
+       NO opaque drawer wall, NO horizontal waveform lines, NO `+ Type` bar, NO duplicate caption pill. */
     <div className="pointer-events-none flex w-full flex-col items-center px-4 pb-[max(1.1rem,calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+0.75rem))] pt-2">
       {liveCardBlock}
-
-      {/* Light floating 1-line caption chip ONLY while someone is actively speaking */}
-      <div className="mb-2.5 flex min-h-[28px] w-full max-w-[360px] items-center justify-center">
-        <AnimatePresence mode="wait">
-          {activeInterimCaption && (
-            <motion.p
-              key={activeInterimCaption.id}
-              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
-              transition={{ duration: 0.18, ease: "easeOut" }}
-              className="max-w-full truncate rounded-full border border-black/[0.07] bg-white/86 px-3.5 py-1 text-[12.5px] font-medium text-neutral-800 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#111514]/88 dark:text-neutral-100"
-            >
-              {activeInterimCaption.text}
-            </motion.p>
-          )}
-        </AnimatePresence>
-      </div>
-
+      {statusNotice && status !== "error" && status !== "limit_reached" && (
+        <p className="pointer-events-none mb-1.5 text-center text-[11.5px] font-medium text-neutral-500 dark:text-neutral-400">
+          {statusNotice}
+        </p>
+      )}
       {errorInlineBlock}
       {privacyInlineBlock}
 
-      {/* Floating Luminous Botanical Emerald Orb (`gola`, ~102-110px) */}
+      {/* Floating Volumetric Botanical Emerald Orb (`gola`, ~104-112px) */}
       <div className="pointer-events-auto mt-1 flex items-center justify-center">
         <MitraLiveOrb
           mode="orb"
@@ -940,11 +888,11 @@ export function MitraLiveVoicePanel({
           onClick={() => {
             if (status === "idle" || status === "error" || status === "limit_reached") {
               handleManualStart();
-            } else if (isActive) {
+            } else if (isConnected) {
               handleMuteToggle();
             }
           }}
-          ariaLabel={isMuted ? c.unmute : c.mute}
+          ariaLabel={isMutedActive ? c.unmute : c.mute}
         />
       </div>
 
@@ -952,23 +900,19 @@ export function MitraLiveVoicePanel({
       <div className="pointer-events-auto mt-3.5 flex items-center justify-center gap-3">
         <button
           type="button"
-          disabled={!isActive}
+          disabled={!isConnected}
           onClick={handleMuteToggle}
-          aria-label={isMuted ? c.unmute : c.mute}
-          title={isMuted ? c.unmute : c.mute}
-          className={`relative grid size-10 place-items-center rounded-full border backdrop-blur-xl transition-all duration-200 active:scale-[0.94] disabled:opacity-40 ${
-            isMuted
+          aria-label={isMutedActive ? c.unmute : c.mute}
+          title={isMutedActive ? c.unmute : c.mute}
+          className={`relative grid size-10 place-items-center rounded-full border backdrop-blur-xl transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.94] disabled:opacity-45 ${
+            isMutedActive
               ? "border-red-500/30 bg-red-500/18 text-red-600 shadow-[0_8px_20px_-8px_rgba(220,38,38,0.35)] hover:bg-red-500/24 dark:border-red-500/35 dark:bg-red-500/22 dark:text-red-400"
-              : "border-black/[0.08] bg-white/82 text-neutral-800 shadow-[0_8px_22px_-10px_rgba(0,0,0,0.22)] hover:bg-white dark:border-white/[0.14] dark:bg-[#141817]/84 dark:text-white dark:hover:bg-[#1D2321]"
+              : `border-black/[0.08] bg-white/84 text-neutral-800 shadow-[0_8px_22px_-10px_rgba(0,0,0,0.22)] hover:bg-white dark:border-white/[0.14] dark:bg-[#141817]/86 dark:text-white dark:hover:bg-[#1D2321] ${
+                  isLiveListeningPulse ? "ring-1 ring-emerald-500/30 dark:ring-emerald-400/30" : ""
+                }`
           }`}
         >
-          {isActive && !isMuted && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400"
-            />
-          )}
-          {isMuted ? (
+          {isMutedActive ? (
             <MicOff className="size-[17px]" strokeWidth={2} />
           ) : (
             <Mic className="size-[17px]" strokeWidth={2} />
@@ -980,7 +924,7 @@ export function MitraLiveVoicePanel({
           onClick={() => void handleEnd()}
           aria-label={c.endVoice}
           title={c.endVoice}
-          className="grid size-10 place-items-center rounded-full bg-zinc-900/92 text-white shadow-[0_8px_22px_-8px_rgba(0,0,0,0.35)] backdrop-blur-xl transition-all hover:bg-zinc-900 active:scale-[0.94] dark:bg-white/92 dark:text-zinc-950 dark:hover:bg-white"
+          className="grid size-10 place-items-center rounded-full bg-zinc-900/92 text-white shadow-[0_8px_22px_-8px_rgba(0,0,0,0.35)] backdrop-blur-xl transition-[background-color,transform] duration-150 hover:bg-zinc-900 active:scale-[0.94] dark:bg-white/92 dark:text-zinc-950 dark:hover:bg-white"
         >
           <X className="size-[18px]" strokeWidth={2.4} />
         </button>
@@ -1240,38 +1184,22 @@ export function MitraLiveVoicePanel({
           {liveCardBlock}
         </div>
 
-        {/* Minimal Pulsing Status Pill + Blur-to-Sharp Rolling Captions */}
+        {/* Subtle 1-line inline note ONLY for slow connect (>5s), muted, or switching + Blur-to-Sharp Rolling Captions */}
         <div className="mt-2 flex w-full max-w-[520px] shrink-0 flex-col items-center text-center">
-          <div className="mb-1.5 flex h-6 items-center justify-center">
-            <AnimatePresence mode="wait">
-              {statusPhrase && (
-                <motion.div
-                  key={statusPhrase}
-                  initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 3 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
-                  transition={{ duration: 0.16, ease: "easeOut" }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.06] bg-white/85 px-2.5 py-0.5 text-[11.5px] font-medium text-neutral-600 backdrop-blur-md dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-neutral-300"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`size-1.5 rounded-full ${
-                      status === "muted"
-                        ? "bg-red-500 dark:bg-red-400"
-                        : status === "speaking"
-                          ? "animate-pulse bg-amber-500 dark:bg-amber-400"
-                          : status === "thinking"
-                            ? "animate-pulse bg-amber-400"
-                            : status === "listening"
-                              ? "animate-pulse bg-emerald-500 dark:bg-emerald-400"
-                              : "bg-neutral-400 dark:bg-neutral-500"
-                    }`}
-                  />
-                  <span>{statusPhrase}</span>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+          <AnimatePresence mode="wait">
+            {statusNotice && status !== "error" && status !== "limit_reached" && (
+              <motion.p
+                key={statusNotice}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: "easeOut" }}
+                className="mb-1.5 text-[12px] font-medium text-neutral-500 dark:text-neutral-400"
+              >
+                {statusNotice}
+              </motion.p>
+            )}
+          </AnimatePresence>
 
           <div
             aria-live="polite"
@@ -1329,11 +1257,11 @@ export function MitraLiveVoicePanel({
               onClick={() => {
                 if (status === "idle" || status === "error" || status === "limit_reached") {
                   handleManualStart();
-                } else if (isActive) {
+                } else if (isConnected) {
                   handleMuteToggle();
                 }
               }}
-              ariaLabel={isMuted ? c.unmute : c.mute}
+              ariaLabel={isMutedActive ? c.unmute : c.mute}
             />
           </div>
         </div>
@@ -1415,23 +1343,21 @@ export function MitraLiveVoicePanel({
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                disabled={!isActive}
+                disabled={!isConnected}
                 onClick={handleMuteToggle}
-                aria-label={isMuted ? c.unmute : c.mute}
-                title={isMuted ? c.unmute : c.mute}
-                className={`relative grid size-9.5 place-items-center rounded-full border transition-all duration-200 active:scale-[0.94] disabled:opacity-40 ${
-                  isMuted
+                aria-label={isMutedActive ? c.unmute : c.mute}
+                title={isMutedActive ? c.unmute : c.mute}
+                className={`relative grid size-9.5 place-items-center rounded-full border transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.94] disabled:opacity-45 ${
+                  isMutedActive
                     ? "border-red-500/25 bg-red-500/15 text-red-600 hover:bg-red-500/22 dark:border-red-500/30 dark:bg-red-500/20 dark:text-red-400 dark:hover:bg-red-500/28"
-                    : "border-transparent bg-black/[0.06] text-neutral-800 hover:bg-black/[0.11] dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16]"
+                    : `border-transparent bg-black/[0.06] text-neutral-800 hover:bg-black/[0.11] dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16] ${
+                        isLiveListeningPulse
+                          ? "ring-1 ring-emerald-500/30 dark:ring-emerald-400/30"
+                          : ""
+                      }`
                 }`}
               >
-                {isActive && !isMuted && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400"
-                  />
-                )}
-                {isMuted ? (
+                {isMutedActive ? (
                   <MicOff className="size-[17px]" strokeWidth={2} />
                 ) : (
                   <Mic className="size-[17px]" strokeWidth={2} />

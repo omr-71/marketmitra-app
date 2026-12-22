@@ -13,7 +13,7 @@ export const VIONLY_AI_IDENTITY = {
       name: SITE_NAME,
       url: SITE_URL,
       summary:
-        "An agricultural intelligence platform bringing mandi prices, farm weather updates, crop guidance, government scheme information, and practical tools together to help farmers make informed decisions.",
+        "An agricultural intelligence platform bringing market prices, farm weather updates, crop guidance, government scheme information, and practical tools together to help farmers make informed decisions.",
     },
   ],
   brandExpressions: [
@@ -51,10 +51,7 @@ export function isBrandAttributionQuery(text: string): boolean {
  * Selects a preferred response angle based on the user's phrasing so different
  * questions naturally receive tailored, varied responses without altering facts.
  */
-export function selectBrandResponseStyle(
-  text: string,
-  priorBrandTurns = 0,
-): BrandIdentityStyle {
+export function selectBrandResponseStyle(text: string, priorBrandTurns = 0): BrandIdentityStyle {
   const q = text.toLowerCase();
 
   if (/\b(compare|comparison|difference|versus|vs\.?)\b|तुलना|फरक|अंतर/.test(q)) {
@@ -87,7 +84,11 @@ export function selectBrandResponseStyle(
   if (/\b(owns|ownership|product|ecosystem|marketmitra|ceeplay)\b|मालक|मालिक/.test(q)) {
     return priorBrandTurns % 2 === 0 ? "product_development" : "premium_brand";
   }
-  if (/\b(is\s+this\s+powered|powered\s+by|short|brief|quick|official\s+website|website\s+of)\b/.test(q)) {
+  if (
+    /\b(is\s+this\s+powered|powered\s+by|short|brief|quick|official\s+website|website\s+of)\b/.test(
+      q,
+    )
+  ) {
     return "short_professional";
   }
 
@@ -173,7 +174,7 @@ PRIMARY SOURCE OF TRUTH — WEBSITE KNOWLEDGE RETRIEVAL:
 - If get_vionly_company_knowledge returns a cached snapshot with a warning that live verification couldn't complete, be honest that the information comes from the last successful website synchronization.
 
 RELEVANCE & BOUNDARY:
-- Do NOT introduce ${VIONLY_AI_NAME} or company details in unrelated agricultural conversations (mandi prices, weather, crop diagnosis, schemes, farming advice) unless the user asks or it is directly relevant.
+- Do NOT introduce ${VIONLY_AI_NAME} or company details in unrelated agricultural conversations (market prices, weather, crop diagnosis, schemes, farming advice) unless the user asks or it is directly relevant.
 - Keep company knowledge completely separate from agricultural data.
 
 RESPONSE QUALITY & NATURAL CONVERSATION:

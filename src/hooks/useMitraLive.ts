@@ -90,7 +90,8 @@ type TranscriptBuffer = {
 };
 
 const IDLE_TIMEOUT_MS = 90_000;
-const AUTO_START_DEDUPE_MS = 2_000;
+const AUTO_START_DEDUPE_MS = 450;
+const SLOW_CONNECT_MS = 5_000;
 const SWITCH_TEARDOWN_COOLDOWN_MS = 900;
 const RETRY_COOLDOWN_429_SECONDS = 3;
 const PRIVACY_ACK_STORAGE_KEY = "mm-mitra-live-privacy-ack:v1";
@@ -98,6 +99,87 @@ const VOICE_PREFS_STORAGE_KEY = "mm-mitra-live-prefs:v1";
 
 // Module-level guard against React StrictMode double-mount firing two POST requests back-to-back
 let lastAutoStartAt = 0;
+
+/**
+ * Synthesizes a subtle 25–40ms Web Audio harmonic UI chime (zero external MP3s).
+ * Automatically skipped when `prefers-reduced-motion` is enabled or audio is blocked.
+ */
+function playLiveChime(kind: "connected" | "ended", existingCtx?: AudioContext | null): void {
+  if (typeof window === "undefined") return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  let ctx = existingCtx && existingCtx.state !== "closed" ? existingCtx : null;
+  let ownedCtx = false;
+  try {
+    if (!ctx) {
+      ctx = new AudioCtx();
+      ownedCtx = true;
+    }
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => undefined);
+    }
+
+    const now = ctx.currentTime + 0.004;
+    const osc = ctx.createOscillator();
+    const harm = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const harmGain = ctx.createGain();
+
+    osc.type = "sine";
+    harm.type = "sine";
+
+    if (kind === "connected") {
+      // Soft rising emerald harmonic blip (~38ms)
+      osc.frequency.setValueAtTime(528, now);
+      osc.frequency.exponentialRampToValueAtTime(792, now + 0.036);
+      harm.frequency.setValueAtTime(1056, now);
+      harm.frequency.exponentialRampToValueAtTime(1584, now + 0.036);
+    } else {
+      // Soft calm down-blip (~34ms)
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(415, now + 0.034);
+      harm.frequency.setValueAtTime(930, now);
+      harm.frequency.exponentialRampToValueAtTime(622, now + 0.034);
+    }
+
+    const peakGain = kind === "connected" ? 0.042 : 0.036;
+    const duration = kind === "connected" ? 0.04 : 0.036;
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peakGain, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    harmGain.gain.setValueAtTime(0.0001, now);
+    harmGain.gain.linearRampToValueAtTime(peakGain * 0.28, now + 0.008);
+    harmGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(gain);
+    harm.connect(harmGain);
+    gain.connect(ctx.destination);
+    harmGain.connect(ctx.destination);
+
+    osc.start(now);
+    harm.start(now);
+    osc.stop(now + duration + 0.01);
+    harm.stop(now + duration + 0.01);
+
+    if (ownedCtx) {
+      const tempCtx = ctx;
+      window.setTimeout(() => {
+        if (tempCtx.state !== "closed") {
+          void tempCtx.close().catch(() => undefined);
+        }
+      }, 160);
+    }
+  } catch {
+    // Ignore autoplay or Web Audio restrictions
+  }
+}
 
 function normalizeVoiceId(input: unknown): MitraVoiceId {
   if (typeof input === "string") {
@@ -232,6 +314,7 @@ export function useMitraLive() {
   const [activeLanguage, setActiveLanguage] = useState<string | null>(null);
   const [retryCooldownSec, setRetryCooldownSec] = useState(0);
   const [isSwitchingVoice, setIsSwitchingVoice] = useState(false);
+  const [isSlowConnect, setIsSlowConnect] = useState(false);
 
   const voicePrefsRef = useRef<MitraLivePreferences>(voicePrefs);
   voicePrefsRef.current = voicePrefs;
@@ -249,7 +332,9 @@ export function useMitraLive() {
   const remoteSourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const meterRafRef = useRef<number>(0);
   const idleTimerRef = useRef<number>(0);
+  const slowConnectTimerRef = useRef<number>(0);
   const retryTimerRef = useRef<number>(0);
+  const connectedChimeGenRef = useRef<number>(0);
   const credentialsRef = useRef<LiveSessionCredentials | null>(null);
   const transcriptsRef = useRef<Map<string, TranscriptBuffer>>(new Map());
   const sessionGenerationRef = useRef(0);
@@ -281,6 +366,34 @@ export function useMitraLive() {
     profileDistrict: profile.district,
     savedCrops: profile.saved_crops,
   };
+
+  const clearSlowConnectTimer = useCallback(() => {
+    if (slowConnectTimerRef.current) {
+      window.clearTimeout(slowConnectTimerRef.current);
+      slowConnectTimerRef.current = 0;
+    }
+    setIsSlowConnect(false);
+  }, []);
+
+  const startSlowConnectTimer = useCallback(() => {
+    clearSlowConnectTimer();
+    slowConnectTimerRef.current = window.setTimeout(() => {
+      if (statusRef.current === "connecting") {
+        setIsSlowConnect(true);
+      }
+    }, SLOW_CONNECT_MS);
+  }, [clearSlowConnectTimer]);
+
+  const markConnectedOnce = useCallback(
+    (generation: number) => {
+      clearSlowConnectTimer();
+      if (connectedChimeGenRef.current !== generation) {
+        connectedChimeGenRef.current = generation;
+        playLiveChime("connected", audioCtxRef.current);
+      }
+    },
+    [clearSlowConnectTimer],
+  );
 
   const clearIdleTimer = useCallback(() => {
     if (idleTimerRef.current) {
@@ -396,11 +509,24 @@ export function useMitraLive() {
   }, []);
 
   const endSession = useCallback(
-    async (reason: "user" | "idle" | "navigate" | "error" | "limit" = "user") => {
+    async (reason: "user" | "idle" | "navigate" | "error" | "limit" | "switch" = "user") => {
       if (closingRef.current && reason !== "error" && reason !== "limit") return;
       closingRef.current = true;
       sessionGenerationRef.current += 1;
 
+      const wasLiveOrConnecting =
+        Boolean(sessionRef.current) ||
+        statusRef.current === "connecting" ||
+        statusRef.current === "listening" ||
+        statusRef.current === "speaking" ||
+        statusRef.current === "thinking" ||
+        statusRef.current === "muted";
+
+      if (reason === "user" && wasLiveOrConnecting) {
+        playLiveChime("ended", audioCtxRef.current);
+      }
+
+      clearSlowConnectTimer();
       clearIdleTimer();
       stopAudioMeters();
 
@@ -465,6 +591,7 @@ export function useMitraLive() {
     },
     [
       clearIdleTimer,
+      clearSlowConnectTimer,
       revokeAuthTokenBestEffort,
       startRetryCooldown,
       stopAudioMeters,
@@ -581,6 +708,7 @@ export function useMitraLive() {
         case "interaction.connected":
         case "interaction.created": {
           resetIdleTimer();
+          markConnectedOnce(generation);
           setStatus(isMutedRef.current ? "muted" : "listening");
           return {};
         }
@@ -764,7 +892,7 @@ export function useMitraLive() {
           return {};
       }
     },
-    [endSession, queryClient, resetIdleTimer, syncCaptionsFromBuffers],
+    [endSession, markConnectedOnce, queryClient, resetIdleTimer, syncCaptionsFromBuffers],
   );
 
   const connectWebRtcLoop = useCallback(
@@ -838,6 +966,7 @@ export function useMitraLive() {
         if (isMutedRef.current) {
           session.transport.setAudioEnabled(false);
         }
+        markConnectedOnce(generation);
         setStatus(isMutedRef.current ? "muted" : "listening");
         resetIdleTimer();
 
@@ -888,7 +1017,14 @@ export function useMitraLive() {
         break;
       }
     },
-    [attachRemoteAudioAnalyser, endSession, ensureAudioElement, handleServerEvent, resetIdleTimer],
+    [
+      attachRemoteAudioAnalyser,
+      endSession,
+      ensureAudioElement,
+      handleServerEvent,
+      markConnectedOnce,
+      resetIdleTimer,
+    ],
   );
 
   const acceptPrivacy = useCallback(() => {
@@ -933,6 +1069,7 @@ export function useMitraLive() {
         setErrorMessage(null);
         setMicErrorKind(null);
         setStatus("connecting");
+        startSlowConnectTimer();
         setIsMuted(false);
         transcriptsRef.current.clear();
         setSessionTurns([]);
@@ -940,6 +1077,12 @@ export function useMitraLive() {
         setCard(null);
         setActiveToolName(null);
         startPathnameRef.current = pathnameRef.current;
+
+        // Pre-warm auth session + WebRTC SDK chunk in parallel with microphone prompt to minimize startup latency
+        const authSessionPromise = supabase.auth
+          .getSession()
+          .catch(() => ({ data: { session: null } }));
+        void import("@google/genai").catch(() => undefined);
 
         // 1. Capture microphone inside user gesture (never auto-retry on denial)
         let mediaStream: MediaStream;
@@ -967,6 +1110,7 @@ export function useMitraLive() {
           });
         } catch (err) {
           if (generation !== sessionGenerationRef.current) return;
+          clearSlowConnectTimer();
           hasErroredRef.current = true;
           const nativeApp = isCapacitorNative();
           const errName = err instanceof DOMException || err instanceof Error ? err.name : "";
@@ -1029,7 +1173,7 @@ export function useMitraLive() {
         const prefsSnap = voicePrefsRef.current;
         let creds: LiveSessionCredentials;
         try {
-          const { data: authData } = await supabase.auth.getSession();
+          const { data: authData } = await authSessionPromise;
           const accessToken = authData.session?.access_token;
 
           const { data, error } = await supabase.functions.invoke<LiveSessionCredentials>(
@@ -1109,11 +1253,13 @@ export function useMitraLive() {
     },
     [
       clearRetryCooldown,
+      clearSlowConnectTimer,
       connectWebRtcLoop,
       endSession,
       revokeAuthTokenBestEffort,
       startAudioMeters,
       startRetryCooldown,
+      startSlowConnectTimer,
     ],
   );
 
@@ -1201,7 +1347,7 @@ export function useMitraLive() {
     reconnectInFlightRef.current = true;
     setIsSwitchingVoice(true);
     try {
-      await endSession("user");
+      await endSession("switch");
       await new Promise<void>((resolve) => window.setTimeout(resolve, SWITCH_TEARDOWN_COOLDOWN_MS));
       await startSession({ manual: true });
     } finally {
@@ -1213,9 +1359,11 @@ export function useMitraLive() {
   const endSessionRef = useRef(endSession);
   const stopMediaTracksRef = useRef(stopMediaTracks);
   const clearRetryCooldownRef = useRef(clearRetryCooldown);
+  const clearSlowConnectTimerRef = useRef(clearSlowConnectTimer);
   endSessionRef.current = endSession;
   stopMediaTracksRef.current = stopMediaTracks;
   clearRetryCooldownRef.current = clearRetryCooldown;
+  clearSlowConnectTimerRef.current = clearSlowConnectTimer;
 
   // End live session cleanly if the user navigates away to another page
   useEffect(() => {
@@ -1240,18 +1388,17 @@ export function useMitraLive() {
       window.removeEventListener("pagehide", handleUnload);
       window.removeEventListener("beforeunload", handleUnload);
       clearRetryCooldownRef.current();
+      clearSlowConnectTimerRef.current();
       if (sessionRef.current || mediaStreamRef.current || transportRef.current) {
-        void endSessionRef.current("user");
+        void endSessionRef.current("navigate");
       }
     };
   }, []);
 
-  const isActive =
-    status === "connecting" ||
-    status === "listening" ||
-    status === "thinking" ||
-    status === "speaking" ||
-    status === "muted";
+  const isConnected =
+    status === "listening" || status === "thinking" || status === "speaking" || status === "muted";
+
+  const isActive = status === "connecting" || isConnected;
 
   const hasPendingPrefsChange = Boolean(
     isActive &&
@@ -1280,6 +1427,8 @@ export function useMitraLive() {
   return {
     status,
     isActive,
+    isConnected,
+    isSlowConnect,
     isMuted,
     errorMessage,
     micErrorKind,

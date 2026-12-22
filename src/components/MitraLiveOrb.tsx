@@ -23,12 +23,11 @@ function rgba(rgb: Rgb, alpha: number): string {
   return `rgba(${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
 }
 
-// Luminous Botanical Jade / Emerald / Mint palette (zero heavy black-green, zero blue)
-const JADE_EDGE: Rgb = [4, 120, 87]; // #047857
+// Volumetric Botanical Jade / Emerald / Mint sky-cloud palette (no dark rubber rim, no blue)
+const JADE_DEPTH: Rgb = [4, 120, 87]; // #047857
 const EMERALD_DEEP: Rgb = [5, 150, 105]; // #059669
 const EMERALD_MID: Rgb = [16, 185, 129]; // #10B981
 const JADE_BRIGHT: Rgb = [52, 211, 153]; // #34D399
-const SUNLIT_MINT: Rgb = [110, 231, 183]; // #6EE7B7
 const MORNING_DEW: Rgb = [167, 243, 208]; // #A7F3D0
 const MIST_WHITE: Rgb = [236, 253, 245]; // #ECFDF5
 const MINT_GOLD_SHEEN: Rgb = [217, 249, 157]; // #D9F99D
@@ -50,85 +49,101 @@ type OrbTargets = {
   goldSheen: number;
   desaturate: number;
   luminance: number;
+  speckAlpha: number;
+  waveDistortion: number;
 };
 
 function targetsForOrb(status: MitraLiveStatus): OrbTargets {
   switch (status) {
     case "connecting":
       return {
-        speed: 0.5,
-        scaleBase: 0.98,
-        audioGain: 0.025,
-        bobAmplitude: 3.2,
-        goldSheen: 0.0,
-        desaturate: 0.06,
-        luminance: 0.95,
+        speed: 0.62,
+        scaleBase: 0.96,
+        audioGain: 0.03,
+        bobAmplitude: 3.4,
+        goldSheen: 0.05,
+        desaturate: 0.05,
+        luminance: 0.96,
+        speckAlpha: 0.35,
+        waveDistortion: 0.14,
       };
     case "listening":
       return {
-        speed: 0.68,
+        speed: 0.72,
         scaleBase: 1.0,
         audioGain: 0.1,
-        bobAmplitude: 4.4,
+        bobAmplitude: 4.2,
         goldSheen: 0.0,
         desaturate: 0.0,
         luminance: 1.02,
+        speckAlpha: 0.55,
+        waveDistortion: 0.2,
       };
     case "thinking":
       return {
-        speed: 1.18,
+        speed: 1.15,
         scaleBase: 1.01,
-        audioGain: 0.05,
-        bobAmplitude: 4.6,
-        goldSheen: 0.55,
+        audioGain: 0.06,
+        bobAmplitude: 4.4,
+        goldSheen: 0.68,
         desaturate: 0.0,
-        luminance: 1.06,
+        luminance: 1.08,
+        speckAlpha: 0.72,
+        waveDistortion: 0.32,
       };
     case "speaking":
       return {
-        speed: 1.46,
+        speed: 1.48,
         scaleBase: 1.03,
         audioGain: 0.15,
-        bobAmplitude: 5.2,
-        goldSheen: 0.12,
+        bobAmplitude: 5.0,
+        goldSheen: 0.16,
         desaturate: 0.0,
-        luminance: 1.14,
+        luminance: 1.16,
+        speckAlpha: 0.92,
+        waveDistortion: 0.92,
       };
     case "muted":
       return {
-        speed: 0.22,
-        scaleBase: 0.96,
+        speed: 0.18,
+        scaleBase: 0.95,
         audioGain: 0,
-        bobAmplitude: 1.8,
+        bobAmplitude: 1.4,
         goldSheen: 0,
-        desaturate: 0.72,
-        luminance: 0.86,
+        desaturate: 0.76,
+        luminance: 0.84,
+        speckAlpha: 0.0,
+        waveDistortion: 0.0,
       };
     case "error":
     case "limit_reached":
       return {
-        speed: 0.06,
-        scaleBase: 0.96,
+        speed: 0.05,
+        scaleBase: 0.95,
         audioGain: 0,
         bobAmplitude: 0,
         goldSheen: 0,
-        desaturate: 0.82,
-        luminance: 0.84,
+        desaturate: 0.85,
+        luminance: 0.82,
+        speckAlpha: 0.0,
+        waveDistortion: 0.0,
       };
     default:
       return {
-        speed: 0.46,
-        scaleBase: 1.0,
+        speed: 0.48,
+        scaleBase: 0.99,
         audioGain: 0,
-        bobAmplitude: 3.6,
+        bobAmplitude: 3.2,
         goldSheen: 0,
         desaturate: 0.04,
-        luminance: 1.0,
+        luminance: 0.98,
+        speckAlpha: 0.25,
+        waveDistortion: 0.08,
       };
   }
 }
 
-type OrbMistRibbon = {
+type MistCloudLayer = {
   color: Rgb;
   orbitX: number;
   orbitY: number;
@@ -142,71 +157,206 @@ type OrbMistRibbon = {
   goldWeight: number;
 };
 
-const ORB_MIST_RIBBONS: readonly OrbMistRibbon[] = [
+const MIST_CLOUD_LAYERS: readonly MistCloudLayer[] = [
   {
-    color: EMERALD_MID,
-    orbitX: 0.28,
-    orbitY: 0.24,
-    freqX: 0.56,
-    freqY: 0.44,
-    phase: 0.3,
-    radiusX: 0.88,
-    radiusY: 0.66,
-    rotSpeed: 0.28,
-    opacity: 0.72,
+    color: JADE_DEPTH,
+    orbitX: 0.22,
+    orbitY: 0.2,
+    freqX: 0.42,
+    freqY: 0.36,
+    phase: 0.2,
+    radiusX: 0.96,
+    radiusY: 0.78,
+    rotSpeed: 0.2,
+    opacity: 0.62,
     goldWeight: 0.0,
   },
   {
-    color: JADE_BRIGHT,
+    color: EMERALD_MID,
     orbitX: 0.32,
-    orbitY: 0.28,
-    freqX: -0.5,
-    freqY: 0.64,
-    phase: 1.9,
-    radiusX: 0.78,
-    radiusY: 0.56,
-    rotSpeed: -0.34,
-    opacity: 0.74,
-    goldWeight: 0.16,
+    orbitY: 0.26,
+    freqX: 0.58,
+    freqY: -0.46,
+    phase: 1.35,
+    radiusX: 0.86,
+    radiusY: 0.62,
+    rotSpeed: -0.28,
+    opacity: 0.76,
+    goldWeight: 0.08,
   },
   {
-    color: SUNLIT_MINT,
-    orbitX: 0.3,
-    orbitY: 0.32,
-    freqX: 0.72,
-    freqY: -0.52,
-    phase: 3.4,
-    radiusX: 0.68,
-    radiusY: 0.46,
-    rotSpeed: 0.42,
-    opacity: 0.68,
-    goldWeight: 0.42,
+    color: JADE_BRIGHT,
+    orbitX: 0.34,
+    orbitY: 0.3,
+    freqX: -0.54,
+    freqY: 0.66,
+    phase: 2.6,
+    radiusX: 0.78,
+    radiusY: 0.52,
+    rotSpeed: 0.36,
+    opacity: 0.78,
+    goldWeight: 0.24,
   },
   {
     color: MORNING_DEW,
-    orbitX: 0.26,
-    orbitY: 0.24,
-    freqX: -0.66,
-    freqY: -0.54,
-    phase: 4.8,
-    radiusX: 0.58,
-    radiusY: 0.4,
-    rotSpeed: -0.38,
-    opacity: 0.62,
-    goldWeight: 0.58,
+    orbitX: 0.3,
+    orbitY: 0.32,
+    freqX: 0.7,
+    freqY: 0.52,
+    phase: 4.1,
+    radiusX: 0.66,
+    radiusY: 0.44,
+    rotSpeed: -0.4,
+    opacity: 0.68,
+    goldWeight: 0.55,
   },
   {
     color: MIST_WHITE,
-    orbitX: 0.22,
-    orbitY: 0.2,
-    freqX: 0.44,
-    freqY: 0.72,
-    phase: 1.15,
-    radiusX: 0.48,
-    radiusY: 0.32,
-    rotSpeed: 0.3,
-    opacity: 0.48,
-    goldWeight: 0.32,
+    orbitX: 0.26,
+    orbitY: 0.24,
+    freqX: -0.62,
+    freqY: -0.58,
+    phase: 5.3,
+    radiusX: 0.54,
+    radiusY: 0.34,
+    rotSpeed: 0.32,
+    opacity: 0.54,
+    goldWeight: 0.42,
+  },
+  {
+    color: MIST_WHITE,
+    orbitX: 0.18,
+    orbitY: 0.22,
+    freqX: 0.48,
+    freqY: 0.74,
+    phase: 0.85,
+    radiusX: 0.42,
+    radiusY: 0.28,
+    rotSpeed: -0.26,
+    opacity: 0.44,
+    goldWeight: 0.28,
+  },
+];
+
+type InnerMistSpeck = {
+  baseAngle: number;
+  baseRadius: number;
+  driftSpeed: number;
+  radialSpeed: number;
+  phase: number;
+  size: number;
+  twinkleSpeed: number;
+};
+
+// Tiny delicate shimmering micro-mist specks kept strictly INSIDE the clipped circle
+const INNER_MIST_SPECKS: readonly InnerMistSpeck[] = [
+  {
+    baseAngle: 0.3,
+    baseRadius: 0.36,
+    driftSpeed: 0.42,
+    radialSpeed: 0.6,
+    phase: 0.1,
+    size: 1.45,
+    twinkleSpeed: 2.3,
+  },
+  {
+    baseAngle: 1.05,
+    baseRadius: 0.58,
+    driftSpeed: -0.34,
+    radialSpeed: 0.52,
+    phase: 1.2,
+    size: 1.15,
+    twinkleSpeed: 2.8,
+  },
+  {
+    baseAngle: 1.85,
+    baseRadius: 0.44,
+    driftSpeed: 0.38,
+    radialSpeed: 0.7,
+    phase: 2.4,
+    size: 1.65,
+    twinkleSpeed: 1.9,
+  },
+  {
+    baseAngle: 2.55,
+    baseRadius: 0.66,
+    driftSpeed: -0.45,
+    radialSpeed: 0.48,
+    phase: 3.1,
+    size: 1.05,
+    twinkleSpeed: 3.1,
+  },
+  {
+    baseAngle: 3.3,
+    baseRadius: 0.32,
+    driftSpeed: 0.5,
+    radialSpeed: 0.64,
+    phase: 4.0,
+    size: 1.35,
+    twinkleSpeed: 2.5,
+  },
+  {
+    baseAngle: 4.1,
+    baseRadius: 0.62,
+    driftSpeed: -0.36,
+    radialSpeed: 0.56,
+    phase: 4.9,
+    size: 1.2,
+    twinkleSpeed: 2.2,
+  },
+  {
+    baseAngle: 4.85,
+    baseRadius: 0.48,
+    driftSpeed: 0.44,
+    radialSpeed: 0.74,
+    phase: 5.5,
+    size: 1.5,
+    twinkleSpeed: 2.7,
+  },
+  {
+    baseAngle: 5.55,
+    baseRadius: 0.7,
+    driftSpeed: -0.3,
+    radialSpeed: 0.44,
+    phase: 0.8,
+    size: 0.95,
+    twinkleSpeed: 3.4,
+  },
+  {
+    baseAngle: 0.7,
+    baseRadius: 0.24,
+    driftSpeed: -0.48,
+    radialSpeed: 0.82,
+    phase: 1.9,
+    size: 1.3,
+    twinkleSpeed: 2.6,
+  },
+  {
+    baseAngle: 2.2,
+    baseRadius: 0.54,
+    driftSpeed: 0.33,
+    radialSpeed: 0.58,
+    phase: 3.7,
+    size: 1.1,
+    twinkleSpeed: 2.1,
+  },
+  {
+    baseAngle: 3.8,
+    baseRadius: 0.4,
+    driftSpeed: -0.4,
+    radialSpeed: 0.66,
+    phase: 5.1,
+    size: 1.4,
+    twinkleSpeed: 2.9,
+  },
+  {
+    baseAngle: 5.2,
+    baseRadius: 0.28,
+    driftSpeed: 0.46,
+    radialSpeed: 0.76,
+    phase: 2.8,
+    size: 1.0,
+    twinkleSpeed: 3.0,
   },
 ];
 
@@ -247,9 +397,13 @@ function MitraOrbSphere({
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const logicalSize = 140;
+    const logicalSize = 148;
     canvas.width = Math.round(logicalSize * dpr);
     canvas.height = Math.round(logicalSize * dpr);
+
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
     let rafId = 0;
     let driftTime = 0;
@@ -257,11 +411,15 @@ function MitraOrbSphere({
     let orbitOpacity = 0;
     let smoothEnergy = 0;
     let smoothMic = 0;
-    let smoothScale = 1;
+    let smoothRemote = 0;
+    let smoothScale = prefersReduced ? 1 : 0.34;
     let smoothGold = 0;
     let smoothDesat = 0;
     let smoothLum = 1;
-    let lastTs = performance.now();
+    let smoothSpeck = 0;
+    let smoothWave = 0;
+    const mountTs = performance.now();
+    let lastTs = mountTs;
     let lastRippleSpawnMs = 0;
     let nextRippleSlot = 0;
 
@@ -271,10 +429,6 @@ function MitraOrbSphere({
       { active: false, progress: 0, strength: 0 },
     ];
 
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
     const renderFrame = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
@@ -283,33 +437,49 @@ function MitraOrbSphere({
       const targets = targetsForOrb(curStatus);
       const levels = audioLevelsRef.current;
 
+      // Smooth seed-to-sphere morph on mount from frame 1 (zero dead silent freeze)
+      const morphT = prefersReduced ? 1 : Math.min(1, (now - mountTs) / 360);
+      const morphEase = 1 - Math.pow(1 - morphT, 3);
+
       const rawMic = curStatus === "listening" ? levels.mic : 0;
+      const rawRemote =
+        curStatus === "speaking" ? Math.max(levels.remote, 0.22 + 0.1 * Math.sin(now * 0.0064)) : 0;
       const rawEnergy =
         curStatus === "speaking"
-          ? Math.max(levels.remote, 0.2 + 0.1 * Math.sin(now * 0.0062))
+          ? rawRemote
           : curStatus === "listening"
             ? levels.mic
             : curStatus === "thinking"
-              ? 0.28 + 0.07 * Math.sin(now * 0.0042)
+              ? 0.3 + 0.08 * Math.sin(now * 0.0044)
               : curStatus === "connecting"
-                ? 0.14 + 0.06 * Math.sin(now * 0.003)
+                ? 0.2 + 0.09 * Math.sin(now * 0.0048)
                 : 0;
 
       const rate = 1 - Math.exp(-8.5 * dt);
       smoothEnergy += (rawEnergy - smoothEnergy) * rate;
       smoothMic += (rawMic - smoothMic) * rate;
+      smoothRemote += (rawRemote - smoothRemote) * rate;
       smoothGold += (targets.goldSheen - smoothGold) * (1 - Math.exp(-5.0 * dt));
       smoothDesat += (targets.desaturate - smoothDesat) * (1 - Math.exp(-5.5 * dt));
       smoothLum += (targets.luminance - smoothLum) * (1 - Math.exp(-6.0 * dt));
+      smoothSpeck += (targets.speckAlpha - smoothSpeck) * (1 - Math.exp(-4.5 * dt));
+      smoothWave += (targets.waveDistortion - smoothWave) * (1 - Math.exp(-6.0 * dt));
 
-      const targetScale = targets.scaleBase + smoothEnergy * targets.audioGain;
-      smoothScale += (targetScale - smoothScale) * (1 - Math.exp(-10.5 * dt));
+      const breathPulse =
+        prefersReduced || curStatus === "error" || curStatus === "limit_reached"
+          ? 0
+          : Math.sin(now * (curStatus === "connecting" ? 0.0042 : 0.0024)) *
+            (curStatus === "connecting" ? 0.032 : 0.016);
+      const targetScale =
+        (targets.scaleBase + breathPulse + smoothEnergy * targets.audioGain) *
+        (0.28 + 0.72 * morphEase);
+      smoothScale += (targetScale - smoothScale) * (1 - Math.exp(-11.0 * dt));
 
-      const speedBoost = curStatus === "speaking" ? 1.65 : 0.78;
+      const speedBoost = curStatus === "speaking" ? 1.85 : 0.85;
       const effectiveSpeed = targets.speed + smoothEnergy * speedBoost;
       driftTime += dt * (prefersReduced ? effectiveSpeed * 0.15 : effectiveSpeed);
 
-      const bobY = prefersReduced ? 0 : Math.sin(now * 0.002) * targets.bobAmplitude;
+      const bobY = prefersReduced ? 0 : Math.sin(now * 0.002) * targets.bobAmplitude * morphEase;
       button.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0) scale(${smoothScale.toFixed(4)})`;
 
       // 1. Soft breathing jade halo synced to active voice energy
@@ -317,18 +487,18 @@ function MitraOrbSphere({
       if (halo) {
         const haloStrength =
           curStatus === "listening"
-            ? Math.min(1, 0.15 + smoothMic * 1.3)
+            ? Math.min(1, 0.16 + smoothMic * 1.25)
             : curStatus === "speaking"
-              ? Math.min(0.95, 0.3 + smoothEnergy * 0.9)
+              ? Math.min(0.95, 0.3 + smoothRemote * 0.9)
               : curStatus === "thinking"
-                ? 0.28 + 0.1 * Math.sin(now * 0.004)
+                ? 0.3 + 0.1 * Math.sin(now * 0.004)
                 : curStatus === "connecting"
-                  ? 0.16 + 0.07 * Math.sin(now * 0.003)
+                  ? 0.22 + 0.1 * Math.sin(now * 0.0046)
                   : 0;
-        const haloScale = 1.05 + haloStrength * 0.22;
+        const haloScale = (1.06 + haloStrength * 0.22) * (0.4 + 0.6 * morphEase);
         const haloOpacity = prefersReduced
-          ? haloStrength * 0.22
-          : Math.max(0, Math.min(0.45, haloStrength * 0.38));
+          ? haloStrength * 0.2
+          : Math.max(0, Math.min(0.42, haloStrength * 0.36 * morphEase));
         halo.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0) scale(${haloScale.toFixed(4)})`;
         halo.style.opacity = haloOpacity.toFixed(3);
       }
@@ -365,7 +535,7 @@ function MitraOrbSphere({
           }
           const eased = 1 - Math.pow(1 - slot.progress, 2.3);
           const rScale = 1.04 + eased * (0.68 + slot.strength * 0.28);
-          const rOpacity = Math.sin(slot.progress * Math.PI) * (0.34 * slot.strength);
+          const rOpacity = Math.sin(slot.progress * Math.PI) * (0.3 * slot.strength);
           el.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0) scale(${rScale.toFixed(4)})`;
           el.style.opacity = rOpacity.toFixed(3);
         }
@@ -374,10 +544,10 @@ function MitraOrbSphere({
       // 3. Sleek orbiting mint-gold arc around the orb while `thinking` (zero spinner icon)
       const orbitEl = orbitArcRef.current;
       if (orbitEl) {
-        const targetOrbitOpacity = curStatus === "thinking" ? 0.92 : 0;
+        const targetOrbitOpacity = curStatus === "thinking" ? 0.9 : 0;
         orbitOpacity += (targetOrbitOpacity - orbitOpacity) * (1 - Math.exp(-7.5 * dt));
         if (orbitOpacity > 0.01) {
-          orbitAngleDeg = (orbitAngleDeg + dt * (prefersReduced ? 35 : 152)) % 360;
+          orbitAngleDeg = (orbitAngleDeg + dt * (prefersReduced ? 35 : 148)) % 360;
           orbitEl.style.opacity = orbitOpacity.toFixed(3);
           orbitEl.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0) scale(${(smoothScale * 1.06).toFixed(4)}) rotate(${orbitAngleDeg.toFixed(1)}deg)`;
         } else {
@@ -385,12 +555,13 @@ function MitraOrbSphere({
         }
       }
 
-      // 4. Luminous, silky translucent jade/emerald/mint liquid sphere on Canvas 2D
+      // 4. Volumetric Shifting Botanical-Emerald Mist Sphere on Canvas 2D
+      //    (zero harsh white dot, zero heavy dark rubber rim — soft atmospheric clouds inside glass)
       const w = canvas.width;
       const h = canvas.height;
       const cx = w / 2;
       const cy = h / 2;
-      const r = Math.min(cx, cy) - 1.8 * dpr;
+      const r = Math.min(cx, cy) - 2.5 * dpr;
 
       ctx.clearRect(0, 0, w, h);
       ctx.save();
@@ -399,58 +570,65 @@ function MitraOrbSphere({
       ctx.closePath();
       ctx.clip();
 
+      // Atmospheric emerald-jade gradient backdrop (no dark outer shell)
       const cCenter = desaturateRgb(
-        smoothGold > 0.04 ? mixRgb(SUNLIT_MINT, MINT_GOLD_SHEEN, smoothGold * 0.26) : SUNLIT_MINT,
+        smoothGold > 0.04 ? mixRgb(MORNING_DEW, MINT_GOLD_SHEEN, smoothGold * 0.34) : MORNING_DEW,
         smoothDesat,
       );
-      const cMid = desaturateRgb(EMERALD_MID, smoothDesat);
-      const cRim = desaturateRgb(EMERALD_DEEP, smoothDesat);
-      const cEdge = desaturateRgb(JADE_EDGE, smoothDesat);
+      const cMid = desaturateRgb(JADE_BRIGHT, smoothDesat);
+      const cOuter = desaturateRgb(EMERALD_MID, smoothDesat);
+      const cDeep = desaturateRgb(EMERALD_DEEP, smoothDesat);
 
+      const driftOriginX = cx + Math.sin(driftTime * 0.52) * r * 0.16;
+      const driftOriginY = cy + Math.cos(driftTime * 0.44) * r * 0.16;
       const baseGrad = ctx.createRadialGradient(
-        cx - r * 0.16,
-        cy - r * 0.22,
-        r * 0.04,
-        cx + r * 0.06,
-        cy + r * 0.08,
-        r * 1.08,
+        driftOriginX,
+        driftOriginY,
+        r * 0.05,
+        cx,
+        cy,
+        r * 1.06,
       );
-      baseGrad.addColorStop(0, rgba(cCenter, 0.96));
-      baseGrad.addColorStop(0.46, rgba(cMid, 0.97));
-      baseGrad.addColorStop(0.82, rgba(cRim, 0.97));
-      baseGrad.addColorStop(1, rgba(cEdge, 0.95));
+      baseGrad.addColorStop(0, rgba(cCenter, 0.94));
+      baseGrad.addColorStop(0.42, rgba(cMid, 0.94));
+      baseGrad.addColorStop(0.78, rgba(cOuter, 0.92));
+      baseGrad.addColorStop(1, rgba(cDeep, 0.86));
       ctx.fillStyle = baseGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // Silky swirling internal mist ribbons
+      // Silky volumetric drifting emerald sky-cloud layers
       ctx.globalCompositeOperation = "screen";
-      for (let i = 0; i < ORB_MIST_RIBBONS.length; i += 1) {
-        const rib = ORB_MIST_RIBBONS[i]!;
-        const angleX = driftTime * rib.freqX + rib.phase;
-        const angleY = driftTime * rib.freqY + rib.phase * 1.25;
-        const energyDrift = 1 + smoothEnergy * (curStatus === "speaking" ? 0.36 : 0.18);
-        const lx = cx + Math.sin(angleX) * r * rib.orbitX * energyDrift;
-        const ly = cy + Math.cos(angleY) * r * rib.orbitY * energyDrift;
-        const pulse = 0.94 + smoothEnergy * 0.2 + 0.05 * Math.sin(driftTime * 0.9 + i);
-        const rx = r * rib.radiusX * pulse;
-        const ry = r * rib.radiusY * pulse;
-        const rot = driftTime * rib.rotSpeed + rib.phase;
+      for (let i = 0; i < MIST_CLOUD_LAYERS.length; i += 1) {
+        const layer = MIST_CLOUD_LAYERS[i]!;
+        const angleX = driftTime * layer.freqX + layer.phase;
+        const angleY = driftTime * layer.freqY + layer.phase * 1.2;
+        const energySpread = 1 + smoothEnergy * (curStatus === "speaking" ? 0.4 : 0.2);
+        const lx = cx + Math.sin(angleX) * r * layer.orbitX * energySpread;
+        const ly = cy + Math.cos(angleY) * r * layer.orbitY * energySpread;
+        const pulse =
+          0.92 +
+          smoothEnergy * 0.22 +
+          0.07 * Math.sin(driftTime * 1.05 + i * 1.1) +
+          smoothWave * 0.08 * Math.cos(driftTime * 2.2 + i);
+        const rx = r * layer.radiusX * pulse;
+        const ry = r * layer.radiusY * pulse;
+        const rot = driftTime * layer.rotSpeed + layer.phase;
 
-        let col = rib.color;
-        if (smoothGold > 0.01 && rib.goldWeight > 0) {
-          col = mixRgb(col, MINT_GOLD_SHEEN, smoothGold * rib.goldWeight);
+        let col = layer.color;
+        if (smoothGold > 0.01 && layer.goldWeight > 0) {
+          col = mixRgb(col, MINT_GOLD_SHEEN, smoothGold * layer.goldWeight);
         }
         col = desaturateRgb(col, smoothDesat);
 
-        const alpha = Math.min(0.88, rib.opacity * smoothLum * (0.86 + smoothEnergy * 0.24));
+        const alpha = Math.min(0.84, layer.opacity * smoothLum * (0.82 + smoothEnergy * 0.26));
 
         ctx.save();
         ctx.translate(lx, ly);
         ctx.rotate(rot);
         ctx.scale(1, ry / rx);
-        const g = ctx.createRadialGradient(0, 0, rx * 0.04, 0, 0, rx);
+        const g = ctx.createRadialGradient(0, 0, rx * 0.05, 0, 0, rx);
         g.addColorStop(0, rgba(col, alpha));
-        g.addColorStop(0.55, rgba(col, alpha * 0.36));
+        g.addColorStop(0.52, rgba(col, alpha * 0.4));
         g.addColorStop(1, rgba(col, 0));
         ctx.fillStyle = g;
         ctx.beginPath();
@@ -459,52 +637,103 @@ function MitraOrbSphere({
         ctx.restore();
       }
 
-      // Luminous inner jade glow
-      const coreGlowColor = desaturateRgb(
-        smoothGold > 0.05 ? mixRgb(MORNING_DEW, MINT_GOLD_SHEEN, smoothGold * 0.32) : MORNING_DEW,
+      // Lively internal rippling wave-distortion mist ribbons synced tightly to remote WebRTC voice
+      if (smoothWave > 0.02) {
+        const waveEnergy = Math.max(smoothRemote, smoothEnergy * 0.7);
+        const bandCount = 3;
+        for (let b = 0; b < bandCount; b += 1) {
+          const yBase = cy + (b - 1) * r * 0.34;
+          const waveAmp = r * (0.08 + waveEnergy * 0.22) * smoothWave;
+          const bandCol = desaturateRgb(
+            b === 1
+              ? mixRgb(MIST_WHITE, MINT_GOLD_SHEEN, smoothGold * 0.45)
+              : mixRgb(MORNING_DEW, MINT_GOLD_SHEEN, smoothGold * 0.3),
+            smoothDesat,
+          );
+          const bandAlpha = Math.min(0.46, (0.14 + waveEnergy * 0.32) * smoothWave);
+
+          ctx.save();
+          ctx.beginPath();
+          const segs = 28;
+          for (let s = 0; s <= segs; s += 1) {
+            const t = s / segs;
+            const px = cx - r * 1.15 + t * r * 2.3;
+            const env = Math.sin(t * Math.PI);
+            const ripple =
+              Math.sin(t * Math.PI * (2.4 + b * 0.6) + driftTime * (2.6 + b * 0.5) + b * 1.7) +
+              0.42 * Math.cos(t * Math.PI * 4.2 - driftTime * 3.1 + b);
+            const py = yBase + ripple * waveAmp * env;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = rgba(bandCol, bandAlpha);
+          ctx.lineWidth = (5.5 + waveEnergy * 5.0) * dpr;
+          ctx.lineCap = "round";
+          ctx.stroke();
+
+          ctx.strokeStyle = rgba(MIST_WHITE, bandAlpha * 0.62);
+          ctx.lineWidth = (1.6 + waveEnergy * 1.4) * dpr;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Soft diffused internal light core (fluid, organic — no harsh glossy dot)
+      const diffusionColor = desaturateRgb(
+        smoothGold > 0.05 ? mixRgb(MORNING_DEW, MINT_GOLD_SHEEN, smoothGold * 0.42) : MORNING_DEW,
         smoothDesat,
       );
-      const coreGlow = ctx.createRadialGradient(
-        cx + Math.sin(driftTime * 0.45) * r * 0.12,
-        cy + Math.cos(driftTime * 0.38) * r * 0.12,
+      const diffGlow = ctx.createRadialGradient(
+        cx - Math.cos(driftTime * 0.42) * r * 0.14,
+        cy - Math.sin(driftTime * 0.38) * r * 0.14,
         r * 0.02,
         cx,
         cy,
-        r * 0.72,
+        r * 0.8,
       );
-      coreGlow.addColorStop(0, rgba(MIST_WHITE, 0.34 + smoothEnergy * 0.12));
-      coreGlow.addColorStop(0.48, rgba(coreGlowColor, 0.22 + smoothEnergy * 0.08));
-      coreGlow.addColorStop(1, rgba(coreGlowColor, 0));
-      ctx.fillStyle = coreGlow;
+      diffGlow.addColorStop(0, rgba(MIST_WHITE, 0.36 + smoothEnergy * 0.14));
+      diffGlow.addColorStop(0.5, rgba(diffusionColor, 0.2 + smoothEnergy * 0.08));
+      diffGlow.addColorStop(1, rgba(diffusionColor, 0));
+      ctx.fillStyle = diffGlow;
       ctx.fillRect(0, 0, w, h);
 
-      // Feathered translucent inner edge (never dark heavy black)
-      ctx.globalCompositeOperation = "source-over";
-      const featherGrad = ctx.createRadialGradient(cx, cy, r * 0.66, cx, cy, r);
-      featherGrad.addColorStop(0, "rgba(5, 150, 105, 0)");
-      featherGrad.addColorStop(0.84, rgba(desaturateRgb(EMERALD_DEEP, smoothDesat), 0.14));
-      featherGrad.addColorStop(1, rgba(desaturateRgb(JADE_EDGE, smoothDesat), 0.26));
-      ctx.fillStyle = featherGrad;
+      // Tiny delicate shimmering micro-mist specks drifting strictly INSIDE the circle
+      if (smoothSpeck > 0.02 && !prefersReduced) {
+        const speckBoost = 0.72 + smoothEnergy * 0.65;
+        for (let i = 0; i < INNER_MIST_SPECKS.length; i += 1) {
+          const sp = INNER_MIST_SPECKS[i]!;
+          const ang = sp.baseAngle + driftTime * sp.driftSpeed;
+          const radFrac = sp.baseRadius + Math.sin(driftTime * sp.radialSpeed + sp.phase) * 0.12;
+          const sx = cx + Math.cos(ang) * r * Math.min(0.82, radFrac);
+          const sy = cy + Math.sin(ang) * r * Math.min(0.82, radFrac);
+          const twinkle =
+            0.35 + 0.65 * (0.5 + 0.5 * Math.sin(driftTime * sp.twinkleSpeed + sp.phase));
+          const alpha = Math.min(0.75, smoothSpeck * twinkle * speckBoost * 0.55);
+          const speckCol = desaturateRgb(
+            smoothGold > 0.15 ? mixRgb(MIST_WHITE, MINT_GOLD_SHEEN, smoothGold * 0.4) : MIST_WHITE,
+            smoothDesat,
+          );
+          const sr = sp.size * dpr * (0.85 + smoothEnergy * 0.3);
+
+          const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr * 2.1);
+          sg.addColorStop(0, rgba(speckCol, alpha));
+          sg.addColorStop(0.5, rgba(speckCol, alpha * 0.32));
+          sg.addColorStop(1, rgba(speckCol, 0));
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr * 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Soft feathered edge mask so the sphere dissolves atmospherically into its glow (no plastic outline)
+      ctx.globalCompositeOperation = "destination-in";
+      const softEdge = ctx.createRadialGradient(cx, cy, r * 0.78, cx, cy, r);
+      softEdge.addColorStop(0, "rgba(0,0,0,1)");
+      softEdge.addColorStop(0.82, "rgba(0,0,0,0.96)");
+      softEdge.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = softEdge;
       ctx.fillRect(0, 0, w, h);
-
-      // Soft curved top-left specular crescent highlight (no harsh white dot)
-      const sheenColor = desaturateRgb(
-        smoothGold > 0.05 ? mixRgb(MIST_WHITE, MINT_GOLD_SHEEN, smoothGold * 0.3) : MIST_WHITE,
-        smoothDesat,
-      );
-      ctx.strokeStyle = rgba(sheenColor, 0.3 + smoothEnergy * 0.1);
-      ctx.lineWidth = 2.2 * dpr;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.arc(cx, cy, r - 4.4 * dpr, Math.PI * 1.13, Math.PI * 1.45);
-      ctx.stroke();
-
-      // Delicate morning-dew rim
-      ctx.strokeStyle = rgba(desaturateRgb(MORNING_DEW, smoothDesat), 0.36 + smoothEnergy * 0.1);
-      ctx.lineWidth = 1.3 * dpr;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r - 0.8 * dpr, 0, Math.PI * 2);
-      ctx.stroke();
 
       ctx.restore();
 
@@ -521,13 +750,13 @@ function MitraOrbSphere({
 
   const ambientShadowClass =
     status === "speaking"
-      ? "shadow-[0_18px_50px_-8px_rgba(16,185,129,0.46)] dark:shadow-[0_16px_54px_-6px_rgba(52,211,153,0.42)]"
+      ? "shadow-[0_14px_46px_-6px_rgba(16,185,129,0.44)] dark:shadow-[0_14px_52px_-6px_rgba(52,211,153,0.38)]"
       : status === "muted" || status === "error" || status === "limit_reached"
-        ? "shadow-[0_14px_30px_-14px_rgba(5,150,105,0.22)] dark:shadow-[0_14px_32px_-12px_rgba(0,0,0,0.72)]"
-        : "shadow-[0_16px_42px_-10px_rgba(16,185,129,0.36)] dark:shadow-[0_14px_44px_-10px_rgba(52,211,153,0.32)]";
+        ? "shadow-[0_12px_28px_-14px_rgba(5,150,105,0.2)] dark:shadow-[0_12px_30px_-12px_rgba(0,0,0,0.65)]"
+        : "shadow-[0_14px_38px_-10px_rgba(16,185,129,0.34)] dark:shadow-[0_14px_42px_-10px_rgba(52,211,153,0.28)]";
 
   const sizeClass =
-    size === "popup" ? "size-[102px] md:size-[110px]" : "size-[88px] md:size-[96px]";
+    size === "popup" ? "size-[104px] md:size-[112px]" : "size-[90px] md:size-[98px]";
 
   return (
     <div className={`relative grid shrink-0 place-items-center ${sizeClass}`}>
@@ -539,7 +768,7 @@ function MitraOrbSphere({
             rippleRefs.current[idx] = el;
           }}
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-full border border-emerald-400/50 opacity-0 will-change-[transform,opacity] dark:border-emerald-300/40"
+          className="pointer-events-none absolute inset-0 rounded-full border border-emerald-400/45 opacity-0 will-change-[transform,opacity] dark:border-emerald-300/35"
         />
       ))}
 
@@ -547,7 +776,7 @@ function MitraOrbSphere({
       <span
         ref={haloRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-[-4px] rounded-full border border-emerald-400/35 bg-emerald-400/[0.05] opacity-0 will-change-[transform,opacity] dark:border-emerald-300/30 dark:bg-emerald-400/[0.06]"
+        className="pointer-events-none absolute inset-[-5px] rounded-full bg-emerald-400/[0.08] opacity-0 blur-[6px] will-change-[transform,opacity] dark:bg-emerald-400/[0.1]"
       />
 
       {/* Orbiting Mint-Gold Tool-Fetch Arc (`thinking`) */}
@@ -570,13 +799,13 @@ function MitraOrbSphere({
           r="53"
           fill="none"
           stroke={`url(#${arcGradId})`}
-          strokeWidth="2.1"
+          strokeWidth="2.0"
           strokeLinecap="round"
-          strokeDasharray="96 240"
+          strokeDasharray="92 244"
         />
       </svg>
 
-      {/* Core Canvas 2D Luminous Translucent Botanical Emerald Orb */}
+      {/* Core Canvas 2D Volumetric Shifting Botanical-Emerald Mist Sphere */}
       <button
         ref={buttonRef}
         type="button"
@@ -610,81 +839,82 @@ type SilkRibbonSpec = {
   alphaLight: number;
 };
 
+// Softer, subtler, wider-feathered silk ribbons that frame the orb rather than sticking out like stiff wires
 const SILK_RIBBONS: readonly SilkRibbonSpec[] = [
   {
     side: "user",
-    freq1: 2.0,
-    freq2: 3.6,
-    speed1: 1.5,
-    speed2: -2.0,
-    phase: 0.2,
-    ampScale: 1.0,
-    thickness: 2.0,
-    fillHeight: 0.9,
+    freq1: 1.7,
+    freq2: 3.1,
+    speed1: 1.25,
+    speed2: -1.6,
+    phase: 0.25,
+    ampScale: 0.92,
+    thickness: 1.35,
+    fillHeight: 1.05,
     colorDark: JADE_BRIGHT,
-    colorLight: EMERALD_DEEP,
-    alphaDark: 0.68,
-    alphaLight: 0.56,
+    colorLight: EMERALD_MID,
+    alphaDark: 0.42,
+    alphaLight: 0.34,
   },
   {
     side: "user",
-    freq1: 2.75,
-    freq2: 4.4,
-    speed1: 1.85,
-    speed2: 1.35,
-    phase: 1.5,
-    ampScale: 0.72,
-    thickness: 1.4,
-    fillHeight: 0.64,
+    freq1: 2.35,
+    freq2: 3.8,
+    speed1: 1.55,
+    speed2: 1.15,
+    phase: 1.65,
+    ampScale: 0.64,
+    thickness: 0.95,
+    fillHeight: 0.78,
     colorDark: EMERALD_MID,
-    colorLight: EMERALD_MID,
-    alphaDark: 0.52,
-    alphaLight: 0.4,
+    colorLight: EMERALD_DEEP,
+    alphaDark: 0.3,
+    alphaLight: 0.24,
   },
   {
     side: "mitra",
-    freq1: 2.15,
-    freq2: 3.85,
-    speed1: -1.65,
-    speed2: 2.15,
-    phase: 0.85,
-    ampScale: 1.0,
-    thickness: 2.0,
-    fillHeight: 0.9,
+    freq1: 1.85,
+    freq2: 3.3,
+    speed1: -1.35,
+    speed2: 1.75,
+    phase: 0.95,
+    ampScale: 0.92,
+    thickness: 1.35,
+    fillHeight: 1.05,
     colorDark: GOLD_LIGHT,
-    colorLight: GOLD_DEEP,
-    alphaDark: 0.7,
-    alphaLight: 0.55,
+    colorLight: GOLD_MID,
+    alphaDark: 0.44,
+    alphaLight: 0.32,
   },
   {
     side: "mitra",
-    freq1: 2.95,
-    freq2: 4.7,
-    speed1: -2.05,
-    speed2: -1.4,
-    phase: 2.2,
-    ampScale: 0.7,
-    thickness: 1.4,
-    fillHeight: 0.62,
+    freq1: 2.5,
+    freq2: 4.05,
+    speed1: -1.7,
+    speed2: -1.2,
+    phase: 2.35,
+    ampScale: 0.62,
+    thickness: 0.95,
+    fillHeight: 0.75,
     colorDark: GOLD_MID,
-    colorLight: GOLD_MID,
-    alphaDark: 0.52,
-    alphaLight: 0.38,
+    colorLight: GOLD_DEEP,
+    alphaDark: 0.3,
+    alphaLight: 0.22,
   },
   {
     side: "braid",
-    freq1: 2.4,
-    freq2: 4.1,
-    speed1: 1.75,
-    speed2: -1.85,
+    freq1: 2.05,
+    freq2: 3.55,
+    speed1: 1.45,
+    speed2: -1.5,
     phase: 4.1,
-    ampScale: 0.62,
-    thickness: 1.45,
-    fillHeight: 0.5,
-    colorDark: JADE_BRIGHT,
+    ampScale: 0.56,
+    thickness: 1.0,
+    fillHeight: 0.65,
+    colorDark: MORNING_DEW,
     colorLight: EMERALD_MID,
-    alphaDark: 0.56,
-    alphaLight: 0.42,
+    alphaDark: 0.34,
+    alphaLight: 0.24,
   },
 ];
 
@@ -755,45 +985,45 @@ function MitraSilkRibbons({
       const isConnecting = curStatus === "connecting";
 
       const rawMic = isListening
-        ? Math.max(levels.mic, 0.12 + 0.04 * Math.sin(now * 0.0032))
+        ? Math.max(levels.mic, 0.1 + 0.035 * Math.sin(now * 0.003))
         : isConnecting
-          ? 0.09 + 0.03 * Math.sin(now * 0.0028)
+          ? 0.08 + 0.03 * Math.sin(now * 0.0028)
           : isThinking
-            ? 0.18
+            ? 0.16
             : curStatus === "idle"
-              ? 0.08
-              : 0.04;
+              ? 0.06
+              : 0.035;
 
       const rawRemote = isSpeaking
-        ? Math.max(levels.remote, 0.24 + 0.11 * Math.sin(now * 0.0058))
+        ? Math.max(levels.remote, 0.22 + 0.1 * Math.sin(now * 0.0054))
         : isThinking
-          ? 0.22 + 0.06 * Math.sin(now * 0.0044)
+          ? 0.2 + 0.05 * Math.sin(now * 0.0042)
           : isConnecting
-            ? 0.07 + 0.03 * Math.cos(now * 0.0026)
-            : 0.03;
+            ? 0.06 + 0.025 * Math.cos(now * 0.0026)
+            : 0.025;
 
-      const rate = 1 - Math.exp(-9.0 * dt);
+      const rate = 1 - Math.exp(-8.5 * dt);
       smoothMic += ((isFlat ? 0 : rawMic) - smoothMic) * rate;
       smoothRemote += ((isFlat ? 0 : rawRemote) - smoothRemote) * rate;
       smoothBraid += ((isThinking ? 1 : 0) - smoothBraid) * (1 - Math.exp(-5.0 * dt));
       smoothMuted += ((isFlat ? 1 : 0) - smoothMuted) * (1 - Math.exp(-6.5 * dt));
 
       const speedMult = isFlat
-        ? 0.15
+        ? 0.12
         : isSpeaking
-          ? 1.25 + smoothRemote * 1.05
+          ? 1.15 + smoothRemote * 0.95
           : isThinking
-            ? 1.38
+            ? 1.25
             : isListening
-              ? 0.85 + smoothMic * 0.85
-              : 0.55;
+              ? 0.78 + smoothMic * 0.78
+              : 0.48;
 
-      phaseTime += dt * (prefersReduced ? 0.12 : speedMult);
+      phaseTime += dt * (prefersReduced ? 0.1 : speedMult);
 
       ctx.clearRect(0, 0, width, height);
 
-      const cy = height * 0.5;
-      const maxAmp = height * 0.34;
+      const cy = height * 0.56;
+      const maxAmp = height * 0.28;
       const steps = Math.max(68, Math.min(130, Math.round(width / 6)));
 
       // Calm flat horizontal slate hairline when Muted / Error / Limit reached
@@ -801,15 +1031,15 @@ function MitraSilkRibbons({
         const slateCol = isDark ? SLATE_DARK : SLATE_LIGHT;
         const hairlineGrad = ctx.createLinearGradient(0, cy, width, cy);
         hairlineGrad.addColorStop(0, rgba(slateCol, 0));
-        hairlineGrad.addColorStop(0.18, rgba(slateCol, 0.32 * smoothMuted));
-        hairlineGrad.addColorStop(0.5, rgba(slateCol, 0.52 * smoothMuted));
-        hairlineGrad.addColorStop(0.82, rgba(slateCol, 0.32 * smoothMuted));
+        hairlineGrad.addColorStop(0.24, rgba(slateCol, 0.22 * smoothMuted));
+        hairlineGrad.addColorStop(0.5, rgba(slateCol, 0.34 * smoothMuted));
+        hairlineGrad.addColorStop(0.76, rgba(slateCol, 0.22 * smoothMuted));
         hairlineGrad.addColorStop(1, rgba(slateCol, 0));
 
         ctx.save();
         ctx.globalCompositeOperation = "source-over";
         ctx.strokeStyle = hairlineGrad;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.moveTo(0, cy);
         ctx.lineTo(width, cy);
@@ -817,7 +1047,7 @@ function MitraSilkRibbons({
         ctx.restore();
       }
 
-      // Multi-layered Glowing Silk-Ribbon Harmonics flanking & behind the orb stage
+      // Soft feathered atmospheric silk-ribbon harmonics framing the lower orb stage
       const liveVisibility = 1 - smoothMuted * 0.94;
       if (liveVisibility > 0.02) {
         ctx.save();
@@ -830,43 +1060,43 @@ function MitraSilkRibbons({
 
           let energy = 0;
           if (spec.side === "user") {
-            energy = smoothMic * 0.95 + smoothRemote * 0.2 + smoothBraid * 0.34;
+            energy = smoothMic * 0.92 + smoothRemote * 0.18 + smoothBraid * 0.32;
           } else if (spec.side === "mitra") {
-            energy = smoothRemote * 1.05 + smoothMic * 0.16 + smoothBraid * 0.36;
+            energy = smoothRemote * 1.0 + smoothMic * 0.14 + smoothBraid * 0.34;
           } else {
-            energy = Math.max(smoothMic, smoothRemote) * 0.85 + smoothBraid * 0.42;
+            energy = Math.max(smoothMic, smoothRemote) * 0.8 + smoothBraid * 0.38;
           }
 
-          const amp = maxAmp * spec.ampScale * Math.min(1.05, 0.1 + energy * 0.9) * liveVisibility;
+          const amp = maxAmp * spec.ampScale * Math.min(1.0, 0.12 + energy * 0.82) * liveVisibility;
           const strokeGrad = ctx.createLinearGradient(0, cy, width, cy);
           const baseAlpha =
             (isDark ? spec.alphaDark : spec.alphaLight) *
             liveVisibility *
-            (0.68 + Math.min(0.4, energy * 0.42));
+            (0.65 + Math.min(0.4, energy * 0.42));
 
           if (spec.side === "user") {
             const col = isDark ? spec.colorDark : spec.colorLight;
-            const blendMid = mixRgb(col, isDark ? GOLD_LIGHT : GOLD_MID, smoothBraid * 0.35);
+            const blendMid = mixRgb(col, isDark ? GOLD_LIGHT : GOLD_MID, smoothBraid * 0.32);
             strokeGrad.addColorStop(0, rgba(col, 0));
-            strokeGrad.addColorStop(0.14, rgba(col, baseAlpha * 0.85));
-            strokeGrad.addColorStop(0.48, rgba(col, baseAlpha));
-            strokeGrad.addColorStop(0.76, rgba(blendMid, baseAlpha * 0.38));
+            strokeGrad.addColorStop(0.2, rgba(col, baseAlpha * 0.7));
+            strokeGrad.addColorStop(0.46, rgba(col, baseAlpha));
+            strokeGrad.addColorStop(0.74, rgba(blendMid, baseAlpha * 0.25));
             strokeGrad.addColorStop(1, rgba(blendMid, 0));
           } else if (spec.side === "mitra") {
             const col = isDark ? spec.colorDark : spec.colorLight;
-            const blendMid = mixRgb(col, isDark ? JADE_BRIGHT : EMERALD_MID, smoothBraid * 0.35);
+            const blendMid = mixRgb(col, isDark ? JADE_BRIGHT : EMERALD_MID, smoothBraid * 0.32);
             strokeGrad.addColorStop(0, rgba(blendMid, 0));
-            strokeGrad.addColorStop(0.24, rgba(blendMid, baseAlpha * 0.38));
+            strokeGrad.addColorStop(0.26, rgba(blendMid, baseAlpha * 0.25));
             strokeGrad.addColorStop(0.54, rgba(col, baseAlpha));
-            strokeGrad.addColorStop(0.86, rgba(col, baseAlpha * 0.85));
+            strokeGrad.addColorStop(0.8, rgba(col, baseAlpha * 0.7));
             strokeGrad.addColorStop(1, rgba(col, 0));
           } else {
             const leftCol = isDark ? JADE_BRIGHT : EMERALD_MID;
             const rightCol = isDark ? GOLD_LIGHT : GOLD_MID;
             strokeGrad.addColorStop(0, rgba(leftCol, 0));
-            strokeGrad.addColorStop(0.22, rgba(leftCol, baseAlpha * 0.8));
-            strokeGrad.addColorStop(0.5, rgba(mixRgb(leftCol, rightCol, 0.5), baseAlpha));
-            strokeGrad.addColorStop(0.78, rgba(rightCol, baseAlpha * 0.8));
+            strokeGrad.addColorStop(0.25, rgba(leftCol, baseAlpha * 0.65));
+            strokeGrad.addColorStop(0.5, rgba(mixRgb(leftCol, rightCol, 0.5), baseAlpha * 0.85));
+            strokeGrad.addColorStop(0.75, rgba(rightCol, baseAlpha * 0.65));
             strokeGrad.addColorStop(1, rgba(rightCol, 0));
           }
 
@@ -875,22 +1105,23 @@ function MitraSilkRibbons({
           for (let i = 0; i <= steps; i += 1) {
             const t = i / steps;
             const x = t * width;
-            const edgeEnv = Math.pow(Math.sin(Math.PI * t), 1.55);
+            // Wider smooth feathering at both ends
+            const edgeEnv = Math.pow(Math.sin(Math.PI * t), 2.1);
             const sideBias =
               spec.side === "user"
-                ? 0.55 + 0.55 * Math.pow(1 - t * 0.72, 1.2)
+                ? 0.48 + 0.52 * Math.pow(1 - t * 0.76, 1.25)
                 : spec.side === "mitra"
-                  ? 0.55 + 0.55 * Math.pow(0.28 + t * 0.72, 1.2)
-                  : 1.0;
+                  ? 0.48 + 0.52 * Math.pow(0.24 + t * 0.76, 1.25)
+                  : 0.92;
 
             const w1 = Math.sin(
               t * Math.PI * 2 * spec.freq1 + phaseTime * spec.speed1 + spec.phase,
             );
             const w2 =
               Math.sin(t * Math.PI * 2 * spec.freq2 + phaseTime * spec.speed2 + spec.phase * 1.4) *
-              0.4;
+              0.38;
             const w3 =
-              Math.cos(t * Math.PI * 2 * (spec.freq1 * 0.65) - phaseTime * 0.9 + rIdx) * 0.16;
+              Math.cos(t * Math.PI * 2 * (spec.freq1 * 0.62) - phaseTime * 0.85 + rIdx) * 0.14;
 
             xs[i] = x;
             ys[i] = cy + (w1 + w2 + w3) * amp * edgeEnv * sideBias;
@@ -905,8 +1136,8 @@ function MitraSilkRibbons({
                 ? EMERALD_MID
                 : EMERALD_DEEP;
           const trailAlpha =
-            (isDark ? 0.11 : 0.075) * spec.fillHeight * liveVisibility * (0.5 + energy * 0.65);
-          const fillGrad = ctx.createLinearGradient(0, cy - maxAmp, 0, cy + maxAmp);
+            (isDark ? 0.13 : 0.085) * spec.fillHeight * liveVisibility * (0.45 + energy * 0.65);
+          const fillGrad = ctx.createLinearGradient(0, cy - maxAmp * 1.15, 0, cy + maxAmp * 1.15);
           fillGrad.addColorStop(0, rgba(trailCol, 0));
           fillGrad.addColorStop(0.5, rgba(trailCol, trailAlpha));
           fillGrad.addColorStop(1, rgba(trailCol, 0));
@@ -921,18 +1152,20 @@ function MitraSilkRibbons({
           ctx.fillStyle = fillGrad;
           ctx.fill();
 
+          // Soft atmospheric ribbon halo stroke
           ctx.beginPath();
           ctx.moveTo(xs[0]!, ys[0]!);
           for (let i = 1; i <= steps; i += 1) {
             ctx.lineTo(xs[i]!, ys[i]!);
           }
           ctx.strokeStyle = strokeGrad;
-          ctx.lineWidth = spec.thickness * 2.5;
-          ctx.globalAlpha = isDark ? 0.22 : 0.15;
+          ctx.lineWidth = spec.thickness * 4.2;
+          ctx.globalAlpha = isDark ? 0.16 : 0.11;
           ctx.stroke();
 
+          // Delicate silk core hairline
           ctx.lineWidth = spec.thickness;
-          ctx.globalAlpha = 1;
+          ctx.globalAlpha = 0.85;
           ctx.stroke();
         }
 
@@ -969,8 +1202,8 @@ function MitraSilkRibbons({
 
 /**
  * Pure Canvas 2D visualizers for Mitra Live Voice (zero WebGL, zero per-frame React state).
- * - `mode="orb"`: Luminous silky translucent botanical jade/emerald orb (`size="call"` or `size="popup"`).
- * - `mode="ribbons"`: Main Call horizontal dual-tone silk-ribbon waveform (Emerald left / Sunlit Gold right).
+ * - `mode="orb"`: Volumetric shifting botanical-emerald mist sphere (`size="call"` or `size="popup"`).
+ * - `mode="ribbons"`: Main Call soft feathered dual-tone silk-ribbon waveform framing the lower orb stage.
  */
 export function MitraLiveOrb({
   mode = "orb",

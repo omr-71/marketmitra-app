@@ -48,7 +48,6 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
-import { Shimmer } from "@/components/ai-elements/shimmer";
 import { MitraLiveVoicePanel, type MitraLiveDisplayMode } from "@/components/MitraLiveVoicePanel";
 import type { MitraLiveCaption } from "@/hooks/useMitraLive";
 import { track } from "@/lib/analytics";
@@ -164,21 +163,36 @@ const copy = {
   },
 
   greetingSmall: {
-    en: "Prices, weather, crop care, schemes — ask me anything.",
+    en: "Market rates, weather, crop care, schemes — ask me anything.",
     mr: "बाजारभाव, हवामान, पीक काळजी किंवा योजना — काहीही विचारा.",
-    hi: "मंडी भाव, मौसम, फसल देखभाल या योजनाएँ — कुछ भी पूछें।",
+    hi: "बाजारभाव, मौसम, फसल देखभाल या योजनाएँ — कुछ भी पूछें।",
   },
 
   mobileGreetingSubtitle: {
     en: "Market rates, weather, crop care & schemes.",
     mr: "बाजारभाव, हवामान, पीक काळजी आणि योजना.",
-    hi: "मंडी भाव, मौसम, फसल देखभाल और योजनाएँ।",
+    hi: "बाजारभाव, मौसम, फसल देखभाल और योजनाएँ।",
   },
 
-  mobileGreetingPrompt: {
-    en: "How can I help with your farm today?",
-    mr: "आज शेतीबद्दल काय मदत हवी आहे?",
-    hi: "आज खेती के बारे में क्या मदद चाहिए?",
+  greetingPrompts: {
+    en: [
+      "What's on your mind?",
+      "Ask anything about your market",
+      "Hey, what's up?",
+      "What are we checking today?",
+    ],
+    mr: [
+      "आज काय बघायचंय?",
+      "बाजारभाव किंवा शेतीबद्दल काहीही विचारा",
+      "बोल, काय चाललंय?",
+      "आज कशाबद्दल जाणून घ्यायचंय?",
+    ],
+    hi: [
+      "आज क्या जानना है?",
+      "मार्केट भाव या खेती पर कुछ भी पूछो",
+      "बोलो, क्या चल रहा है?",
+      "आज किस बारे में बात करें?",
+    ],
   },
 
   placeholder: {
@@ -416,132 +430,6 @@ function cleanStreamingMarkdown(text: string, isStreaming: boolean): string {
   return out;
 }
 
-function getLoadingStagesForPrompt(prompt: string, lang: Lang): readonly string[] {
-  const q = prompt.trim();
-
-  if (
-    /\b(mandi|price|prices|rate|rates|market|markets|apmc|sell|selling|quintal|bhav|dar|auction)\b|बाजार|भाव|दर|मंडी|मंडई|विक्री|बेच/i.test(
-      q,
-    )
-  ) {
-    if (lang === "mr") {
-      return [
-        "आजचे ताजे बाजारभाव पाहत आहे...",
-        "जवळच्या बाजारांतील भावांची तुलना करत आहे...",
-        "आवक आणि भावातील बदल तपासत आहे...",
-        "विक्रीचा योग्य सल्ला तयार करत आहे...",
-        "सोप्या भाषेत उत्तर मांडत आहे...",
-      ];
-    }
-    if (lang === "hi") {
-      return [
-        "आज के ताज़ा मंडी भाव देख रहा हूँ...",
-        "आसपास की मंडियों के भाव मिला रहा हूँ...",
-        "आवक और भाव का उतार-चढ़ाव देख रहा हूँ...",
-        "बेचने की सही सलाह तैयार कर रहा हूँ...",
-        "आसान शब्दों में जवाब लिख रहा हूँ...",
-      ];
-    }
-    return [
-      "Fetching latest mandi price trends...",
-      "Comparing nearby market rates...",
-      "Checking arrival & price movement...",
-      "Summarizing selling & timing options...",
-      "Formatting clear price comparison...",
-    ];
-  }
-
-  if (
-    /\b(disease|pest|insect|fungus|blight|curl|spot|spots|lesion|lesions|yellow|leaf|leaves|stem|rot|wilt|fertilizer|fertiliser|dosage|dose|nutrient|fungicide|pesticide|cure|treat|treatment|symptom|symptoms|aphid|thrips|mite|borer|mildew)\b|रोग|कीड|पाने|डाग|पिवळ|खत|मात्रा|औषध|उपचार|बीमारी|कीट|पत्ती|धब्बे|खाद/i.test(
-      q,
-    )
-  ) {
-    if (lang === "mr") {
-      return [
-        "पाने व खोडावरील लक्षणे पाहत आहे...",
-        "रोगाचा प्रसार आणि हवामानाचा परिणाम तपासत आहे...",
-        "पिकासाठी सुरक्षित उपाय शोधत आहे...",
-        "शेतात करण्याचे सोपे उपाय मांडत आहे...",
-        "फवारणीची काळजी तपासत आहे...",
-      ];
-    }
-    if (lang === "hi") {
-      return [
-        "पत्ती और तने के लक्षण देख रहा हूँ...",
-        "बीमारी के फैलाव और नमी का असर देख रहा हूँ...",
-        "फसल के लिए सुरक्षित इलाज चुन रहा हूँ...",
-        "खेत में करने के आसान तरीके तैयार कर रहा हूँ...",
-        "छिड़काव की सावधानियाँ देख रहा हूँ...",
-      ];
-    }
-    return [
-      "Inspecting leaf & stem symptoms...",
-      "Checking disease spread & humidity impact...",
-      "Matching safe crop-stage treatment...",
-      "Organizing practical field steps...",
-      "Verifying spray & safety precautions...",
-    ];
-  }
-
-  if (
-    /\b(weather|rain|forecast|spray|spraying|wind|temp|temperature|humidity|dew|monsoon|cloud|heat|irrigation|water|watering)\b|हवामान|पाऊस|फवारणी|वारा|तापमान|दव|सिंचन|मौसम|बारिश|छिड़काव|हवा|ओस/i.test(
-      q,
-    )
-  ) {
-    if (lang === "mr") {
-      return [
-        "तापमान आणि वाऱ्याचा वेग पाहत आहे...",
-        "आर्द्रता आणि दवाची स्थिती तपासत आहे...",
-        "फवारणीनंतर पावसाचा धोका आहे का ते पाहत आहे...",
-        "शेतकामासाठी योग्य वेळ काढत आहे...",
-        "सोपा सल्ला तयार करत आहे...",
-      ];
-    }
-    if (lang === "hi") {
-      return [
-        "तापमान और हवा की रफ़्तार देख रहा हूँ...",
-        "नमी और ओस की स्थिति देख रहा हूँ...",
-        "छिड़काव के बाद बारिश का खतरा जाँच रहा हूँ...",
-        "खेत के काम का सही समय निकाल रहा हूँ...",
-        "सीधी और आसान सलाह तैयार कर रहा हूँ...",
-      ];
-    }
-    return [
-      "Checking temperature & wind window...",
-      "Reviewing humidity & dew conditions...",
-      "Checking rain risk before & after spray...",
-      "Timing best hours for field work...",
-      "Putting together a clear schedule...",
-    ];
-  }
-
-  if (lang === "mr") {
-    return [
-      "तुमचा प्रश्न नीट वाचत आहे...",
-      "शेतीची संबंधित माहिती पाहत आहे...",
-      "सोपा आणि स्पष्ट सल्ला तयार करत आहे...",
-      "पुढचे सोपे उपाय तपासत आहे...",
-      "उत्तर तयार करत आहे...",
-    ];
-  }
-  if (lang === "hi") {
-    return [
-      "आपका सवाल ध्यान से पढ़ रहा हूँ...",
-      "खेती से जुड़ी ज़रूरी जानकारी देख रहा हूँ...",
-      "आसान और साफ़ सलाह बना रहा हूँ...",
-      "आगे के सही कदम देख रहा हूँ...",
-      "जवाब तैयार कर रहा हूँ...",
-    ];
-  }
-  return [
-    "Reading your question carefully...",
-    "Connecting relevant farm details...",
-    "Structuring clear, simple guidance...",
-    "Checking practical next steps...",
-    "Polishing a quick, easy answer...",
-  ];
-}
-
 function sanitizeSuggestionText(value: string): string {
   return value
     .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, "")
@@ -708,7 +596,7 @@ function buildDynamicSuggestions({
     }
   }
 
-  // 4. Core farm / mandi / weather / crop care / scheme prompts (localized, zero emojis)
+  // 4. Core farm / market / weather / crop care / scheme prompts (localized, zero emojis)
   if (lang === "mr") {
     push(
       area
@@ -737,11 +625,11 @@ function buildDynamicSuggestions({
   } else if (lang === "hi") {
     push(
       area
-        ? `${area} में आज ${cropName} के मंडी भाव और बेचने की सलाह`
-        : `पास की मंडी में आज ${cropName} के ताज़ा भाव देखें`,
+        ? `${area} में आज ${cropName} के बाजारभाव और बेचने की सलाह`
+        : `पास के मार्केट में आज ${cropName} के ताज़ा भाव देखें`,
       area
-        ? `${area} और आसपास की APMC मंडियों में आज ${cropName} के भाव बताएँ और बेचने के लिए सही मंडी सुझाएँ`
-        : `पास की APMC मंडी में आज ${cropName} के भाव बताएँ`,
+        ? `${area} और आसपास के APMC मार्केट में आज ${cropName} के भाव बताएँ और बेचने के लिए सही मार्केट सुझाएँ`
+        : `पास के APMC मार्केट में आज ${cropName} के भाव बताएँ`,
     );
     push(
       area
@@ -762,10 +650,10 @@ function buildDynamicSuggestions({
   } else {
     push(
       area
-        ? `Compare today's ${cropName} prices across ${area} mandis`
-        : `Check today's ${cropName} mandi prices near me`,
+        ? `Compare today's ${cropName} prices across ${area} markets`
+        : `Check today's ${cropName} market prices near me`,
       area
-        ? `Compare today's ${cropName} APMC mandi rates in and around ${area}, and tell me where I can earn more.`
+        ? `Compare today's ${cropName} APMC market rates in and around ${area}, and tell me where I can earn more.`
         : `Check today's ${cropName} prices in nearby APMC markets.`,
     );
     push(
@@ -1201,7 +1089,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sessions, setSessions] = useState<ChatSessionMeta[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
-  const [waitingPhase, setWaitingPhase] = useState<number>(0);
+  const [greetingIndex, setGreetingIndex] = useState<number>(0);
 
   const copyResetTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -1331,14 +1219,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   useEffect(() => {
     if (!busy) {
       isSendingRef.current = false;
-      setWaitingPhase(0);
-      return;
     }
-    setWaitingPhase(0);
-    const interval = window.setInterval(() => {
-      setWaitingPhase((prev) => prev + 1);
-    }, 850);
-    return () => window.clearInterval(interval);
   }, [busy]);
 
   const handleCopyMessage = useCallback((messageId: string, content: string) => {
@@ -1794,6 +1675,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     }
 
     track("mitra_ai_opened");
+    setGreetingIndex((prev) => (prev + 1) % copy.greetingPrompts.en.length);
     setOpen(true);
   }, [isDesktop, panelPosition]);
 
@@ -2103,6 +1985,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     clearError();
     setLiveVoiceMode(null);
     setLiveInterimTurns([]);
+    setGreetingIndex((prev) => (prev + 1) % copy.greetingPrompts.en.length);
     void stopChat();
     speech.stop();
     cancelLongPress();
@@ -2539,16 +2422,11 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const simplifyMotion = reducedMotion || coarsePointer;
 
+  const activeGreetingPrompt =
+    copy.greetingPrompts[lang][greetingIndex % copy.greetingPrompts[lang].length] ??
+    copy.greetingPrompts[lang][0];
+
   const latestMessage = messages[messages.length - 1];
-  const latestUserPromptText =
-    lastUserMessageIndex >= 0
-      ? (messages[lastUserMessageIndex]?.parts
-          .map((part) => (part.type === "text" ? part.text : ""))
-          .join(" ") ?? "")
-      : "";
-  const loadingStages = getLoadingStagesForPrompt(latestUserPromptText, lang);
-  const activeLoadingLabel =
-    loadingStages[waitingPhase % loadingStages.length] ?? loadingStages[0]!;
   const latestAssistantStreamingBody =
     latestMessage?.role === "assistant"
       ? cleanStreamingMarkdown(
@@ -2754,11 +2632,11 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 {isDirectCall ? (
                   <motion.div
                     key="desktop-live-call"
-                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
+                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex h-full min-h-0 flex-1 overflow-hidden"
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+                    transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex h-full min-h-0 flex-1 overflow-hidden will-change-[transform,opacity]"
                   >
                     <MitraLiveVoicePanel
                       mode="call"
@@ -2794,7 +2672,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               <div className="flex flex-col items-center text-center">
                                 <LeafInsightMark size={38} className="mb-4" />
                                 <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] sm:max-w-md sm:text-[28px]">
-                                  {copy.mobileGreetingPrompt[lang]}
+                                  {activeGreetingPrompt}
                                 </h2>
                               </div>
 
@@ -3065,23 +2943,25 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
                               {showWaitingLoader && (
                                 <div
-                                  className="flex items-center gap-2.5 py-1"
+                                  className="flex items-center gap-2 py-2"
                                   role="status"
-                                  aria-label={activeLoadingLabel}
+                                  aria-label={copy.thinking[lang]}
                                 >
                                   <span className="mm-mitra-loader-orb shrink-0">
                                     <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
                                     <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
                                     <span aria-hidden="true" className="mm-mitra-aura-core" />
                                     <span className="mm-mitra-loader-leaf">
-                                      <LeafInsightMark size={17} />
+                                      <LeafInsightMark size={16} />
                                     </span>
                                   </span>
                                   <span
-                                    key={activeLoadingLabel}
-                                    className="mm-mitra-control mm-mitra-status-shimmer mm-mitra-stage-text text-[13.5px] font-medium tracking-[-0.01em]"
+                                    aria-hidden="true"
+                                    className="inline-flex items-center gap-1"
                                   >
-                                    {activeLoadingLabel}
+                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/75 [animation-delay:0ms] dark:bg-emerald-400/75" />
+                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/60 [animation-delay:180ms] dark:bg-emerald-400/60" />
+                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/45 [animation-delay:360ms] dark:bg-emerald-400/45" />
                                   </span>
                                 </div>
                               )}
@@ -3143,16 +3023,16 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 initial={
                                   reducedMotion
                                     ? { opacity: 0 }
-                                    : { opacity: 0, y: 14, scale: 0.96 }
+                                    : { opacity: 0, y: 18, scale: 0.92 }
                                 }
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={
                                   reducedMotion
                                     ? { opacity: 0 }
-                                    : { opacity: 0, y: 12, scale: 0.96 }
+                                    : { opacity: 0, y: 16, scale: 0.92 }
                                 }
-                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                                className="pointer-events-none absolute inset-x-0 bottom-0 z-30"
+                                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                                className="pointer-events-none absolute inset-x-0 bottom-0 z-30 will-change-[transform,opacity]"
                               >
                                 <MitraLiveVoicePanel
                                   mode="popup"
@@ -3412,11 +3292,11 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   {isDirectCall ? (
                     <motion.div
                       key="mobile-live-call"
-                      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
+                      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
-                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+                      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden will-change-[transform,opacity]"
                     >
                       <MitraLiveVoicePanel
                         mode="call"
@@ -3464,7 +3344,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               >
                                 <LeafInsightMark size={38} className="mb-4" />
                                 <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] md:max-w-md md:text-[28px]">
-                                  {copy.mobileGreetingPrompt[lang]}
+                                  {activeGreetingPrompt}
                                 </h2>
                               </motion.div>
 
@@ -3787,23 +3667,25 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
                               {showWaitingLoader && (
                                 <div
-                                  className="flex items-center gap-2.5 py-1"
+                                  className="flex items-center gap-2 py-2"
                                   role="status"
-                                  aria-label={activeLoadingLabel}
+                                  aria-label={copy.thinking[lang]}
                                 >
                                   <span className="mm-mitra-loader-orb shrink-0">
                                     <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
                                     <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
                                     <span aria-hidden="true" className="mm-mitra-aura-core" />
                                     <span className="mm-mitra-loader-leaf">
-                                      <LeafInsightMark size={17} />
+                                      <LeafInsightMark size={16} />
                                     </span>
                                   </span>
                                   <span
-                                    key={activeLoadingLabel}
-                                    className="mm-mitra-control mm-mitra-status-shimmer mm-mitra-stage-text text-[13.5px] font-medium tracking-[-0.01em]"
+                                    aria-hidden="true"
+                                    className="inline-flex items-center gap-1"
                                   >
-                                    {activeLoadingLabel}
+                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/75 [animation-delay:0ms] dark:bg-emerald-400/75" />
+                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/60 [animation-delay:180ms] dark:bg-emerald-400/60" />
+                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/45 [animation-delay:360ms] dark:bg-emerald-400/45" />
                                   </span>
                                 </div>
                               )}
@@ -3861,16 +3743,16 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 initial={
                                   reducedMotion
                                     ? { opacity: 0 }
-                                    : { opacity: 0, y: 14, scale: 0.96 }
+                                    : { opacity: 0, y: 18, scale: 0.92 }
                                 }
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={
                                   reducedMotion
                                     ? { opacity: 0 }
-                                    : { opacity: 0, y: 12, scale: 0.96 }
+                                    : { opacity: 0, y: 16, scale: 0.92 }
                                 }
-                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                                className="pointer-events-none absolute inset-x-0 bottom-0 z-30"
+                                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                                className="pointer-events-none absolute inset-x-0 bottom-0 z-30 will-change-[transform,opacity]"
                               >
                                 <MitraLiveVoicePanel
                                   mode="popup"

@@ -17,11 +17,7 @@ import {
   marketPricesQuery,
   pickMarketDetailRecord,
 } from "@/lib/market-queries";
-import {
-  predictPrice,
-  type ForecastFactor,
-  type ForecastVerdict,
-} from "@/lib/predict.functions";
+import { predictPrice, type ForecastFactor, type ForecastVerdict } from "@/lib/predict.functions";
 import { inr } from "@/lib/format";
 import {
   formatShortChartDate,
@@ -42,9 +38,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-const PriceHistoryAreaChart = lazy(
-  () => import("@/components/charts/price-history-area-chart"),
-);
+const PriceHistoryAreaChart = lazy(() => import("@/components/charts/price-history-area-chart"));
 
 const searchSchema = z.object({
   crop: z.string().catch("onion"),
@@ -59,7 +53,7 @@ export const Route = createFileRoute("/_authenticated/predict")({
     buildPageHead({
       title: "Price Forecast | MarketMitra",
       description:
-        "Short-term mandi price outlook built from recent market rates, weather, and regional demand.",
+        "Short-term market price outlook built from recent market rates, weather, and regional demand.",
       path: "/predict",
     }),
   component: PredictPage,
@@ -110,9 +104,9 @@ const copy = {
     hi: "21 दिन का भाव रुझान",
   },
   checkingOutlook: {
-    en: "Checking latest mandi prices, weather, and regional market updates…",
+    en: "Checking latest market prices, weather, and regional market updates…",
     mr: "ताजे बाजारभाव, हवामान आणि बाजारातील घडामोडी तपासत आहे…",
-    hi: "ताज़ा मंडी भाव, मौसम और बाज़ार की जानकारी जाँची जा रही है…",
+    hi: "ताज़ा बाजारभाव, मौसम और बाज़ार की जानकारी जाँची जा रही है…",
   },
 } as const;
 

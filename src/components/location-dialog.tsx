@@ -112,11 +112,7 @@ function boundedEditDistance(a: string, b: string, maxDist: number): number {
     const chA = a.charCodeAt(i - 1);
     for (let j = 1; j <= lenB; j += 1) {
       const cost = chA === b.charCodeAt(j - 1) ? 0 : 1;
-      const val = Math.min(
-        (prev[j] ?? 0) + 1,
-        (curr[j - 1] ?? 0) + 1,
-        (prev[j - 1] ?? 0) + cost,
-      );
+      const val = Math.min((prev[j] ?? 0) + 1, (curr[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
       curr[j] = val;
       if (val < rowMin) rowMin = val;
     }
@@ -357,9 +353,9 @@ export function LocationDialog({
         const dScore = scoreNameMatch(districtName, qRaw, qNorm);
         if (dScore > 0) {
           const matchingSub =
-            dObj.subDistricts.find(
-              (s) => s.subDistrict.trim().toLowerCase() === districtName.toLowerCase(),
-            )?.subDistrict.trim() ??
+            dObj.subDistricts
+              .find((s) => s.subDistrict.trim().toLowerCase() === districtName.toLowerCase())
+              ?.subDistrict.trim() ??
             dObj.subDistricts[0]?.subDistrict.trim() ??
             districtName;
 
@@ -550,7 +546,7 @@ export function LocationDialog({
                 {t("selectFarmLocation")}
               </DialogTitle>
               <DialogDescription className="truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-                Used for nearby mandis, road routes &amp; weather
+                Used for nearby markets, road routes &amp; weather
               </DialogDescription>
             </div>
           </div>
@@ -703,9 +699,7 @@ export function LocationDialog({
                     })
                     .catch((e: unknown) => {
                       setLoadingStateData(false);
-                      setLoadError(
-                        e instanceof Error ? e.message : "Could not load directory.",
-                      );
+                      setLoadError(e instanceof Error ? e.message : "Could not load directory.");
                     });
                 }}
                 className="shrink-0 rounded-lg border border-destructive/30 px-2.5 py-1 text-[11px] font-semibold hover:bg-destructive/10"

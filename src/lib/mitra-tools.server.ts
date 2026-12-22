@@ -39,7 +39,7 @@ export async function readMandiPrices(input: {
     }));
 
     if (rows.length === 0) {
-      return { ok: false as const, error: "No recent official mandi records are available." };
+      return { ok: false as const, error: "No recent official market records are available." };
     }
 
     return {

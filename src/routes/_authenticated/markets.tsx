@@ -26,7 +26,11 @@ import {
 } from "@/lib/market-queries";
 import type { MarketScope, PriceRecord } from "@/lib/market-types";
 import { useServerFn } from "@tanstack/react-start";
-import { locateMarketSyncWithMeta, lookupDistrictCoords, type MarketCoordMatch } from "@/lib/market-geo";
+import {
+  locateMarketSyncWithMeta,
+  lookupDistrictCoords,
+  type MarketCoordMatch,
+} from "@/lib/market-geo";
 import {
   estimateFuelTransport,
   getTransportVehicle,
@@ -34,10 +38,7 @@ import {
   type Coords,
   type TransportEstimate,
 } from "@/lib/transport";
-import {
-  getLiveFuelRates,
-  getRoadRoutes,
-} from "@/lib/transport.functions";
+import { getLiveFuelRates, getRoadRoutes } from "@/lib/transport.functions";
 import { inr } from "@/lib/format";
 import {
   formatApmcCount,
@@ -159,14 +160,14 @@ const SCOPE_COPY: Record<
     nearbyDistricts: "नज़दीकी ज़िले",
     allIndia: "पूरा भारत",
     indiaShort: "भारत",
-    moreIn: (st) => `${st} की अन्य मंडियां`,
-    acrossIndia: "भारत की अन्य मंडियां",
-    earlierReports: "अन्य मंडियां",
+    moreIn: (st) => `${st} के अन्य मार्केट`,
+    acrossIndia: "भारत के अन्य मार्केट",
+    earlierReports: "अन्य मार्केट",
     noDistrictExpanded: (dist) =>
-      `${dist} ज़िले में मंडी भाव उपलब्ध नहीं हैं — आस-पास की प्रमाणित मंडियां दिखाई जा रही हैं।`,
+      `${dist} ज़िले में बाजारभाव उपलब्ध नहीं हैं — आस-पास के प्रमाणित मार्केट दिखाए जा रहे हैं।`,
     showMore: (rem) => `और दिखाएं (${rem} बाकी)`,
     sugarcaneNote:
-      "गन्ना ज़्यादातर सीधे चीनी मिलों को सरकारी FRP दर पर बेचा जाता है, इसलिए APMC मंडी नीलामी कम होती है।",
+      "गन्ना ज़्यादातर सीधे चीनी मिलों को सरकारी FRP दर पर बेचा जाता है, इसलिए APMC मार्केट नीलामी कम होती है।",
   },
 };
 
@@ -320,18 +321,14 @@ function MarketsPage() {
     const districtKeys = new Set(
       districtList.map((r) => `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`),
     );
-    const moreInStateRecords = stateList.filter(
-      (r) => {
-        const k = `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`;
-        return !districtKeys.has(k) && !nearbyKeys.has(k);
-      },
-    );
-    const outOfStateRecords = allNationalRecords.filter(
-      (r) => {
-        const k = `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`;
-        return !sameState(r.state, currentState) && !nearbyKeys.has(k);
-      },
-    );
+    const moreInStateRecords = stateList.filter((r) => {
+      const k = `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`;
+      return !districtKeys.has(k) && !nearbyKeys.has(k);
+    });
+    const outOfStateRecords = allNationalRecords.filter((r) => {
+      const k = `${r.state}|${r.district}|${r.market}|${r.variety ?? ""}`;
+      return !sameState(r.state, currentState) && !nearbyKeys.has(k);
+    });
 
     return {
       district: districtList,
@@ -368,7 +365,11 @@ function MarketsPage() {
 
     // Default `district` scope: if sparse (< 5), include auto-expanded nearby/state/(india) records
     if (buckets.district.length >= 5) return buckets.district;
-    const expanded: PriceRecord[] = [...buckets.district, ...buckets.nearby, ...buckets.moreInState];
+    const expanded: PriceRecord[] = [
+      ...buckets.district,
+      ...buckets.nearby,
+      ...buckets.moreInState,
+    ];
     if (buckets.state.length <= 2) {
       expanded.push(...buckets.outOfState);
     }
@@ -485,8 +486,7 @@ function MarketsPage() {
           commissionCost,
           net,
           isFresh: isFreshAuctionDate(record.date),
-          distanceLabel:
-            roundedKm != null ? `${isExactRoute ? "" : "~"}${roundedKm} km` : null,
+          distanceLabel: roundedKm != null ? `${isExactRoute ? "" : "~"}${roundedKm} km` : null,
         };
       }),
     [
@@ -582,10 +582,14 @@ function MarketsPage() {
         : [
             ...toRows(buckets.nearby)
               .filter((r) => r.isFresh)
-              .sort((a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999)),
+              .sort(
+                (a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999),
+              ),
             ...toRows(buckets.nearby)
               .filter((r) => !r.isFresh)
-              .sort((a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999)),
+              .sort(
+                (a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999),
+              ),
           ];
     const moreInStateRows = sortFreshFirst(toRows(buckets.moreInState));
     const acrossIndiaRows =
@@ -647,7 +651,8 @@ function MarketsPage() {
   // Compute Best Rate, Top Net, and Best badge strictly from the primary active displayed pool
   // (preferring fresh <= 3 day auctions when available) so header metrics NEVER contradict Card #1.
   const primaryDisplayPool = useMemo(() => {
-    const base = groupedSections && groupedSections.length > 0 ? groupedSections[0]!.rows : sortedRows;
+    const base =
+      groupedSections && groupedSections.length > 0 ? groupedSections[0]!.rows : sortedRows;
     const freshInBase = base.filter((r) => r.isFresh);
     return freshInBase.length > 0 ? freshInBase : base;
   }, [groupedSections, sortedRows]);
@@ -719,11 +724,7 @@ function MarketsPage() {
               className="press grid size-9 place-items-center rounded-full bg-muted/80 backdrop-blur-md transition-all hover:bg-muted"
               aria-label={t("retry")}
             >
-              <RefreshCw
-                className={`size-4 ${
-                  priceQuery.isFetching ? "animate-spin" : ""
-                }`}
-              />
+              <RefreshCw className={`size-4 ${priceQuery.isFetching ? "animate-spin" : ""}`} />
             </button>
           }
         />
@@ -747,7 +748,9 @@ function MarketsPage() {
                   </strong>
                 )}
               </span>
-              <span aria-hidden="true" className="text-muted-foreground/60">·</span>
+              <span aria-hidden="true" className="text-muted-foreground/60">
+                ·
+              </span>
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <span>{t("topNetLabel")}</span>
                 {isInitialLoading ? (
@@ -1179,9 +1182,7 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
   onPrefetch: (record: PriceRecord) => void;
 }) {
   const displayMarket = formatCompactMandiName(row.record.market, lang);
-  const displayVariety = row.record.variety
-    ? localizeVariety(row.record.variety, lang)
-    : "";
+  const displayVariety = row.record.variety ? localizeVariety(row.record.variety, lang) : "";
   const locationSubtitle = showLocationSub
     ? showStateSub
       ? `${localizeDistrict(row.record.district, lang)}, ${localizeState(row.record.state, lang)}`

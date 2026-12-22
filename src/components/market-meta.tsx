@@ -16,7 +16,7 @@ export function UnavailableState({
     (lang === "mr"
       ? "अधिकृत बाजारभाव उपलब्ध नाहीत"
       : lang === "hi"
-        ? "प्रमाणित मंडी भाव उपलब्ध नहीं हैं"
+        ? "प्रमाणित बाजारभाव उपलब्ध नहीं हैं"
         : "No verified market price available");
 
   const resolvedMessage =
@@ -24,7 +24,7 @@ export function UnavailableState({
     (lang === "mr"
       ? "या पिकाचे आणि जिल्ह्याचे आजचे अधिकृत बाजारभाव सध्या उपलब्ध नाहीत. MarketMitra कधीही अंदाजे किंवा खोटे भाव दाखवत नाही."
       : lang === "hi"
-        ? "इस फसल और ज़िले के ताज़ा सरकारी मंडी भाव अभी उपलब्ध नहीं हैं। MarketMitra कभी भी अनुमानित या गलत भाव नहीं दिखाता।"
+        ? "इस फसल और ज़िले के ताज़ा सरकारी बाजारभाव अभी उपलब्ध नहीं हैं। MarketMitra कभी भी अनुमानित या गलत भाव नहीं दिखाता।"
         : "No official market record is available for this crop and location right now. MarketMitra never shows an estimated or generated price.");
 
   return (

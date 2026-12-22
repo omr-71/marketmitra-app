@@ -249,7 +249,7 @@ async function runGetMandiPrices(
         district: effectiveDistrict || null,
         state: effectiveState,
         message:
-          "No verified official mandi records are currently available for this crop and area.",
+          "No verified official market records are currently available for this crop and area.",
       },
     };
   }
