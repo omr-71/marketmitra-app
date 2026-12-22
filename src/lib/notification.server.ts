@@ -62,7 +62,10 @@ export function getSafeExceptionDetails(error: unknown) {
   const safeHint = typeof errorObject?.hint === "string" ? errorObject.hint : undefined;
   const safeMessage =
     rawMessage
-      .replace(/-----BEGIN[^]*?PRIVATE KEY-----[^]*?-----END[^]*?PRIVATE KEY-----/gi, "[REDACTED_PRIVATE_KEY]")
+      .replace(
+        /-----BEGIN[^]*?PRIVATE KEY-----[^]*?-----END[^]*?PRIVATE KEY-----/gi,
+        "[REDACTED_PRIVATE_KEY]",
+      )
       .replace(/[^\s<>]*@[^\s<>]*/g, "[REDACTED_EMAIL]")
       .replace(/(token|secret|credential|private[_-]?key)\s*[:=]\s*\S+/gi, "$1=[REDACTED]")
       .replace(/\s+/g, " ")
@@ -72,7 +75,8 @@ export function getSafeExceptionDetails(error: unknown) {
   return {
     errorCode,
     safeMessage:
-      safeSupplement && !safeMessage.toLowerCase().includes(safeSupplement.toLowerCase().slice(0, 40))
+      safeSupplement &&
+      !safeMessage.toLowerCase().includes(safeSupplement.toLowerCase().slice(0, 40))
         ? `${safeMessage} ${safeSupplement}`.slice(0, 160)
         : safeMessage,
   };
@@ -85,7 +89,7 @@ function databaseDiagnostic(error: unknown, stage: string): NotificationDiagnost
   });
 }
 
-function configureFirebaseAdmin() {
+export function configureFirebaseAdmin() {
   if (getApps().length) return;
 
   const projectId = process.env["FIREBASE_PROJECT_ID"]?.trim();
@@ -182,7 +186,7 @@ function getFirebaseErrorCode(error: unknown) {
     : "unknown";
 }
 
-function resolveAndroidChannelId(category: DispatchData["category"], sound: string) {
+export function resolveAndroidChannelId(category: DispatchData["category"], sound: string) {
   if (sound === "silent") return "market_mitra_silent_v3";
   const variant = sound === "soft" ? "soft" : "signature";
   switch (category) {
@@ -224,7 +228,9 @@ export async function registerNativeFcmDeviceHandler(userId: string, fcmToken: s
     .maybeSingle();
   if (selectError) {
     const details = getSafeExceptionDetails(selectError);
-    console.error(`[FCM register] stage=select error=${details.errorCode} msg=${details.safeMessage}`);
+    console.error(
+      `[FCM register] stage=select error=${details.errorCode} msg=${details.safeMessage}`,
+    );
     return {
       status: "failed" as const,
       reason: "supabase_error" as const,
@@ -248,7 +254,9 @@ export async function registerNativeFcmDeviceHandler(userId: string, fcmToken: s
       .eq("id", existingByToken.id);
     if (updateError) {
       const details = getSafeExceptionDetails(updateError);
-      console.error(`[FCM register] stage=update error=${details.errorCode} msg=${details.safeMessage}`);
+      console.error(
+        `[FCM register] stage=update error=${details.errorCode} msg=${details.safeMessage}`,
+      );
       return {
         status: "failed" as const,
         reason: "supabase_error" as const,
@@ -278,7 +286,9 @@ export async function registerNativeFcmDeviceHandler(userId: string, fcmToken: s
     .single();
   if (insertError || !inserted) {
     const details = getSafeExceptionDetails(insertError ?? new Error("no_write_result"));
-    console.error(`[FCM register] stage=upsert error=${details.errorCode} msg=${details.safeMessage}`);
+    console.error(
+      `[FCM register] stage=upsert error=${details.errorCode} msg=${details.safeMessage}`,
+    );
     return {
       status: "failed" as const,
       reason: "supabase_error" as const,
@@ -319,7 +329,8 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
     .from("notification_preferences")
     .select("*")
     .in("user_id", userIds);
-  if (preferencesError) throw databaseDiagnostic(preferencesError, "notification_preferences_select");
+  if (preferencesError)
+    throw databaseDiagnostic(preferencesError, "notification_preferences_select");
   const preferenceMap = new Map(preferences?.map((item) => [item.user_id, item]));
   const categoryColumn = {
     market: "market_updates",
@@ -414,7 +425,8 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       .eq("provider", "fcm")
       .eq("device_id", device.id)
       .order("created_at", { ascending: true });
-    if (attemptsError) throw databaseDiagnostic(attemptsError, "notification_delivery_attempts_select");
+    if (attemptsError)
+      throw databaseDiagnostic(attemptsError, "notification_delivery_attempts_select");
 
     const attempts = (priorAttempts ?? []) as DeliveryAttemptState[];
     const decision = deliveryRetryDecision(attempts, device.id);
@@ -458,10 +470,14 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       continue;
     }
     if (claimError || !claim) {
-      throw databaseDiagnostic(claimError ?? new Error("delivery_claim_missing"), "notification_delivery_attempt_claim");
+      throw databaseDiagnostic(
+        claimError ?? new Error("delivery_claim_missing"),
+        "notification_delivery_attempt_claim",
+      );
     }
 
-    const soundPreference = preference?.sound === "silent" ? "silent" : preference?.sound ?? "signature";
+    const soundPreference =
+      preference?.sound === "silent" ? "silent" : (preference?.sound ?? "signature");
     const androidChannelId = resolveAndroidChannelId(data.category, soundPreference);
     attemptedSends += 1;
 
@@ -598,11 +614,8 @@ export async function sendAdminFcmTestHandler(adminUserId: string) {
     );
   } catch (error) {
     const code =
-      error instanceof NotificationDiagnosticError
-        ? error.code
-        : "FIREBASE_ADMIN_INIT_FAILED";
-    const details =
-      error instanceof NotificationDiagnosticError ? error.details : undefined;
+      error instanceof NotificationDiagnosticError ? error.code : "FIREBASE_ADMIN_INIT_FAILED";
+    const details = error instanceof NotificationDiagnosticError ? error.details : undefined;
     const rawDetails = getSafeExceptionDetails(error);
     const stage =
       details?.stage ??
@@ -650,16 +663,15 @@ export async function sendUserPriceAlertTestHandler(
     });
   } catch (error) {
     const code =
-      error instanceof NotificationDiagnosticError
-        ? error.code
-        : "FIREBASE_ADMIN_INIT_FAILED";
-    const details =
-      error instanceof NotificationDiagnosticError ? error.details : undefined;
+      error instanceof NotificationDiagnosticError ? error.code : "FIREBASE_ADMIN_INIT_FAILED";
+    const details = error instanceof NotificationDiagnosticError ? error.details : undefined;
     const rawDetails = getSafeExceptionDetails(error);
     const stage =
       details?.stage ??
       (code === "DATABASE_ERROR" ? "database_operation" : "configure_firebase_admin");
-    console.error(`[FCM user test diagnostic] ${code} stage=${stage} error=${rawDetails.errorCode}`);
+    console.error(
+      `[FCM user test diagnostic] ${code} stage=${stage} error=${rawDetails.errorCode}`,
+    );
     return {
       sent: 0,
       accepted: 0,

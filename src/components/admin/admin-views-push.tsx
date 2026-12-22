@@ -1,5 +1,6 @@
 import { CalendarClock, CloudSun, LineChart, Sun } from "lucide-react";
 
+import { AdminBroadcastComposer } from "@/components/admin-broadcast-composer";
 import { AdminFcmTest } from "@/components/admin-fcm-test";
 import { AdminNotices } from "@/components/admin-notices";
 import { AdminCard, KeyValueRow, StatusPill } from "@/components/admin/admin-primitives";
@@ -17,8 +18,7 @@ const SCHEDULED_JOBS = [
     id: "market_monitor",
     title: "Market Movement Monitor",
     window: "Triggered with daily cron",
-    description:
-      "Detects verified AGMARKNET modal price movements for tracked crops and markets.",
+    description: "Detects verified AGMARKNET modal price movements for tracked crops and markets.",
     icon: LineChart,
   },
   {
@@ -34,8 +34,9 @@ const SCHEDULED_JOBS = [
 export function AdminPushAlertsView() {
   return (
     <div className="adm-view-enter grid gap-5 lg:grid-cols-12 lg:items-start">
-      {/* Left: System Notices CRUD */}
-      <div className="lg:col-span-7">
+      {/* Left: Direct Push Broadcast + System Notices CRUD */}
+      <div className="space-y-5 lg:col-span-7">
+        <AdminBroadcastComposer />
         <AdminNotices />
       </div>
 
@@ -71,10 +72,7 @@ export function AdminPushAlertsView() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Icon className="size-3.5" style={{ color: "var(--adm-accent)" }} />
-                      <span
-                        className="text-xs font-semibold"
-                        style={{ color: "var(--adm-text)" }}
-                      >
+                      <span className="text-xs font-semibold" style={{ color: "var(--adm-text)" }}>
                         {job.title}
                       </span>
                     </div>

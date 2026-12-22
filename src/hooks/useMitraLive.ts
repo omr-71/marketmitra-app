@@ -8,10 +8,19 @@ import type {
 } from "@google/genai";
 
 import { supabase } from "@/integrations/supabase/client";
+import { isCapacitorNative } from "@/lib/capacitor-bridge";
 import { useLang } from "@/lib/i18n";
 import { useLocationContext } from "@/lib/location";
 import { executeMitraLiveTool, type MitraLiveCardData } from "@/lib/mitra-live-tools";
 import { useSession } from "@/lib/session";
+
+export type MitraMicErrorKind = "denied" | "not_found" | "unsupported" | null;
+
+type NativeSurfaceBridgeWindow = Window & {
+  MarketMitraSystemSurface?: {
+    openAppSettings?: () => void;
+  };
+};
 
 export type MitraLiveStatus =
   | "idle"
@@ -211,6 +220,7 @@ export function useMitraLive() {
   const [status, setStatus] = useState<MitraLiveStatus>("idle");
   const [isMuted, setIsMuted] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [micErrorKind, setMicErrorKind] = useState<MitraMicErrorKind>(null);
   const [activeToolName, setActiveToolName] = useState<string | null>(null);
   const [captions, setCaptions] = useState<MitraLiveCaption[]>([]);
   const [sessionTurns, setSessionTurns] = useState<MitraLiveCaption[]>([]);
@@ -921,6 +931,7 @@ export function useMitraLive() {
         closingRef.current = false;
         clearRetryCooldown();
         setErrorMessage(null);
+        setMicErrorKind(null);
         setStatus("connecting");
         setIsMuted(false);
         transcriptsRef.current.clear();
@@ -930,11 +941,22 @@ export function useMitraLive() {
         setActiveToolName(null);
         startPathnameRef.current = pathnameRef.current;
 
-        // 1. Capture microphone inside user gesture
+        // 1. Capture microphone inside user gesture (never auto-retry on denial)
         let mediaStream: MediaStream;
         try {
+          if (typeof window !== "undefined" && window.isSecureContext === false) {
+            setMicErrorKind("unsupported");
+            throw new DOMException(
+              "Secure HTTPS context required for microphone.",
+              "SecurityError",
+            );
+          }
           if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-            throw new Error("Microphone is not supported on this browser.");
+            setMicErrorKind("unsupported");
+            throw new DOMException(
+              "Microphone capture is unavailable in this WebView or browser.",
+              "NotSupportedError",
+            );
           }
           mediaStream = await navigator.mediaDevices.getUserMedia({
             audio: {
@@ -946,14 +968,49 @@ export function useMitraLive() {
         } catch (err) {
           if (generation !== sessionGenerationRef.current) return;
           hasErroredRef.current = true;
+          const nativeApp = isCapacitorNative();
+          const errName = err instanceof DOMException || err instanceof Error ? err.name : "";
+          const errMsg = err instanceof Error ? err.message : "";
           const isDenied =
-            err instanceof DOMException &&
-            (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
-          setErrorMessage(
-            isDenied
-              ? "Microphone access is blocked. Allow mic permission in browser settings."
-              : "Could not access microphone. Please check your device audio settings.",
-          );
+            errName === "NotAllowedError" ||
+            errName === "PermissionDeniedError" ||
+            /permission\s+denied|not\s+allowed/i.test(errMsg);
+          const isNotFound =
+            errName === "NotFoundError" ||
+            errName === "DevicesNotFoundError" ||
+            /requested\s+device\s+not\s+found|no\s+audio\s+input/i.test(errMsg);
+          const isUnsupported =
+            errName === "SecurityError" ||
+            errName === "NotSupportedError" ||
+            (typeof window !== "undefined" && window.isSecureContext === false);
+
+          if (isDenied) {
+            setMicErrorKind("denied");
+            setErrorMessage(
+              nativeApp
+                ? "Microphone permission denied. Allow Microphone in Android App Info → Permissions, then tap Retry."
+                : "Microphone access is blocked. Allow microphone permission in your browser site settings, then tap Retry.",
+            );
+          } else if (isNotFound) {
+            setMicErrorKind("not_found");
+            setErrorMessage(
+              "No working microphone was detected on this device. Check your mic or headset and try again.",
+            );
+          } else if (isUnsupported) {
+            setMicErrorKind("unsupported");
+            setErrorMessage(
+              nativeApp
+                ? "Voice microphone isn't enabled in this app build. Update to the latest MarketMitra APK."
+                : "Microphone access requires a secure HTTPS connection and a supported browser.",
+            );
+          } else {
+            setMicErrorKind("denied");
+            setErrorMessage(
+              nativeApp
+                ? "Could not access microphone. Check Android App Info → Permissions → Microphone."
+                : "Could not access microphone. Please check your device audio settings.",
+            );
+          }
           setStatus("error");
           return;
         }
@@ -1203,11 +1260,31 @@ export function useMitraLive() {
       appliedPrefs.language !== voicePrefs.language),
   );
 
+  const openAppSettings = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const bridge = (window as NativeSurfaceBridgeWindow).MarketMitraSystemSurface;
+    if (typeof bridge?.openAppSettings === "function") {
+      try {
+        bridge.openAppSettings();
+      } catch {
+        // Ignore bridge invocation error
+      }
+    }
+  }, []);
+
+  const canOpenAppSettings =
+    typeof window !== "undefined" &&
+    typeof (window as NativeSurfaceBridgeWindow).MarketMitraSystemSurface?.openAppSettings ===
+      "function";
+
   return {
     status,
     isActive,
     isMuted,
     errorMessage,
+    micErrorKind,
+    canOpenAppSettings,
+    openAppSettings,
     activeToolName,
     audioLevelsRef,
     captions,

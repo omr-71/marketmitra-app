@@ -50,6 +50,7 @@ const COPY: Record<
     endVoice: string;
     retry: string;
     retryIn: (sec: number) => string;
+    openSettings: string;
     limitNote: string;
     connecting: string;
     switching: string;
@@ -92,6 +93,7 @@ const COPY: Record<
     endVoice: "End voice mode",
     retry: "Retry",
     retryIn: (sec) => `Retry (${sec}s)`,
+    openSettings: "Open Settings",
     limitNote: "Voice limit hit — try again shortly or after daily reset.",
     connecting: "Connecting",
     switching: "Switching voice",
@@ -145,6 +147,7 @@ const COPY: Record<
     endVoice: "व्हॉइस बंद करा",
     retry: "पुन्हा प्रयत्न",
     retryIn: (sec) => `पुन्हा प्रयत्न (${sec}s)`,
+    openSettings: "सेटिंग्ज उघडा",
     limitNote: "व्हॉइस मर्यादा संपली आहे — थोड्या वेळाने पुन्हा प्रयत्न करा.",
     connecting: "जोडत आहे",
     switching: "आवाज बदलत आहे",
@@ -198,6 +201,7 @@ const COPY: Record<
     endVoice: "वॉइस बंद करें",
     retry: "फिर कोशिश करें",
     retryIn: (sec) => `फिर कोशिश करें (${sec}s)`,
+    openSettings: "सेटिंग्स खोलें",
     limitNote: "वॉइस सीमा पूरी हो गई है — थोड़ी देर बाद फिर प्रयास करें।",
     connecting: "जुड़ रहा है",
     switching: "आवाज़ बदल रही है",
@@ -577,6 +581,9 @@ export function MitraLiveVoicePanel({
     isActive,
     isMuted,
     errorMessage,
+    micErrorKind,
+    canOpenAppSettings,
+    openAppSettings,
     activeToolName,
     audioLevelsRef,
     captions,
@@ -824,17 +831,31 @@ export function MitraLiveVoicePanel({
   const displayErrorText = errorMessage || (status === "limit_reached" ? c.limitNote : null);
 
   const errorInlineBlock = (status === "error" || status === "limit_reached") && (
-    <div className="pointer-events-auto mt-1.5 flex flex-wrap items-center justify-center gap-2 rounded-full border border-black/[0.07] bg-white/90 px-3 py-1 text-[12px] text-neutral-600 shadow-xs backdrop-blur-xl dark:border-white/[0.1] dark:bg-[#141817]/92 dark:text-neutral-300">
+    <div className="pointer-events-auto mt-1.5 flex max-w-[360px] flex-wrap items-center justify-center gap-2 rounded-2xl border border-black/[0.07] bg-white/92 px-3.5 py-2 text-center text-[12px] text-neutral-600 shadow-xs backdrop-blur-xl dark:border-white/[0.1] dark:bg-[#141817]/94 dark:text-neutral-300">
       <span>{displayErrorText}</span>
-      <button
-        type="button"
-        disabled={isRetryDisabled}
-        onClick={handleManualStart}
-        className="inline-flex items-center gap-1 rounded-full border border-zinc-900/15 bg-zinc-900/[0.06] px-2.5 py-0.5 text-[11.5px] font-semibold text-zinc-900 transition-all hover:bg-zinc-900/[0.12] active:scale-[0.94] disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/15 dark:bg-white/[0.1] dark:text-zinc-100 dark:hover:bg-white/[0.16]"
-      >
-        <RotateCcw className="size-3" />
-        <span>{retryCooldownSec > 0 ? c.retryIn(retryCooldownSec) : c.retry}</span>
-      </button>
+      <div className="flex items-center gap-1.5">
+        {micErrorKind === "denied" && canOpenAppSettings && (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHapticTap();
+              openAppSettings();
+            }}
+            className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11.5px] font-semibold text-white transition-all hover:bg-emerald-700 active:scale-[0.94] dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
+          >
+            <span>{c.openSettings}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={isRetryDisabled}
+          onClick={handleManualStart}
+          className="inline-flex items-center gap-1 rounded-full border border-zinc-900/15 bg-zinc-900/[0.06] px-2.5 py-0.5 text-[11.5px] font-semibold text-zinc-900 transition-all hover:bg-zinc-900/[0.12] active:scale-[0.94] disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/15 dark:bg-white/[0.1] dark:text-zinc-100 dark:hover:bg-white/[0.16]"
+        >
+          <RotateCcw className="size-3" />
+          <span>{retryCooldownSec > 0 ? c.retryIn(retryCooldownSec) : c.retry}</span>
+        </button>
+      </div>
     </div>
   );
 
