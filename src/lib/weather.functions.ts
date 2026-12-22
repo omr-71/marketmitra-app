@@ -6,6 +6,7 @@ import {
   mapMetNorwayForecast,
 } from "./met-norway.server";
 import { fetchWeatherResponse } from "./weather-provider";
+import { normalizeIndianPlaceName } from "./place-normalize";
 
 const schema = z.object({
   latitude: z.number().min(-90).max(90),
@@ -132,7 +133,10 @@ function finiteNum(value: unknown): number | null {
   return null;
 }
 
-export function mapOpenMeteoPayload(payload: unknown, source = "Open-Meteo"): Extract<WeatherResult, { ok: true }> {
+export function mapOpenMeteoPayload(
+  payload: unknown,
+  source = "Open-Meteo",
+): Extract<WeatherResult, { ok: true }> {
   const json = payload as OpenMeteoPayload;
   const cur = json.current ?? {};
   const num = (key: string) => finiteNum(cur[key]);
@@ -172,39 +176,37 @@ export function mapOpenMeteoPayload(payload: unknown, source = "Open-Meteo"): Ex
   const hourlySlice = startIdx >= 0 ? startIdx : 0;
 
   // Next 48 hours for 24h timeline + tomorrow morning/afternoon optimal spray windows
-  const hourly: HourlyForecast[] = hourlyTimes
-    .slice(hourlySlice, hourlySlice + 48)
-    .map((t, i) => {
-      const idx = hourlySlice + i;
-      const temp = finiteNum(json.hourly.temperature_2m?.[idx]) ?? 0;
-      const code = finiteNum(json.hourly.weather_code?.[idx]);
-      const rainProb = finiteNum(json.hourly.precipitation_probability?.[idx]);
-      const rainMm = finiteNum(json.hourly.precipitation?.[idx]);
-      const wind = finiteNum(json.hourly.wind_speed_10m?.[idx]);
-      const gust = finiteNum(json.hourly.wind_gusts_10m?.[idx]);
-      const windDir = finiteNum(json.hourly.wind_direction_10m?.[idx]);
-      const hum = finiteNum(json.hourly.relative_humidity_2m?.[idx]);
-      const dp = finiteNum(json.hourly.dew_point_2m?.[idx]);
-      const uv = finiteNum(json.hourly.uv_index?.[idx]);
-      const pres = finiteNum(json.hourly.pressure_msl?.[idx]);
-      const isDayVal = json.hourly.is_day?.[idx];
+  const hourly: HourlyForecast[] = hourlyTimes.slice(hourlySlice, hourlySlice + 48).map((t, i) => {
+    const idx = hourlySlice + i;
+    const temp = finiteNum(json.hourly.temperature_2m?.[idx]) ?? 0;
+    const code = finiteNum(json.hourly.weather_code?.[idx]);
+    const rainProb = finiteNum(json.hourly.precipitation_probability?.[idx]);
+    const rainMm = finiteNum(json.hourly.precipitation?.[idx]);
+    const wind = finiteNum(json.hourly.wind_speed_10m?.[idx]);
+    const gust = finiteNum(json.hourly.wind_gusts_10m?.[idx]);
+    const windDir = finiteNum(json.hourly.wind_direction_10m?.[idx]);
+    const hum = finiteNum(json.hourly.relative_humidity_2m?.[idx]);
+    const dp = finiteNum(json.hourly.dew_point_2m?.[idx]);
+    const uv = finiteNum(json.hourly.uv_index?.[idx]);
+    const pres = finiteNum(json.hourly.pressure_msl?.[idx]);
+    const isDayVal = json.hourly.is_day?.[idx];
 
-      return {
-        time: t,
-        temperature: Math.round(temp),
-        code: code !== null ? Math.round(code) : null,
-        rainChance: rainProb !== null ? Math.round(rainProb) : null,
-        isDay: isDayVal === 1 ? true : isDayVal === 0 ? false : null,
-        wind: wind !== null ? Math.round(wind) : null,
-        windGust: gust !== null ? Math.round(gust) : null,
-        windDirection: windDir !== null ? Math.round(windDir) : null,
-        humidity: hum !== null ? Math.round(hum) : null,
-        dewPoint: dp !== null ? Number(dp.toFixed(1)) : null,
-        uvIndex: uv !== null ? Number(Math.max(0, uv).toFixed(1)) : null,
-        rainMm: rainMm !== null ? Number(rainMm.toFixed(1)) : null,
-        pressure: pres !== null ? Math.round(pres) : null,
-      };
-    });
+    return {
+      time: t,
+      temperature: Math.round(temp),
+      code: code !== null ? Math.round(code) : null,
+      rainChance: rainProb !== null ? Math.round(rainProb) : null,
+      isDay: isDayVal === 1 ? true : isDayVal === 0 ? false : null,
+      wind: wind !== null ? Math.round(wind) : null,
+      windGust: gust !== null ? Math.round(gust) : null,
+      windDirection: windDir !== null ? Math.round(windDir) : null,
+      humidity: hum !== null ? Math.round(hum) : null,
+      dewPoint: dp !== null ? Number(dp.toFixed(1)) : null,
+      uvIndex: uv !== null ? Number(Math.max(0, uv).toFixed(1)) : null,
+      rainMm: rainMm !== null ? Number(rainMm.toFixed(1)) : null,
+      pressure: pres !== null ? Math.round(pres) : null,
+    };
+  });
 
   const isDayNow = num("is_day") === 1;
   // Keep hourly[0] ("Now") strictly aligned with live current.is_day so sunset boundaries never contradict
@@ -212,8 +214,14 @@ export function mapOpenMeteoPayload(payload: unknown, source = "Open-Meteo"): Ex
     hourly[0] = {
       ...hourly[0],
       isDay: isDayNow,
-      wind: num("wind_speed_10m") !== null ? Math.round(num("wind_speed_10m")!) : hourly[0].wind ?? null,
-      windGust: num("wind_gusts_10m") !== null ? Math.round(num("wind_gusts_10m")!) : hourly[0].windGust ?? null,
+      wind:
+        num("wind_speed_10m") !== null
+          ? Math.round(num("wind_speed_10m")!)
+          : (hourly[0].wind ?? null),
+      windGust:
+        num("wind_gusts_10m") !== null
+          ? Math.round(num("wind_gusts_10m")!)
+          : (hourly[0].windGust ?? null),
     };
   }
   const hourlyUvNow = finiteNum(json.hourly?.uv_index?.[hourlySlice]);
@@ -242,8 +250,10 @@ export function mapOpenMeteoPayload(payload: unknown, source = "Open-Meteo"): Ex
     updatedAt: new Date().toISOString(),
     current: {
       temperature: Math.round(num("temperature_2m") ?? 0),
-      apparent: num("apparent_temperature") !== null ? Math.round(num("apparent_temperature")!) : null,
-      humidity: num("relative_humidity_2m") !== null ? Math.round(num("relative_humidity_2m")!) : null,
+      apparent:
+        num("apparent_temperature") !== null ? Math.round(num("apparent_temperature")!) : null,
+      humidity:
+        num("relative_humidity_2m") !== null ? Math.round(num("relative_humidity_2m")!) : null,
       wind: num("wind_speed_10m") !== null ? Math.round(num("wind_speed_10m")!) : null,
       rainChance:
         num("precipitation_probability") !== null
@@ -374,10 +384,13 @@ export const reverseGeocode = createServerFn({ method: "POST" })
         json.city ??
         "";
 
+      const cleanDistrict = normalizeIndianPlaceName(district.replace(/\s+district$/i, ""));
+      const cleanName = normalizeIndianPlaceName(json.locality || json.city || cleanDistrict);
+
       return {
-        name: json.locality || json.city || district,
-        district: district.replace(/\s+district$/i, ""),
-        state: json.principalSubdivision ?? "",
+        name: cleanName,
+        district: cleanDistrict,
+        state: normalizeIndianPlaceName(json.principalSubdivision ?? ""),
       };
     } catch (error) {
       console.error("reverse geocode failed", error);

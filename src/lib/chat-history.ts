@@ -17,8 +17,32 @@ export type ChatSessionMeta = {
   updated_at: string;
 };
 
+const GREETING_ONLY_RE =
+  /^(hi+|hey+|hello+|hlo+|yo+|sup|what'?s\s*up|whats\s*up|whatsapp|hello\s+whatsapp|namaste|namaskar|ram\s*ram|good\s*(morning|afternoon|evening|night)|how\s*are\s*you|kaise\s*ho|kasa\s*aahes|kay\s*challay|ok+|okay|thanks?|thank\s*you|thx|hmm+|test|testing)[\s!?.🙏👋]*$/iu;
+
+const JUNK_TITLE_RE =
+  /^(untitled(\s+chat)?|new\s+chat|greeting|whatsapp\s+greeting|casual\s+greeting|hello|hi|hey|namaste|namaskar|test)$/i;
+
+/** Returns true when a user message is just a casual greeting/filler without a real topic. */
+export function isGreetingOnlyText(text: string): boolean {
+  const cleaned = text.trim();
+  if (!cleaned) return true;
+  if (cleaned.length <= 2) return true;
+  return GREETING_ONLY_RE.test(cleaned);
+}
+
+/** Returns true when a stored thread title is empty or a low-value greeting placeholder. */
+export function isEmptyOrGreetingTitle(title: string | null | undefined): boolean {
+  const cleaned = (title ?? "").trim();
+  if (!cleaned) return true;
+  return JUNK_TITLE_RE.test(cleaned) || GREETING_ONLY_RE.test(cleaned);
+}
+
 function textOf(message: UIMessage): string {
-  return message.parts.map((p) => (p.type === "text" ? p.text : "")).join("").trim();
+  return message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
 }
 
 /** Lists the farmer's chat sessions ordered by most recently updated. */
@@ -34,7 +58,10 @@ export async function listUserConversations(userId: string): Promise<ChatSession
 }
 
 /** Loads a specific conversation by ID with its messages in chronological order. */
-export async function loadThread(conversationId: string, userId: string): Promise<ChatThread | null> {
+export async function loadThread(
+  conversationId: string,
+  userId: string,
+): Promise<ChatThread | null> {
   const { data: conversation, error } = await supabase
     .from("chat_conversations")
     .select("id")
@@ -74,6 +101,17 @@ export async function deleteThread(conversationId: string, userId: string): Prom
   if (error) throw new Error(error.message);
 }
 
+/** Deletes multiple chat conversations at once (used by Clear empty chats). */
+export async function deleteThreads(conversationIds: string[], userId: string): Promise<void> {
+  if (conversationIds.length === 0) return;
+  const { error } = await supabase
+    .from("chat_conversations")
+    .delete()
+    .in("id", conversationIds)
+    .eq("user_id", userId);
+  if (error) throw new Error(error.message);
+}
+
 /** Deletes specific messages (matched by DB row id or client_message_id metadata) from a conversation. */
 export async function deleteThreadMessages(
   conversationId: string,
@@ -93,7 +131,10 @@ export async function deleteThreadMessages(
   const rowIdsToDelete = (rows ?? [])
     .filter((row) => {
       const meta = row.metadata as { client_message_id?: string } | null;
-      return targetIds.has(row.id) || (meta?.client_message_id ? targetIds.has(meta.client_message_id) : false);
+      return (
+        targetIds.has(row.id) ||
+        (meta?.client_message_id ? targetIds.has(meta.client_message_id) : false)
+      );
     })
     .map((row) => row.id);
 
@@ -177,10 +218,16 @@ export async function saveMessage(input: {
     .eq("id", input.conversationId);
 }
 
-/** Names a fresh conversation using Groq automatic 3-4 word title generation, with graceful fallback. */
-export async function titleThread(conversationId: string, firstMessage: UIMessage): Promise<string> {
-  const content = textOf(firstMessage);
-  if (!content) return "New Chat";
+/**
+ * Names a conversation from its first substantive user message (skipping casual greetings
+ * like "Hi" or "Hello WhatsApp" so History stays clean and descriptive).
+ */
+export async function titleThread(
+  conversationId: string,
+  message: UIMessage,
+): Promise<string | null> {
+  const content = textOf(message);
+  if (!content || isGreetingOnlyText(content)) return null;
 
   try {
     const result = await generateThreadTitle({
@@ -189,26 +236,27 @@ export async function titleThread(conversationId: string, firstMessage: UIMessag
         messageText: content,
       },
     });
-    if (result?.title) {
+    if (result?.title && !isEmptyOrGreetingTitle(result.title)) {
       return result.title;
     }
   } catch (err) {
     console.warn("Groq title generation failed, falling back to local word extraction:", err);
   }
 
-  const fallback =
-    content
-      .replace(/[?!.,;:'"()]/g, "")
-      .split(/\s+/)
-      .slice(0, 4)
-      .join(" ") || "New Chat";
+  const fallback = content
+    .replace(/[?!.,;:'"()]/g, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 5)
+    .join(" ");
+
+  if (!fallback || isEmptyOrGreetingTitle(fallback)) return null;
 
   try {
     await supabase
       .from("chat_conversations")
       .update({ title: fallback } as never)
-      .eq("id", conversationId)
-      .is("title", null);
+      .eq("id", conversationId);
   } catch {
     // ignore
   }

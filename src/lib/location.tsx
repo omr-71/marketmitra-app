@@ -10,6 +10,7 @@ import {
 } from "react";
 import { reverseGeocode } from "./weather.functions";
 import { geocodePlace } from "./geocode";
+import { normalizeIndianPlaceName } from "./place-normalize";
 import { useSession } from "./session";
 
 export type FarmLocation = {
@@ -56,11 +57,17 @@ function normalize(raw: unknown): FarmLocation | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Partial<FarmLocation>;
   if (!value.state && !value.district && !value.city) return null;
+  const state = normalizeIndianPlaceName(value.state ?? "");
+  const district = normalizeIndianPlaceName(value.district ?? "");
+  const city = normalizeIndianPlaceName(value.city ?? "");
+  const place = normalizeIndianPlaceName(
+    value.place ?? value.city ?? value.district ?? value.state ?? "",
+  );
   return {
-    state: value.state ?? "",
-    district: value.district ?? "",
-    city: value.city ?? "",
-    place: value.place ?? value.city ?? value.district ?? value.state ?? "",
+    state,
+    district,
+    city,
+    place,
     latitude: typeof value.latitude === "number" ? value.latitude : null,
     longitude: typeof value.longitude === "number" ? value.longitude : null,
     source: value.source === "manual" ? "manual" : "gps",
@@ -113,10 +120,10 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     setLocation((current) => {
       if (current) return current;
       const fromProfile: FarmLocation = {
-        state: profile.state ?? "",
-        district: profile.district ?? "",
-        city: profile.village ?? "",
-        place: profile.village || profile.district || profile.state || "",
+        state: normalizeIndianPlaceName(profile.state ?? ""),
+        district: normalizeIndianPlaceName(profile.district ?? ""),
+        city: normalizeIndianPlaceName(profile.village ?? ""),
+        place: normalizeIndianPlaceName(profile.village || profile.district || profile.state || ""),
         latitude: profile.latitude ?? null,
         longitude: profile.longitude ?? null,
         source: "manual",
@@ -340,7 +347,16 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {});
-  }, [hydrated, profileLoading, profile.state, profile.district, profile.village, location, status, runDetect]);
+  }, [
+    hydrated,
+    profileLoading,
+    profile.state,
+    profile.district,
+    profile.village,
+    location,
+    status,
+    runDetect,
+  ]);
 
   // Keep an automatic (GPS) location fresh when the farmer returns to the app.
   useEffect(() => {

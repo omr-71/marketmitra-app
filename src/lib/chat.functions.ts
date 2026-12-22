@@ -8,8 +8,11 @@ const titleInputSchema = z.object({
   messageText: z.string().min(1).max(2000),
 });
 
+const JUNK_GENERATED_TITLE_RE =
+  /^(greeting|whatsapp\s+greeting|casual\s+greeting|untitled(\s+chat)?|new\s+chat|hello|hi|hey)$/i;
+
 /**
- * Generates a concise 3-4 word title for a new chat session using Groq,
+ * Generates a concise 3–5 word descriptive topic title for a chat session using Groq,
  * and saves it into the chat_conversations table for the authenticated user.
  */
 export const generateThreadTitle = createServerFn({ method: "POST" })
@@ -33,15 +36,15 @@ export const generateThreadTitle = createServerFn({ method: "POST" })
               {
                 role: "system",
                 content:
-                  "You generate short titles for conversations. Output ONLY a concise 3 to 4 word title for this farming conversation. No punctuation, no quotes, no markdown, no emojis.",
+                  "Generate a crisp 3 to 5 word topic title for this Indian farming conversation (e.g. 'Nashik Onion Market Rates', 'Spray Window Today', 'Onion Sell vs Hold'). Never output 'Greeting', 'WhatsApp Greeting', 'Untitled', quotes, punctuation, markdown, or emojis. Output ONLY the title.",
               },
               {
                 role: "user",
                 content: data.messageText,
               },
             ],
-            temperature: 0.3,
-            max_tokens: 30,
+            temperature: 0.25,
+            max_tokens: 28,
           }),
         });
 
@@ -50,10 +53,10 @@ export const generateThreadTitle = createServerFn({ method: "POST" })
             choices?: Array<{ message?: { content?: string } }>;
           };
           const raw = json.choices?.[0]?.message?.content?.trim() || "";
-          const cleaned = raw.replace(/["'*_#`]/g, "").trim();
-          if (cleaned) {
-            const words = cleaned.split(/\s+/).slice(0, 4).join(" ");
-            if (words.length >= 2) {
+          const cleaned = raw.replace(/["'*_#`.,!?:;]/g, "").trim();
+          if (cleaned && !JUNK_GENERATED_TITLE_RE.test(cleaned)) {
+            const words = cleaned.split(/\s+/).slice(0, 5).join(" ");
+            if (words.length >= 3) {
               generatedTitle = words;
             }
           }
@@ -63,18 +66,17 @@ export const generateThreadTitle = createServerFn({ method: "POST" })
       }
     }
 
-    // Fallback: extract 3-4 words from the user message
     if (!generatedTitle) {
       const words = data.messageText
         .trim()
         .replace(/[?!.,;:'"()]/g, "")
         .split(/\s+/)
-        .slice(0, 4)
+        .filter(Boolean)
+        .slice(0, 5)
         .join(" ");
-      generatedTitle = words || "New Chat";
+      generatedTitle = words || "Farm Market Check";
     }
 
-    // Persist to database
     try {
       await context.supabase
         .from("chat_conversations")

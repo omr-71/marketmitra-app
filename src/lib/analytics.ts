@@ -23,6 +23,8 @@ export type AnalyticsEvent =
   | "mitra_ai_message"
   | "mitra_ai_error"
   | "mitra_ai_retry"
+  | "mitra_share_reply"
+  | "mitra_feedback"
   | "scheme_viewed"
   | "scheme_portal_clicked"
   | "prediction_viewed";

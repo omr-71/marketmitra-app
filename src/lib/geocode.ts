@@ -37,15 +37,16 @@ async function search(query: string): Promise<GeocodeHit[]> {
   return (json.results ?? [])
     .filter((r) => (r.country_code ?? "IN") === "IN")
     .map((r) => ({
-      name: r.name,
-      district: (r.admin2 ?? r.admin3 ?? "").replace(/\s+district$/i, ""),
-      state: r.admin1 ?? "",
+      name: normalizeIndianPlaceName(r.name),
+      district: normalizeIndianPlaceName((r.admin2 ?? r.admin3 ?? "").replace(/\s+district$/i, "")),
+      state: normalizeIndianPlaceName(r.admin1 ?? ""),
       latitude: r.latitude,
       longitude: r.longitude,
     }));
 }
 
 import { searchIndiaPlaces } from "@/lib/transport.functions";
+import { normalizeIndianPlaceName } from "@/lib/place-normalize";
 
 /**
  * Resolve exact village/town coordinates for a manually selected place.
@@ -81,9 +82,9 @@ export async function geocodePlace(input: {
             ? hits.find((h) => h.district.toLowerCase().includes(district.toLowerCase()))
             : undefined) ?? hits[0]!;
         return {
-          name: best.village || best.taluka || best.primary,
-          district: best.district || district || "",
-          state: best.state || state || "",
+          name: normalizeIndianPlaceName(best.village || best.taluka || best.primary),
+          district: normalizeIndianPlaceName(best.district || district || ""),
+          state: normalizeIndianPlaceName(best.state || state || ""),
           latitude: best.latitude,
           longitude: best.longitude,
         };
@@ -109,7 +110,7 @@ export async function geocodePlace(input: {
       const inDistrict = district
         ? pool.filter((h) => h.district.toLowerCase().includes(district.toLowerCase()))
         : pool;
-      return (inDistrict[0] ?? pool[0]) ?? null;
+      return inDistrict[0] ?? pool[0] ?? null;
     } catch {
       // try the next, less specific query
     }
