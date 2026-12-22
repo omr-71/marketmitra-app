@@ -29,7 +29,7 @@
       ]
     },
     {
-      "source": "/(icon-.*\\.png|favicon\\.png)",
+      "source": "/(icon-.*\\.png|favicon\\.png|og-image\\.png)",
       "headers": [
         {
           "key": "Cache-Control",

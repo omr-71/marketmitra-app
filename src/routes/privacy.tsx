@@ -103,10 +103,10 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
     crumbCurrent: "Privacy Policy",
     eyebrow: "MarketMitra Privacy & Data Protection",
     heading: "Privacy Policy",
-    effectiveLabel: "Effective: 20 Dec 2026",
+    effectiveLabel: "Effective: 22 Dec 2026",
     complianceBadge: "DPDP Act 2023 · DPDP Rules 2025 Ready",
     intro:
-      "Your trust matters to us. This Privacy Policy explains in clear terms what information MarketMitra (developed by ViONLY AI) collects, why we collect it, which trusted infrastructure partners process it, and how you can access, correct, or delete your data at any time.",
+      "Your trust matters to us. This Privacy Policy explains in clear terms what information MarketMitra (an Agriculture Intelligence platform developed by viONLY AI) collects, why we collect it, which trusted infrastructure partners process it, and how you can access, correct, or delete your data at any time.",
     summaryCards: [
       {
         icon: Database,
@@ -142,7 +142,7 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
         ],
         bullets: [
           "Account & Phone OTP Authentication: Your phone number or sign-in email, display name, and language preference needed to secure your account.",
-          "Location & District Preferences: State, district, taluka/village name, or GPS coordinates (only when you grant permission) to show nearby APMC mandis, transport distance, and local weather.",
+          "Location & District Preferences: State, district, taluka/village name, or GPS coordinates (only when you grant permission) to show nearby APMC markets, transport distance, and local weather.",
           "Saved Crops & App Settings: Selected crops, quantity presets, theme, voice speed, and display preferences.",
           "Crop Disease Photos: Leaf, stem, or fruit photos you voluntarily upload in Diagnose so our AI workflow can generate an informational health check.",
           "Mitra Link Public Listings: Equipment details, village/taluka area, availability, and contact information that you explicitly submit so nearby farmers can reach you.",
@@ -192,9 +192,7 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
         id: "dpdp-rights",
         shortLabel: "Your DPDP Rights",
         heading: "Your Rights Under India's DPDP Act, 2023 & Rules, 2025",
-        body: [
-          "As a Data Principal in India, you have the right to:",
-        ],
+        body: ["As a Data Principal in India, you have the right to:"],
         bullets: [
           "Access a summary of the personal data we process about you;",
           "Correct or update inaccurate profile, district, or crop information directly in Profile/Settings;",
@@ -246,10 +244,10 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
     crumbCurrent: "गोपनीयता धोरण",
     eyebrow: "MarketMitra गोपनीयता व डेटा संरक्षण",
     heading: "गोपनीयता धोरण",
-    effectiveLabel: "लागू दिनांक: 20 डिसेंबर 2026",
+    effectiveLabel: "लागू दिनांक: 22 डिसेंबर 2026",
     complianceBadge: "DPDP Act 2023 · DPDP Rules 2025 सुसंगत",
     intro:
-      "तुमचा विश्वास आमच्यासाठी सर्वोच्च आहे. ViONLY AI ने विकसित केलेले MarketMitra कोणती माहिती गोळा करते, ती का वापरली जाते, कोणते विश्वासार्ह तंत्रज्ञान भागीदार ती हाताळतात आणि तुम्ही तुमचा डेटा कधीही कसा पाहू, बदलू किंवा हटवू शकता हे या धोरणात स्पष्ट केले आहे.",
+      "तुमचा विश्वास आमच्यासाठी सर्वोच्च आहे. viONLY AI ने विकसित केलेले MarketMitra कोणती माहिती गोळा करते, ती का वापरली जाते, कोणते विश्वासार्ह तंत्रज्ञान भागीदार ती हाताळतात आणि तुम्ही तुमचा डेटा कधीही कसा पाहू, बदलू किंवा हटवू शकता हे या धोरणात स्पष्ट केले आहे.",
     summaryCards: [
       {
         icon: Database,
@@ -280,9 +278,7 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
         id: "data-collected",
         shortLabel: "गोळा माहिती",
         heading: "आम्ही कोणती माहिती गोळा करतो",
-        body: [
-          "तुम्ही वापरत असलेल्या सुविधांनुसार MarketMitra खालील माहिती प्रक्रिया करू शकते:",
-        ],
+        body: ["तुम्ही वापरत असलेल्या सुविधांनुसार MarketMitra खालील माहिती प्रक्रिया करू शकते:"],
         bullets: [
           "खाते व फोन OTP लॉगिन: खाते सुरक्षित ठेवण्यासाठी फोन नंबर किंवा ईमेल, नाव व भाषा निवड.",
           "स्थान व जिल्हा निवड: जवळच्या बाजार समित्या, अंतर आणि हवामान दाखवण्यासाठी राज्य, जिल्हा, तालुका किंवा GPS स्थान (फक्त तुमच्या परवानगीने).",
@@ -335,9 +331,7 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
         id: "dpdp-rights",
         shortLabel: "DPDP हक्क",
         heading: "भारताच्या DPDP Act 2023 अंतर्गत तुमचे हक्क",
-        body: [
-          "वापरकर्ता म्हणून तुम्हाला खालील कायदेशीर हक्क आहेत:",
-        ],
+        body: ["वापरकर्ता म्हणून तुम्हाला खालील कायदेशीर हक्क आहेत:"],
         bullets: [
           "तुमच्याबद्दल प्रक्रिया होणाऱ्या वैयक्तिक डेटाचा सारांश पाहण्याचा हक्क;",
           "प्रोफाइल किंवा सेटिंग्जमधून चुकीची माहिती दुरुस्त करण्याचा हक्क;",
@@ -389,10 +383,10 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
     crumbCurrent: "गोपनीयता नीति",
     eyebrow: "MarketMitra निजता एवं डेटा सुरक्षा",
     heading: "गोपनीयता नीति",
-    effectiveLabel: "प्रभावी तिथि: 20 दिसंबर 2026",
+    effectiveLabel: "प्रभावी तिथि: 22 दिसंबर 2026",
     complianceBadge: "DPDP Act 2023 · DPDP Rules 2025 अनुरूप",
     intro:
-      "आपका भरोसा हमारे लिए सबसे महत्वपूर्ण है। यह गोपनीयता नीति सरल भाषा में बताती है कि ViONLY AI द्वारा निर्मित MarketMitra कौन-सी जानकारी एकत्र करता है, उसका उपयोग क्यों किया जाता है, कौन-सी विश्वसनीय तकनीकी सेवाएँ उसे प्रोसेस करती हैं, और आप अपना डेटा कभी भी कैसे देख, सुधार या हटा सकते हैं।",
+      "आपका भरोसा हमारे लिए सबसे महत्वपूर्ण है। यह गोपनीयता नीति सरल भाषा में बताती है कि viONLY AI द्वारा निर्मित MarketMitra कौन-सी जानकारी एकत्र करता है, उसका उपयोग क्यों किया जाता है, कौन-सी विश्वसनीय तकनीकी सेवाएँ उसे प्रोसेस करती हैं, और आप अपना डेटा कभी भी कैसे देख, सुधार या हटा सकते हैं।",
     summaryCards: [
       {
         icon: Database,
@@ -478,9 +472,7 @@ const PRIVACY_COPY: Record<Lang, PrivacyCopy> = {
         id: "dpdp-rights",
         shortLabel: "DPDP अधिकार",
         heading: "भारत के DPDP Act 2023 के तहत आपके अधिकार",
-        body: [
-          "भारत में एक डेटा प्रिंसिपल के रूप में आपको निम्नलिखित अधिकार प्राप्त हैं:",
-        ],
+        body: ["भारत में एक डेटा प्रिंसिपल के रूप में आपको निम्नलिखित अधिकार प्राप्त हैं:"],
         bullets: [
           "अपने व्यक्तिगत डेटा का सारांश जानने का अधिकार;",
           "प्रोफ़ाइल या सेटिंग्स से गलत जानकारी सुधारने का अधिकार;",
@@ -718,9 +710,7 @@ function PrivacyPage() {
                       </p>
                     </div>
                     <div>
-                      <p className="font-semibold text-muted-foreground">
-                        {c.grievanceEmailLabel}
-                      </p>
+                      <p className="font-semibold text-muted-foreground">{c.grievanceEmailLabel}</p>
                       <a
                         href={`mailto:${CONTACT_EMAIL}?subject=MarketMitra%20Privacy%20Request`}
                         className="mt-0.5 inline-flex items-center gap-1.5 font-display text-sm font-bold text-primary hover:underline dark:text-[#34D399]"
@@ -769,6 +759,18 @@ function PrivacyPage() {
               >
                 <FileText className="size-3.5" aria-hidden="true" />
                 <span>{c.termsCta}</span>
+              </Link>
+              <Link
+                to="/agriculture-intelligence"
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-muted/50 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
+              >
+                <span>Agriculture Intelligence</span>
+              </Link>
+              <Link
+                to="/compare"
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-muted/50 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
+              >
+                <span>Compare</span>
               </Link>
               <Link
                 to="/about"

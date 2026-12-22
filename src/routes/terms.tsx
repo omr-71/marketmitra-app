@@ -30,7 +30,7 @@ import {
 
 const PAGE_TITLE = "Terms & Conditions | MarketMitra";
 const PAGE_DESC =
-  "Official Terms and Conditions for MarketMitra covering APMC mandi prices, net payout transport estimates, farm weather, AI tools (Mitra AI & crop checks), Mitra Link intermediary rules (India IT Rules 2021), DPDP Act 2023 data rights, and grievance redressal.";
+  "Official Terms and Conditions for MarketMitra Agriculture Intelligence covering APMC market prices, net payout transport estimates, farm weather, AI tools (Mitra AI & crop checks), Mitra Link intermediary rules (India IT Rules 2021), DPDP Act 2023 data rights, and grievance redressal.";
 
 const LEGAL_CARD =
   "w-full rounded-2xl border border-slate-200/85 bg-white shadow-[0_6px_18px_-8px_rgba(15,23,42,0.06)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none";
@@ -108,10 +108,10 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
     crumbCurrent: "Terms & Conditions",
     eyebrow: "MarketMitra Legal & Platform Terms",
     heading: "Terms & Conditions",
-    effectiveLabel: "Effective: 20 Dec 2026",
+    effectiveLabel: "Effective: 22 Dec 2026",
     complianceBadge: "India IT Rules 2021 · DPDP Act 2023 Ready",
     intro:
-      "Welcome to MarketMitra, an agricultural intelligence platform built by ViONLY AI for Indian farmers. By opening or using MarketMitra on the web or Android app, you agree to these plain-language Terms & Conditions. Please also read our Privacy Policy to understand how your information is handled.",
+      "Welcome to MarketMitra, an agricultural intelligence platform built by viONLY AI for Indian farmers. By opening or using MarketMitra on the web or Android app, you agree to these plain-language Terms & Conditions. Please also read our Privacy Policy to understand how your information is handled.",
     summaryCards: [
       {
         icon: BarChart3,
@@ -144,8 +144,8 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         shortLabel: "Overview",
         heading: "Overview & About MarketMitra",
         body: [
-          "MarketMitra (developed and operated under ViONLY AI) is a free digital agricultural information platform built in India. It brings together published APMC mandi prices, net-payout transport calculators, localized farm weather guidance, AI-assisted crop health checks, Mitra AI voice/chat help, Mitra Link local farm-resource sharing, and summaries of government agricultural schemes.",
-          "MarketMitra is strictly an informational and discovery platform. We are not a mandi commission agent, commodity broker, financial advisor, licensed agronomist, insurer, or equipment rental operator.",
+          "MarketMitra (developed and operated under viONLY AI) is a free digital Agriculture Intelligence platform built in India. It brings together published APMC market prices, net-payout transport calculators, localized farm weather guidance, AI-assisted crop health checks, Mitra AI voice/chat help, Mitra Link local farm-resource sharing, and summaries of government agricultural schemes.",
+          "MarketMitra is strictly an informational and discovery platform. We are not a market commission agent, commodity broker, financial advisor, licensed agronomist, insurer, or equipment rental operator.",
         ],
       },
       {
@@ -161,13 +161,13 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
       },
       {
         number: "03",
-        id: "mandi-prices",
-        shortLabel: "Mandi Prices",
-        heading: "APMC Mandi Prices, Transport & Profit Estimates",
+        id: "market-prices",
+        shortLabel: "Market Prices",
+        heading: "APMC Market Prices, Transport & Profit Estimates",
         body: [
-          "Mandi minimum, modal, and maximum rates shown in MarketMitra are sourced from publicly available official market reporting feeds such as AGMARKNET and state APMC reporting committees.",
-          "Auction prices change rapidly by quality grade, moisture, variety, lot size, and daily arrival volume. Transport fuel costs, road distances, mileage, and mandi commission fees in our Net-in-Hand calculator are estimates for planning only.",
-          "MarketMitra does not guarantee that you will receive any displayed price or net return at a market yard. Always confirm live auction rates and mandi fees directly with the APMC committee or buyer before dispatching produce.",
+          "Market minimum, modal, and maximum rates shown in MarketMitra are sourced from publicly available official market reporting feeds such as AGMARKNET and state APMC reporting committees.",
+          "Auction prices change rapidly by quality grade, moisture, variety, lot size, and daily arrival volume. Transport fuel costs, road distances, mileage, and APMC market commission fees in our Net-in-Hand calculator are estimates for planning only.",
+          "MarketMitra does not guarantee that you will receive any displayed price or net return at a market yard. Always confirm live auction rates and market fees directly with the APMC committee or buyer before dispatching produce.",
         ],
       },
       {
@@ -226,7 +226,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         shortLabel: "IP & Use",
         heading: "Intellectual Property & Acceptable Use",
         body: [
-          "The MarketMitra brand name, logo, interface design, custom icons, software code, and curated content are protected intellectual property of MarketMitra / ViONLY AI. Official government market data and third-party weather feeds remain the property of their respective providers.",
+          "The MarketMitra brand name, logo, interface design, custom icons, software code, and curated content are protected intellectual property of MarketMitra / viONLY AI. Official government market data and third-party weather feeds remain the property of their respective providers.",
           "You may use MarketMitra for personal agricultural planning and lawful community sharing. You must not scrape, bulk-harvest, clone, resell, reverse-engineer, bypass security controls, or disrupt our servers or APIs.",
         ],
       },
@@ -237,7 +237,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         heading: "Limitation of Liability & Platform Availability",
         body: [
           "MarketMitra is provided on an “as is” and “as available” basis. Third-party APMC feeds, weather APIs, telecom networks, or AI gateways may experience delays, gaps, or temporary downtime.",
-          "To the maximum extent permitted by applicable Indian law, MarketMitra and ViONLY AI shall not be liable for any direct, indirect, incidental, or consequential agricultural, trading, crop-loss, or rental-dispute damages arising from reliance on estimates, forecasts, AI outputs, or peer-to-peer Mitra Link arrangements.",
+          "To the maximum extent permitted by applicable Indian law, MarketMitra and viONLY AI shall not be liable for any direct, indirect, incidental, or consequential agricultural, trading, crop-loss, or rental-dispute damages arising from reliance on estimates, forecasts, AI outputs, or peer-to-peer Mitra Link arrangements.",
         ],
       },
       {
@@ -274,10 +274,10 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
     crumbCurrent: "अटी आणि शर्ती",
     eyebrow: "MarketMitra कायदेशीर व वापर अटी",
     heading: "अटी आणि शर्ती",
-    effectiveLabel: "लागू दिनांक: 20 डिसेंबर 2026",
+    effectiveLabel: "लागू दिनांक: 22 डिसेंबर 2026",
     complianceBadge: "भारत IT Rules 2021 · DPDP Act 2023 सुसंगत",
     intro:
-      "ViONLY AI ने भारतीय शेतकऱ्यांसाठी बनवलेल्या MarketMitra कृषी व्यासपीठावर आपले स्वागत आहे. वेब किंवा Android अ‍ॅप वापरताना तुम्ही या सोप्या व पारदर्शक अटी व शर्तींना सहमती देता. तुमची माहिती कशी जतन केली जाते हे समजून घेण्यासाठी कृपया आमचे गोपनीयता धोरणही वाचा.",
+      "viONLY AI ने भारतीय शेतकऱ्यांसाठी बनवलेल्या MarketMitra कृषी व्यासपीठावर आपले स्वागत आहे. वेब किंवा Android अ‍ॅप वापरताना तुम्ही या सोप्या व पारदर्शक अटी व शर्तींना सहमती देता. तुमची माहिती कशी जतन केली जाते हे समजून घेण्यासाठी कृपया आमचे गोपनीयता धोरणही वाचा.",
     summaryCards: [
       {
         icon: BarChart3,
@@ -310,7 +310,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         shortLabel: "ओळख",
         heading: "ओळख आणि MarketMitra बद्दल",
         body: [
-          "MarketMitra (ViONLY AI द्वारे विकसित व संचालित) हे भारतीय शेतकऱ्यांसाठी मोफत डिजिटल कृषी माहिती व्यासपीठ आहे. यात अधिकृत APMC बाजारभाव, वाहतूक व नफा अंदाज, स्थानिक हवामान, AI पीक रोग तपासणी, Mitra AI सहाय्यक, Mitra Link शेती साधने शेअरिंग आणि शासकीय योजनांची माहिती एकाच ठिकाणी मिळते.",
+          "MarketMitra (viONLY AI द्वारे विकसित व संचालित) हे भारतीय शेतकऱ्यांसाठी मोफत डिजिटल कृषी माहिती व्यासपीठ आहे. यात अधिकृत APMC बाजारभाव, वाहतूक व नफा अंदाज, स्थानिक हवामान, AI पीक रोग तपासणी, Mitra AI सहाय्यक, Mitra Link शेती साधने शेअरिंग आणि शासकीय योजनांची माहिती एकाच ठिकाणी मिळते.",
           "MarketMitra हे केवळ माहिती व संपर्क व्यासपीठ आहे. आम्ही अडते, दलाल, आर्थिक सल्लागार, प्रमाणित कृषी तज्ज्ञ किंवा भाडेतत्त्वावर यंत्रे देणारी कंपनी नाही.",
         ],
       },
@@ -392,7 +392,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         shortLabel: "हक्क व वापर",
         heading: "बौद्धिक संपदा आणि योग्य वापर",
         body: [
-          "MarketMitra चे नाव, लोगो, डिझाइन, आयकॉन आणि सॉफ्टवेअर हे MarketMitra / ViONLY AI चे कायदेशीर हक्क आहेत. अधिकृत बाजारभाव व हवामान डेटा त्यांच्या मूळ स्रोतांचा राहतो.",
+          "MarketMitra चे नाव, लोगो, डिझाइन, आयकॉन आणि सॉफ्टवेअर हे MarketMitra / viONLY AI चे कायदेशीर हक्क आहेत. अधिकृत बाजारभाव व हवामान डेटा त्यांच्या मूळ स्रोतांचा राहतो.",
           "तुम्ही वैयक्तिक शेती नियोजनासाठी अ‍ॅप वापरू शकता. परवानगीशिवाय डेटा स्क्रॅपिंग, क्लोनिंग, रिव्हर्स-इंजिनिअरिंग किंवा सुरक्षा यंत्रणा तोडण्यास सक्त मनाई आहे.",
         ],
       },
@@ -403,7 +403,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         heading: "जबाबदारीची मर्यादा आणि सेवा उपलब्धता",
         body: [
           "ही सेवा उपलब्धतेनुसार (“as is”) दिली जाते. बाह्य बाजारभाव फीड, हवामान सर्व्हर, नेटवर्क किंवा AI सेवांमध्ये तात्पुरता व्यत्यय येऊ शकतो.",
-          "भारतीय कायद्यानुसार अनुमत मर्यादेपर्यंत, भाव अंदाज, हवामान माहिती, AI सल्ला किंवा Mitra Link मधील खाजगी व्यवहारातून होणाऱ्या कोणत्याही प्रत्यक्ष किंवा अप्रत्यक्ष नुकसानीस MarketMitra व ViONLY AI जबाबदार राहणार नाहीत.",
+          "भारतीय कायद्यानुसार अनुमत मर्यादेपर्यंत, भाव अंदाज, हवामान माहिती, AI सल्ला किंवा Mitra Link मधील खाजगी व्यवहारातून होणाऱ्या कोणत्याही प्रत्यक्ष किंवा अप्रत्यक्ष नुकसानीस MarketMitra व viONLY AI जबाबदार राहणार नाहीत.",
         ],
       },
       {
@@ -440,10 +440,10 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
     crumbCurrent: "नियम और शर्तें",
     eyebrow: "MarketMitra कानूनी एवं उपयोग की शर्तें",
     heading: "नियम और शर्तें",
-    effectiveLabel: "प्रभावी तिथि: 20 दिसंबर 2026",
+    effectiveLabel: "प्रभावी तिथि: 22 दिसंबर 2026",
     complianceBadge: "भारत IT Rules 2021 · DPDP Act 2023 अनुरूप",
     intro:
-      "ViONLY AI द्वारा भारतीय किसानों के लिए बनाए गए MarketMitra कृषि मंच पर आपका स्वागत है। वेब या Android ऐप का उपयोग करके आप इन सरल और पारदर्शी नियम व शर्तों से सहमत होते हैं। आपका डेटा कैसे सुरक्षित रखा जाता है, यह जानने के लिए हमारी गोपनीयता नीति भी पढ़ें।",
+      "viONLY AI द्वारा भारतीय किसानों के लिए बनाए गए MarketMitra कृषि मंच पर आपका स्वागत है। वेब या Android ऐप का उपयोग करके आप इन सरल और पारदर्शी नियम व शर्तों से सहमत होते हैं। आपका डेटा कैसे सुरक्षित रखा जाता है, यह जानने के लिए हमारी गोपनीयता नीति भी पढ़ें।",
     summaryCards: [
       {
         icon: BarChart3,
@@ -476,7 +476,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         shortLabel: "परिचय",
         heading: "परिचय और MarketMitra के बारे में",
         body: [
-          "MarketMitra (ViONLY AI द्वारा निर्मित एवं संचालित) भारत में किसानों के लिए एक निःशुल्क डिजिटल कृषि सूचना मंच है। यह प्रकाशित APMC मंडी भाव, ढुलाई व शुद्ध आय अनुमान, स्थानीय मौसम, AI फसल रोग जाँच, Mitra AI सहायक, Mitra Link कृषि संसाधन साझाकरण और सरकारी योजनाओं की जानकारी एक जगह देता है।",
+          "MarketMitra (viONLY AI द्वारा निर्मित एवं संचालित) भारत में किसानों के लिए एक निःशुल्क डिजिटल कृषि सूचना मंच है। यह प्रकाशित APMC मंडी भाव, ढुलाई व शुद्ध आय अनुमान, स्थानीय मौसम, AI फसल रोग जाँच, Mitra AI सहायक, Mitra Link कृषि संसाधन साझाकरण और सरकारी योजनाओं की जानकारी एक जगह देता है।",
           "MarketMitra केवल सूचना और संपर्क मंच है। हम मंडी आढ़ती, ब्रोकर, वित्तीय सलाहकार, प्रमाणित कृषि वैज्ञानिक या मशीन किराए पर देने वाली कंपनी नहीं हैं।",
         ],
       },
@@ -558,7 +558,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         shortLabel: "बौद्धिक संपदा",
         heading: "बौद्धिक संपदा और स्वीकार्य उपयोग",
         body: [
-          "MarketMitra का नाम, लोगो, डिज़ाइन, आइकन और सॉफ़्टवेयर MarketMitra / ViONLY AI की संरक्षित संपत्ति हैं। सरकारी मंडी डेटा और मौसम फ़ीड उनके मूल प्रदाताओं की संपत्ति रहते हैं।",
+          "MarketMitra का नाम, लोगो, डिज़ाइन, आइकन और सॉफ़्टवेयर MarketMitra / viONLY AI की संरक्षित संपत्ति हैं। सरकारी मंडी डेटा और मौसम फ़ीड उनके मूल प्रदाताओं की संपत्ति रहते हैं।",
           "आप व्यक्तिगत कृषि योजना के लिए ऐप का उपयोग कर सकते हैं। बिना अनुमति स्क्रैपिंग, क्लोनिंग, रिवर्स-इंजीनियरिंग या सुरक्षा प्रणाली से छेड़छाड़ सख़्त मना है।",
         ],
       },
@@ -569,7 +569,7 @@ const TERMS_COPY: Record<Lang, TermsCopy> = {
         heading: "दायित्व की सीमा और सेवा उपलब्धता",
         body: [
           "MarketMitra “जैसा है” और “उपलब्धता के आधार पर” प्रदान किया जाता है। बाहरी मंडी फ़ीड, मौसम API, नेटवर्क या AI सेवाओं में अस्थायी बाधा आ सकती है।",
-          "भारतीय कानून द्वारा अनुमत अधिकतम सीमा तक, भाव अनुमान, मौसम, AI सलाह या Mitra Link के निजी लेन-देन से होने वाले किसी भी प्रत्यक्ष या अप्रत्यक्ष नुकसान के लिए MarketMitra और ViONLY AI उत्तरदायी नहीं होंगे।",
+          "भारतीय कानून द्वारा अनुमत अधिकतम सीमा तक, भाव अनुमान, मौसम, AI सलाह या Mitra Link के निजी लेन-देन से होने वाले किसी भी प्रत्यक्ष या अप्रत्यक्ष नुकसान के लिए MarketMitra और viONLY AI उत्तरदायी नहीं होंगे।",
         ],
       },
       {
@@ -681,7 +681,10 @@ function TermsPage() {
 
           <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/60 px-2.5 py-0.5 font-medium text-muted-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
-              <Scale className="size-3 shrink-0 text-primary dark:text-[#34D399]" aria-hidden="true" />
+              <Scale
+                className="size-3 shrink-0 text-primary dark:text-[#34D399]"
+                aria-hidden="true"
+              />
               {c.complianceBadge}
             </span>
             <Link
@@ -699,10 +702,7 @@ function TermsPage() {
         </header>
 
         {/* EXECUTIVE SUMMARY CARDS */}
-        <section
-          aria-label={c.heading}
-          className="grid grid-cols-1 gap-3 md:grid-cols-3"
-        >
+        <section aria-label={c.heading} className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {c.summaryCards.map((item) => {
             const Icon = item.icon;
             return (
@@ -717,9 +717,7 @@ function TermsPage() {
                   <h2 className="font-display text-sm font-extrabold leading-snug text-foreground">
                     {item.title}
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    {item.body}
-                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{item.body}</p>
                 </div>
               </div>
             );
@@ -727,10 +725,7 @@ function TermsPage() {
         </section>
 
         {/* CLEAN WRAPPED TABLE OF CONTENTS (No Clipped Horizontal Scroll) */}
-        <nav
-          aria-label="Table of Contents"
-          className={`${LEGAL_CARD} p-4 sm:p-5`}
-        >
+        <nav aria-label="Table of Contents" className={`${LEGAL_CARD} p-4 sm:p-5`}>
           <p className="mb-2.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
             <BookOpen className="size-3.5 text-primary dark:text-[#34D399]" aria-hidden="true" />
             {c.tocHeading}
@@ -810,9 +805,7 @@ function TermsPage() {
                       </p>
                     </div>
                     <div>
-                      <p className="font-semibold text-muted-foreground">
-                        {c.grievanceEmailLabel}
-                      </p>
+                      <p className="font-semibold text-muted-foreground">{c.grievanceEmailLabel}</p>
                       <a
                         href={`mailto:${CONTACT_EMAIL}?subject=MarketMitra%20Grievance`}
                         className="mt-0.5 inline-flex items-center gap-1.5 font-display text-sm font-bold text-primary hover:underline dark:text-[#34D399]"
@@ -861,6 +854,18 @@ function TermsPage() {
               >
                 <Lock className="size-3.5" aria-hidden="true" />
                 <span>{c.privacyCta}</span>
+              </Link>
+              <Link
+                to="/agriculture-intelligence"
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-muted/50 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
+              >
+                <span>Agriculture Intelligence</span>
+              </Link>
+              <Link
+                to="/compare"
+                className="press inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-muted/50 px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
+              >
+                <span>Compare</span>
               </Link>
               <Link
                 to="/about"

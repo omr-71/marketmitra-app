@@ -4,16 +4,22 @@ import { LogoMark, PoweredByViOnly } from "@/components/brand";
 import { Reveal } from "@/components/reveal";
 import { useLang, type Lang } from "@/lib/i18n";
 import {
+  APK_DOWNLOAD_PATH,
   buildPageHead,
   buildWebPageJsonLd,
+  FOUNDER_NAME,
+  FOUNDER_URL,
   jsonLdScript,
   LEGAL_LAST_UPDATED,
   LEGAL_PUBLISHED_DATE,
+  VIONLY_AI_CANONICAL_URL,
+  VIONLY_AI_NAME,
 } from "@/lib/seo";
 import {
   ArrowRight,
   BarChart3,
   CloudSun,
+  ExternalLink,
   Leaf,
   Mail,
   MapPinned,
@@ -24,12 +30,12 @@ import {
 } from "lucide-react";
 
 const ABOUT_DESC =
-  "Learn about MarketMitra, powered by ViONLY AI — bringing official APMC market prices, local farm weather, crop disease guidance, and farmer-to-farmer sharing together for Indian farmers.";
+  "Learn about MarketMitra — an Agriculture Intelligence platform founded by Om Labhade under viONLY AI, bringing transport-adjusted APMC market prices, 24-hour farm weather spray windows, crop diagnosis, and farmer sharing together for Indian farmers.";
 
 export const Route = createFileRoute("/about")({
   head: () =>
     buildPageHead({
-      title: "About MarketMitra | Official Market Prices & Farm Guidance",
+      title: "About MarketMitra | Agriculture Intelligence by viONLY AI",
       description: ABOUT_DESC,
       path: "/about",
       scripts: [
@@ -195,9 +201,9 @@ const COPY: Record<Lang, AboutCopy> = {
     principleBody:
       "Every feature has to earn its place. If it does not help a farmer understand the market, protect the crop, plan the day, or make the next decision, it does not belong in the experience.",
     aboutEyebrow: "About",
-    aboutSub: "Agricultural technology",
+    aboutSub: "Agriculture Intelligence Platform",
     aboutBody:
-      "MarketMitra is an agriculture-focused digital technology platform created to make useful agricultural information easier to understand and act on.",
+      "MarketMitra is an Indian Agriculture Intelligence platform built under viONLY AI to make official APMC market rates, transport-deducted Net in Hand profit, local weather spray windows, and practical crop guidance easy to act on.",
     quoteBlock: "“Build technology that makes the next decision easier.”",
     tags: ["Agriculture", "Technology", "Real-world decisions"],
     finalEyebrow: "The next decision",
@@ -452,8 +458,7 @@ function AboutPage() {
                 </span>
 
                 <h1 className="mt-4 max-w-3xl font-display text-[26px] font-extrabold leading-[1.14] tracking-tight sm:text-4xl md:mt-6 lg:text-6xl">
-                  {c.heroLead}{" "}
-                  <span className="text-primary-glow">{c.heroAccent}</span>
+                  {c.heroLead} <span className="text-primary-glow">{c.heroAccent}</span>
                 </h1>
 
                 <p className="mt-3.5 max-w-2xl text-sm leading-relaxed opacity-85 md:mt-5 md:text-base lg:text-lg">
@@ -488,8 +493,7 @@ function AboutPage() {
               </p>
 
               <h2 className="mt-1.5 font-display text-2xl font-extrabold leading-tight text-foreground sm:text-3xl lg:text-4xl">
-                {c.ideaLead}{" "}
-                <span className="text-muted-foreground">{c.ideaAccent}</span>
+                {c.ideaLead} <span className="text-muted-foreground">{c.ideaAccent}</span>
               </h2>
             </div>
 
@@ -665,9 +669,7 @@ function AboutPage() {
                       </span>
 
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-bold text-ink-foreground">
-                          {item.title}
-                        </p>
+                        <p className="text-sm font-bold text-ink-foreground">{item.title}</p>
                         <p className="mt-0.5 text-xs leading-relaxed text-ink-foreground/65">
                           {item.body}
                         </p>
@@ -682,7 +684,9 @@ function AboutPage() {
 
         {/* OUR PRINCIPLE */}
         <Reveal>
-          <section className={`${CARD_BASE} flex items-start gap-3.5 p-4 sm:p-5 md:items-center md:gap-6 md:rounded-[2rem] md:p-8 lg:p-10`}>
+          <section
+            className={`${CARD_BASE} flex items-start gap-3.5 p-4 sm:p-5 md:items-center md:gap-6 md:rounded-[2rem] md:p-8 lg:p-10`}
+          >
             <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 md:size-16 md:rounded-2xl">
               <Target className="size-5 text-primary md:size-7" aria-hidden="true" />
             </div>
@@ -729,17 +733,41 @@ function AboutPage() {
                   {c.aboutBody}
                 </p>
 
-                {/* Powered by viONLY AI paired directly with MarketMitra contact email */}
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-t border-slate-200/75 pt-4 dark:border-white/10">
-                  <PoweredByViOnly variant="card" />
+                {/* Founded by Om Labhade + Powered by viONLY AI + contact email */}
+                <div className="mt-5 space-y-3 border-t border-slate-200/75 pt-4 dark:border-white/10">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {lang === "mr" ? "संस्थापक: " : lang === "hi" ? "संस्थापक: " : "Founded by "}
+                    <a
+                      href={FOUNDER_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-bold text-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
+                    >
+                      {FOUNDER_NAME}
+                      <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                    </a>
+                    {" · "}
+                    <a
+                      href={VIONLY_AI_CANONICAL_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
+                    >
+                      {VIONLY_AI_NAME}
+                    </a>
+                  </p>
 
-                  <a
-                    href="mailto:hello.marketmitra@gmail.com"
-                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-emerald-900/12 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-[#14532d] transition-colors hover:bg-emerald-100/80 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
-                  >
-                    <Mail className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">hello.marketmitra@gmail.com</span>
-                  </a>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+                    <PoweredByViOnly variant="card" />
+
+                    <a
+                      href="mailto:hello.marketmitra@gmail.com"
+                      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-emerald-900/12 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-[#14532d] transition-colors hover:bg-emerald-100/80 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
+                    >
+                      <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">hello.marketmitra@gmail.com</span>
+                    </a>
+                  </div>
                 </div>
               </div>
 
@@ -772,8 +800,7 @@ function AboutPage() {
               </p>
 
               <h2 className="mt-2 font-display text-2xl font-extrabold leading-tight text-foreground sm:text-3xl lg:text-5xl">
-                {c.finalLead}{" "}
-                <span className="text-muted-foreground">{c.finalAccent}</span>
+                {c.finalLead} <span className="text-muted-foreground">{c.finalAccent}</span>
               </h2>
 
               <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground md:mt-4">
@@ -793,17 +820,54 @@ function AboutPage() {
                 className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-medium text-muted-foreground"
               >
                 <Link
+                  to="/agriculture-intelligence"
+                  className="transition-colors hover:text-foreground hover:underline underline-offset-4"
+                >
+                  Agriculture Intelligence
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link
+                  to="/compare"
+                  className="transition-colors hover:text-foreground hover:underline underline-offset-4"
+                >
+                  Compare
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link
+                  to="/markets-guide"
+                  className="transition-colors hover:text-foreground hover:underline underline-offset-4"
+                >
+                  Markets Guide
+                </Link>
+                <span aria-hidden="true">·</span>
+                <a
+                  href={APK_DOWNLOAD_PATH}
+                  download="MarketMitra.apk"
+                  className="transition-colors hover:text-foreground hover:underline underline-offset-4"
+                >
+                  Android App
+                </a>
+                <span aria-hidden="true">·</span>
+                <Link
                   to="/terms"
                   className="transition-colors hover:text-foreground hover:underline underline-offset-4"
                 >
-                  {lang === "mr" ? "अटी आणि शर्ती" : lang === "hi" ? "नियम और शर्तें" : "Terms & Conditions"}
+                  {lang === "mr"
+                    ? "अटी आणि शर्ती"
+                    : lang === "hi"
+                      ? "नियम और शर्तें"
+                      : "Terms & Conditions"}
                 </Link>
                 <span aria-hidden="true">·</span>
                 <Link
                   to="/privacy"
                   className="transition-colors hover:text-foreground hover:underline underline-offset-4"
                 >
-                  {lang === "mr" ? "गोपनीयता धोरण" : lang === "hi" ? "गोपनीयता नीति" : "Privacy Policy"}
+                  {lang === "mr"
+                    ? "गोपनीयता धोरण"
+                    : lang === "hi"
+                      ? "गोपनीयता नीति"
+                      : "Privacy Policy"}
                 </Link>
                 <span aria-hidden="true">·</span>
                 <a

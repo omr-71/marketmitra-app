@@ -50,12 +50,7 @@ import {
   type ReadinessTone,
   type SpraySafety,
 } from "@/lib/farm-insights";
-import {
-  formatIstHour,
-  formatIstTime,
-  formatIstWeekday,
-  istDate,
-} from "@/lib/format";
+import { formatIstHour, formatIstTime, formatIstWeekday, istDate } from "@/lib/format";
 import { useLang, type Lang } from "@/lib/i18n";
 import { useLocationContext } from "@/lib/location";
 import { localizeLocationLine } from "@/lib/market-locale";
@@ -73,9 +68,9 @@ const LazyLocationDialog = lazy(() =>
 export const Route = createFileRoute("/_authenticated/weather")({
   head: () =>
     buildPageHead({
-      title: "Farm Weather | MarketMitra",
+      title: "Farm Weather & 24h Spray Window | MarketMitra",
       description:
-        "Simple, farmer-first weather for Indian farms: spray, watering, and harvest readiness, 24h wind & rain timeline, and 14-day outlook.",
+        "Live farm weather, rain risk, and 24-hour spraying window — MarketMitra Agriculture Intelligence",
       path: "/weather",
     }),
   component: WeatherPage,
@@ -415,7 +410,9 @@ function WeatherIcon({
 }) {
   if (code === null) return <Cloud className={`${className} text-slate-400`} />;
   if (isDay === false) {
-    const nightColor = heroNight ? "text-[#E8FBF0] stroke-[2.2]" : "text-slate-400 dark:text-[#9AA8A0]";
+    const nightColor = heroNight
+      ? "text-[#E8FBF0] stroke-[2.2]"
+      : "text-slate-400 dark:text-[#9AA8A0]";
     if (code <= 1) return <Moon className={`${className} ${nightColor}`} />;
     if (code <= 3) return <CloudMoon className={`${className} ${nightColor}`} />;
   }
@@ -479,7 +476,20 @@ function formatDayRowDate(isoDate: string, lang: Lang): string {
   const monthIdx = Number(m[2]) - 1;
   const months: Record<Lang, readonly string[]> = {
     en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-    mr: ["जाने", "फेब्रु", "मार्च", "एप्रि", "मे", "जून", "जुलै", "ऑग", "सप्टें", "ऑक्टो", "नोव्हें", "डिसें"],
+    mr: [
+      "जाने",
+      "फेब्रु",
+      "मार्च",
+      "एप्रि",
+      "मे",
+      "जून",
+      "जुलै",
+      "ऑग",
+      "सप्टें",
+      "ऑक्टो",
+      "नोव्हें",
+      "डिसें",
+    ],
     hi: ["जन", "फ़र", "मार्च", "अप्रै", "मई", "जून", "जुल", "अग", "सितं", "अक्टू", "नवं", "दिसं"],
   };
   return `${dayNum} ${months[lang][monthIdx] ?? ""}`;
@@ -501,8 +511,10 @@ const TodaysWorkStrip = memo(function TodaysWorkStrip({
   const selectedTile = tiles.find((t) => t.id === selectedId) ?? null;
 
   const tileIcon = (id: FarmActionTile["id"]) => {
-    if (id === "spray") return <Wind className="size-3.5 text-muted-foreground dark:text-[#9AA8A0]" />;
-    if (id === "irrigate") return <Droplets className="size-3.5 text-muted-foreground dark:text-[#9AA8A0]" />;
+    if (id === "spray")
+      return <Wind className="size-3.5 text-muted-foreground dark:text-[#9AA8A0]" />;
+    if (id === "irrigate")
+      return <Droplets className="size-3.5 text-muted-foreground dark:text-[#9AA8A0]" />;
     return <Wheat className="size-3.5 text-muted-foreground dark:text-[#9AA8A0]" />;
   };
 
@@ -934,9 +946,7 @@ const ForecastListCard = memo(function ForecastListCard({
                       <p className="text-muted-foreground dark:text-[#9AA8A0]">{copy.dayWind}</p>
                       <p className="mt-0.5 font-semibold tabular-nums text-foreground dark:text-[#F2F5F3]">
                         {day.windMax != null ? `${day.windMax} km/h` : "—"}
-                        {day.windGustMax != null
-                          ? ` · ${copy.gustLower} ${day.windGustMax}`
-                          : ""}
+                        {day.windGustMax != null ? ` · ${copy.gustLower} ${day.windGustMax}` : ""}
                       </p>
                     </div>
                   </div>
@@ -1476,9 +1486,7 @@ const WeatherContent = memo(function WeatherContent({
         {/* Plain, natural single-line verdict */}
         <p
           className={`relative mt-3 text-[12.5px] font-medium leading-snug ${
-            isNight
-              ? "text-[#6EE7B7] dark:text-[#34D399]"
-              : "text-[#15803D] dark:text-[#34D399]"
+            isNight ? "text-[#6EE7B7] dark:text-[#34D399]" : "text-[#15803D] dark:text-[#34D399]"
           }`}
         >
           {heroFarmerVerdict(data, lang)}
@@ -1625,9 +1633,7 @@ const WeatherContent = memo(function WeatherContent({
                   : "text-muted-foreground dark:text-[#9AA8A0]"
             }`}
           >
-            {cur.windGust !== null
-              ? copy.gustLabel(cur.windGust, windDir)
-              : gustClass.label}
+            {cur.windGust !== null ? copy.gustLabel(cur.windGust, windDir) : gustClass.label}
           </p>
         </div>
 

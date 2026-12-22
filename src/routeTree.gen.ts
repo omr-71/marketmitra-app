@@ -13,7 +13,10 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AgricultureIntelligenceRouteImport } from './routes/agriculture-intelligence'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CompareRouteImport } from './routes/compare'
+import { Route as MarketsGuideRouteImport } from './routes/markets-guide'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TermsRouteImport } from './routes/terms'
@@ -60,9 +63,24 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AgricultureIntelligenceRoute = AgricultureIntelligenceRouteImport.update({
+  id: '/agriculture-intelligence',
+  path: '/agriculture-intelligence',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareRoute = CompareRouteImport.update({
+  id: '/compare',
+  path: '/compare',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketsGuideRoute = MarketsGuideRouteImport.update({
+  id: '/markets-guide',
+  path: '/markets-guide',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -206,7 +224,10 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/agriculture-intelligence': typeof AgricultureIntelligenceRoute
   '/auth': typeof AuthRoute
+  '/compare': typeof CompareRoute
+  '/markets-guide': typeof MarketsGuideRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
@@ -238,7 +259,10 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/agriculture-intelligence': typeof AgricultureIntelligenceRoute
   '/auth': typeof AuthRoute
+  '/compare': typeof CompareRoute
+  '/markets-guide': typeof MarketsGuideRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
@@ -271,7 +295,10 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/agriculture-intelligence': typeof AgricultureIntelligenceRoute
   '/auth': typeof AuthRoute
+  '/compare': typeof CompareRoute
+  '/markets-guide': typeof MarketsGuideRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
@@ -305,7 +332,10 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/agriculture-intelligence'
     | '/auth'
+    | '/compare'
+    | '/markets-guide'
     | '/privacy'
     | '/reset-password'
     | '/terms'
@@ -337,7 +367,10 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/agriculture-intelligence'
     | '/auth'
+    | '/compare'
+    | '/markets-guide'
     | '/privacy'
     | '/reset-password'
     | '/terms'
@@ -369,7 +402,10 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/about'
     | '/admin'
+    | '/agriculture-intelligence'
     | '/auth'
+    | '/compare'
+    | '/markets-guide'
     | '/privacy'
     | '/reset-password'
     | '/terms'
@@ -403,7 +439,10 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRoute
+  AgricultureIntelligenceRoute: typeof AgricultureIntelligenceRoute
   AuthRoute: typeof AuthRoute
+  CompareRoute: typeof CompareRoute
+  MarketsGuideRoute: typeof MarketsGuideRoute
   PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TermsRoute: typeof TermsRoute
@@ -447,11 +486,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/agriculture-intelligence': {
+      id: '/agriculture-intelligence'
+      path: '/agriculture-intelligence'
+      fullPath: '/agriculture-intelligence'
+      preLoaderRoute: typeof AgricultureIntelligenceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth': {
       id: '/auth'
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare': {
+      id: '/compare'
+      path: '/compare'
+      fullPath: '/compare'
+      preLoaderRoute: typeof CompareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/markets-guide': {
+      id: '/markets-guide'
+      path: '/markets-guide'
+      fullPath: '/markets-guide'
+      preLoaderRoute: typeof MarketsGuideRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -692,7 +752,10 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRoute,
+  AgricultureIntelligenceRoute: AgricultureIntelligenceRoute,
   AuthRoute: AuthRoute,
+  CompareRoute: CompareRoute,
+  MarketsGuideRoute: MarketsGuideRoute,
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TermsRoute: TermsRoute,

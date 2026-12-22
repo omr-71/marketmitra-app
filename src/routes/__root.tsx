@@ -32,14 +32,14 @@ import {
   isCapacitorNative,
 } from "../lib/capacitor-bridge";
 import { triggerPagerGoHome } from "../hooks/useTabSwipeNavigation";
-import {
-  isDarkSurfacePath,
-  notifyNativeReady,
-  syncNativeSurface,
-} from "../lib/native-surface";
+import { isDarkSurfacePath, notifyNativeReady, syncNativeSurface } from "../lib/native-surface";
 import {
   DEFAULT_DESCRIPTION,
   DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_ALT,
+  DEFAULT_OG_IMAGE_HEIGHT,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DEFAULT_OG_TITLE,
   DEFAULT_TITLE,
   GOOGLE_SITE_VERIFICATION,
   SITE_NAME,
@@ -520,12 +520,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:locale", content: "en_IN" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:title", content: DEFAULT_TITLE },
-      { name: "twitter:title", content: DEFAULT_TITLE },
+      { property: "og:title", content: DEFAULT_OG_TITLE },
+      { name: "twitter:title", content: DEFAULT_OG_TITLE },
       { property: "og:description", content: DEFAULT_DESCRIPTION },
       { name: "twitter:description", content: DEFAULT_DESCRIPTION },
       { property: "og:image", content: DEFAULT_OG_IMAGE },
+      { property: "og:image:type", content: "image/png" },
+      { property: "og:image:width", content: DEFAULT_OG_IMAGE_WIDTH },
+      { property: "og:image:height", content: DEFAULT_OG_IMAGE_HEIGHT },
+      { property: "og:image:alt", content: DEFAULT_OG_IMAGE_ALT },
       { name: "twitter:image", content: DEFAULT_OG_IMAGE },
+      { name: "twitter:image:alt", content: DEFAULT_OG_IMAGE_ALT },
     ],
     links: [
       {
@@ -548,8 +553,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         children: JSON.stringify(buildSiteStructuredData()),
       },
     ],
-
-
   }),
 
   shellComponent: RootShell,
@@ -665,11 +668,7 @@ function RootShell({ children }: { children: ReactNode }) {
   const darkSurface = isDarkSurfacePath(pathname);
 
   return (
-    <html
-      lang="en"
-      data-auth-surface={darkSurface ? "dark" : undefined}
-      suppressHydrationWarning
-    >
+    <html lang="en" data-auth-surface={darkSurface ? "dark" : undefined} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: APK_EARLY_DETECT_SCRIPT }} />
         <style dangerouslySetInnerHTML={{ __html: BOOT_SPLASH_CSS }} />
@@ -728,7 +727,15 @@ function RootComponent() {
       }
       return undefined;
     }
-    if (normalized === "/about" || normalized === "/terms" || normalized === "/admin") {
+    if (
+      normalized === "/about" ||
+      normalized === "/terms" ||
+      normalized === "/privacy" ||
+      normalized === "/agriculture-intelligence" ||
+      normalized === "/compare" ||
+      normalized === "/markets-guide" ||
+      normalized === "/admin"
+    ) {
       return notifyNativeReady("app");
     }
     return undefined;
@@ -764,10 +771,7 @@ function RootComponent() {
       }
 
       const textContent = target.closest("p, article, main [data-content]");
-      if (
-        textContent &&
-        !target.closest("a, button, [role='button'], img, picture")
-      ) {
+      if (textContent && !target.closest("a, button, [role='button'], img, picture")) {
         return;
       }
 
@@ -847,27 +851,25 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-      <AuthProvider>
-      <SessionProvider>
-        <LocationProvider>
-        <LangProvider>
-        <SettingsProvider>
-          <GlobalMaintenanceGate>
-            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-            <Outlet />
-            <Suspense fallback={null}>
-              <LazySystemNotices />
-            </Suspense>
-          </GlobalMaintenanceGate>
-          <Toaster position="top-center" richColors />
-
-        </SettingsProvider>
-        </LangProvider>
-        </LocationProvider>
-      </SessionProvider>
-      </AuthProvider>
+        <AuthProvider>
+          <SessionProvider>
+            <LocationProvider>
+              <LangProvider>
+                <SettingsProvider>
+                  <GlobalMaintenanceGate>
+                    {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+                    <Outlet />
+                    <Suspense fallback={null}>
+                      <LazySystemNotices />
+                    </Suspense>
+                  </GlobalMaintenanceGate>
+                  <Toaster position="top-center" richColors />
+                </SettingsProvider>
+              </LangProvider>
+            </LocationProvider>
+          </SessionProvider>
+        </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>
-
   );
 }
