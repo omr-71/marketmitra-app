@@ -206,9 +206,26 @@ function formatApproxKgFromText(value: string): string | null {
   if (/\/\s*kg\b|kg\)/i.test(value)) return null;
   const num = parseFirstRupeeNumber(value);
   if (num === null || num < 200 || num > 150_000) return null;
-  const perKg = num / 100;
-  const formatted = perKg >= 10 ? Math.round(perKg).toString() : perKg.toFixed(1);
+  const perKg = Math.round((num / 100) * 10) / 10;
+  const formatted = Number.isInteger(perKg) ? perKg.toString() : perKg.toFixed(1);
   return `~₹${formatted}/kg`;
+}
+
+function isMeaningfulVariety(raw: string | undefined): boolean {
+  const cleaned = (raw ?? "").trim();
+  if (!cleaned) return false;
+  if (/^[-–—_./]+$/.test(cleaned)) return false;
+  if (/^(other|others|none|n\/?a|null|unknown|general|all)$/i.test(cleaned)) return false;
+  return true;
+}
+
+function formatExtraEntryValue(label: string, value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (/\b(distance|dist|km)\b/i.test(label) && /^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return `${trimmed} km`;
+  }
+  return trimmed;
 }
 
 function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
@@ -235,7 +252,8 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
       <div className="my-3 space-y-2 sm:hidden">
         {data.rows.map((row, rowIdx) => {
           const marketName = row[marketCol] || row[0] || "";
-          const variety = varietyCol >= 0 ? row[varietyCol] : "";
+          const rawVariety = varietyCol >= 0 ? row[varietyCol] : "";
+          const variety = isMeaningfulVariety(rawVariety) ? rawVariety!.trim() : "";
           const primaryPriceIdx = modalCol >= 0 ? modalCol : Math.min(1, row.length - 1);
           const modalVal = row[primaryPriceIdx] ?? "";
           const approxKg = formatApproxKgFromText(modalVal);
@@ -254,8 +272,14 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
             ),
           );
           const extraEntries = data.headers
-            .map((label, idx) => ({ label, value: row[idx] ?? "" }))
-            .filter((entry, idx) => !handledCols.has(idx) && entry.value.trim().length > 0);
+            .map((label, idx) => ({
+              label,
+              value: formatExtraEntryValue(label, row[idx] ?? ""),
+            }))
+            .filter(
+              (entry, idx) =>
+                !handledCols.has(idx) && entry.value.length > 0 && !/^[-–—]+$/.test(entry.value),
+            );
 
           const displayPrice =
             modalVal && !/\/\s*(q|quintal|kg)/i.test(modalVal) && parseFirstRupeeNumber(modalVal)

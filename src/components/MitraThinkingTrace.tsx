@@ -2,14 +2,18 @@ import type { UIMessage } from "ai";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertCircle,
+  BellRing,
   Check,
   ChevronDown,
   CloudSun,
   Database,
+  ExternalLink,
   FileCheck2,
+  Globe2,
   Landmark,
   MapPin,
   TrendingUp,
+  UserCheck,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -17,24 +21,35 @@ import type { Lang } from "@/lib/crops";
 import { useReducedMotion } from "@/lib/motion";
 import { normalizeIndianPlaceName } from "@/lib/place-normalize";
 
+export type WebDomainLink = {
+  domain: string;
+  url: string;
+  title: string;
+};
+
 export type ToolTraceStep = {
   id: string;
   toolName: string;
+  phaseTitle: string;
   runningLabel: string;
   doneLabel: string;
   badge: string | null;
   sourceLabel: string | null;
   timestampLabel: string | null;
   subStep: { label: string; badge: string | null } | null;
+  webLinks: WebDomainLink[];
+  contextLabel: string | null;
   done: boolean;
   isError: boolean;
-  sourceKind: "market" | "weather" | "scheme" | "scan" | "brand" | "other";
+  sourceKind: "market" | "weather" | "web" | "scheme" | "scan" | "founder" | "alert" | "other";
 };
 
 export type ExtractedThinkingTrace = {
   steps: ToolTraceStep[];
   hasRunningTool: boolean;
   hasContent: boolean;
+  derivedContextLabel: string | null;
+  webLinks: WebDomainLink[];
 };
 
 function readString(obj: unknown, key: string): string {
@@ -89,9 +104,10 @@ function buildStepFromTool(
   const failed = isError || (done && !outOk);
 
   if (toolName === "get_mandi_prices") {
-    const commodity = readString(input, "commodity") || "crop";
+    const commodity = readString(input, "commodity") || "Crop";
     const district = normalizeIndianPlaceName(readString(input, "district"));
     const state = normalizeIndianPlaceName(readString(input, "state"));
+    const distanceOrigin = normalizeIndianPlaceName(readString(output, "distanceOrigin"));
     const place = district || state;
     const target = [place, commodity].filter(Boolean).join(" ");
 
@@ -104,19 +120,29 @@ function buildStepFromTool(
     const latestDate = readString(output, "latestDate") || null;
     const source = readString(output, "source") || "AGMARKNET APMC";
 
+    const contextPlace = distanceOrigin || district || state;
+    const contextLabel = [commodity, contextPlace].filter(Boolean).join(" · ") || null;
+
+    const phaseTitle =
+      lang === "mr"
+        ? "ताजे बाजारभाव तपासत आहे"
+        : lang === "hi"
+          ? "लाइव बाज़ार भाव जाँच रहा है"
+          : "Checking live APMC markets";
+
     const runningLabel =
       lang === "mr"
-        ? `${target} बाजारभाव तपासत आहे`
+        ? `${target} बाजार नोंदी शोधत आहे`
         : lang === "hi"
-          ? `${target} बाज़ार भाव देख रहा है`
-          : `Looking up ${place ? `${place} & nearby ` : ""}${commodity} markets`;
+          ? `${target} बाज़ार रिकॉर्ड खोज रहा है`
+          : `Looking up ${place ? `${place} & nearby ` : ""}${commodity} rates`;
 
     const doneLabel = failed
       ? lang === "mr"
         ? `${target} बाजारभाव उपलब्ध नाहीत`
         : lang === "hi"
           ? `${target} बाज़ार भाव उपलब्ध नहीं`
-          : `No live ${target} market rows found`
+          : `No live ${target} APMC rows found`
       : totalMarkets && totalMarkets > 0
         ? lang === "mr"
           ? `${totalMarkets} ${target} बाजार नोंदी मिळाल्या`
@@ -139,7 +165,7 @@ function buildStepFromTool(
                 ? "वाहतूक खर्चासह निव्वळ नफा तुलना"
                 : lang === "hi"
                   ? "परिवहन घटाकर शुद्ध लाभ तुलना"
-                  : "Compared net profit after transport",
+                  : "Compared Net in Hand after transport",
             badge: `Best: ${bestNetMarket}`,
           }
         : null;
@@ -147,15 +173,72 @@ function buildStepFromTool(
     return {
       id,
       toolName,
+      phaseTitle,
       runningLabel,
       doneLabel,
       badge,
       sourceLabel: source,
       timestampLabel: latestDate ? `Updated ${latestDate}` : null,
       subStep,
+      webLinks: [],
+      contextLabel,
       done,
       isError: failed,
       sourceKind: "market",
+    };
+  }
+
+  if (toolName === "research_web") {
+    const query = readString(input, "query");
+    const rawResults =
+      output &&
+      typeof output === "object" &&
+      Array.isArray((output as Record<string, unknown>)["results"])
+        ? ((output as Record<string, unknown>)["results"] as Array<Record<string, unknown>>)
+        : [];
+    const webLinks: WebDomainLink[] = rawResults
+      .map((r) => ({
+        domain: typeof r["domain"] === "string" ? r["domain"] : "",
+        url: typeof r["url"] === "string" ? r["url"] : "",
+        title: typeof r["title"] === "string" ? r["title"] : "",
+      }))
+      .filter((r) => r.domain && r.url.startsWith("http"))
+      .slice(0, 4);
+
+    return {
+      id,
+      toolName,
+      phaseTitle:
+        lang === "mr"
+          ? "वेब संशोधन सुरू आहे"
+          : lang === "hi"
+            ? "वेब रिसर्च जारी है"
+            : "Researching live web",
+      runningLabel: query
+        ? lang === "mr"
+          ? `"${query}" माहिती शोधत आहे`
+          : lang === "hi"
+            ? `"${query}" पर ताज़ा जानकारी खोज रहा है`
+            : `Searching "${query}"`
+        : "Searching live web sources",
+      doneLabel: failed
+        ? "Web search unavailable right now"
+        : webLinks.length > 0
+          ? lang === "mr"
+            ? `${webLinks.length} ताजे वेब स्रोत तपासले`
+            : lang === "hi"
+              ? `${webLinks.length} ताज़ा वेब स्रोत जाँचे`
+              : `Reviewed ${webLinks.length} live web ${webLinks.length === 1 ? "source" : "sources"}`
+          : "Checked live web sources",
+      badge: webLinks.length > 0 ? `${webLinks.length} web` : null,
+      sourceLabel: "Live Web Research",
+      timestampLabel: null,
+      subStep: null,
+      webLinks,
+      contextLabel: null,
+      done,
+      isError: failed,
+      sourceKind: "web",
     };
   }
 
@@ -169,40 +252,100 @@ function buildStepFromTool(
     const rainRisk = readString(output, "rainRisk24h");
     const source = readString(output, "source") || "Open-Meteo Forecast";
 
-    const runningLabel =
-      lang === "mr"
-        ? `${displayPlace ? `${displayPlace} ` : ""}24 तासांचा पाऊस व वारा तपासत आहे`
-        : lang === "hi"
-          ? `${displayPlace ? `${displayPlace} ` : ""}24 घंटे की बारिश और हवा देख रहा है`
-          : `Checking 24h rain & wind${displayPlace ? ` for ${displayPlace}` : ""}`;
-
-    const doneLabel = failed
-      ? lang === "mr"
-        ? "हवामान माहिती मिळाली नाही"
-        : lang === "hi"
-          ? "मौसम जानकारी नहीं मिली"
-          : "Weather service unavailable"
-      : lang === "mr"
-        ? `${displayPlace ? `${displayPlace} ` : ""}24 तासांचा अंदाज तयार`
-        : lang === "hi"
-          ? `${displayPlace ? `${displayPlace} ` : ""}24 घंटे का पूर्वानुमान तैयार`
-          : `24h forecast ready${displayPlace ? ` · ${displayPlace}` : ""}`;
-
-    const badge =
-      !failed && bestWindow ? bestWindow : !failed && rainRisk ? `${rainRisk} rain risk` : null;
-
     return {
       id,
       toolName,
-      runningLabel,
-      doneLabel,
-      badge,
+      phaseTitle:
+        lang === "mr"
+          ? "हवामान अंदाज तपासत आहे"
+          : lang === "hi"
+            ? "मौसम पूर्वानुमान जाँच रहा है"
+            : "Checking 24h weather",
+      runningLabel:
+        lang === "mr"
+          ? `${displayPlace ? `${displayPlace} ` : ""}पाऊस व वारा तपासत आहे`
+          : lang === "hi"
+            ? `${displayPlace ? `${displayPlace} ` : ""}बारिश और हवा देख रहा है`
+            : `Fetching rain & wind${displayPlace ? ` for ${displayPlace}` : ""}`,
+      doneLabel: failed
+        ? lang === "mr"
+          ? "हवामान माहिती मिळाली नाही"
+          : lang === "hi"
+            ? "मौसम जानकारी नहीं मिली"
+            : "Weather service unavailable"
+        : lang === "mr"
+          ? `${displayPlace ? `${displayPlace} ` : ""}24 तासांचा अंदाज तयार`
+          : lang === "hi"
+            ? `${displayPlace ? `${displayPlace} ` : ""}24 घंटे का पूर्वानुमान तैयार`
+            : `24h forecast ready${displayPlace ? ` · ${displayPlace}` : ""}`,
+      badge:
+        !failed && bestWindow ? bestWindow : !failed && rainRisk ? `${rainRisk} rain risk` : null,
       sourceLabel: source,
       timestampLabel: "Live IST",
       subStep: null,
+      webLinks: [],
+      contextLabel: displayPlace || null,
       done,
       isError: failed,
       sourceKind: "weather",
+    };
+  }
+
+  if (toolName === "lookup_founder_profile") {
+    return {
+      id,
+      toolName,
+      phaseTitle: "Checking founder details",
+      runningLabel: "Fetching Om Labhade portfolio & details",
+      doneLabel: "Verified founder profile",
+      badge: "om-labhade.web.app",
+      sourceLabel: "Founder Portfolio",
+      timestampLabel: null,
+      subStep: null,
+      webLinks: [],
+      contextLabel: null,
+      done,
+      isError: failed,
+      sourceKind: "founder",
+    };
+  }
+
+  if (toolName === "create_price_alert") {
+    const crop = readString(input, "crop") || "crop";
+    return {
+      id,
+      toolName,
+      phaseTitle: "Preparing price alert",
+      runningLabel: `Preparing ${crop} target price alert`,
+      doneLabel: `Price alert ready for ${crop}`,
+      badge: null,
+      sourceLabel: "MarketMitra Alerts",
+      timestampLabel: null,
+      subStep: null,
+      webLinks: [],
+      contextLabel: null,
+      done,
+      isError: failed,
+      sourceKind: "alert",
+    };
+  }
+
+  if (toolName === "save_farm_memory") {
+    return {
+      id,
+      toolName,
+      phaseTitle: "Updating My Farm",
+      runningLabel: "Saving your farm preferences",
+      doneLabel: "Updated My Farm memory",
+      badge: null,
+      sourceLabel: "My Farm",
+      timestampLabel: null,
+      subStep: null,
+      webLinks: [],
+      contextLabel: null,
+      done,
+      isError: failed,
+      sourceKind: "other",
     };
   }
 
@@ -213,30 +356,20 @@ function buildStepFromTool(
     return {
       id,
       toolName,
-      runningLabel:
-        lang === "mr"
-          ? query
-            ? `"${query}" सरकारी योजना तपासत आहे`
-            : "सरकारी योजना तपासत आहे"
-          : lang === "hi"
-            ? query
-              ? `"${query}" सरकारी योजनाएँ देख रहा है`
-              : "सरकारी योजनाएँ देख रहा है"
-            : query
-              ? `Checking "${query}" scheme eligibility`
-              : "Checking government scheme catalog",
+      phaseTitle: "Checking farmer schemes",
+      runningLabel: query
+        ? `Checking "${query}" scheme eligibility`
+        : "Checking government scheme catalog",
       doneLabel:
         count !== null
-          ? lang === "mr"
-            ? `${count} सरकारी योजना मिळाल्या`
-            : lang === "hi"
-              ? `${count} सरकारी योजनाएँ मिलीं`
-              : `Found ${count} matching ${count === 1 ? "scheme" : "schemes"}`
+          ? `Found ${count} matching ${count === 1 ? "scheme" : "schemes"}`
           : "Checked farmer schemes",
       badge: count !== null ? `${count} listed` : null,
       sourceLabel: "Official Schemes",
       timestampLabel: null,
       subStep: null,
+      webLinks: [],
+      contextLabel: null,
       done,
       isError: failed,
       sourceKind: "scheme",
@@ -248,12 +381,8 @@ function buildStepFromTool(
     return {
       id,
       toolName,
-      runningLabel:
-        lang === "mr"
-          ? "मागील पीक तपासणी नोंदी पाहत आहे"
-          : lang === "hi"
-            ? "पिछली फसल जाँच रिपोर्ट देख रहा है"
-            : "Reading saved crop scan history",
+      phaseTitle: "Reading crop scans",
+      runningLabel: "Reading saved crop scan history",
       doneLabel:
         count !== null
           ? count > 0
@@ -264,52 +393,41 @@ function buildStepFromTool(
       sourceLabel: "Crop Scan History",
       timestampLabel: null,
       subStep: null,
+      webLinks: [],
+      contextLabel: null,
       done,
       isError: failed,
       sourceKind: "scan",
     };
   }
 
-  if (toolName === "get_vionly_company_knowledge") {
-    return {
-      id,
-      toolName,
-      runningLabel: "Checking MarketMitra details",
-      doneLabel: "Verified MarketMitra details",
-      badge: null,
-      sourceLabel: "MarketMitra",
-      timestampLabel: null,
-      subStep: null,
-      done,
-      isError: failed,
-      sourceKind: "brand",
-    };
-  }
-
   return {
     id,
     toolName,
-    runningLabel: "Checking live farm data",
-    doneLabel: "Checked live farm data",
+    phaseTitle: "Checking live data",
+    runningLabel: "Checking live farm details",
+    doneLabel: "Checked live farm details",
     badge: null,
     sourceLabel: "Live Data",
     timestampLabel: null,
     subStep: null,
+    webLinks: [],
+    contextLabel: null,
     done,
     isError: failed,
     sourceKind: "other",
   };
 }
 
-/**
- * Extracts strictly authentic tool-execution steps (NEVER raw model scratchpad
- * or internal tool names). Returns empty when zero tools ran (casual greetings).
- */
 export function extractRealThinkingTrace(
   parts: UIMessage["parts"],
   lang: Lang,
 ): ExtractedThinkingTrace {
   const steps: ToolTraceStep[] = [];
+  const webLinks: WebDomainLink[] = [];
+  const seenDomains = new Set<string>();
+  let marketContext: string | null = null;
+  let weatherContext: string | null = null;
 
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i] as Record<string, unknown> | undefined;
@@ -332,15 +450,34 @@ export function extractRealThinkingTrace(
         ? part["toolCallId"]
         : `${toolName}-${i}`;
 
-    steps.push(buildStepFromTool(toolName, part["input"], part["output"], done, isError, id, lang));
-  }
+    const step = buildStepFromTool(
+      toolName,
+      part["input"],
+      part["output"],
+      done,
+      isError,
+      id,
+      lang,
+    );
+    steps.push(step);
 
-  const hasRunningTool = steps.some((s) => !s.done);
+    if (step.sourceKind === "market" && step.contextLabel) marketContext = step.contextLabel;
+    if (step.sourceKind === "weather" && step.contextLabel) weatherContext = step.contextLabel;
+
+    for (const link of step.webLinks) {
+      if (!seenDomains.has(link.domain)) {
+        seenDomains.add(link.domain);
+        webLinks.push(link);
+      }
+    }
+  }
 
   return {
     steps,
-    hasRunningTool,
+    hasRunningTool: steps.some((s) => !s.done),
     hasContent: steps.length > 0,
+    derivedContextLabel: marketContext || weatherContext || null,
+    webLinks,
   };
 }
 
@@ -350,10 +487,16 @@ function SourcePillIcon({ kind }: { kind: ToolTraceStep["sourceKind"] }) {
       return <TrendingUp className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />;
     case "weather":
       return <CloudSun className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />;
+    case "web":
+      return <Globe2 className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />;
     case "scheme":
       return <Landmark className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />;
     case "scan":
       return <FileCheck2 className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />;
+    case "founder":
+      return <UserCheck className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />;
+    case "alert":
+      return <BellRing className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />;
     default:
       return <Database className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />;
   }
@@ -365,6 +508,9 @@ function sourcePillName(step: ToolTraceStep, lang: Lang): string {
   }
   if (step.sourceKind === "weather") {
     return lang === "mr" ? "हवामान अंदाज" : lang === "hi" ? "मौसम पूर्वानुमान" : "Weather Forecast";
+  }
+  if (step.sourceKind === "web") {
+    return lang === "mr" ? "वेब संशोधन" : lang === "hi" ? "वेब रिसर्च" : "Web Research";
   }
   if (step.sourceKind === "scheme") {
     return lang === "mr" ? "सरकारी योजना" : lang === "hi" ? "सरकारी योजनाएँ" : "Official Schemes";
@@ -432,7 +578,6 @@ export function MitraThinkingTrace({
   const [expanded, setExpanded] = useState(false);
   const [userToggled, setUserToggled] = useState(false);
 
-  // Track real per-step start/end timings without re-rendering when settled
   const timingsRef = useRef<Map<string, { start: number; end?: number }>>(new Map());
   const traceStartRef = useRef<number | null>(null);
   const traceEndRef = useRef<number | null>(null);
@@ -440,7 +585,6 @@ export function MitraThinkingTrace({
 
   const isThinkingActive = isStreaming && (trace.hasRunningTool || !hasBody);
 
-  // Record real timestamps whenever steps appear or finish
   const now = Date.now();
   if (trace.hasContent && traceStartRef.current === null) {
     traceStartRef.current = now;
@@ -457,14 +601,12 @@ export function MitraThinkingTrace({
     traceEndRef.current = now;
   }
 
-  // Smooth elapsed timer strictly while active
   useEffect(() => {
     if (!isThinkingActive || !trace.hasContent) return;
     const id = window.setInterval(() => setNowTick(Date.now()), 120);
     return () => window.clearInterval(id);
   }, [isThinkingActive, trace.hasContent]);
 
-  // Expand live step rail while actively fetching tools, auto-collapse smoothly once body arrives/settles
   useEffect(() => {
     if (userToggled) return;
     if (isThinkingActive && trace.hasRunningTool) {
@@ -474,7 +616,7 @@ export function MitraThinkingTrace({
     }
   }, [isThinkingActive, trace.hasRunningTool, hasBody, userToggled]);
 
-  // NEVER show thinking trace on simple casual turns where zero live tools ran
+  // NEVER show thinking trace on simple casual turns where zero tools ran
   if (!trace.hasContent) return null;
 
   const activeStep = [...trace.steps].reverse().find((s) => !s.done) ?? null;
@@ -491,24 +633,29 @@ export function MitraThinkingTrace({
   const sourceCount = trace.steps.length;
   const settledSummary =
     lang === "mr"
-      ? `${sourceCount} थेट ${sourceCount === 1 ? "स्रोत" : "स्रोत"} तपासले`
+      ? `${sourceCount} थेट स्रोत तपासले`
       : lang === "hi"
         ? `${sourceCount} लाइव स्रोत जाँचे`
         : `Checked ${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`;
 
+  // Use concise phaseTitle while expanded+active so the header NEVER duplicates the step label below it
   const headline = isThinkingActive
-    ? activeStep?.runningLabel || lastStep?.doneLabel || settledSummary
+    ? expanded
+      ? activeStep?.phaseTitle || lastStep?.phaseTitle || settledSummary
+      : activeStep?.runningLabel || lastStep?.doneLabel || settledSummary
     : settledSummary;
 
-  // Unique source pills shown in settled compact strip
   const uniqueSources: ToolTraceStep[] = [];
   const seenKinds = new Set<string>();
   for (const step of trace.steps) {
-    if (!step.isError && !seenKinds.has(step.sourceKind)) {
+    if (!step.isError && step.sourceKind !== "other" && !seenKinds.has(step.sourceKind)) {
       seenKinds.add(step.sourceKind);
       uniqueSources.push(step);
     }
   }
+
+  // Prefer the actual queried crop + distance origin over stale saved profile pill
+  const contextPill = trace.derivedContextLabel || profileSummary;
 
   return (
     <div className="mb-3 w-full">
@@ -542,7 +689,7 @@ export function MitraThinkingTrace({
           />
         </button>
 
-        {/* Compact clickable Source Pills in settled state */}
+        {/* Compact Source Pills in settled state */}
         {!isThinkingActive &&
           uniqueSources.map((step) => (
             <button
@@ -559,10 +706,28 @@ export function MitraThinkingTrace({
             </button>
           ))}
 
-        {!isThinkingActive && profileSummary && (
+        {/* Clickable Web Source Domain Pills when research_web ran */}
+        {!isThinkingActive &&
+          trace.webLinks.slice(0, 2).map((link) => (
+            <a
+              key={`web-pill-${link.domain}`}
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={link.title}
+              className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] transition-colors hover:border-emerald-600/35 hover:text-emerald-800 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-[#D1D5DB] dark:hover:border-emerald-400/35 dark:hover:text-emerald-300"
+            >
+              <Globe2 className="size-2.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span className="max-w-[130px] truncate">{link.domain}</span>
+              <ExternalLink className="size-2.5 shrink-0 opacity-60" />
+            </a>
+          ))}
+
+        {/* Dynamic context pill matching actual queried crop + origin */}
+        {!isThinkingActive && contextPill && (
           <span className="inline-flex items-center gap-1 rounded-full border border-black/[0.07] bg-black/[0.025] px-2.5 py-1 text-[11px] font-medium text-[#4B5563] dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-[#9CA3AF]">
             <MapPin className="size-2.5 shrink-0 opacity-75" />
-            <span>{profileSummary}</span>
+            <span>{contextPill}</span>
           </span>
         )}
       </div>
@@ -635,6 +800,23 @@ export function MitraThinkingTrace({
                         <p className="mt-0.5 text-[11px] text-[#6B7280] dark:text-[#9CA3AF]">
                           {[step.sourceLabel, step.timestampLabel].filter(Boolean).join(" · ")}
                         </p>
+                      )}
+
+                      {step.webLinks.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {step.webLinks.map((link) => (
+                            <a
+                              key={link.url}
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-black/[0.07] bg-black/[0.02] px-2 py-0.5 text-[11px] text-[#374151] hover:border-emerald-600/30 hover:text-emerald-800 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-[#D1D5DB] dark:hover:text-emerald-300"
+                            >
+                              <span className="max-w-[140px] truncate">{link.domain}</span>
+                              <ExternalLink className="size-2.5 shrink-0 opacity-60" />
+                            </a>
+                          ))}
+                        </div>
                       )}
 
                       {step.subStep && (

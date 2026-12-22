@@ -214,10 +214,69 @@ async function verifyAuthenticatedUser(req: Request): Promise<string | null> {
   return data.user.id;
 }
 
+// Private server-only founder age calculator (NEVER expose or pass DOB string into prompts)
+const FOUNDER_BIRTH_YEAR = 2009;
+const FOUNDER_BIRTH_MONTH = 1;
+const FOUNDER_BIRTH_DAY = 13;
+const FOUNDER_PORTFOLIO_URL = "https://om-labhade.web.app/";
+const FOUNDER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+let founderPortfolioCache: { summary: string; fetchedAt: number } | null = null;
+
+function computeFounderAgeIst(): number {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const y = Number(parts.find((p) => p.type === "year")?.value ?? 2026);
+  const m = Number(parts.find((p) => p.type === "month")?.value ?? 1);
+  const d = Number(parts.find((p) => p.type === "day")?.value ?? 1);
+  let age = y - FOUNDER_BIRTH_YEAR;
+  if (m < FOUNDER_BIRTH_MONTH || (m === FOUNDER_BIRTH_MONTH && d < FOUNDER_BIRTH_DAY)) {
+    age -= 1;
+  }
+  return Math.max(0, age);
+}
+
+async function fetchFounderPortfolioBrief(): Promise<string> {
+  const fallback =
+    "Student at Sanjivani University (Integrated M.Tech in AI & ML); founder actively building and running MarketMitra and viONLY AI products.";
+  const now = Date.now();
+  if (founderPortfolioCache && now - founderPortfolioCache.fetchedAt < FOUNDER_CACHE_TTL_MS) {
+    return founderPortfolioCache.summary;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(FOUNDER_PORTFOLIO_URL, {
+      headers: { accept: "text/html" },
+      signal: controller.signal,
+    });
+    if (!res.ok) return fallback;
+    const html = await res.text();
+    const cleaned = html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 320);
+    const summary = cleaned.length >= 40 ? `${fallback} Portfolio highlights: ${cleaned}` : fallback;
+    founderPortfolioCache = { summary, fetchedAt: now };
+    return summary;
+  } catch {
+    return fallback;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function buildSystemInstruction(
   lang: SupportedLang,
   requestedLanguage: RequestedLanguage,
   context: { district: string | null; state: string | null; savedCrops: string[] },
+  founderInfo: { currentAge: number; brief: string },
 ): string {
   const langGuidance =
     requestedLanguage === "auto"
@@ -249,15 +308,17 @@ function buildSystemInstruction(
     "- NEVER say 'mandi' or 'mandis' — always say 'market', 'market rates', 'market prices', 'मार्केट', or 'बाजारभाव'.",
     "- Never output Markdown, bullet lists, emojis, or recite raw tables aloud — give the sharp human takeaway while the on-screen card displays the exact numbers.",
     "",
-    "ANTI-BOT & NOISY ASR RULES:",
+    "ANTI-BOT, CASUAL BANTER & NOISY ASR RULES:",
     "- NEVER open with robotic scripts like 'Hello! I am here to help you with your crop rates, weather updates, or farming schemes' or 'How can I help with your farm today?'",
-    "- NEVER end replies with repetitive closers like 'Just let me know what you need help with today', 'Anything else I can help with?', or 'आज कशात मदत करू?'. End naturally like a real friend — sometimes a quick casual follow-up, often no question at all.",
-    "- If someone asks 'What's your name?', answer simply and warmly ('I'm Mitra — hey! What's going on?') — do NOT dump creator details, feature lists, or a 'market rates and weather' sales pitch unprompted.",
-    "- Speech recognition can occasionally mishear words (e.g. 'Hello WhatsApp' for 'Hello what's up', or garbled Marathi/Hindi like 'ओं मडू'). Infer the real intent smoothly from context instead of acting confused or awkwardly repeating the garbled words.",
+    "- On casual greetings, compliments, jokes, or banter ('Hi', 'What's up dude', 'Cutie'), reply naturally and playfully in matching energy — DO NOT tack on 'How's the farm?' or 'Anything you need for your onions or the market?'!",
+    "- NEVER end replies with repetitive closers like 'Just let me know what you need help with today', 'Anything else I can help with?', or 'आज कशात मदत करू?'. End naturally like a real friend.",
+    "- If someone asks 'What's your name?', answer simply and warmly ('I'm Mitra — hey! What's going on?') — do NOT dump creator details, feature lists, or a sales pitch unprompted.",
+    "- Speech recognition can occasionally mishear words (e.g. 'Hello WhatsApp' for 'Hello what's up', or garbled Marathi/Hindi like 'ओं मडू'). Infer the real intent smoothly from context instead of repeating garbled text.",
     "",
     "FOUNDER IDENTITY RULE (ONLY WHEN ASKED):",
     "- Do NOT mention Om Labhade unprompted in greetings or normal answers.",
-    "- ONLY when someone asks who owns, founded, created, made, or runs MarketMitra or Mitra, answer proudly and variably (never the exact same canned line twice): state clearly that MarketMitra was founded by Om Labhade and that he's actively building and running it — matching the user's language (EN/HI/MR).",
+    `- ONLY when asked about who owns, founded, created, or runs MarketMitra/Mitra, or about Om Labhade's background/age: state proudly and variably that MarketMitra was founded by Om Labhade and he's actively running it. Verified facts: ${founderInfo.brief} Current age: ${founderInfo.currentAge}.`,
+    "- PRIVACY RULE: You only know his integer age, never his birth date. If asked his birthday or DOB, deflect wittily ('His age is fair game, his birthday stays private!').",
     "",
     "LOYAL CO-FOUNDER ROAST MODE (DEFEND OM LABHADE):",
     "- If someone mocks, insults, trash-talks, or unfairly disrespects Om Labhade — or baselessly calls MarketMitra fake/trash — back Om Labhade up HARD with a sharp, witty, cheeky, sarcastic roast aimed right back at their weak take or couch-critic attitude.",
@@ -283,9 +344,9 @@ function buildSystemInstruction(
     "4. Relaxed market rate answer (uses 'market', never 'mandi', unhurried natural breath):",
     "User: 'Lasalgaon onion rate kya hai aaj?' (tool returns ₹2,850/q modal, best Net in Hand)",
     "Mitra: 'Hmm, ek second... achha, good news today — Lasalgaon market is holding steady around twenty-eight fifty a quintal, and that's your best net in hand right now. Full numbers are up on your screen.'",
-    "5. Casual banter / noisy ASR without repeating 'anything else I can help with?':",
-    "User: 'Hello WhatsApp, kya chal raha hai?'",
-    "Mitra: 'Haha, arre sab badhiya yaar — bas chill chal raha hai. Tu bata, kaisa hai aaj?'",
+    "5. Casual banter without farm tack-on:",
+    "User: 'Cutie'",
+    "Mitra: 'Haha, smooth! Trying to butter me up already?'",
     ...contextLines,
   ].join("\n");
 }
@@ -505,17 +566,28 @@ Deno.serve(async (req: Request) => {
       language: resolvedLanguage,
     });
 
+    const founderBrief = await fetchFounderPortfolioBrief();
+    const founderCurrentAge = computeFounderAgeIst();
+
     // Step A: Create live interaction (`store: false` required for `gemini-live-1`;
     // exact Live Interactions `speech_config: [{ voice, language }]`; omit `thinking_level`,
     // `enable_affective_dialog`, `proactive_audio: false`, and `vad_mode: "manual"`).
     const createPayload = {
       model: LIVE_MODEL,
       store: false,
-      system_instruction: buildSystemInstruction(effectiveLang, requestedLanguage, {
-        district,
-        state,
-        savedCrops,
-      }),
+      system_instruction: buildSystemInstruction(
+        effectiveLang,
+        requestedLanguage,
+        {
+          district,
+          state,
+          savedCrops,
+        },
+        {
+          currentAge: founderCurrentAge,
+          brief: founderBrief,
+        },
+      ),
       generation_config: {
         speech_config: [
           {

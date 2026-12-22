@@ -20,12 +20,24 @@ export type MitraMarketRow = {
   fuel20q: number | null;
   net20q: number | null;
   date: string;
+  outlierWarning?: string | null;
+};
+
+export type MitraTrend7d = {
+  market: string;
+  points: Array<{ date: string; modal: number }>;
+  avg7d: number;
+  deltaFromAvg: number;
+  direction: "up" | "down" | "steady";
 };
 
 export type MitraMarketResult =
   | {
       ok: true;
       priceUnit: "INR per quintal (100 kg)";
+      distanceOrigin: string | null;
+      staleDays: number;
+      needsWebFallback: boolean;
       summary: {
         commodity: string;
         state: string;
@@ -33,20 +45,24 @@ export type MitraMarketResult =
         totalMarkets: number;
         shownMarkets: number;
         avgModal: number;
+        medianModal: number;
         minModal: number;
         maxModal: number;
         topMarket: string;
         topModal: number;
         bestNet20qMarket: string | null;
         bestNet20qInr: number | null;
+        hasOutlier: boolean;
       };
       rows: MitraMarketRow[];
+      trend7d: MitraTrend7d | null;
       latestDate: string | null;
       source: string;
     }
   | {
       ok: false;
       error: string;
+      needsWebFallback: true;
       code?: "timeout" | "no_data" | "provider_error";
     };
 
@@ -94,13 +110,14 @@ export type MitraWeatherResult =
 
 const MARKET_TIMEOUT_MS = 8500;
 const WEATHER_TIMEOUT_MS = 6500;
+const TREND_TIMEOUT_MS = 1800;
 const MAX_MARKET_ROWS = 8;
 
-async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+async function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      promise,
+      Promise.resolve(promise),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           const err = new Error(`${label} timed out after ${ms}ms`);
@@ -114,14 +131,173 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
   }
 }
 
+/**
+ * Normalizes APMC market names for clean display & deduplication:
+ * strips redundant leading/trailing "APMC", collapses whitespace, normalizes spelling.
+ */
+export function canonicalMarketName(raw: string): string {
+  const cleaned = normalizeIndianPlaceName(raw)
+    .replace(/^apmc\s+/i, "")
+    .replace(/\s+apmc$/i, "")
+    .replace(/\s*\((?:apmc|mkt|market)\)\s*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || normalizeIndianPlaceName(raw) || raw.trim();
+}
+
+/**
+ * Strips parenthetical variety suffix from a market name when computing its identity key
+ * (e.g., "Nashik (Pol)" -> "nashik", "APMC Nashik" -> "nashik").
+ */
+function marketIdentityKey(marketName: string): string {
+  return canonicalMarketName(marketName)
+    .replace(/\s*\([^)]*\)\s*/g, " ")
+    .replace(/[^a-z0-9\s]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Normalizes variety aliases & strips empty/dash placeholders so UI never shows blank chips.
+ */
+export function canonicalVarietyName(
+  raw: string | null | undefined,
+  marketRaw?: string,
+): string | null {
+  let candidate = (raw ?? "").trim();
+  // Extract variety tucked inside market name like "Nashik (Pol)" if variety column is empty
+  if ((!candidate || /^[-–—_./]+$/.test(candidate)) && marketRaw) {
+    const paren = /\(([^)]{1,24})\)/.exec(marketRaw);
+    if (paren?.[1] && !/^(apmc|mkt|market)$/i.test(paren[1].trim())) {
+      candidate = paren[1].trim();
+    }
+  }
+  const cleaned = candidate.replace(/\s+/g, " ").trim();
+  if (
+    !cleaned ||
+    /^[-–—_./]+$/.test(cleaned) ||
+    /^(other|others|none|n\/?a|null|unknown|general|faq|all)$/i.test(cleaned)
+  ) {
+    return null;
+  }
+  const lower = cleaned.toLowerCase();
+  if (lower === "pol" || lower === "pole" || lower === "pune pol") return "Pole";
+  if (lower === "red" || lower === "lal" || lower === "laal") return "Red";
+  if (lower === "unhal" || lower === "unhali" || lower === "summer") return "Unhal";
+  if (lower === "local" || lower === "deshi" || lower === "desi") return "Local";
+  if (lower === "hybrid" || lower === "hyb") return "Hybrid";
+  return cleaned;
+}
+
+function medianOf(nums: number[]): number {
+  if (nums.length === 0) return 0;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]!
+    : Math.round(((sorted[mid - 1]! + sorted[mid]!) / 2) * 10) / 10;
+}
+
+function daysSinceIsoDate(dateStr: string | null): number {
+  if (!dateStr) return 99;
+  const parsed = Date.parse(`${dateStr.slice(0, 10)}T00:00:00+05:30`);
+  if (!Number.isFinite(parsed)) return 0;
+  const diffMs = Date.now() - parsed;
+  return Math.max(0, Math.floor(diffMs / (24 * 60 * 60 * 1000)));
+}
+
+function buildTrendFromRecords(
+  marketName: string,
+  records: Array<{ market: string; date: string; modalPrice: number }>,
+): MitraTrend7d | null {
+  const targetKey = marketIdentityKey(marketName);
+  const byDate = new Map<string, number[]>();
+  for (const r of records) {
+    if (marketIdentityKey(r.market) !== targetKey) continue;
+    const d = r.date.slice(0, 10);
+    if (!d || !Number.isFinite(r.modalPrice) || r.modalPrice <= 0) continue;
+    const arr = byDate.get(d) ?? [];
+    arr.push(r.modalPrice);
+    byDate.set(d, arr);
+  }
+  const points = Array.from(byDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-7)
+    .map(([date, vals]) => ({
+      date,
+      modal: Math.round(vals.reduce((s, n) => s + n, 0) / vals.length),
+    }));
+
+  if (points.length < 3) return null;
+
+  const avg7d = Math.round(points.reduce((s, p) => s + p.modal, 0) / points.length);
+  const latest = points[points.length - 1]!.modal;
+  const deltaFromAvg = latest - avg7d;
+  const threshold = Math.max(30, Math.round(avg7d * 0.025));
+  const direction: "up" | "down" | "steady" =
+    deltaFromAvg >= threshold ? "up" : deltaFromAvg <= -threshold ? "down" : "steady";
+
+  return {
+    market: canonicalMarketName(marketName),
+    points,
+    avg7d,
+    deltaFromAvg,
+    direction,
+  };
+}
+
+async function fetchTrend7dFromArchive(
+  commodity: string,
+  state: string,
+  marketName: string,
+): Promise<MitraTrend7d | null> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const cutoff = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const baseMarket = canonicalMarketName(marketName)
+      .replace(/\s*\([^)]*\)\s*/g, "")
+      .trim();
+    if (!baseMarket) return null;
+
+    const queryPromise = supabaseAdmin
+      .from("market_prices")
+      .select("market,arrival_date,modal_price")
+      .ilike("commodity", `%${commodity}%`)
+      .ilike("state", `%${state}%`)
+      .ilike("market", `%${baseMarket}%`)
+      .gte("arrival_date", cutoff)
+      .order("arrival_date", { ascending: true })
+      .limit(35);
+
+    const { data, error } = await withTimeout(queryPromise, TREND_TIMEOUT_MS, "7d history lookup");
+    if (error || !data || data.length < 3) return null;
+
+    const mapped = data
+      .map((row) => ({
+        market: String(row.market ?? baseMarket),
+        date: String(row.arrival_date ?? ""),
+        modalPrice: Number(row.modal_price ?? 0),
+      }))
+      .filter((r) => r.date && r.modalPrice > 0);
+
+    return buildTrendFromRecords(baseMarket, mapped);
+  } catch {
+    return null;
+  }
+}
+
 export async function readMandiPrices(input: {
   commodity: string;
   state: string;
   district?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  originLabel?: string | null;
 }): Promise<MitraMarketResult> {
   const normalizedDistrict = input.district ? normalizeIndianPlaceName(input.district) : null;
+  const distanceOrigin = normalizeIndianPlaceName(input.originLabel ?? "") || normalizedDistrict;
+
   try {
     const { aggregateMarketPrices } = await import("./market-providers.server");
     const result = await withTimeout(
@@ -143,98 +319,183 @@ export async function readMandiPrices(input: {
       ? { latitude: input.latitude as number, longitude: input.longitude as number }
       : null;
 
-    // Deduplicate by market name (keeping the highest-modal latest record per market)
-    const deduped = new Map<string, (typeof result.records)[number]>();
+    // Deduplicate aggressively by canonical market identity + canonical variety so
+    // "APMC Nashik" (Pole) and "Nashik (Pol)" merge cleanly into ONE row.
+    const byMarketVariety = new Map<
+      string,
+      {
+        record: (typeof result.records)[number];
+        marketClean: string;
+        varietyClean: string | null;
+      }
+    >();
+
     for (const record of result.records) {
-      const marketClean = normalizeIndianPlaceName(record.market) || record.market;
-      const key = `${marketClean.toLowerCase()}|${(record.variety ?? "").toLowerCase()}`;
-      const existing = deduped.get(key);
+      const marketClean =
+        canonicalMarketName(record.market)
+          .replace(/\s*\([^)]*\)\s*/g, "")
+          .trim() || canonicalMarketName(record.market);
+      const varietyClean = canonicalVarietyName(record.variety, record.market);
+      const mKey = marketIdentityKey(record.market);
+      const vKey = (varietyClean ?? "").toLowerCase();
+      const key = `${mKey}|${vKey}`;
+
+      const existing = byMarketVariety.get(key);
       if (
         !existing ||
-        record.date > existing.date ||
-        (record.date === existing.date && record.modalPrice > existing.modalPrice)
+        record.date > existing.record.date ||
+        (record.date === existing.record.date && record.modalPrice > existing.record.modalPrice)
       ) {
-        deduped.set(key, record);
+        byMarketVariety.set(key, { record, marketClean, varietyClean });
       }
     }
 
-    const enriched: MitraMarketRow[] = Array.from(deduped.values()).map((record) => {
-      const marketName = normalizeIndianPlaceName(record.market) || record.market;
-      const districtName = normalizeIndianPlaceName(record.district) || record.district;
-      let km: number | null = null;
-      let fuel20q: number | null = null;
-      let net20q: number | null = null;
-
-      if (origin) {
-        try {
-          const coords = locateMarketSync(marketName, districtName, record.state);
-          if (coords) {
-            km = Math.max(1, Math.round(roadDistanceKm(origin, coords)));
-            const transport = estimateFuelTransport({
-              distanceKm: km,
-              quintals: 20,
-              vehicleId: "pickup",
-              fuelPricePerLitre: 91.5,
-            });
-            fuel20q = Math.round(transport.totalCost);
-            net20q = Math.max(0, Math.round(record.modalPrice * 20) - fuel20q);
-          }
-        } catch {
-          // Optional transport enrichment never fails the real market row
-          km = null;
-          fuel20q = null;
-          net20q = null;
-        }
+    // Second pass: if the same market has both a named variety (e.g., "Pole") and a blank variety
+    // on the same date, keep only the named-variety row so we never emit duplicate Nashik cards.
+    const byMarketOnly = new Map<
+      string,
+      {
+        record: (typeof result.records)[number];
+        marketClean: string;
+        varietyClean: string | null;
       }
+    >();
+    for (const entry of byMarketVariety.values()) {
+      const mKey = marketIdentityKey(entry.marketClean);
+      const existing = byMarketOnly.get(mKey);
+      if (!existing) {
+        byMarketOnly.set(mKey, entry);
+        continue;
+      }
+      const newerDate = entry.record.date > existing.record.date;
+      const sameDate = entry.record.date === existing.record.date;
+      const richerVariety = Boolean(entry.varietyClean) && !existing.varietyClean;
+      const higherModal = entry.record.modalPrice > existing.record.modalPrice;
+      if (
+        newerDate ||
+        (sameDate &&
+          (richerVariety || (entry.varietyClean === existing.varietyClean && higherModal)))
+      ) {
+        byMarketOnly.set(mKey, entry);
+      }
+    }
 
-      return {
-        market: marketName,
-        district: districtName,
-        variety: record.variety ?? null,
-        modal: Math.round(record.modalPrice),
-        min: Math.round(record.minPrice),
-        max: Math.round(record.maxPrice),
-        perKg: Math.round((record.modalPrice / 100) * 10) / 10,
-        km,
-        fuel20q,
-        net20q,
-        date: record.date,
-      };
-    });
+    const enriched: MitraMarketRow[] = Array.from(byMarketOnly.values()).map(
+      ({ record, marketClean, varietyClean }) => {
+        const districtName = normalizeIndianPlaceName(record.district) || record.district;
+        let km: number | null = null;
+        let fuel20q: number | null = null;
+        let net20q: number | null = null;
+
+        if (origin) {
+          try {
+            const coords = locateMarketSync(marketClean, districtName, record.state);
+            if (coords) {
+              km = Math.max(1, Math.round(roadDistanceKm(origin, coords)));
+              const transport = estimateFuelTransport({
+                distanceKm: km,
+                quintals: 20,
+                vehicleId: "pickup",
+                fuelPricePerLitre: 91.5,
+              });
+              fuel20q = Math.round(transport.totalCost);
+              net20q = Math.max(0, Math.round(record.modalPrice * 20) - fuel20q);
+            }
+          } catch {
+            km = null;
+            fuel20q = null;
+            net20q = null;
+          }
+        }
+
+        const modalRounded = Math.round(record.modalPrice);
+        const perKg = Math.round((modalRounded / 100) * 10) / 10;
+
+        return {
+          market: marketClean,
+          district: districtName,
+          variety: varietyClean,
+          modal: modalRounded,
+          min: Math.round(record.minPrice),
+          max: Math.round(record.maxPrice),
+          perKg,
+          km,
+          fuel20q,
+          net20q,
+          date: record.date,
+          outlierWarning: null,
+        };
+      },
+    );
 
     if (enriched.length === 0) {
       return {
         ok: false,
+        needsWebFallback: true,
         code: "no_data",
-        error: "No recent official market records are available for this crop and region.",
+        error: "No recent official APMC market records are available for this crop and region.",
       };
     }
 
-    // Rank by Net in Hand (when GPS available) or Modal price descending
+    // Price Outlier Sanity Guard:
+    // If any market's modal price is >= 2.0x the median of the OTHER returned nearby markets
+    // (when >= 3 markets exist), flag it so the UI & LLM warn the farmer to verify grade/unit at gate.
+    let hasOutlier = false;
+    if (enriched.length >= 3) {
+      for (let i = 0; i < enriched.length; i += 1) {
+        const row = enriched[i]!;
+        const peerModals = enriched.filter((_, idx) => idx !== i).map((r) => r.modal);
+        const peerMedian = medianOf(peerModals);
+        if (peerMedian >= 100 && row.modal >= peerMedian * 2.0) {
+          row.outlierWarning = `Verify grade/rate at gate (${(row.modal / peerMedian).toFixed(1)}× nearby median ₹${Math.round(peerMedian)}/q)`;
+          hasOutlier = true;
+        }
+      }
+    }
+
+    // Rank reliable (non-outlier) markets by Net in Hand (or Modal) descending; keep outliers visible but don't blindly trust them as #1 if non-outliers exist
     enriched.sort((a, b) => {
+      const aOut = a.outlierWarning ? 1 : 0;
+      const bOut = b.outlierWarning ? 1 : 0;
+      if (aOut !== bOut) return aOut - bOut;
       if (a.net20q !== null && b.net20q !== null && b.net20q !== a.net20q) {
         return b.net20q - a.net20q;
       }
       return b.modal - a.modal;
     });
 
-    const modals = enriched.map((r) => r.modal);
+    const nonOutliers = enriched.filter((r) => !r.outlierWarning);
+    const statsPool = nonOutliers.length > 0 ? nonOutliers : enriched;
+    const modals = statsPool.map((r) => r.modal);
     const avgModal = Math.round(modals.reduce((sum, n) => sum + n, 0) / modals.length);
-    const minModal = Math.min(...modals);
-    const maxModal = Math.max(...modals);
-    const topByModal = enriched.reduce((best, r) => (r.modal > best.modal ? r : best));
-    const withNet = enriched.filter((r) => r.net20q !== null);
+    const medianModal = Math.round(medianOf(modals));
+    const minModal = Math.min(...enriched.map((r) => r.modal));
+    const maxModal = Math.max(...enriched.map((r) => r.modal));
+    const topByModal = statsPool.reduce((best, r) => (r.modal > best.modal ? r : best));
+    const withNet = statsPool.filter((r) => r.net20q !== null);
     const topByNet =
       withNet.length > 0
         ? withNet.reduce((best, r) => ((r.net20q ?? 0) > (best.net20q ?? 0) ? r : best))
         : null;
 
-    // Keep top markets (up to MAX_MARKET_ROWS) to stay well within LLM token budgets
     const topRows = enriched.slice(0, MAX_MARKET_ROWS);
+    const latestDate = result.latestDate ?? topRows[0]?.date ?? null;
+    const staleDays = daysSinceIsoDate(latestDate);
+    const needsWebFallback = staleDays > 3 || hasOutlier;
+
+    // Real 7-day trend sparkline for the leading market (strictly from real DB/provider records)
+    const trendTargetMarket = topByNet?.market ?? topByModal.market;
+    let trend7d = buildTrendFromRecords(trendTargetMarket, result.records);
+    if (!trend7d) {
+      trend7d = await fetchTrend7dFromArchive(input.commodity, input.state, trendTargetMarket);
+    }
 
     return {
       ok: true,
       priceUnit: "INR per quintal (100 kg)",
+      distanceOrigin: origin ? distanceOrigin : null,
+      staleDays,
+      needsWebFallback,
       summary: {
         commodity: input.commodity,
         state: input.state,
@@ -242,15 +503,18 @@ export async function readMandiPrices(input: {
         totalMarkets: enriched.length,
         shownMarkets: topRows.length,
         avgModal,
+        medianModal,
         minModal,
         maxModal,
         topMarket: topByModal.market,
         topModal: topByModal.modal,
         bestNet20qMarket: topByNet?.market ?? null,
         bestNet20qInr: topByNet?.net20q ?? null,
+        hasOutlier,
       },
       rows: topRows,
-      latestDate: result.latestDate ?? topRows[0]?.date ?? null,
+      trend7d,
+      latestDate,
       source: result.source ?? "AGMARKNET · Government of India",
     };
   } catch (error) {
@@ -264,6 +528,7 @@ export async function readMandiPrices(input: {
     });
     return {
       ok: false,
+      needsWebFallback: true,
       code: isTimeout ? "timeout" : "provider_error",
       error: isTimeout
         ? "Official market price servers took too long to respond."
@@ -333,7 +598,6 @@ export async function readWeather(input: {
   let resolvedLocation = requestedPlace || fallbackLabel;
   let fallbackNote: string | null = null;
 
-  // When a specific city/district is explicitly asked (e.g., "Nashik"), resolve its own coordinates first
   if (requestedPlace) {
     const lookupDistrict = normalizeIndianPlaceName(input.district ?? "") || requestedPlace;
     try {
@@ -408,7 +672,6 @@ export async function readWeather(input: {
     const winds = (hourly["wind_speed_10m"] ?? []).map(Number);
     const isDays = (hourly["is_day"] ?? []).map(Number);
 
-    // Compress 24 hourly points into 8 crisp 3-hour spray windows
     const sprayTimeline: MitraSpraySlot[] = [];
     for (let i = 0; i < Math.min(24, times.length); i += 3) {
       const sliceEnd = Math.min(i + 3, times.length);

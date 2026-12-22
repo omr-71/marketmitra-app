@@ -7,7 +7,7 @@ import {
   Copy,
   FileSpreadsheet,
   Plus,
-  RefreshCw,
+  RotateCcw,
   Share2,
   Sprout,
   ThumbsDown,
@@ -38,6 +38,41 @@ export function vibrateLight(ms = 6) {
       // Ignore vibration restrictions
     }
   }
+}
+
+/**
+ * Strips Markdown tables, pipes, and raw formatting so Read Aloud speaks a clean,
+ * natural bottom-line summary instead of reciting table rows aloud.
+ */
+export function buildSpokenSummary(rawMarkdown: string): string {
+  const withoutTables = rawMarkdown
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return true;
+      if (trimmed.startsWith("|") && trimmed.endsWith("|")) return false;
+      if (/^\|?[\s:-]+\|[\s|:-]*$/.test(trimmed)) return false;
+      return true;
+    })
+    .join("\n");
+
+  const cleaned = withoutTables
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^[#>*\-\s]+/gm, "")
+    .replace(/[*_`~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned)
+    return rawMarkdown
+      .replace(/[#*|`_~]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 420);
+  // Keep spoken readout focused and crisp (~3–4 sentences max)
+  const sentences = cleaned.split(/(?<=[.!?।])\s+/).filter(Boolean);
+  return sentences.slice(0, 4).join(" ").slice(0, 520);
 }
 
 export async function compressImageFileToDataUrl(file: File): Promise<string> {
@@ -73,8 +108,11 @@ type RegenerateOption = {
   prompt?: string;
 };
 
+/**
+ * Compact, single-row icon-only reply action bar (zero wrapping on 360px mobile).
+ * 32×32px hit targets with accessible aria-labels, desktop tooltips, and haptic taps.
+ */
 export function MitraReplyActionBar({
-  messageId,
   body,
   parts,
   isLatestAssistant,
@@ -94,7 +132,7 @@ export function MitraReplyActionBar({
   copied: boolean;
   isSpeakingThis: boolean;
   onCopy: () => void;
-  onToggleSpeak: () => void;
+  onToggleSpeak: (spokenText: string) => void;
   onRetry: () => void;
   onRefine: (instruction: string) => void;
 }) {
@@ -136,7 +174,7 @@ export function MitraReplyActionBar({
         window.open(waUrl, "_blank", "noopener,noreferrer");
       }
       setShared(true);
-      window.setTimeout(() => setShared(false), 1800);
+      window.setTimeout(() => setShared(false), 1500);
       track("mitra_share_reply");
     } catch {
       // User dismissed share sheet
@@ -185,10 +223,11 @@ export function MitraReplyActionBar({
     },
   ];
 
-  const isSubstantive = body.trim().length >= 60;
+  const iconBtn =
+    "press grid size-8 shrink-0 place-items-center rounded-full text-[#6B7280] transition-colors hover:bg-black/[0.05] hover:text-[#14532D] active:scale-[0.94] dark:text-[#8E9B94] dark:hover:bg-white/[0.08] dark:hover:text-[#34D399]";
 
   return (
-    <div className="mm-mitra-control mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
+    <div className="mm-mitra-control mt-2 flex flex-nowrap items-center gap-0.5">
       {/* Copy */}
       <button
         type="button"
@@ -196,98 +235,70 @@ export function MitraReplyActionBar({
           vibrateLight(6);
           onCopy();
         }}
+        title={copied ? "Copied" : "Copy"}
         aria-label={copied ? "Copied" : "Copy"}
-        className="press inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-[#14532D] dark:hover:text-[#34D399]"
+        className={iconBtn}
       >
         {copied ? (
-          <Check className="size-3.5 text-emerald-700 dark:text-emerald-400" />
+          <Check className="size-4 text-emerald-700 dark:text-emerald-400" strokeWidth={2.2} />
         ) : (
-          <Copy className="size-3.5" />
+          <Copy className="size-[15px]" strokeWidth={1.85} />
         )}
-        <span className={copied ? "text-emerald-700 dark:text-emerald-400" : ""}>
-          {copied
-            ? lang === "mr"
-              ? "कॉपी झाले"
-              : lang === "hi"
-                ? "कॉपी हुआ"
-                : "Copied"
-            : lang === "mr"
-              ? "कॉपी"
-              : lang === "hi"
-                ? "कॉपी"
-                : "Copy"}
-        </span>
       </button>
 
-      {/* On-demand Read Aloud */}
+      {/* Listen / Stop (reads clean summary, never raw tables) */}
       <button
         type="button"
         onClick={() => {
           vibrateLight(6);
-          onToggleSpeak();
+          onToggleSpeak(buildSpokenSummary(body));
         }}
+        title={isSpeakingThis ? "Stop reading" : "Listen"}
         aria-label={isSpeakingThis ? "Stop reading" : "Listen"}
-        className={`press inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-[#14532D] dark:hover:text-[#34D399] ${
-          isSpeakingThis ? "text-emerald-700 dark:text-emerald-400" : ""
+        className={`${iconBtn} ${
+          isSpeakingThis
+            ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+            : ""
         }`}
       >
-        {isSpeakingThis ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
-        <span>
-          {isSpeakingThis
-            ? lang === "mr"
-              ? "थांबवा"
-              : lang === "hi"
-                ? "रोकें"
-                : "Stop"
-            : lang === "mr"
-              ? "ऐका"
-              : lang === "hi"
-                ? "सुनें"
-                : "Listen"}
-        </span>
+        {isSpeakingThis ? (
+          <VolumeX className="size-[15px] animate-pulse" strokeWidth={2} />
+        ) : (
+          <Volume2 className="size-[15px]" strokeWidth={1.85} />
+        )}
       </button>
 
-      {/* WhatsApp / System Share on substantive replies */}
-      {isSubstantive && (
-        <button
-          type="button"
-          onClick={() => void handleShare()}
-          aria-label="Share"
-          className="press inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-[#14532D] dark:hover:text-[#34D399]"
-        >
-          {shared ? (
-            <Check className="size-3.5 text-emerald-700 dark:text-emerald-400" />
-          ) : (
-            <Share2 className="size-3.5" />
-          )}
-          <span className={shared ? "text-emerald-700 dark:text-emerald-400" : ""}>
-            {shared
-              ? lang === "mr"
-                ? "शेअर झाले"
-                : lang === "hi"
-                  ? "शेयर हुआ"
-                  : "Shared"
-              : lang === "mr"
-                ? "शेअर"
-                : lang === "hi"
-                  ? "शेयर"
-                  : "Share"}
-          </span>
-        </button>
-      )}
+      {/* WhatsApp / System Share */}
+      <button
+        type="button"
+        onClick={() => void handleShare()}
+        title={shared ? "Shared" : "Share"}
+        aria-label={shared ? "Shared" : "Share"}
+        className={iconBtn}
+      >
+        {shared ? (
+          <Check className="size-4 text-emerald-700 dark:text-emerald-400" strokeWidth={2.2} />
+        ) : (
+          <Share2 className="size-[15px]" strokeWidth={1.85} />
+        )}
+      </button>
 
-      {/* Smart Regenerate Menu */}
+      {/* Regenerate Popover */}
       {isLatestAssistant && (
         <div ref={regenMenuRef} className="relative">
           <button
             type="button"
             onClick={() => setRegenOpen((prev) => !prev)}
             aria-expanded={regenOpen}
+            title="Regenerate"
             aria-label="Regenerate options"
-            className="press inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-[#14532D] dark:hover:text-[#34D399]"
+            className={`${iconBtn} ${
+              regenOpen
+                ? "bg-black/[0.06] text-[#14532D] dark:bg-white/[0.1] dark:text-[#34D399]"
+                : ""
+            }`}
           >
-            <RefreshCw className="size-3.5" />
-            <span>{lang === "mr" ? "पुन्हा" : lang === "hi" ? "दोबारा" : "Regenerate"}</span>
+            <RotateCcw className="size-[15px]" strokeWidth={1.85} />
           </button>
 
           <AnimatePresence>
@@ -323,35 +334,36 @@ export function MitraReplyActionBar({
         </div>
       )}
 
-      {/* Compact 👍 / 👎 feedback */}
-      <div className="ml-auto inline-flex items-center gap-0.5">
-        <button
-          type="button"
-          onClick={() => handleFeedback("up")}
-          aria-label="Helpful"
-          aria-pressed={feedback === "up"}
-          className={`press rounded-md p-1 transition-colors ${
-            feedback === "up"
-              ? "text-emerald-700 dark:text-emerald-400"
-              : "text-[#9CA3AF] hover:text-[#374151] dark:text-[#7D8C84] dark:hover:text-[#E5E7EB]"
-          }`}
-        >
-          <ThumbsUp className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => handleFeedback("down")}
-          aria-label="Not helpful"
-          aria-pressed={feedback === "down"}
-          className={`press rounded-md p-1 transition-colors ${
-            feedback === "down"
-              ? "text-rose-600 dark:text-rose-400"
-              : "text-[#9CA3AF] hover:text-[#374151] dark:text-[#7D8C84] dark:hover:text-[#E5E7EB]"
-          }`}
-        >
-          <ThumbsDown className="size-3.5" />
-        </button>
-      </div>
+      {/* Thumbs Up / Thumbs Down on the exact same row */}
+      <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-black/[0.08] dark:bg-white/[0.1]" />
+      <button
+        type="button"
+        onClick={() => handleFeedback("up")}
+        title="Helpful"
+        aria-label="Helpful"
+        aria-pressed={feedback === "up"}
+        className={`${iconBtn} ${
+          feedback === "up"
+            ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-400"
+            : ""
+        }`}
+      >
+        <ThumbsUp className="size-[15px]" strokeWidth={1.85} />
+      </button>
+      <button
+        type="button"
+        onClick={() => handleFeedback("down")}
+        title="Not helpful"
+        aria-label="Not helpful"
+        aria-pressed={feedback === "down"}
+        className={`${iconBtn} ${
+          feedback === "down"
+            ? "bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-400"
+            : ""
+        }`}
+      >
+        <ThumbsDown className="size-[15px]" strokeWidth={1.85} />
+      </button>
     </div>
   );
 }

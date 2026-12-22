@@ -47,7 +47,17 @@ import {
   vibrateLight,
   type AttachedChatImage,
 } from "@/components/MitraChatControls";
-import { MitraFollowUpChips, MitraInlineCards } from "@/components/MitraInlineCards";
+import {
+  MitraFarmMemoryPill,
+  readStoredFarmMemory,
+  writeStoredFarmMemory,
+  type MitraFarmMemory,
+} from "@/components/MitraFarmMemoryPill";
+import {
+  MitraFollowUpChips,
+  MitraInlineCards,
+  extractToolArtifacts,
+} from "@/components/MitraInlineCards";
 import { MitraLiveVoicePanel, type MitraLiveDisplayMode } from "@/components/MitraLiveVoicePanel";
 import { MitraThinkingTrace, extractRealThinkingTrace } from "@/components/MitraThinkingTrace";
 import type { MitraLiveCaption } from "@/hooks/useMitraLive";
@@ -1189,7 +1199,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   });
   const flag = useFeature("mitra_ai");
   const { user, session } = useAuth();
-  const { profile } = useSession();
+  const { profile, updateProfile } = useSession();
   const { settings } = useSettings();
   const isDesktop = useIsDesktop();
   const { inset: keyboardInset, height: viewportHeight } = useKeyboardInset();
@@ -1220,6 +1230,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const [clearingEmptyChats, setClearingEmptyChats] = useState(false);
   const [attachedImage, setAttachedImage] = useState<AttachedChatImage | null>(null);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
+  const [storedFarmMemory, setStoredFarmMemory] = useState<Partial<MitraFarmMemory>>(() =>
+    readStoredFarmMemory(),
+  );
   const [greetingIndex, setGreetingIndex] = useState<number>(0);
 
   const copyResetTimerRef = useRef<number | null>(null);
@@ -1230,6 +1243,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const conversationIdRef = useRef<string | null>(null);
   const savedIdsRef = useRef<Set<string>>(new Set());
   const titledConversationsRef = useRef<Set<string>>(new Set());
+  const appliedMemoryMsgIdsRef = useRef<Set<string>>(new Set());
   const committedVoiceTurnIdsRef = useRef<Set<string>>(new Set());
   const savingIdsRef = useRef<Set<string>>(new Set());
   const pendingImageRef = useRef<AttachedChatImage | null>(null);
@@ -1243,15 +1257,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     lang,
     location,
     savedCrops: profile?.saved_crops ?? ([] as string[]),
+    farmMemory: storedFarmMemory,
     pathname,
   });
-  transportStateRef.current = {
-    accessToken: session?.access_token ?? null,
-    lang,
-    location,
-    savedCrops: profile?.saved_crops ?? [],
-    pathname,
-  };
 
   const voicePrefs = useMemo(
     () => ({
@@ -1282,20 +1290,65 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const diagnosisCtx = diagnosis.data ?? null;
 
   const primaryCropName = useMemo(() => {
+    if (storedFarmMemory.crop?.trim()) return storedFarmMemory.crop.trim();
     const savedId = profile?.saved_crops?.[0] ?? "onion";
     const found = findCrop(savedId);
     return found?.name[lang] ?? (lang === "mr" ? "कांदा" : lang === "hi" ? "प्याज" : "Onion");
-  }, [profile?.saved_crops, lang]);
+  }, [storedFarmMemory.crop, profile?.saved_crops, lang]);
 
   const normalizedPlaceLabel = useMemo(
-    () => normalizeIndianPlaceName(location?.place || location?.district || ""),
-    [location?.place, location?.district],
+    () =>
+      normalizeIndianPlaceName(
+        storedFarmMemory.district || location?.place || location?.district || "",
+      ),
+    [storedFarmMemory.district, location?.place, location?.district],
+  );
+
+  const farmMemory: MitraFarmMemory = useMemo(
+    () => ({
+      crop: storedFarmMemory.crop?.trim() || primaryCropName,
+      district: storedFarmMemory.district?.trim() || normalizedPlaceLabel || "Nashik",
+      quintals: storedFarmMemory.quintals ?? 20,
+      acres: storedFarmMemory.acres ?? null,
+    }),
+    [storedFarmMemory, primaryCropName, normalizedPlaceLabel],
+  );
+
+  transportStateRef.current = {
+    accessToken: session?.access_token ?? null,
+    lang,
+    location,
+    savedCrops: profile?.saved_crops ?? [],
+    farmMemory,
+    pathname,
+  };
+
+  const handleSaveFarmMemory = useCallback(
+    (next: MitraFarmMemory) => {
+      setStoredFarmMemory(next);
+      writeStoredFarmMemory(next);
+      if (user) {
+        const cropMatch = findCrop(next.crop.toLowerCase());
+        const patch: Partial<typeof profile> = {};
+        if (next.district) patch.district = normalizeIndianPlaceName(next.district);
+        if (cropMatch) {
+          const prev = profile?.saved_crops ?? [];
+          patch.saved_crops = [cropMatch.id, ...prev.filter((c) => c !== cropMatch.id)].slice(0, 6);
+        }
+        if (Object.keys(patch).length > 0) {
+          void updateProfile(patch).catch(() => {
+            // Keep local memory saved even if offline
+          });
+        }
+      }
+    },
+    [user, profile?.saved_crops, updateProfile],
   );
 
   const profileSummary = useMemo(() => {
-    const parts = [primaryCropName, normalizedPlaceLabel].filter(Boolean);
+    const parts = [farmMemory.crop, farmMemory.district].filter(Boolean);
     return parts.length > 0 ? parts.join(" · ") : null;
-  }, [primaryCropName, normalizedPlaceLabel]);
+  }, [farmMemory.crop, farmMemory.district]);
 
   const dynamicSuggestions = useMemo(() => {
     const latestSession =
@@ -1303,8 +1356,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     return buildDynamicSuggestions({
       lang,
       pathname,
-      cropName: primaryCropName,
-      place: normalizedPlaceLabel || null,
+      cropName: farmMemory.crop,
+      place: farmMemory.district || null,
       stateName: location?.state || null,
       recentSessionTitle: latestSession?.title ?? null,
       diagnosisCrop: diagnosisCtx?.crop ?? null,
@@ -1313,8 +1366,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   }, [
     lang,
     pathname,
-    primaryCropName,
-    normalizedPlaceLabel,
+    farmMemory.crop,
+    farmMemory.district,
     location?.state,
     sessions,
     currentConversationId,
@@ -1339,6 +1392,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               messages: msgs.slice(-14),
               lang: transportStateRef.current.lang,
               savedCrops: transportStateRef.current.savedCrops,
+              farmMemory: transportStateRef.current.farmMemory,
               activeScreen: transportStateRef.current.pathname,
               ...(img ? { attachedImage: { dataUrl: img.dataUrl, kind: img.kind } } : {}),
               location: loc
@@ -1378,6 +1432,22 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       isSendingRef.current = false;
     }
   }, [busy]);
+
+  // Auto-persist when the farmer tells Mitra "Remember I grow 3 acres tomato in Sinnar"
+  useEffect(() => {
+    for (const msg of messages) {
+      if (msg.role !== "assistant" || appliedMemoryMsgIdsRef.current.has(msg.id)) continue;
+      const update = extractToolArtifacts(msg.parts).farmMemoryUpdate;
+      if (!update) continue;
+      appliedMemoryMsgIdsRef.current.add(msg.id);
+      handleSaveFarmMemory({
+        crop: update.crop || farmMemory.crop,
+        district: update.district || farmMemory.district,
+        quintals: update.quintals ?? farmMemory.quintals,
+        acres: update.acres ?? farmMemory.acres,
+      });
+    }
+  }, [messages, farmMemory, handleSaveFarmMemory]);
 
   const handleCopyMessage = useCallback((messageId: string, content: string) => {
     const cleanText = content.trim();
@@ -2953,6 +3023,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] sm:max-w-md sm:text-[28px]">
                                   {activeGreetingPrompt}
                                 </h2>
+                                <div className="mt-3">
+                                  <MitraFarmMemoryPill
+                                    memory={farmMemory}
+                                    lang={lang}
+                                    onSave={handleSaveFarmMemory}
+                                  />
+                                </div>
                               </div>
 
                               <div className="mt-7 flex w-full max-w-[31rem] flex-col items-start">
@@ -3133,7 +3210,10 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                             <MitraInlineCards
                                               parts={message.parts}
                                               userPrompt={precedingUserPrompt}
+                                              assistantText={body}
                                               lang={lang}
+                                              defaultQuintals={farmMemory.quintals}
+                                              userId={userId}
                                             />
                                           )}
 
@@ -3150,7 +3230,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                                   speakingMessageId === id && speech.speaking
                                                 }
                                                 onCopy={() => handleCopyMessage(id, body)}
-                                                onToggleSpeak={() => handleToggleSpeak(id, body)}
+                                                onToggleSpeak={(spokenText) =>
+                                                  handleToggleSpeak(id, spokenText)
+                                                }
                                                 onRetry={() => retry(id)}
                                                 onRefine={(instruction) => send(instruction)}
                                               />
@@ -3659,6 +3741,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] md:max-w-md md:text-[28px]">
                                   {activeGreetingPrompt}
                                 </h2>
+                                <div className="mt-3">
+                                  <MitraFarmMemoryPill
+                                    memory={farmMemory}
+                                    lang={lang}
+                                    onSave={handleSaveFarmMemory}
+                                  />
+                                </div>
                               </motion.div>
 
                               <div className="mt-7 flex w-full max-w-[29rem] flex-col items-start md:max-w-[31rem]">
@@ -3849,7 +3938,10 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                             <MitraInlineCards
                                               parts={message.parts}
                                               userPrompt={precedingUserPrompt}
+                                              assistantText={body}
                                               lang={lang}
+                                              defaultQuintals={farmMemory.quintals}
+                                              userId={userId}
                                             />
                                           )}
 
@@ -3866,7 +3958,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                                   speakingMessageId === id && speech.speaking
                                                 }
                                                 onCopy={() => handleCopyMessage(id, body)}
-                                                onToggleSpeak={() => handleToggleSpeak(id, body)}
+                                                onToggleSpeak={(spokenText) =>
+                                                  handleToggleSpeak(id, spokenText)
+                                                }
                                                 onRetry={() => retry(id)}
                                                 onRefine={(instruction) => send(instruction)}
                                               />

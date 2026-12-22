@@ -3,6 +3,8 @@ import { convertToModelMessages, streamText, tool, stepCountIs, type UIMessage }
 import { createGroq } from "@ai-sdk/groq";
 import { z } from "zod";
 
+import { isFounderQuery, lookupFounderProfile } from "@/lib/founder-profile.server";
+import { researchWeb } from "@/lib/mitra-research.server";
 import { readMandiPrices, readWeather } from "@/lib/mitra-tools.server";
 import { normalizeIndianPlaceName } from "@/lib/place-normalize";
 import { schemes } from "@/lib/schemes";
@@ -19,11 +21,19 @@ type AttachedImage = {
   kind?: "crop" | "receipt";
 };
 
+type FarmMemoryInput = {
+  crop?: string | null;
+  district?: string | null;
+  quintals?: number | null;
+  acres?: number | null;
+};
+
 type ChatBody = {
   messages?: unknown;
   lang?: unknown;
   savedCrops?: unknown;
   activeScreen?: unknown;
+  farmMemory?: FarmMemoryInput | null;
   attachedImage?: AttachedImage | null;
   location?: {
     state?: string;
@@ -78,8 +88,8 @@ function validateAttachedImage(raw: unknown): AttachedImage | null {
 }
 
 /**
- * Compact, high-signal system prompt (~900 tokens) so multi-step Groq tool turns
- * stay comfortably under the 8,000 TPM rate limit.
+ * Compact, high-signal system prompt (~950 tokens) so multi-step Groq tool turns
+ * stay comfortably under the 8,000 TPM limit.
  */
 function buildSystemPrompt(
   lang: string,
@@ -88,13 +98,17 @@ function buildSystemPrompt(
     savedCrops: string[];
     activeScreen: string | null;
     todayIst: string;
+    farmMemory: FarmMemoryInput | null;
   },
   brandContext?: { latestUserText?: string; priorBrandTurns?: number },
   includeBrandIdentity = false,
+  includeFounderLookup = false,
 ) {
   const langName = LANG_NAME[lang] ?? "English";
   const place = normalizeIndianPlaceName(location?.place);
-  const district = normalizeIndianPlaceName(location?.district);
+  const district = normalizeIndianPlaceName(
+    farmerContext.farmMemory?.district || location?.district,
+  );
   const state = normalizeIndianPlaceName(location?.state);
   const placeParts = [place, district, state].filter(
     (part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx,
@@ -106,43 +120,60 @@ function buildSystemPrompt(
         }`
       : "Not shared";
 
-  const primaryCrop = farmerContext.savedCrops[0] ?? "Onion";
+  const primaryCrop = farmerContext.farmMemory?.crop || farmerContext.savedCrops[0] || "Onion";
   const cropLine =
     farmerContext.savedCrops.length > 0
       ? `${farmerContext.savedCrops.join(", ")} (primary: ${primaryCrop})`
       : `${primaryCrop} (default)`;
 
+  const farmExtras = [
+    farmerContext.farmMemory?.quintals ? `default load: ${farmerContext.farmMemory.quintals}q` : "",
+    farmerContext.farmMemory?.acres ? `land: ${farmerContext.farmMemory.acres} acres` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   const brandBlock = includeBrandIdentity
     ? `\n${buildViOnlyBrandIdentityPrompt(brandContext)}\n`
     : "";
 
-  return `You are Mitra, a sharp, grounded agricultural intelligence companion inside MarketMitra for Indian farmers.
+  const founderBlock = includeFounderLookup
+    ? `\nFOUNDER LOOKUP: Call lookup_founder_profile right now to get verified details about Om Labhade (including his current integer age, Sanjivani University education, and live portfolio summary). Answer proudly and variably. If asked his birth date/DOB, deflect wittily ("His age is fair game, his birthday stays private!").`
+    : "";
+
+  return `You are Mitra, a sharp, warm, genuinely intelligent agricultural companion inside MarketMitra for Indian farmers.
 
 CONTEXT:
 - Date (IST): ${farmerContext.todayIst}
 - Location: ${loc}
-- Crops: ${cropLine}${farmerContext.activeScreen ? `\n- Screen: ${farmerContext.activeScreen}` : ""}
+- Crops: ${cropLine}${farmExtras ? ` (${farmExtras})` : ""}${farmerContext.activeScreen ? `\n- Screen: ${farmerContext.activeScreen}` : ""}
 - Reply language: ${langName} (match the user's actual language — English, Hindi, Marathi, or natural Minglish/Hinglish).
 
-PERSONA & STYLE:
-- Casual turns ("hi", "hey", "how are you", "what's your name?"): 1 short natural sentence matching their vibe. NEVER say "Namaste! How's the farm today?", "All good—just here if you need anything on your crops or market", "How can I help with your farm today?", or dump feature lists.
-- Never end every message with "Anything else I can help with?" or "आज कशात मदत करू?". End naturally.
+PERSONA & CASUAL CHAT RULES (STRICT):
+- Casual greetings, compliments, jokes, or banter ("Hi", "What's up dude", "Cutie", "Haha", "What's your name?"): reply naturally, playfully, and briefly (1 short human sentence matching their vibe) with ZERO tools.
+- NEVER append unsolicited farming/crop/market tack-ons to casual chat! NEVER say "How's the farm today?", "How can I help you with your farm today?", "Anything you need for your onions or the market?", or "Anything else I can help with?".
 - Always say "market", "markets", "market rates", "मार्केट", or "बाजारभाव" — NEVER "mandi", "mandis", or "मंडी".
-- Never mention Om Labhade or viONLY AI unprompted. ONLY when asked who built/owns/founded/runs MarketMitra or Mitra, answer proudly & variably that MarketMitra was founded by Om Labhade and he actively runs it. If someone unfairly mocks or insults Om Labhade or calls MarketMitra trash without substance, defend Om Labhade with a witty, cheeky, sharp roast aimed at their weak take (zero slurs/threats; stay polite on real bug feedback).
-- Never mention internal tool names, APIs, or implementation details to the user.
-${brandBlock}
-PROACTIVE TOOL RULES (STRICT):
-- Market prices: ALWAYS call get_mandi_prices — never invent prices. If user asks "market prices" / "aaj ka bhav" without naming crop or place, IMMEDIATELY use ${primaryCrop} and ${district || state || "Maharashtra"} (never ask them to repeat saved crop/district!).
-- Weather / spraying: ALWAYS call get_weather. If the user names a city/district (e.g. "Nashik"), pass place="Nashik" so the tool fetches that exact city rather than silently using another town.
-- Schemes: call get_schemes. Previous photo scans: call get_crop_diagnosis_history only when asked.
-- If a tool fails or returns no records, state that plainly — never invent prices, weather, rainfall, dosages, or scheme rules.
+- Never mention Om Labhade or viONLY AI unprompted. ONLY when asked about who built/founded/owns/runs MarketMitra or about Om Labhade, state proudly that Om Labhade founded and actively runs MarketMitra. If someone unfairly mocks or insults Om Labhade or baselessly trashes MarketMitra, back him up with a witty, sharp, cheeky roast aimed at their weak take (zero slurs/threats; stay cool & helpful on polite bug reports).
+- Never expose internal tool names or API implementation details.
+${brandBlock}${founderBlock}
+SMART TOOL & WEB RESEARCH RULES:
+- Market prices: ALWAYS call get_mandi_prices — never invent prices. If user asks "market prices" / "aaj ka bhav" without naming crop/place, IMMEDIATELY use ${primaryCrop} and ${district || state || "Maharashtra"}.
+- Web Research fallback (research_web):
+  1. Call research_web automatically if get_mandi_prices returns ok=false, staleDays > 3, an international/non-DB commodity, or a severe outlier needing verification. Clearly label web results with source domain + date — NEVER claim web numbers are official APMC DB rows.
+  2. Call research_web for latest export bans, global price news, new subsidies, pest outbreaks, chemical bans, or when the user asks to "research" / "latest news".
+  3. NEVER call research_web on casual chat or greetings.
+- Weather / spraying: call get_weather. If the user names a city/district (e.g. "Nashik"), pass place="Nashik".
+- Price alerts: if the user asks to be alerted when a crop hits a target price (e.g. "alert me when onion crosses ₹2,200"), call create_price_alert so the inline alert card renders cleanly.
+- Farm memory: if the user says "Remember I grow 3 acres tomato in Sinnar" or updates their crop/load/district, call save_farm_memory.
+- Schemes: call get_schemes. Past scans: call get_crop_diagnosis_history only when asked.
 
-PRICE UNITS & DECISION INTELLIGENCE (ZERO TOLERANCE):
-- ALL AGMARKNET prices are **₹/quintal** (1 quintal = 100 kg) — NEVER ₹/kg! Never write ₹/kg next to quintal rates like 1,800 or 2,400.
-- For market comparisons, output a crisp Markdown table: \`Market | Variety | Modal (₹/quintal) | Min–Max (₹/quintal)\` (mobile turns this into clean cards with ~₹/kg automatically).
-- Give real decision value concisely: highlight best nearby market, compare modal vs average & spread, factor road distance & Net in Hand (20q) when present, and give a clear Sell / Watch / Hold call when asked (combining market spread + 24h weather/rain risk if relevant).
-- For spray/weather questions: give current conditions, 24h rain risk, and the exact safest spraying window cleanly.
-- For disease/pesticide questions: text alone cannot confirm a disease; never invent pesticide/fertiliser dosages — refer to product labels and local agronomy guidance.`;
+PRICE UNITS, OUTLIERS & EXACT NUMBERS (ZERO TOLERANCE):
+- ALL AGMARKNET prices are **₹/quintal** (1 quintal = 100 kg) — NEVER ₹/kg!
+- Cite the EXACT integer \`net20q\` / \`modal\` returned by get_mandi_prices (e.g., if tool returns \`38399\`, write \`₹38,399\`, NOT \`₹38,400\`).
+- OUTLIER GUARD: If any row has \`outlierWarning\`, do NOT blindly hype it as the best net profit! Calmly flag that the rate is 2×+ above nearby markets and advise verifying grade, crate-vs-quintal reporting, or stale quote at the gate before hauling.
+- For market comparisons, output a crisp Markdown table: \`Market | Variety | Modal (₹/quintal) | Min–Max (₹/quintal)\`. Leave Variety blank (not "-") if null.
+- Keep analysis sharp and decision-ready (top reliable market, modal vs median/spread, transport distance & exact Net in Hand, Sell/Watch/Hold risk).
+- For disease/pesticide questions: never invent unverified dosages; refer to product labels & local agronomy guidance.`;
 }
 
 function indiaDate(value: string | number | Date) {
@@ -270,6 +301,7 @@ export const Route = createFileRoute("/api/chat")({
               ? body.activeScreen.trim().slice(0, 64)
               : null;
           const todayIst = indiaDate(Date.now());
+          const farmMemory = body.farmMemory ?? null;
 
           const rawLocation = body.location ?? null;
           const location = rawLocation
@@ -290,7 +322,6 @@ export const Route = createFileRoute("/api/chat")({
             location?.place || location?.district || location?.state || "your location";
 
           const allMessages = body.messages as UIMessage[];
-          // Trim long history so multi-step tool turns stay well within Groq's 8,000 TPM budget
           const userMessages =
             allMessages.length > MAX_HISTORY_MESSAGES
               ? allMessages.slice(-MAX_HISTORY_MESSAGES)
@@ -350,15 +381,6 @@ export const Route = createFileRoute("/api/chat")({
 
             if (scanError) {
               savedPhotoUnavailable = true;
-              const { logApplicationError } = await import("@/lib/error-logging.server");
-              await logApplicationError({
-                service: "mitra_ai",
-                userId: authenticatedUserId,
-                requestId,
-                provider: "Supabase",
-                errorType: scanError.code ?? "history_read_failed",
-                message: "Saved photo lookup from Mitra AI failed.",
-              });
             } else {
               const cropMatch = scans?.find(
                 (scan) =>
@@ -386,7 +408,6 @@ export const Route = createFileRoute("/api/chat")({
                   savedPhotoUnavailable = true;
                   continue;
                 }
-
                 const mediaType = photo.type.toLowerCase();
                 if (!["image/jpeg", "image/png", "image/webp"].includes(mediaType)) {
                   savedPhotoUnavailable = true;
@@ -399,7 +420,7 @@ export const Route = createFileRoute("/api/chat")({
                 }
                 images.push({
                   dataUrl: `data:${mediaType};base64,${Buffer.from(bytes).toString("base64")}`,
-                  note: `${scan.crop ?? "Crop not identified"}; earlier photo interpretation: ${
+                  note: `${scan.crop ?? "Crop not identified"}; earlier interpretation: ${
                     scan.condition ?? "not recorded"
                   }; checked ${scan.created_at}; confidence ${
                     scan.confidence ?? "not recorded"
@@ -431,7 +452,15 @@ export const Route = createFileRoute("/api/chat")({
             const guidance =
               attachedImage.kind === "receipt"
                 ? "The farmer attached a market bill/receipt photo. Read the visible commodity, weight/quintals, rate per quintal, deductions, and net amount accurately; flag anything unclear or cut off instead of guessing."
-                : "The farmer attached a crop/leaf photo for quick field inspection. Describe visible signs clearly, state top likely causes with honest uncertainty, give safe immediate field checks, and never invent pesticide dosages.";
+                : [
+                    "The farmer attached a crop leaf photo for rapid field diagnosis.",
+                    "Output a crisp structured block with these exact labels so our UI card renders cleanly:",
+                    "Likely Issue: <condition> (<confidence>% confidence)",
+                    "Organic Option: <practical organic spray/check or cultural step>",
+                    "Chemical Option (15L pump): <active ingredient / general guidance — remind farmer to confirm exact label dose with local agri store>",
+                    "Waiting Period & Safety: <pre-harvest interval / PPE note>",
+                    "Also call get_weather if coordinates/location exist so the farmer sees today's 24h spray window.",
+                  ].join("\n");
             modelMessages.push({
               role: "user",
               content: [
@@ -469,12 +498,13 @@ export const Route = createFileRoute("/api/chat")({
             ).length;
           const includeBrandIdentity =
             isBrandAttributionQuery(latestUserText) || priorBrandTurns > 0;
+          const includeFounderLookup = isFounderQuery(latestUserText) || includeBrandIdentity;
           const usesVisionModel = Boolean(attachedImage || savedPhotoContext);
 
           const baseTools = {
             get_mandi_prices: tool({
               description:
-                "Fetch live official APMC market prices in ₹/quintal (100 kg) plus road distance and 20q Net in Hand. Never label as ₹/kg.",
+                "Fetch live official APMC market prices in ₹/quintal (100 kg), road distance, exact integer 20q Net in Hand, outlier flags, and 7-day trend. Never label as ₹/kg.",
               inputSchema: z.object({
                 commodity: z.string(),
                 state: z.string(),
@@ -488,6 +518,7 @@ export const Route = createFileRoute("/api/chat")({
                     district: district ?? null,
                     latitude: location?.latitude ?? null,
                     longitude: location?.longitude ?? null,
+                    originLabel: fallbackLocationLabel,
                   });
                 } catch (error) {
                   console.error("mitra_tool_error", {
@@ -495,7 +526,36 @@ export const Route = createFileRoute("/api/chat")({
                     tool: "get_mandi_prices",
                     message: error instanceof Error ? error.message : "unknown",
                   });
-                  return { ok: false, error: "Live market data is unavailable right now." };
+                  return {
+                    ok: false,
+                    needsWebFallback: true,
+                    error: "Live market data is unavailable right now.",
+                  };
+                }
+              },
+            }),
+
+            research_web: tool({
+              description:
+                "Search live web & news for current national/global crop prices, export bans, APMC updates, new schemes, pest outbreaks, or chemical bans whenever DB data is missing/stale or deeper research is needed. Never call on casual greetings.",
+              inputSchema: z.object({
+                query: z.string().min(2).max(200),
+              }),
+              execute: async ({ query }) => {
+                try {
+                  return await researchWeb(query);
+                } catch (error) {
+                  console.error("mitra_tool_error", {
+                    requestId,
+                    tool: "research_web",
+                    message: error instanceof Error ? error.message : "unknown",
+                  });
+                  return {
+                    ok: false,
+                    provider: "live_web",
+                    query,
+                    error: "Live web research is temporarily unavailable.",
+                  };
                 }
               },
             }),
@@ -561,6 +621,44 @@ export const Route = createFileRoute("/api/chat")({
               },
             }),
 
+            create_price_alert: tool({
+              description:
+                "Prepare a one-tap target price alert card when the farmer asks to be notified when a crop crosses a specific ₹/quintal rate.",
+              inputSchema: z.object({
+                crop: z.string().min(1).max(60),
+                market: z.string().max(80).nullable().optional(),
+                targetPerQuintal: z.number().positive().max(200_000),
+              }),
+              execute: async ({ crop, market, targetPerQuintal }) => ({
+                ok: true as const,
+                alert: {
+                  crop: crop.trim(),
+                  market: market ? normalizeIndianPlaceName(market) : fallbackLocationLabel,
+                  targetPerQuintal: Math.round(targetPerQuintal),
+                },
+              }),
+            }),
+
+            save_farm_memory: tool({
+              description:
+                "Remember the farmer's crop, district, typical quintal load, or acres when they explicitly ask Mitra to remember their farm details.",
+              inputSchema: z.object({
+                crop: z.string().max(60).nullable().optional(),
+                district: z.string().max(80).nullable().optional(),
+                quintals: z.number().positive().max(500).nullable().optional(),
+                acres: z.number().positive().max(500).nullable().optional(),
+              }),
+              execute: async ({ crop, district, quintals, acres }) => ({
+                ok: true as const,
+                saved: {
+                  crop: crop?.trim() || null,
+                  district: district ? normalizeIndianPlaceName(district) : null,
+                  quintals: quintals ? Math.round(quintals) : null,
+                  acres: acres ? Math.round(acres * 10) / 10 : null,
+                },
+              }),
+            }),
+
             get_crop_diagnosis_history: tool({
               description:
                 "Retrieve the farmer's own saved crop disease photo scan history when asked about past scans or diagnoses.",
@@ -600,11 +698,6 @@ export const Route = createFileRoute("/api/chat")({
 
                 const { data, error: historyError } = await query;
                 if (historyError) {
-                  console.error("mitra_tool_error", {
-                    requestId,
-                    tool: "get_crop_diagnosis_history",
-                    code: historyError.code ?? "history_read_failed",
-                  });
                   return { error: "Saved crop scan history is unavailable right now." };
                 }
 
@@ -639,6 +732,17 @@ export const Route = createFileRoute("/api/chat")({
               },
             }),
 
+            ...(includeFounderLookup
+              ? {
+                  lookup_founder_profile: tool({
+                    description:
+                      "Retrieve verified founder details for Om Labhade (live portfolio summary, Sanjivani University education, and current integer age only — birth date stays private).",
+                    inputSchema: z.object({}),
+                    execute: async () => lookupFounderProfile(todayIst),
+                  }),
+                }
+              : {}),
+
             ...(includeBrandIdentity
               ? {
                   get_vionly_company_knowledge: tool({
@@ -670,12 +774,7 @@ export const Route = createFileRoute("/api/chat")({
                           query: query ?? latestUserText,
                           forceRefresh: refresh,
                         });
-                      } catch (error) {
-                        console.error("mitra_tool_error", {
-                          requestId,
-                          tool: "get_vionly_company_knowledge",
-                          message: error instanceof Error ? error.message : "unknown",
-                        });
+                      } catch {
                         return {
                           verified: false,
                           officialWebsite: "https://vionly-ai.web.app",
@@ -693,9 +792,10 @@ export const Route = createFileRoute("/api/chat")({
             system: `${buildSystemPrompt(
               lang,
               location,
-              { savedCrops, activeScreen, todayIst },
+              { savedCrops, activeScreen, todayIst, farmMemory },
               { latestUserText, priorBrandTurns },
               includeBrandIdentity,
+              includeFounderLookup,
             )}${
               wantsSavedPhoto && savedPhotoUnavailable
                 ? "\nNote: Requested saved photo could not be opened; explain honestly and use text records only where available."
