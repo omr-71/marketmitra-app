@@ -960,8 +960,11 @@ export function MitraLiveVoicePanel({
         }}
       />
 
-      {/* 3. Top-Right Voice Settings Glass Trigger & Popover (4 verified voices + Language) */}
-      <div ref={settingsMenuRef} className="absolute top-3 right-3.5 z-30">
+      {/* 3. Top-Right Voice Settings Glass Trigger & Popover (aligned cleanly with floating header pills) */}
+      <div
+        ref={settingsMenuRef}
+        className="absolute top-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.625rem)] right-3 z-40 md:top-3 md:right-3.5"
+      >
         <button
           type="button"
           onClick={() => {
@@ -971,7 +974,7 @@ export function MitraLiveVoicePanel({
           }}
           aria-label={c.voiceSettings}
           aria-expanded={settingsOpen}
-          className="relative grid size-9 place-items-center rounded-full border border-black/[0.08] bg-white/85 text-neutral-600 backdrop-blur-xl transition-all hover:bg-white hover:text-neutral-950 active:scale-[0.94] dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-neutral-300 dark:hover:bg-white/[0.12] dark:hover:text-white"
+          className="relative grid size-10 place-items-center rounded-full border border-emerald-950/10 bg-white/88 text-neutral-600 shadow-[0_6px_18px_-8px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-all hover:bg-white hover:text-neutral-950 active:scale-[0.94] md:size-9 dark:border-white/[0.12] dark:bg-[#141A17]/88 dark:text-neutral-300 dark:shadow-none dark:hover:bg-[#1C2420] dark:hover:text-white"
         >
           <SlidersHorizontal className="size-4" strokeWidth={1.9} />
           {hasPendingPrefsChange && (
@@ -1150,7 +1153,7 @@ export function MitraLiveVoicePanel({
       </div>
 
       {/* 4. Upper-Mid Stage: Idle Quick-Idea Chips OR Live Data Card + Status & Captions */}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-between overflow-y-auto px-4 pt-14 pb-2">
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-between overflow-y-auto px-4 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+4.5rem)] pb-2 md:pt-16">
         <div className="flex w-full flex-1 flex-col items-center justify-center">
           {/* 3 Subtle Frosted Quick-Idea Chips before first turn (fade out smoothly once conversation or card appears) */}
           <AnimatePresence>

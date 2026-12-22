@@ -37,6 +37,7 @@ const LEGACY_SESSION_STORAGE_KEY = "mm-notice-dismissed-session";
 function isExcludedRoute(pathname: string): boolean {
   const normalized = pathname.replace(/\/+$/, "") || "/";
   return (
+    normalized === "/" ||
     normalized === "/admin" ||
     normalized.startsWith("/admin/") ||
     normalized === "/auth" ||
@@ -104,12 +105,12 @@ export function SystemNotices() {
   const lastLoadedUserRef = useRef<string | null>(null);
 
   const excluded = isExcludedRoute(pathname);
-  const currentNotice = !excluded ? (queue[0] ?? null) : null;
-  const currentReply = !excluded && !currentNotice ? (unseenReplies[0] ?? null) : null;
+  const canPresentPopups = !authLoading && Boolean(user?.id) && !excluded;
+  const currentNotice = canPresentPopups ? (queue[0] ?? null) : null;
+  const currentReply = canPresentPopups && !currentNotice ? (unseenReplies[0] ?? null) : null;
 
   const fetchActiveNotices = useCallback(async () => {
-    const db = supabase as unknown as { from: (table: string) => any };
-    const { data, error } = await db
+    const { data, error } = await supabase
       .from("system_notices")
       .select("id,title,message,severity,starts_at,ends_at,created_at")
       .eq("enabled", true)
@@ -139,10 +140,7 @@ export function SystemNotices() {
   const fetchUnseenReplies = useCallback(async () => {
     const items = await loadMyFeedbackFn();
     const unseen = items.filter(
-      (item) =>
-        Boolean(item.replyText) &&
-        !item.replySeenAt &&
-        !seenRepliesInSession.has(item.id),
+      (item) => Boolean(item.replyText) && !item.replySeenAt && !seenRepliesInSession.has(item.id),
     );
     setUnseenReplies(unseen);
   }, [loadMyFeedbackFn]);
@@ -189,32 +187,33 @@ export function SystemNotices() {
       return;
     }
 
+    // Delay popup fetch briefly after auth settles so floating notices never interrupt login redirects
+    let delayTimer = 0;
     if (lastLoadedUserRef.current !== user.id) {
       if (lastLoadedUserRef.current !== null) {
         dismissedInCurrentSession.clear();
         seenRepliesInSession.clear();
       }
       lastLoadedUserRef.current = user.id;
-      void fetchActiveNotices().catch((error) =>
-        console.error("Unable to load system notices", error),
-      );
-      void fetchUnseenReplies().catch(() => undefined);
+      delayTimer = window.setTimeout(() => {
+        void fetchActiveNotices().catch((error) =>
+          console.error("Unable to load system notices", error),
+        );
+        void fetchUnseenReplies().catch(() => undefined);
+      }, 650);
     }
 
     // Keep realtime listener so if an admin ends/deletes an open notice, it closes immediately,
     // and newly published notices during the session can appear once (still respecting dismissals).
     const channel = supabase
       .channel(`market-mitra-notices-${user.id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "system_notices" },
-        () => {
-          void fetchActiveNotices().catch(() => undefined);
-        },
-      )
+      .on("postgres_changes", { event: "*", schema: "public", table: "system_notices" }, () => {
+        void fetchActiveNotices().catch(() => undefined);
+      })
       .subscribe();
 
     return () => {
+      if (delayTimer) window.clearTimeout(delayTimer);
       void supabase.removeChannel(channel);
     };
   }, [authLoading, fetchActiveNotices, fetchUnseenReplies, user?.id]);

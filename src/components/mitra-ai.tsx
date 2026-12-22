@@ -19,11 +19,8 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Square,
   Trash2,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import {
@@ -49,6 +46,7 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { MitraLiveVoicePanel, type MitraLiveDisplayMode } from "@/components/MitraLiveVoicePanel";
+import { MitraThinkingTrace, extractRealThinkingTrace } from "@/components/MitraThinkingTrace";
 import type { MitraLiveCaption } from "@/hooks/useMitraLive";
 import { track } from "@/lib/analytics";
 import { useFeature } from "@/lib/features";
@@ -469,12 +467,6 @@ function buildDynamicSuggestions({
     items.push({ label: cleanLabel, prompt: cleanPrompt });
   };
 
-  const cleanTopic = recentSessionTitle ? sanitizeSuggestionText(recentSessionTitle) : "";
-  const hasUsefulRecentTopic =
-    cleanTopic.length >= 6 &&
-    cleanTopic.length <= 68 &&
-    !/^(untitled|new chat|hi|hello|hey|namaste|नमस्कार|नमस्ते)$/i.test(cleanTopic);
-
   const area = place ? sanitizeSuggestionText(place) : "";
   const state = stateName ? sanitizeSuggestionText(stateName) : "";
 
@@ -482,67 +474,41 @@ function buildDynamicSuggestions({
   if (diagnosisCrop && diagnosisCondition) {
     if (lang === "mr") {
       push(
-        `${diagnosisCrop} वरील ${diagnosisCondition} साठी पुढील काळजी व फवारणी वेळ सांगा`,
+        `${diagnosisCrop} वरील ${diagnosisCondition} साठी फवारणी वेळ`,
         `${diagnosisCrop} पिकावरील ${diagnosisCondition} साठी पुढील उपचार, फवारणीची योग्य वेळ आणि प्रतिबंधात्मक उपाय सांगा`,
       );
     } else if (lang === "hi") {
       push(
-        `${diagnosisCrop} में ${diagnosisCondition} के लिए अगली देखभाल और छिड़काव का समय बताएं`,
+        `${diagnosisCrop} में ${diagnosisCondition} के लिए छिड़काव का समय`,
         `${diagnosisCrop} फसल में ${diagnosisCondition} के लिए अगला उपचार, सही छिड़काव समय और रोकथाम के उपाय बताएं`,
       );
     } else {
       push(
-        `Next steps and spray timing for ${diagnosisCondition} on ${diagnosisCrop}`,
+        `Spray timing for ${diagnosisCondition} on ${diagnosisCrop}`,
         `What are the recommended next steps, spray window, and prevention measures for ${diagnosisCondition} on my ${diagnosisCrop} crop?`,
       );
     }
   }
 
-  // 2. Context-aware prompt from recent chat activity
-  if (hasUsefulRecentTopic) {
-    if (lang === "mr") {
-      push(
-        `"${cleanTopic}" बद्दल पुढचा सल्ला द्या`,
-        `माझ्या आधीच्या प्रश्नानुसार "${cleanTopic}" साठी पुढे काय करायचे ते सांगा`,
-      );
-    } else if (lang === "hi") {
-      push(
-        `"${cleanTopic}" के बारे में आगे की सलाह दें`,
-        `मेरी पिछली बातचीत "${cleanTopic}" के हिसाब से आगे क्या करना चाहिए, बताएँ`,
-      );
-    } else {
-      push(
-        `Continue with next steps on "${cleanTopic}"`,
-        `Following up on "${cleanTopic}", what practical next steps should I take for my farm today?`,
-      );
-    }
-  }
-
-  // 3. Route-aware priority prompt
+  // 2. Route-aware priority prompt (never robotic "Continue with next steps on...")
   if (pathname.startsWith("/weather")) {
     if (lang === "mr") {
       push(
-        area
-          ? `${area} मध्ये आज फवारणी व सिंचनासाठी योग्य वेळ कोणती?`
-          : "आज फवारणी आणि सिंचनासाठी सर्वात योग्य वेळ कोणती?",
+        area ? `${area} मध्ये आज फवारणी योग्य का?` : "आज फवारणी योग्य का?",
         area
           ? `${area} मधील आजच्या हवामानानुसार फवारणी, सिंचन आणि शेती कामांसाठी योग्य वेळ सांगा`
           : "आजच्या हवामानानुसार फवारणी आणि सिंचनासाठी योग्य वेळ सांगा",
       );
     } else if (lang === "hi") {
       push(
-        area
-          ? `${area} में आज छिड़काव और सिंचाई के लिए सबसे सही समय क्या है?`
-          : "आज छिड़काव और सिंचाई के लिए सबसे सही समय क्या है?",
+        area ? `${area} में आज छिड़काव सुरक्षित है?` : "आज छिड़काव सुरक्षित है?",
         area
           ? `${area} के आज के मौसम के अनुसार छिड़काव, सिंचाई और खेती के कामों का सही समय बताएं`
           : "आज के मौसम के अनुसार छिड़काव और सिंचाई का सही समय बताएं",
       );
     } else {
       push(
-        area
-          ? `Best spraying and irrigation window in ${area} today`
-          : "Best spraying and irrigation window based on today's weather",
+        area ? `Good spray window in ${area} today?` : "Good spray window today?",
         area
           ? `Based on today's weather in ${area}, when is the safest window for spraying and irrigation?`
           : "Based on today's weather forecast, when is the safest window for spraying and irrigation?",
@@ -551,27 +517,21 @@ function buildDynamicSuggestions({
   } else if (pathname.startsWith("/schemes")) {
     if (lang === "mr") {
       push(
-        state
-          ? `${state} मधील शेतकऱ्यांसाठी सुरू असलेली अनुदान योजना कोणती?`
-          : "माझ्या शेतीसाठी उपलब्ध शासकीय अनुदान व योजना सांगा",
+        state ? `${state} साठी सुरू अनुदान योजना` : "माझ्यासाठी सरकारी अनुदान योजना",
         state
           ? `${state} मधील शेतकऱ्यांसाठी सध्या उपलब्ध असलेल्या मुख्य शासकीय अनुदान आणि पीक विमा योजनांची माहिती द्या`
           : "माझ्या शेतीसाठी उपलब्ध असलेल्या मुख्य शासकीय योजना आणि अर्ज प्रक्रिया सांगा",
       );
     } else if (lang === "hi") {
       push(
-        state
-          ? `${state} के किसानों के लिए अभी कौन सी सब्सिडी योजनाएँ उपलब्ध हैं?`
-          : "मेरे खेत के लिए उपलब्ध सरकारी सब्सिडी और योजनाएँ बताएं",
+        state ? `${state} की सरकारी सब्सिडी योजनाएँ` : "मेरे खेत के लिए सरकारी योजनाएँ",
         state
           ? `${state} के किसानों के लिए उपलब्ध प्रमुख सरकारी सब्सिडी और फसल बीमा योजनाओं की जानकारी दें`
           : "मेरे खेत के लिए उपलब्ध प्रमुख सरकारी योजनाओं और आवेदन प्रक्रिया के बारे में बताएं",
       );
     } else {
       push(
-        state
-          ? `Active farmer subsidies and crop insurance schemes in ${state}`
-          : "Government subsidies and schemes I can apply for this season",
+        state ? `Farmer schemes active in ${state}` : "Schemes I can apply for",
         state
           ? `Which government agricultural subsidies and crop insurance schemes are currently active for farmers in ${state}?`
           : "Which government agricultural subsidies and schemes can I apply for this season?",
@@ -580,100 +540,83 @@ function buildDynamicSuggestions({
   } else if (pathname.startsWith("/diagnose")) {
     if (lang === "mr") {
       push(
-        `${cropName} पिकातील पानांवरील डाग किंवा कीड लक्षणे कशी ओळखावी?`,
+        `${cropName} पानांवरील डाग कसे ओळखावे?`,
         `${cropName} पिकातील सामान्य रोग, पानांवरील डाग आणि कीड नियंत्रणाचे सुरक्षित उपाय सांगा`,
       );
     } else if (lang === "hi") {
       push(
-        `${cropName} की पत्तियों के धब्बे या कीट लक्षण कैसे पहचानें?`,
+        `${cropName} की पत्तियों के धब्बे कैसे पहचानें?`,
         `${cropName} फसल के आम रोग, पत्तियों के धब्बे और सुरक्षित कीट नियंत्रण के उपाय बताएं`,
       );
     } else {
       push(
-        `How to spot early leaf disease or pest stress in ${cropName}`,
+        `Spot early leaf stress in ${cropName}`,
         `What early leaf disease or pest symptoms should I watch for in ${cropName}, and how do I treat them safely?`,
       );
     }
   }
 
-  // 4. Core farm / market / weather / crop care / scheme prompts (localized, zero emojis)
+  // 3. Crisp human farmer prompts grounded in saved crop & location
   if (lang === "mr") {
     push(
-      area
-        ? `${area} मधील आजचे ${cropName} बाजारभाव आणि विक्रीचा सल्ला`
-        : `जवळच्या बाजारातील आजचे ${cropName} भाव पहा`,
+      area ? `${area} आजचे ${cropName} बाजारभाव` : `आजचे ${cropName} बाजारभाव`,
       area
         ? `${area} आणि जवळच्या APMC बाजारातील आजचे ${cropName} भाव सांगा आणि विक्रीसाठी योग्य बाजार सुचवा`
         : `जवळच्या APMC बाजारातील आजचे ${cropName} भाव सांगा`,
     );
     push(
+      `${cropName} आज विकू की थोडं थांबू?`,
       area
-        ? `${area} मधील आजचे हवामान आणि फवारणीची योग्य वेळ`
-        : "आजचे हवामान आणि फवारणीसाठी योग्य वेळ सांगा",
+        ? `${area} मधील आजचे ${cropName} बाजारभाव आणि कल पाहून आज विक्री करावी की थांबावे ते सांगा`
+        : `आजचे ${cropName} बाजारभाव पाहून आज विक्री करावी की थांबावे ते सांगा`,
+    );
+    push(
+      area ? `${area} मध्ये आज फवारणी योग्य का?` : "आज फवारणी योग्य का?",
       area
         ? `${area} मधील आजचे हवामान, पावसाची शक्यता आणि फवारणीसाठी योग्य वेळ सांगा`
         : "आजचे हवामान आणि फवारणीची योग्य वेळ काय आहे?",
     );
-    push(
-      `${cropName} पिकाची कीड व रोगापासून काळजी कशी घ्यावी?`,
-      `${cropName} पिकावर रोग आणि कीड येऊ नये म्हणून सोपे उपाय सांगा`,
-    );
-    push(
-      "शेतकऱ्यांसाठी सध्या कोणत्या सरकारी योजना आणि अनुदान आहेत?",
-      "माझ्या शेतीसाठी सध्या कोणत्या सरकारी योजना आणि अनुदान उपलब्ध आहेत?",
-    );
   } else if (lang === "hi") {
     push(
-      area
-        ? `${area} में आज ${cropName} के बाजारभाव और बेचने की सलाह`
-        : `पास के मार्केट में आज ${cropName} के ताज़ा भाव देखें`,
+      area ? `${area} ${cropName} के आज के भाव` : `आज के ${cropName} बाजारभाव`,
       area
         ? `${area} और आसपास के APMC मार्केट में आज ${cropName} के भाव बताएँ और बेचने के लिए सही मार्केट सुझाएँ`
         : `पास के APMC मार्केट में आज ${cropName} के भाव बताएँ`,
     );
     push(
+      `${cropName} आज बेचें या रुकें?`,
       area
-        ? `${area} का आज का मौसम और छिड़काव का सही समय`
-        : "आज का मौसम और छिड़काव का सही समय बताएँ",
+        ? `${area} में आज ${cropName} के बाजारभाव देखकर बताएँ कि आज बेचना ठीक है या रुकना चाहिए`
+        : `आज के ${cropName} बाजारभाव देखकर बताएँ कि आज बेचें या थोड़ा रुकें`,
+    );
+    push(
+      area ? `${area} में आज छिड़काव सही रहेगा?` : "आज छिड़काव सही रहेगा?",
       area
         ? `${area} में आज का मौसम, बारिश के आसार और छिड़काव का सही समय बताएँ`
         : "आज का मौसम और छिड़काव के लिए सही समय क्या है?",
     );
-    push(
-      `${cropName} की फसल को रोग और कीटों से कैसे बचाएँ?`,
-      `${cropName} की फसल में रोग और कीटों से बचाव के आसान तरीके बताएँ`,
-    );
-    push(
-      "किसानों के लिए अभी कौन सी सरकारी योजनाएँ और सब्सिडी हैं?",
-      "मेरे खेत के लिए कौन सी सरकारी योजनाएँ और सब्सिडी मिल सकती हैं?",
-    );
   } else {
     push(
+      area ? `${area} ${cropName} rates today` : `${cropName} market rates today`,
       area
-        ? `Compare today's ${cropName} prices across ${area} markets`
-        : `Check today's ${cropName} market prices near me`,
-      area
-        ? `Compare today's ${cropName} APMC market rates in and around ${area}, and tell me where I can earn more.`
+        ? `Check today's ${cropName} APMC market rates in and around ${area}, and tell me where I can net more.`
         : `Check today's ${cropName} prices in nearby APMC markets.`,
     );
     push(
+      `Sell ${cropName} today or hold?`,
       area
-        ? `Today's weather and safe spraying window in ${area}`
-        : "Today's weather forecast and safe spraying window",
+        ? `Based on today's ${cropName} market rates around ${area} and weather risk, should I sell today or hold?`
+        : `Based on today's ${cropName} market rates, should I sell today or hold?`,
+    );
+    push(
+      area ? `Good spray window in ${area} today?` : "Good spray window today?",
       area
         ? `What is today's weather forecast, rain chance, and safest spraying window in ${area}?`
         : "What is today's weather and spraying forecast for my farm?",
     );
-    push(
-      `Preventive crop care and pest checklist for ${cropName}`,
-      `Give me a practical preventive care and pest checklist for my ${cropName} crop this week.`,
-    );
-    push(
-      "Government subsidies and crop insurance schemes I qualify for",
-      "What government agricultural schemes and subsidies are available for my farm?",
-    );
   }
 
+  void recentSessionTitle;
   return items.slice(0, 3);
 }
 
@@ -1109,11 +1052,15 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     accessToken: session?.access_token ?? null,
     lang,
     location,
+    savedCrops: profile?.saved_crops ?? ([] as string[]),
+    pathname,
   });
   transportStateRef.current = {
     accessToken: session?.access_token ?? null,
     lang,
     location,
+    savedCrops: profile?.saved_crops ?? [],
+    pathname,
   };
 
   const voicePrefs = useMemo(
@@ -1184,6 +1131,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             body: {
               messages: msgs.slice(-24),
               lang: transportStateRef.current.lang,
+              savedCrops: transportStateRef.current.savedCrops,
+              activeScreen: transportStateRef.current.pathname,
               location: loc
                 ? {
                     state: loc.state,
@@ -2087,6 +2036,13 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [pendingDeleteSessionId, cancelDeleteSession]);
 
+  const handleStopStreaming = useCallback(() => {
+    activeRequestIdRef.current += 1;
+    isSendingRef.current = false;
+    speech.stop();
+    stopChat();
+  }, [speech, stopChat]);
+
   const send = useCallback(
     (value: string) => {
       const trimmed = value.trim();
@@ -2160,7 +2116,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
   const renderedMessages = useMemo(() => {
     const seenIds = new Set<string>();
-    const list: Array<{ message: (typeof messages)[number]; id: string; body: string }> = [];
+    const list: Array<{
+      message: (typeof messages)[number];
+      id: string;
+      body: string;
+      hasTrace: boolean;
+    }> = [];
     const lastIdx = messages.length - 1;
 
     for (let i = 0; i < messages.length; i += 1) {
@@ -2168,19 +2129,23 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       if (!message) continue;
       if (message.role !== "user" && message.role !== "assistant") continue;
       const rawBody = message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
-      const isStreamingThisMessage = busy && message.role === "assistant" && i === lastIdx;
+      const isStreamingThisMessage =
+        status === "streaming" && message.role === "assistant" && i === lastIdx;
       const body =
         message.role === "assistant"
           ? cleanStreamingMarkdown(rawBody, isStreamingThisMessage)
           : rawBody;
       const trimmedBody = body.trim();
-      if (!trimmedBody) continue;
+      const hasTrace =
+        message.role === "assistant" && extractRealThinkingTrace(message.parts, lang).hasContent;
+      if (!trimmedBody && !(hasTrace && i === lastIdx)) continue;
       const stableId = message.id || `${message.role}-${i}`;
       if (seenIds.has(stableId)) continue;
 
       // Guard against consecutive duplicate assistant bubbles for the same turn
       const prev = list[list.length - 1];
       if (
+        trimmedBody &&
         message.role === "assistant" &&
         prev?.message.role === "assistant" &&
         prev.body.trim() === trimmedBody
@@ -2189,11 +2154,11 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       }
 
       seenIds.add(stableId);
-      list.push({ message, id: stableId, body });
+      list.push({ message, id: stableId, body, hasTrace });
     }
 
     return list;
-  }, [messages, busy]);
+  }, [messages, status, lang]);
 
   const lastAssistantText = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -2434,7 +2399,11 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
           true,
         ).trim()
       : "";
-  const showWaitingLoader = busy && latestAssistantStreamingBody.length === 0;
+  const latestAssistantHasTrace =
+    latestMessage?.role === "assistant" &&
+    extractRealThinkingTrace(latestMessage.parts, lang).hasContent;
+  const showWaitingLoader =
+    busy && latestAssistantStreamingBody.length === 0 && !latestAssistantHasTrace;
 
   const isAbortError =
     error instanceof Error && (error.name === "AbortError" || /abort/i.test(error.message));
@@ -2558,69 +2527,76 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
           ].join(" ")}
         >
           <div className="mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden rounded-[20px] border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_24px_60px_-20px_rgba(17,24,39,0.14)] dark:border-white/[0.08] dark:bg-[#000000] dark:shadow-none">
+            {/* Floating Liquid-Glass Pill Header (Desktop) — messages glide cleanly beneath */}
             <header
               onPointerDown={handlePanelPointerDown}
               onPointerMove={handlePanelPointerMove}
               onPointerUp={handlePanelPointerUp}
-              className={`relative z-10 flex shrink-0 cursor-grab touch-none select-none items-center gap-2.5 border-b px-4 py-3 active:cursor-grabbing ${
-                isDirectCall
-                  ? "border-black/[0.06] bg-[#FFFFFF] dark:border-white/[0.06] dark:bg-[#000000]"
-                  : "border-[#EEF0F2] bg-[#FFFFFF] dark:border-white/[0.08] dark:bg-[#141A17]"
-              }`}
+              className="pointer-events-none absolute inset-x-0 top-0 z-30 flex cursor-grab touch-none select-none items-center justify-between gap-2 px-3.5 pt-3 pb-5 active:cursor-grabbing"
             >
-              {!isDirectCall && (
-                <button
-                  type="button"
-                  onClick={toggleSidebar}
-                  title={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                  aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                  aria-expanded={sidebarOpen}
-                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
-                >
-                  {sidebarOpen ? (
-                    <PanelLeftClose className="size-4" />
-                  ) : (
-                    <PanelLeft className="size-4" />
-                  )}
-                </button>
-              )}
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 -z-10 ${
+                  isDirectCall
+                    ? "bg-gradient-to-b from-[#FFFFFF]/95 via-[#FFFFFF]/65 to-transparent dark:from-[#000000]/95 dark:via-[#000000]/65 dark:to-transparent"
+                    : "bg-gradient-to-b from-white/95 via-white/75 to-transparent dark:from-[#0B0F0D]/95 dark:via-[#0B0F0D]/75 dark:to-transparent"
+                }`}
+              />
 
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <LeafInsightMark size={18} className="shrink-0" />
-                <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
-                  {copy.title[lang]}
-                </p>
-              </div>
+              {/* Left floating Back / Close circular pill */}
+              <button
+                type="button"
+                onClick={isDirectCall ? exitLiveVoice : closeMitra}
+                aria-label={copy.close[lang]}
+                className="pointer-events-auto press grid size-9 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/88 text-[#14532D] shadow-[0_6px_18px_-8px_rgba(15,23,42,0.2)] backdrop-blur-xl transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-[#141A17]/88 dark:text-[#34D399] dark:shadow-none dark:hover:bg-[#1C2420]"
+              >
+                {isDirectCall ? <ChevronLeft className="size-4.5" /> : <X className="size-4" />}
+              </button>
 
-              <div className="relative flex items-center gap-1">
+              {/* Center sleek floating pill: History toggle + Leaf + Mitra AI */}
+              <div className="pointer-events-auto flex h-9 min-w-0 items-center gap-1.5 rounded-full border border-emerald-950/10 bg-white/88 px-2.5 shadow-[0_6px_18px_-8px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#141A17]/88 dark:shadow-none">
                 {!isDirectCall && (
                   <button
                     type="button"
-                    onClick={handleNewChat}
-                    title={copy.newChat[lang]}
-                    aria-label={copy.newChat[lang]}
-                    className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
+                    onClick={toggleSidebar}
+                    title={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                    aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                    aria-expanded={sidebarOpen}
+                    className="press grid size-7 shrink-0 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-emerald-950/[0.06] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-white/[0.08] dark:hover:text-[#34D399]"
                   >
-                    <Plus className="size-4" />
+                    {sidebarOpen ? (
+                      <PanelLeftClose className="size-3.5" />
+                    ) : (
+                      <PanelLeft className="size-3.5" />
+                    )}
                   </button>
                 )}
-
-                <div
-                  className="mx-0.5 hidden items-center text-[#9CA3AF] dark:text-[#9AA8A0]/60 xl:flex"
+                <LeafInsightMark size={16} className="shrink-0" />
+                <p className="mm-mitra-wordmark truncate pr-1 text-[14.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
+                  {copy.title[lang]}
+                </p>
+                <span
+                  className="hidden items-center text-[#9CA3AF] dark:text-[#9AA8A0]/60 xl:inline-flex"
                   title={copy.dragHint[lang]}
                 >
-                  <GripHorizontal className="size-4" />
-                </div>
+                  <GripHorizontal className="size-3.5" />
+                </span>
+              </div>
 
+              {/* Right floating New Chat circular pill */}
+              {!isDirectCall ? (
                 <button
                   type="button"
-                  onClick={closeMitra}
-                  aria-label={copy.close[lang]}
-                  className="press grid size-8 place-items-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]"
+                  onClick={handleNewChat}
+                  title={copy.newChat[lang]}
+                  aria-label={copy.newChat[lang]}
+                  className="pointer-events-auto press grid size-9 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/88 text-[#14532D] shadow-[0_6px_18px_-8px_rgba(15,23,42,0.2)] backdrop-blur-xl transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-[#141A17]/88 dark:text-[#34D399] dark:shadow-none dark:hover:bg-[#1C2420]"
                 >
-                  <X className="size-4" />
+                  <Plus className="size-4" />
                 </button>
-              </div>
+              ) : (
+                <span className="size-9 shrink-0" aria-hidden="true" />
+              )}
             </header>
 
             <div
@@ -2667,7 +2643,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                     <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#0B0F0D]">
                       {messages.length === 0 ? (
                         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-6 dark:bg-[#0B0F0D]">
-                          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 flex-col items-center justify-center py-8">
+                          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 flex-col items-center justify-center pt-16 pb-8">
                             <div className="flex w-full flex-col items-center">
                               <div className="flex flex-col items-center text-center">
                                 <LeafInsightMark size={38} className="mb-4" />
@@ -2793,12 +2769,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                       ) : (
                         <>
                           <Conversation className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]">
-                            <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-5 pb-16 dark:bg-[#0B0F0D] sm:px-6">
+                            <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-16 pb-24 dark:bg-[#0B0F0D] sm:px-6">
                               {renderedMessages.map(({ message, id, body }) => {
                                 const isAssistant = message.role === "assistant";
                                 const isLatestUser = !isAssistant && id === lastUserMessageId;
                                 const isStreamingMessage =
-                                  busy && isAssistant && id === lastAssistantId;
+                                  status === "streaming" && isAssistant && id === lastAssistantId;
 
                                 return (
                                   <Message
@@ -2808,17 +2784,25 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   >
                                     {isAssistant ? (
                                       <div className="w-full min-w-0">
-                                        <MessageContent
-                                          data-selectable="true"
-                                          data-streaming={isStreamingMessage ? "true" : undefined}
-                                          className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
-                                        >
-                                          <MessageResponse isAnimating={isStreamingMessage}>
-                                            {body}
-                                          </MessageResponse>
-                                        </MessageContent>
+                                        <MitraThinkingTrace
+                                          parts={message.parts}
+                                          isStreaming={busy && id === lastAssistantId}
+                                          hasBody={body.length > 0}
+                                          lang={lang}
+                                        />
+                                        {body.length > 0 && (
+                                          <MessageContent
+                                            data-selectable="true"
+                                            data-streaming={isStreamingMessage ? "true" : undefined}
+                                            className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
+                                          >
+                                            <MessageResponse isAnimating={isStreamingMessage}>
+                                              {body}
+                                            </MessageResponse>
+                                          </MessageContent>
+                                        )}
 
-                                        {!busy && (
+                                        {!busy && body.length > 0 && (
                                           <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
                                             <button
                                               type="button"
@@ -3013,7 +2997,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               {isPopupVoice && <div aria-hidden="true" className="h-44 shrink-0" />}
                             </ConversationContent>
 
-                            <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
+                            <ConversationScrollButton className="right-4 bottom-4 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white/92 text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] backdrop-blur-md hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420]/92 dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
                           </Conversation>
 
                           <AnimatePresence initial={false}>
@@ -3080,35 +3064,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   />
 
                                   <div className="flex shrink-0 items-center gap-1">
-                                    {lastAssistantText && !mic.listening && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          speech.speaking
-                                            ? speech.stop()
-                                            : speech.speak(lastAssistantText)
-                                        }
-                                        aria-label={
-                                          speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]
-                                        }
-                                        title={
-                                          speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]
-                                        }
-                                        className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]"
-                                      >
-                                        {speech.speaking ? (
-                                          <VolumeX className="size-4 animate-pulse text-[#14532D] dark:text-[#34D399]" />
-                                        ) : spokenRef.current === lastAssistantText ? (
-                                          <RotateCcw className="size-4" />
-                                        ) : (
-                                          <Volume2 className="size-4" />
-                                        )}
-                                      </button>
-                                    )}
-
                                     <button
                                       type="button"
-                                      disabled={!mic.supported}
+                                      disabled={!mic.supported || busy}
                                       onClick={() => (mic.listening ? mic.stop() : mic.start())}
                                       aria-label={
                                         mic.listening ? copy.stopMic[lang] : copy.mic[lang]
@@ -3128,19 +3086,27 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                       )}
                                     </button>
 
-                                    {text.trim().length > 0 ? (
+                                    {busy ? (
+                                      <button
+                                        type="button"
+                                        onClick={handleStopStreaming}
+                                        aria-label="Stop response"
+                                        title="Stop response"
+                                        className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                      >
+                                        <Square className="size-3.5 fill-current" />
+                                      </button>
+                                    ) : text.trim().length > 0 ? (
                                       <button
                                         type="submit"
-                                        disabled={busy}
                                         aria-label="Send message"
-                                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:disabled:bg-[#141A17] dark:disabled:text-[#5F6E66]"
+                                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] active:scale-[0.94] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
                                       >
                                         <ArrowUp className="size-4 stroke-[2.25]" />
                                       </button>
                                     ) : (
                                       <button
                                         type="button"
-                                        disabled={busy}
                                         onClick={() => enterLiveVoice("popup")}
                                         aria-label={
                                           lang === "mr"
@@ -3149,7 +3115,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                               ? "वॉइस मोड"
                                               : "Voice mode"
                                         }
-                                        className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                        className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
                                       >
                                         <AudioLines className="size-4" strokeWidth={2.15} />
                                       </button>
@@ -3230,56 +3196,64 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 : "translate-y-4 scale-[0.968] rounded-t-[28px] opacity-0",
             ].join(" ")}
           >
-            <div className="mm-mitra-pure-white mm-mitra-ui flex h-full min-h-0 flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#000000]">
-              <header
-                className={`relative z-10 flex shrink-0 select-none items-center gap-2 border-b px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.5rem)] ${
-                  isDirectCall
-                    ? "border-black/[0.06] bg-[#FFFFFF] dark:border-white/[0.06] dark:bg-[#000000]"
-                    : "border-[#EEF0F2] bg-[#FFFFFF] dark:border-white/[0.08] dark:bg-[#141A17]"
-                }`}
-              >
+            <div className="mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#000000]">
+              {/* Floating Liquid-Glass Pill Header (Mobile — matches Select crop / Home TopBar pills) */}
+              <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex select-none items-center justify-between gap-2 px-3 pb-5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.625rem)]">
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 -z-10 ${
+                    isDirectCall
+                      ? "bg-gradient-to-b from-[#FFFFFF]/95 via-[#FFFFFF]/65 to-transparent dark:from-[#000000]/95 dark:via-[#000000]/65 dark:to-transparent"
+                      : "bg-gradient-to-b from-white/95 via-white/75 to-transparent dark:from-[#0B0F0D]/95 dark:via-[#0B0F0D]/75 dark:to-transparent"
+                  }`}
+                />
+
+                {/* Left: floating circular glass `<` Back pill */}
                 <button
                   type="button"
                   onClick={isDirectCall ? exitLiveVoice : closeMitra}
                   aria-label={copy.close[lang]}
-                  className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#F2F5F3]"
+                  className="pointer-events-auto press group grid size-10 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/88 text-[#14532D] shadow-[0_6px_18px_-8px_rgba(15,23,42,0.2)] backdrop-blur-xl transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-[#141A17]/88 dark:text-[#34D399] dark:shadow-none dark:hover:bg-[#1C2420]"
                 >
-                  <ChevronLeft className="size-5" />
+                  <ChevronLeft className="size-5 transition-transform duration-200 group-hover:-translate-x-0.5" />
                 </button>
 
-                {!isDirectCall && (
-                  <button
-                    type="button"
-                    onClick={() => setSidebarOpen((prev) => !prev)}
-                    title={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                    aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                    className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
-                  >
-                    {sidebarOpen ? (
-                      <PanelLeftClose className="size-4" />
-                    ) : (
-                      <PanelLeft className="size-4" />
-                    )}
-                  </button>
-                )}
-
-                <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
-                  <LeafInsightMark size={18} className="shrink-0" />
-                  <p className="mm-mitra-wordmark truncate text-[15.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
+                {/* Center: sleek floating glass pill (History toggle + Leaf mark + Mitra AI) */}
+                <div className="pointer-events-auto flex h-10 min-w-0 items-center gap-1.5 rounded-full border border-emerald-950/10 bg-white/88 px-3 shadow-[0_6px_18px_-8px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#141A17]/88 dark:shadow-none">
+                  {!isDirectCall && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarOpen((prev) => !prev)}
+                      title={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                      aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                      className="press -ml-1 grid size-7.5 shrink-0 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-emerald-950/[0.06] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-white/[0.08] dark:hover:text-[#34D399]"
+                    >
+                      {sidebarOpen ? (
+                        <PanelLeftClose className="size-4" />
+                      ) : (
+                        <PanelLeft className="size-4" />
+                      )}
+                    </button>
+                  )}
+                  <LeafInsightMark size={17} className="shrink-0" />
+                  <p className="mm-mitra-wordmark truncate pr-0.5 text-[15px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
                     {copy.title[lang]}
                   </p>
                 </div>
 
-                {!isDirectCall && (
+                {/* Right: floating circular glass `+` New Chat pill */}
+                {!isDirectCall ? (
                   <button
                     type="button"
                     onClick={handleNewChat}
                     title={copy.newChat[lang]}
                     aria-label={copy.newChat[lang]}
-                    className="press grid size-9 shrink-0 place-items-center rounded-full text-[#374151] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#1C2420] dark:hover:text-[#34D399]"
+                    className="pointer-events-auto press grid size-10 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/88 text-[#14532D] shadow-[0_6px_18px_-8px_rgba(15,23,42,0.2)] backdrop-blur-xl transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-[#141A17]/88 dark:text-[#34D399] dark:shadow-none dark:hover:bg-[#1C2420]"
                   >
                     <Plus className="size-[18px]" />
                   </button>
+                ) : (
+                  <span className="size-10 shrink-0" aria-hidden="true" />
                 )}
               </header>
 
@@ -3334,7 +3308,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
                       {messages.length === 0 ? (
                         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-5 dark:bg-[#0B0F0D] md:px-8">
-                          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 select-none flex-col items-center justify-center pt-6 pb-[calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+2.5rem)] md:py-10">
+                          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 select-none flex-col items-center justify-center pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+4.5rem)] pb-[calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+2.5rem)] md:py-16">
                             <div className="flex w-full flex-col items-center">
                               <motion.div
                                 initial={reducedMotion ? false : { opacity: 0, y: 6 }}
@@ -3473,12 +3447,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                             }}
                             className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]"
                           >
-                            <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-5 pb-16 dark:bg-[#0B0F0D] sm:px-6 md:gap-5 md:pt-6">
+                            <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+4.75rem)] pb-24 dark:bg-[#0B0F0D] sm:px-6 md:gap-5 md:pt-20">
                               {renderedMessages.map(({ message, id, body }) => {
                                 const isAssistant = message.role === "assistant";
                                 const isLatestUser = !isAssistant && id === lastUserMessageId;
                                 const isStreamingMessage =
-                                  busy && isAssistant && id === lastAssistantId;
+                                  status === "streaming" && isAssistant && id === lastAssistantId;
                                 const isMobileActionsVisible =
                                   isLatestUser && revealedUserActionsId === id;
 
@@ -3490,17 +3464,25 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   >
                                     {isAssistant ? (
                                       <div className="w-full min-w-0">
-                                        <MessageContent
-                                          data-selectable="true"
-                                          data-streaming={isStreamingMessage ? "true" : undefined}
-                                          className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
-                                        >
-                                          <MessageResponse isAnimating={isStreamingMessage}>
-                                            {body}
-                                          </MessageResponse>
-                                        </MessageContent>
+                                        <MitraThinkingTrace
+                                          parts={message.parts}
+                                          isStreaming={busy && id === lastAssistantId}
+                                          hasBody={body.length > 0}
+                                          lang={lang}
+                                        />
+                                        {body.length > 0 && (
+                                          <MessageContent
+                                            data-selectable="true"
+                                            data-streaming={isStreamingMessage ? "true" : undefined}
+                                            className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
+                                          >
+                                            <MessageResponse isAnimating={isStreamingMessage}>
+                                              {body}
+                                            </MessageResponse>
+                                          </MessageContent>
+                                        )}
 
-                                        {!busy && (
+                                        {!busy && body.length > 0 && (
                                           <div className="mm-mitra-control mt-2 flex items-center gap-3 text-[12.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
                                             <button
                                               type="button"
@@ -3733,7 +3715,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               {isPopupVoice && <div aria-hidden="true" className="h-44 shrink-0" />}
                             </ConversationContent>
 
-                            <ConversationScrollButton className="right-4 bottom-3 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
+                            <ConversationScrollButton className="right-4 bottom-4 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white/92 text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] backdrop-blur-md hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420]/92 dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
                           </Conversation>
 
                           <AnimatePresence initial={false}>
@@ -3800,35 +3782,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                   />
 
                                   <div className="flex shrink-0 items-center gap-1">
-                                    {lastAssistantText && !mic.listening && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          speech.speaking
-                                            ? speech.stop()
-                                            : speech.speak(lastAssistantText)
-                                        }
-                                        aria-label={
-                                          speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]
-                                        }
-                                        title={
-                                          speech.speaking ? copy.stopSpeak[lang] : copy.replay[lang]
-                                        }
-                                        className="press grid size-8 place-items-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F5F4] hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:bg-[#25302B] dark:hover:text-[#34D399]"
-                                      >
-                                        {speech.speaking ? (
-                                          <VolumeX className="size-4 animate-pulse text-[#14532D] dark:text-[#34D399]" />
-                                        ) : spokenRef.current === lastAssistantText ? (
-                                          <RotateCcw className="size-4" />
-                                        ) : (
-                                          <Volume2 className="size-4" />
-                                        )}
-                                      </button>
-                                    )}
-
                                     <button
                                       type="button"
-                                      disabled={!mic.supported}
+                                      disabled={!mic.supported || busy}
                                       onClick={() => (mic.listening ? mic.stop() : mic.start())}
                                       aria-label={
                                         mic.listening ? copy.stopMic[lang] : copy.mic[lang]
@@ -3848,19 +3804,27 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                       )}
                                     </button>
 
-                                    {text.trim().length > 0 ? (
+                                    {busy ? (
+                                      <button
+                                        type="button"
+                                        onClick={handleStopStreaming}
+                                        aria-label="Stop response"
+                                        title="Stop response"
+                                        className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                      >
+                                        <Square className="size-3.5 fill-current" />
+                                      </button>
+                                    ) : text.trim().length > 0 ? (
                                       <button
                                         type="submit"
-                                        disabled={busy}
                                         aria-label="Send message"
-                                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] disabled:pointer-events-none disabled:bg-[#E5EAE7] disabled:text-[#9CA3AF] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A] dark:disabled:bg-[#141A17] dark:disabled:text-[#5F6E66]"
+                                        className="press grid size-9 place-items-center rounded-full bg-[#14532D] text-white transition-colors hover:bg-[#114425] active:scale-[0.94] dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
                                       >
                                         <ArrowUp className="size-4 stroke-[2.25]" />
                                       </button>
                                     ) : (
                                       <button
                                         type="button"
-                                        disabled={busy}
                                         onClick={() => enterLiveVoice("popup")}
                                         aria-label={
                                           lang === "mr"
@@ -3869,7 +3833,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                               ? "वॉइस मोड"
                                               : "Voice mode"
                                         }
-                                        className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                        className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
                                       >
                                         <AudioLines className="size-4" strokeWidth={2.15} />
                                       </button>

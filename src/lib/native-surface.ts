@@ -34,11 +34,11 @@ export function isApkEnvironment(): boolean {
   }
   return Boolean(
     window.MarketMitraAndroidNotifications ||
-      window.MarketMitraAndroidSurface ||
-      window.MarketMitraAndroidAuth ||
-      document.documentElement.getAttribute("data-apk") === "true" ||
-      document.documentElement.getAttribute("data-capacitor") === "true" ||
-      (typeof navigator !== "undefined" && navigator.userAgent.includes("MarketMitraAPK")),
+    window.MarketMitraAndroidSurface ||
+    window.MarketMitraAndroidAuth ||
+    document.documentElement.getAttribute("data-apk") === "true" ||
+    document.documentElement.getAttribute("data-capacitor") === "true" ||
+    (typeof navigator !== "undefined" && navigator.userAgent.includes("MarketMitraAPK")),
   );
 }
 
@@ -51,9 +51,10 @@ export function hasLocalSupabaseSession(): boolean {
       if (!key || !/^sb-[a-z0-9-]+-auth-token$/i.test(key)) continue;
       const raw = window.localStorage.getItem(key);
       if (!raw) continue;
-      const parsed = JSON.parse(raw) as
-        | { access_token?: unknown; currentSession?: { access_token?: unknown } }
-        | null;
+      const parsed = JSON.parse(raw) as {
+        access_token?: unknown;
+        currentSession?: { access_token?: unknown };
+      } | null;
       if (
         (typeof parsed?.access_token === "string" && parsed.access_token.length > 0) ||
         (typeof parsed?.currentSession?.access_token === "string" &&
@@ -122,17 +123,41 @@ export function notifyNativeReady(mode: NativeSurfaceMode): () => void {
 }
 
 export function startNativeGoogleOAuth(oauthUrl: string): boolean {
-  if (typeof window === "undefined") return false;
-  const authBridge = window.MarketMitraAndroidAuth;
-  if (!authBridge || typeof authBridge.startOAuth !== "function") {
-    return false;
+  if (typeof window === "undefined" || !oauthUrl) return false;
+
+  // 1. Native Capacitor Android bridge (MainActivity.java -> ACTION_VIEW in system browser)
+  const capBridge = (
+    window as Window & {
+      MarketMitraSystemSurface?: { openExternalUrl?: (url: string) => void };
+    }
+  ).MarketMitraSystemSurface;
+  if (typeof capBridge?.openExternalUrl === "function") {
+    capBridge.openExternalUrl(oauthUrl);
+    return true;
   }
-  const relayBase =
-    window.location.hostname === "marketmitra.app" ||
-    window.location.hostname === "www.marketmitra.app"
-      ? "https://www.marketmitra.app/auth"
-      : `${window.location.origin}/auth`;
-  const relayUrl = `${relayBase}?apk_oauth_start=${encodeURIComponent(oauthUrl)}`;
-  authBridge.startOAuth(relayUrl);
-  return true;
+
+  // 2. Legacy WebView APK bridge if present
+  const authBridge = window.MarketMitraAndroidAuth;
+  if (authBridge && typeof authBridge.startOAuth === "function") {
+    const relayBase =
+      window.location.hostname === "marketmitra.app" ||
+      window.location.hostname === "www.marketmitra.app"
+        ? "https://www.marketmitra.app/auth"
+        : `${window.location.origin}/auth`;
+    const relayUrl = `${relayBase}?apk_oauth_start=${encodeURIComponent(oauthUrl)}`;
+    authBridge.startOAuth(relayUrl);
+    return true;
+  }
+
+  // 3. Fallback inside Capacitor when running an older APK binary before rebuild
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const opened = window.open(oauthUrl, "_system", "noopener,noreferrer");
+      return Boolean(opened);
+    }
+  } catch {
+    // Ignore outside Capacitor
+  }
+
+  return false;
 }

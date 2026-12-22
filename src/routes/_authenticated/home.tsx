@@ -1,14 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useState,
-  type ComponentType,
-} from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useState, type ComponentType } from "react";
 
 import { Screen } from "@/components/app-shell";
 import { buildPageHead } from "@/lib/seo";
@@ -131,7 +123,10 @@ function homeTrendCacheKey(
   return `mm-home-trend:v1:${(state ?? "").toLowerCase()}:${(district ?? "").toLowerCase()}:${commodity.toLowerCase()}:${(market ?? "").toLowerCase()}`;
 }
 
-function homeWeatherCacheKey(lat: number | null | undefined, lon: number | null | undefined): string {
+function homeWeatherCacheKey(
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+): string {
   const latKey = lat != null ? lat.toFixed(2) : "none";
   const lonKey = lon != null ? lon.toFixed(2) : "none";
   return `mm-home-weather:v1:${latKey}:${lonKey}`;
@@ -536,26 +531,29 @@ export function HomePage() {
             </Reveal>
 
             {/* Fallback weather error state */}
-            {!weather && location?.latitude != null && weatherQuery.data && !weatherQuery.data.ok && (
-              <Reveal delay={220}>
-                <div className="flex items-center justify-between rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs">
-                  <div className="flex items-center gap-2 text-destructive">
-                    <CloudSun className="size-4 shrink-0" />
-                    <span className="font-semibold">{t("weatherUnreachable")}</span>
+            {!weather &&
+              location?.latitude != null &&
+              weatherQuery.data &&
+              !weatherQuery.data.ok && (
+                <Reveal delay={220}>
+                  <div className="flex items-center justify-between rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs">
+                    <div className="flex items-center gap-2 text-destructive">
+                      <CloudSun className="size-4 shrink-0" />
+                      <span className="font-semibold">{t("weatherUnreachable")}</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs font-bold"
+                      onClick={onRetryWeather}
+                    >
+                      <RefreshCw className="mr-1 size-3" />
+                      {t("retry")}
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-xs font-bold"
-                    onClick={onRetryWeather}
-                  >
-                    <RefreshCw className="mr-1 size-3" />
-                    {t("retry")}
-                  </Button>
-                </div>
-              </Reveal>
-            )}
+                </Reveal>
+              )}
           </div>
         )}
       </main>
@@ -635,14 +633,10 @@ const WeatherSummaryCard = memo(function WeatherSummaryCard({
         <div>
           <div className="flex items-center gap-2 text-emerald-200">
             <CloudSun className="size-4" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">
-              {t("weather")}
-            </span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">{t("weather")}</span>
           </div>
           <p className="mt-3 text-base font-extrabold sm:text-lg">{t("weatherUnavailableTitle")}</p>
-          <p className="mt-1 text-xs text-emerald-100/80">
-            {t("weatherUnavailableBody")}
-          </p>
+          <p className="mt-1 text-xs text-emerald-100/80">{t("weatherUnavailableBody")}</p>
         </div>
         <div className="mt-5 border-t border-white/10 pt-3">
           <Link
@@ -793,7 +787,9 @@ const WeatherSummaryCard = memo(function WeatherSummaryCard({
         {farmingWindow ? (
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-200">
             <Lightbulb className="size-3.5 shrink-0 text-amber-300" />
-            <span>{t("fieldWindow")}: {farmingWindow.window}</span>
+            <span>
+              {t("fieldWindow")}: {farmingWindow.window}
+            </span>
           </div>
         ) : (
           <span />
@@ -1006,7 +1002,9 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
                     search={{
                       crop: primary.id,
                       ...(best?.market ? { market: best.market } : {}),
-                      ...(best?.state || location.state ? { state: best?.state ?? location.state } : {}),
+                      ...(best?.state || location.state
+                        ? { state: best?.state ?? location.state }
+                        : {}),
                       ...(best?.district || location.district
                         ? { district: best?.district ?? location.district }
                         : {}),
@@ -1031,16 +1029,16 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
                     search={{
                       crop: primary.id,
                       ...(best?.market ? { market: best.market } : {}),
-                      ...(best?.state || location.state ? { state: best?.state ?? location.state } : {}),
+                      ...(best?.state || location.state
+                        ? { state: best?.state ?? location.state }
+                        : {}),
                       ...(best?.district || location.district
                         ? { district: best?.district ?? location.district }
                         : {}),
                     }}
                     className="group inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold text-[#15803D] transition-opacity hover:opacity-80 dark:text-[#34D399]"
                   >
-                    <span>
-                      {lang === "mr" ? "अंदाज" : lang === "hi" ? "रुझान" : "Forecast"}
-                    </span>
+                    <span>{lang === "mr" ? "अंदाज" : lang === "hi" ? "रुझान" : "Forecast"}</span>
                     <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
                   </Link>
                 </div>
@@ -1156,9 +1154,7 @@ const PriceTrendGraph = memo(function PriceTrendGraph({
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
   const model = useMemo(() => {
-    const clean = points.filter(
-      (p) => Boolean(p.date) && Number.isFinite(p.modal) && p.modal > 0,
-    );
+    const clean = points.filter((p) => Boolean(p.date) && Number.isFinite(p.modal) && p.modal > 0);
     if (clean.length < 2) return null;
 
     const width = 340;
@@ -1184,9 +1180,7 @@ const PriceTrendGraph = memo(function PriceTrendGraph({
 
     const coords = clean.map((p, i) => {
       const ratioX =
-        maxTs > minTs
-          ? (timestamps[i]! - minTs) / tsSpan
-          : i / Math.max(clean.length - 1, 1);
+        maxTs > minTs ? (timestamps[i]! - minTs) / tsSpan : i / Math.max(clean.length - 1, 1);
       const x = padLeft + ratioX * plotW;
       const y = padTop + plotH - ((Math.round(p.modal) - yMin) / ySpan) * plotH;
       return {
@@ -1223,8 +1217,7 @@ const PriceTrendGraph = memo(function PriceTrendGraph({
     // Zero-layout-read SVG hit bands for tap/hover inspection
     const hitBands = coords.map((pt, i) => {
       const leftBound = i === 0 ? padLeft : (coords[i - 1]!.x + pt.x) / 2;
-      const rightBound =
-        i === coords.length - 1 ? width - padRight : (pt.x + coords[i + 1]!.x) / 2;
+      const rightBound = i === coords.length - 1 ? width - padRight : (pt.x + coords[i + 1]!.x) / 2;
       return {
         x: leftBound,
         w: Math.max(rightBound - leftBound, 8),
@@ -1273,15 +1266,11 @@ const PriceTrendGraph = memo(function PriceTrendGraph({
       <div className="mb-1 flex h-5 items-center justify-end">
         {activePoint && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2.5 py-0.5 font-sans text-[11px] font-semibold tabular-nums text-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]">
-            <span className="text-muted-foreground dark:text-[#9AA8A0]">
-              {activePoint.label}
-            </span>
+            <span className="text-muted-foreground dark:text-[#9AA8A0]">{activePoint.label}</span>
             <span aria-hidden="true" className="text-muted-foreground/60">
               ·
             </span>
-            <span className="text-[#15803D] dark:text-[#34D399]">
-              {inr(activePoint.price)}
-            </span>
+            <span className="text-[#15803D] dark:text-[#34D399]">{inr(activePoint.price)}</span>
           </span>
         )}
       </div>
@@ -1292,7 +1281,9 @@ const PriceTrendGraph = memo(function PriceTrendGraph({
           viewBox={`0 0 ${model.width} ${model.height}`}
           className="block h-full w-full select-none text-[#15803D] dark:text-[#10B981]"
           role="img"
-          aria-label={lang === "mr" ? "भाव कल आलेख" : lang === "hi" ? "भाव रुझान ग्राफ़" : "Price trend chart"}
+          aria-label={
+            lang === "mr" ? "भाव कल आलेख" : lang === "hi" ? "भाव रुझान ग्राफ़" : "Price trend chart"
+          }
           onPointerLeave={() => setActiveIdx(null)}
         >
           <defs>
@@ -1457,10 +1448,8 @@ const MarketActivityRow = memo(function MarketActivityRow({
   const marketDisplay = localizeMarketName(record.market, lang) || record.market;
   const varietyDisplay = record.variety ? localizeVariety(record.variety, lang) : "";
   const districtDisplay = showDistrict ? localizeDistrict(record.district, lang) : "";
-  const highestBadge =
-    lang === "mr" ? "सर्वाधिक" : lang === "hi" ? "अधिकतम" : "Highest";
-  const singleRateText =
-    lang === "mr" ? "समान दर" : lang === "hi" ? "एक ही दर" : "Single rate";
+  const highestBadge = lang === "mr" ? "सर्वाधिक" : lang === "hi" ? "अधिकतम" : "Highest";
+  const singleRateText = lang === "mr" ? "समान दर" : lang === "hi" ? "एक ही दर" : "Single rate";
 
   const hasRange =
     Number.isFinite(record.minPrice) &&
@@ -1495,9 +1484,7 @@ const MarketActivityRow = memo(function MarketActivityRow({
     >
       <div
         className={`flex min-w-0 flex-1 items-center gap-2.5 pr-3 ${
-          isHighest
-            ? "border-l-[3px] border-[#15803D] pl-2.5 dark:border-[#10B981]"
-            : ""
+          isHighest ? "border-l-[3px] border-[#15803D] pl-2.5 dark:border-[#10B981]" : ""
         }`}
       >
         {showCropIcon && (
@@ -1594,10 +1581,7 @@ const MarketActivity = memo(function MarketActivity({
 
   const { topRows, singleCrop, singleDistrict } = useMemo(() => {
     const valid = records.filter(
-      (r) =>
-        Boolean(r.market?.trim()) &&
-        Number.isFinite(r.modalPrice) &&
-        r.modalPrice > 0,
+      (r) => Boolean(r.market?.trim()) && Number.isFinite(r.modalPrice) && r.modalPrice > 0,
     );
     const sliced = valid.slice(0, 6);
     const commodities = new Set(
@@ -1610,17 +1594,13 @@ const MarketActivity = memo(function MarketActivity({
       topRows: sliced,
       singleCrop: commodities.size <= 1,
       singleDistrict:
-        districts.size === 1
-          ? (sliced.find((r) => r.district?.trim())?.district ?? null)
-          : null,
+        districts.size === 1 ? (sliced.find((r) => r.district?.trim())?.district ?? null) : null,
     };
   }, [records, primary.commodity]);
 
   const unitLabel = localizeUnit(primary.unit, lang);
   const perUnitText =
-    lang === "mr" || lang === "hi"
-      ? `₹ प्रति ${unitLabel}`
-      : `₹ per ${unitLabel}`;
+    lang === "mr" || lang === "hi" ? `₹ प्रति ${unitLabel}` : `₹ per ${unitLabel}`;
 
   const headerMeta = useMemo(() => {
     const parts: string[] = [];
@@ -1709,7 +1689,16 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
   t: (key: DictKey) => string;
 }) {
   const formattedMarketName = best
-    ? `${localizeMarketName(best.market, lang)} (${localizeDistrict(best.district, lang)})`
+    ? (() => {
+        const marketLabel = localizeMarketName(best.market, lang).trim();
+        const districtLabel = localizeDistrict(best.district, lang).trim();
+        const normMarket = marketLabel.toLowerCase().replace(/\s+/g, " ");
+        const normDistrict = districtLabel.toLowerCase().replace(/\s+/g, " ");
+        if (!districtLabel || normMarket === normDistrict || normMarket.includes(normDistrict)) {
+          return marketLabel;
+        }
+        return `${marketLabel} (${districtLabel})`;
+      })()
     : "";
 
   return (
@@ -1740,9 +1729,7 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
       {!location?.district ? (
         <div className="py-6 text-center">
           <MapPin className="mx-auto size-7 text-muted-foreground/60" />
-          <h3 className="mt-2 text-sm font-extrabold text-foreground">
-            {t("selectYourDistrict")}
-          </h3>
+          <h3 className="mt-2 text-sm font-extrabold text-foreground">{t("selectYourDistrict")}</h3>
           <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
             {t("selectDistrictPromptMobile")}
           </p>

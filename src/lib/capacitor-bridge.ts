@@ -30,11 +30,9 @@ import {
   normalizePathname,
   tryDismissOpenOverlay,
 } from "@/lib/apk-back-navigation";
-import {
-  getExactMainTabIndex,
-  MAIN_PAGER_TABS,
-} from "@/hooks/useTabSwipeNavigation";
+import { getExactMainTabIndex, MAIN_PAGER_TABS } from "@/hooks/useTabSwipeNavigation";
 import { isDarkSurfacePath } from "@/lib/native-surface";
+import { getPostAuthRedirect, NATIVE_OAUTH_CALLBACK_URL } from "@/lib/auth-redirect";
 import { registerNativeFcmToken } from "@/lib/native-notifications";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -162,10 +160,7 @@ function rewriteCapacitorUrl(rawUrl: string): string {
 
   try {
     const parsed = new URL(rawUrl, window.location.origin);
-    if (
-      parsed.origin === window.location.origin &&
-      !shouldServeFromLocalBundle(parsed.pathname)
-    ) {
+    if (parsed.origin === window.location.origin && !shouldServeFromLocalBundle(parsed.pathname)) {
       return `${REMOTE_API_ORIGIN}${parsed.pathname}${parsed.search}${parsed.hash}`;
     }
   } catch {
@@ -369,9 +364,7 @@ export async function syncCapacitorStatusBar(pathname?: string): Promise<void> {
   }
 }
 
-function mapCapacitorPermission(
-  receive: string | undefined,
-): "granted" | "default" | "denied" {
+function mapCapacitorPermission(receive: string | undefined): "granted" | "default" | "denied" {
   if (receive === "granted") return "granted";
   if (receive === "denied") return "denied";
   return "default";
@@ -412,17 +405,72 @@ function navigateToPushRoute(rawUrl: unknown): void {
 async function ensureAndroidPushChannels(): Promise<void> {
   if (Capacitor.getPlatform() !== "android") return;
   const channels = [
-    { id: "market_mitra_general_signature_v3", name: "General notifications", importance: 4 as const, sound: "market_mitra_signature" },
-    { id: "market_mitra_market_signature_v3", name: "Market updates", importance: 4 as const, sound: "market_mitra_signature" },
-    { id: "market_mitra_weather_signature_v3", name: "Weather alerts", importance: 4 as const, sound: "market_mitra_signature" },
-    { id: "market_mitra_schemes_signature_v3", name: "Government schemes", importance: 4 as const, sound: "market_mitra_signature" },
-    { id: "market_mitra_updates_signature_v3", name: "Market Mitra updates", importance: 4 as const, sound: "market_mitra_signature" },
-    { id: "market_mitra_general_soft_v3", name: "General notifications", importance: 4 as const, sound: "market_mitra_soft" },
-    { id: "market_mitra_market_soft_v3", name: "Market updates", importance: 4 as const, sound: "market_mitra_soft" },
-    { id: "market_mitra_weather_soft_v3", name: "Weather alerts", importance: 4 as const, sound: "market_mitra_soft" },
-    { id: "market_mitra_schemes_soft_v3", name: "Government schemes", importance: 4 as const, sound: "market_mitra_soft" },
-    { id: "market_mitra_updates_soft_v3", name: "Market Mitra updates", importance: 4 as const, sound: "market_mitra_soft" },
-    { id: "market_mitra_silent_v3", name: "Silent notifications", importance: 2 as const, sound: undefined },
+    {
+      id: "market_mitra_general_signature_v3",
+      name: "General notifications",
+      importance: 4 as const,
+      sound: "market_mitra_signature",
+    },
+    {
+      id: "market_mitra_market_signature_v3",
+      name: "Market updates",
+      importance: 4 as const,
+      sound: "market_mitra_signature",
+    },
+    {
+      id: "market_mitra_weather_signature_v3",
+      name: "Weather alerts",
+      importance: 4 as const,
+      sound: "market_mitra_signature",
+    },
+    {
+      id: "market_mitra_schemes_signature_v3",
+      name: "Government schemes",
+      importance: 4 as const,
+      sound: "market_mitra_signature",
+    },
+    {
+      id: "market_mitra_updates_signature_v3",
+      name: "Market Mitra updates",
+      importance: 4 as const,
+      sound: "market_mitra_signature",
+    },
+    {
+      id: "market_mitra_general_soft_v3",
+      name: "General notifications",
+      importance: 4 as const,
+      sound: "market_mitra_soft",
+    },
+    {
+      id: "market_mitra_market_soft_v3",
+      name: "Market updates",
+      importance: 4 as const,
+      sound: "market_mitra_soft",
+    },
+    {
+      id: "market_mitra_weather_soft_v3",
+      name: "Weather alerts",
+      importance: 4 as const,
+      sound: "market_mitra_soft",
+    },
+    {
+      id: "market_mitra_schemes_soft_v3",
+      name: "Government schemes",
+      importance: 4 as const,
+      sound: "market_mitra_soft",
+    },
+    {
+      id: "market_mitra_updates_soft_v3",
+      name: "Market Mitra updates",
+      importance: 4 as const,
+      sound: "market_mitra_soft",
+    },
+    {
+      id: "market_mitra_silent_v3",
+      name: "Silent notifications",
+      importance: 2 as const,
+      sound: undefined,
+    },
   ];
   await Promise.allSettled(
     channels.map((ch) =>
@@ -512,7 +560,9 @@ async function persistCapacitorFcmToken(token: string): Promise<boolean> {
     return true;
   }
 
-  const errMsg = result.message || `${result.reason}${("code" in result && result.code) ? ` (${result.code})` : ""}`;
+  const errMsg =
+    result.message ||
+    `${result.reason}${"code" in result && result.code ? ` (${result.code})` : ""}`;
   emitPushDiagnostics({
     dbStatus: "failed",
     dbError: errMsg,
@@ -545,9 +595,7 @@ async function ensurePushListenersAttached(): Promise<void> {
       }
       pendingTokenWaiters.clear();
 
-      window.dispatchEvent(
-        new CustomEvent("marketmitra:fcm-token", { detail: { token: value } }),
-      );
+      window.dispatchEvent(new CustomEvent("marketmitra:fcm-token", { detail: { token: value } }));
       window.dispatchEvent(
         new CustomEvent("marketmitra:notification-permission", {
           detail: { state: "granted" },
@@ -577,9 +625,7 @@ async function ensurePushListenersAttached(): Promise<void> {
         const title = notification.title?.trim() || "MarketMitra";
         const body = notification.body?.trim();
         const targetUrl =
-          notification.data?.url ??
-          notification.data?.route ??
-          notification.data?.link;
+          notification.data?.url ?? notification.data?.route ?? notification.data?.link;
         const sanitized = sanitizePushTargetRoute(targetUrl);
 
         toast(title, {
@@ -746,8 +792,7 @@ export async function forceRegisterCapacitorPushNow(): Promise<CapacitorPushDiag
     await PushNotifications.register();
     const outcome = await waiter;
 
-    const tokenToSave =
-      outcome.token || latestCapacitorFcmToken || readNativeBridgeFcmToken();
+    const tokenToSave = outcome.token || latestCapacitorFcmToken || readNativeBridgeFcmToken();
 
     if (!tokenToSave) {
       const nativeErr = outcome.error || readNativeBridgeFcmError();
@@ -1082,9 +1127,93 @@ export async function runSelfHostedOtaCheck(options?: {
   }
 }
 
+let lastHandledOAuthUrl = "";
+let oauthCallbackInFlight = false;
+
+async function handleCapacitorOAuthCallbackUrl(
+  rawUrl: string,
+  router: AnyRouter,
+): Promise<boolean> {
+  if (!rawUrl) return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed.toLowerCase().startsWith(NATIVE_OAUTH_CALLBACK_URL)) return false;
+  if (oauthCallbackInFlight || trimmed === lastHandledOAuthUrl) return true;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+
+  const queryParams = parsed.searchParams;
+  const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+
+  const oauthError = queryParams.get("error") ?? hashParams.get("error");
+  const oauthErrorDesc =
+    queryParams.get("error_description") ?? hashParams.get("error_description");
+  const code = queryParams.get("code") ?? hashParams.get("code");
+  const accessToken = hashParams.get("access_token") ?? queryParams.get("access_token");
+  const refreshToken = hashParams.get("refresh_token") ?? queryParams.get("refresh_token");
+
+  if (!oauthError && !code && !(accessToken && refreshToken)) {
+    return false;
+  }
+
+  lastHandledOAuthUrl = trimmed;
+  oauthCallbackInFlight = true;
+  window.dispatchEvent(new CustomEvent("marketmitra:oauth-completing"));
+
+  const readTarget = (): string => {
+    try {
+      const saved = window.sessionStorage.getItem("marketmitra.auth.post-auth-redirect");
+      window.sessionStorage.removeItem("marketmitra.auth.post-auth-redirect");
+      return getPostAuthRedirect(saved ?? undefined);
+    } catch {
+      return "/home";
+    }
+  };
+
+  try {
+    if (oauthError) {
+      const message =
+        oauthErrorDesc?.replace(/\+/g, " ") ||
+        oauthError ||
+        "Google sign-in was cancelled. Please try again.";
+      window.dispatchEvent(new CustomEvent("marketmitra:oauth-error", { detail: { message } }));
+      return true;
+    }
+
+    if (code) {
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) throw error;
+    } else if (accessToken && refreshToken) {
+      const { error } = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      if (error) throw error;
+    }
+
+    const target = readTarget();
+    window.dispatchEvent(new CustomEvent("marketmitra:oauth-completed"));
+    void router.navigate({ to: target as never, replace: true }).catch(() => {
+      window.location.replace(target);
+    });
+    return true;
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Unable to complete Google sign-in. Please try again.";
+    window.dispatchEvent(new CustomEvent("marketmitra:oauth-error", { detail: { message } }));
+    return true;
+  } finally {
+    oauthCallbackInFlight = false;
+  }
+}
+
 /**
  * Wires Android's hardware/gesture back button, StatusBar theme sync,
- * SplashScreen hide, and background OTA auto-update.
+ * SplashScreen hide, native Google OAuth deep-link callback, and background OTA auto-update.
  */
 export function installCapacitorNativeRuntime(
   router: AnyRouter,
@@ -1099,6 +1228,20 @@ export function installCapacitorNativeRuntime(
   hideCapacitorSplashScreen();
   const cleanupPush = installCapacitorPushNotifications();
 
+  // Intercept native OAuth deep links (`app.marketmitra.android://auth/callback`) on warm & cold launch
+  const appUrlHandlePromise = App.addListener("appUrlOpen", ({ url }) => {
+    if (url) {
+      void handleCapacitorOAuthCallbackUrl(url, router);
+    }
+  });
+  void App.getLaunchUrl()
+    .then((launch) => {
+      if (launch?.url) {
+        void handleCapacitorOAuthCallbackUrl(launch.url, router);
+      }
+    })
+    .catch(() => undefined);
+
   // Check for OTA updates shortly after first paint (notifyAppReady already fired at boot)
   let otaIdleId = 0;
   const win = window as Window & {
@@ -1107,9 +1250,12 @@ export function installCapacitorNativeRuntime(
   };
   const otaTimer = window.setTimeout(() => {
     if (typeof win.requestIdleCallback === "function") {
-      otaIdleId = win.requestIdleCallback(() => {
-        void runSelfHostedOtaCheck({ force: true, reason: "startup" });
-      }, { timeout: 1500 });
+      otaIdleId = win.requestIdleCallback(
+        () => {
+          void runSelfHostedOtaCheck({ force: true, reason: "startup" });
+        },
+        { timeout: 1500 },
+      );
     } else {
       void runSelfHostedOtaCheck({ force: true, reason: "startup" });
     }
@@ -1193,5 +1339,6 @@ export function installCapacitorNativeRuntime(
     unsubRouter();
     void backHandlePromise.then((handle) => handle.remove()).catch(() => {});
     void appStateHandlePromise.then((handle) => handle.remove()).catch(() => {});
+    void appUrlHandlePromise.then((handle) => handle.remove()).catch(() => {});
   };
 }

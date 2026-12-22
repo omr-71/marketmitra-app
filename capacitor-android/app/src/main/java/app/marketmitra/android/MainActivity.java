@@ -238,6 +238,21 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void openExternalAuthUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return;
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            String scheme = uri.getScheme();
+            if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) return;
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable err) {
+            Log.w(TAG, "Unable to open external OAuth URL: " + err.getMessage());
+        }
+    }
+
     private final class SystemSurfaceBridge {
         @JavascriptInterface
         public void setTheme(boolean isDark) {
@@ -247,6 +262,11 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void openAppSettings() {
             runOnUiThread(() -> openNativeAppSettings());
+        }
+
+        @JavascriptInterface
+        public void openExternalUrl(String url) {
+            runOnUiThread(() -> openExternalAuthUrl(url));
         }
     }
 

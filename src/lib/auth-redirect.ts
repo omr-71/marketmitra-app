@@ -1,8 +1,13 @@
 const DEFAULT_POST_AUTH_PATH = "/home";
 const INTERNAL_REDIRECT_ORIGIN = "https://marketmitra.invalid";
 const PRODUCTION_AUTH_CALLBACK = "https://www.marketmitra.app/auth";
+export const NATIVE_OAUTH_CALLBACK_URL = "app.marketmitra.android://auth/callback";
 
-export function getOAuthCallbackUrl(origin: string): string {
+export function getOAuthCallbackUrl(origin: string, options?: { native?: boolean }): string {
+  if (options?.native) {
+    return NATIVE_OAUTH_CALLBACK_URL;
+  }
+
   const callback = new URL("/auth", origin);
 
   if (callback.hostname === "marketmitra.app" || callback.hostname === "www.marketmitra.app") {

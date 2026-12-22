@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { App as CapacitorApp } from "@capacitor/app";
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, User as UserIcon } from "lucide-react";
 import { LogoMark, Wordmark } from "@/components/brand";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { isCapacitorNative } from "@/lib/capacitor-bridge";
 import { useLang } from "@/lib/i18n";
 import { getOAuthCallbackUrl, getPostAuthRedirect } from "@/lib/auth-redirect";
 import {
@@ -163,6 +165,92 @@ function AuthPage() {
     router.history.replace(postAuthTarget);
   }, [apkReturnUrl, authLoading, postAuthTarget, router, user]);
 
+  // Never let the Google button stay permanently stuck on "Connecting..." when returning from Chrome
+  useEffect(() => {
+    if (busy !== "google" || typeof window === "undefined") return;
+
+    let oauthCompleting = false;
+    let resumeResetTimer = 0;
+
+    const clearResumeTimer = () => {
+      if (resumeResetTimer) {
+        window.clearTimeout(resumeResetTimer);
+        resumeResetTimer = 0;
+      }
+    };
+
+    const scheduleResetIfIdle = () => {
+      clearResumeTimer();
+      resumeResetTimer = window.setTimeout(() => {
+        if (!oauthCompleting && !hasRedirected.current) {
+          setBusy((current) => (current === "google" ? null : current));
+        }
+      }, 1600);
+    };
+
+    const handleCompleting = () => {
+      oauthCompleting = true;
+      clearResumeTimer();
+    };
+
+    const handleOAuthError = (event: Event) => {
+      oauthCompleting = false;
+      clearResumeTimer();
+      clearPendingAuthRedirect();
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      if (detail?.message) {
+        setError(detail.message);
+      }
+      setBusy(null);
+    };
+
+    const handleOAuthCompleted = () => {
+      oauthCompleting = true;
+      clearResumeTimer();
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        scheduleResetIfIdle();
+      }
+    };
+
+    const handleFocus = () => {
+      scheduleResetIfIdle();
+    };
+
+    const safetyTimeout = window.setTimeout(() => {
+      if (!oauthCompleting && !hasRedirected.current) {
+        setBusy((current) => (current === "google" ? null : current));
+      }
+    }, 35_000);
+
+    window.addEventListener("marketmitra:oauth-completing", handleCompleting);
+    window.addEventListener("marketmitra:oauth-error", handleOAuthError);
+    window.addEventListener("marketmitra:oauth-completed", handleOAuthCompleted);
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleFocus);
+
+    const capStatePromise = isCapacitorNative()
+      ? CapacitorApp.addListener("appStateChange", ({ isActive }) => {
+          if (isActive) {
+            scheduleResetIfIdle();
+          }
+        })
+      : null;
+
+    return () => {
+      clearResumeTimer();
+      window.clearTimeout(safetyTimeout);
+      window.removeEventListener("marketmitra:oauth-completing", handleCompleting);
+      window.removeEventListener("marketmitra:oauth-error", handleOAuthError);
+      window.removeEventListener("marketmitra:oauth-completed", handleOAuthCompleted);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleFocus);
+      void capStatePromise?.then((h) => h.remove()).catch(() => undefined);
+    };
+  }, [busy]);
+
   const google = async () => {
     setError(null);
     setNotice(null);
@@ -170,12 +258,13 @@ function AuthPage() {
 
     try {
       window.sessionStorage.setItem(PENDING_AUTH_REDIRECT_KEY, postAuthTarget);
-      const isApk = isApkEnvironment();
+      const isNativeCap = isCapacitorNative();
+      const isApk = isNativeCap || isApkEnvironment();
 
       const { data, error: googleError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: getOAuthCallbackUrl(window.location.origin),
+          redirectTo: getOAuthCallbackUrl(window.location.origin, { native: isNativeCap }),
           skipBrowserRedirect: isApk,
         },
       });

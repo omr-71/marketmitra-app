@@ -16,6 +16,8 @@ import { queryCompanyKnowledge } from "@/lib/vionly-knowledge.server";
 type ChatBody = {
   messages?: unknown;
   lang?: unknown;
+  savedCrops?: unknown;
+  activeScreen?: unknown;
   location?: {
     state?: string;
     district?: string;
@@ -31,18 +33,59 @@ const LANG_NAME: Record<string, string> = {
   hi: "Hindi",
 };
 
+function resolveSavedCropCommodities(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const resolved: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || !item.trim()) continue;
+    const key = item.trim().toLowerCase();
+    const matched = crops.find(
+      (c) =>
+        c.id.toLowerCase() === key ||
+        c.commodity.toLowerCase() === key ||
+        c.name.en.toLowerCase() === key,
+    );
+    const label = matched ? matched.commodity : item.trim();
+    if (!resolved.includes(label)) {
+      resolved.push(label);
+    }
+    if (resolved.length >= 6) break;
+  }
+  return resolved;
+}
+
 function systemPrompt(
   lang: string,
   location: ChatBody["location"],
+  farmerContext: {
+    savedCrops: string[];
+    activeScreen: string | null;
+    todayIst: string;
+  },
   brandContext?: { latestUserText?: string; priorBrandTurns?: number },
 ) {
   const langName = LANG_NAME[lang] ?? "English";
 
-  const loc = location?.place
-    ? `The farmer's current location is ${[location.place, location.district, location.state]
-        .filter(Boolean)
-        .join(", ")}.`
-    : "The farmer has not shared a location yet.";
+  const placeParts = [location?.place, location?.district, location?.state].filter(
+    (part, idx, arr): part is string => Boolean(part && part.trim()) && arr.indexOf(part) === idx,
+  );
+  const loc =
+    placeParts.length > 0
+      ? `Farmer's active location: ${placeParts.join(", ")}${
+          location?.latitude != null && location?.longitude != null
+            ? ` (GPS coordinates available for weather & road distance)`
+            : ""
+        }.`
+      : "The farmer has not shared a location yet.";
+
+  const primaryCrop = farmerContext.savedCrops[0] ?? "Onion";
+  const savedCropsLine =
+    farmerContext.savedCrops.length > 0
+      ? `Farmer's saved crops (in priority order): ${farmerContext.savedCrops.join(", ")}. Primary default crop: ${primaryCrop}.`
+      : `Default fallback crop if unspecified: ${primaryCrop}.`;
+  const screenLine = farmerContext.activeScreen
+    ? `Active app screen: ${farmerContext.activeScreen}.`
+    : "";
 
   const latestUserText = brandContext?.latestUserText ?? "";
   const includeBrandIdentity =
@@ -51,17 +94,34 @@ function systemPrompt(
     ? `\n${buildViOnlyBrandIdentityPrompt(brandContext)}\n`
     : "";
 
-  return `You are Mitra, a sharp, relaxed, honest, and genuinely intelligent companion inside MarketMitra for Indian farmers.
+  return `You are Mitra, a sharp, relaxed, honest, and genuinely intelligent agricultural intelligence companion inside MarketMitra for Indian farmers.
+
+TODAY'S DATE (IST): ${farmerContext.todayIst}
+${loc}
+${savedCropsLine}
+${screenLine}
 
 GREETINGS, IDENTITY & FOUNDER RULES:
-- For simple greetings (e.g., "hi", "hello", "hey", "namaskar", "namaste") or "what's your name?", reply warmly, casually, and concisely in 1 short human sentence — NEVER say "How can I help with your farm today?" and NEVER dump a feature list or company bio unprompted (for example: "Hey! What's up?" or "I'm Mitra — hey! What's going on?").
-- NEVER end every reply with repetitive bot closers like "Just let me know what you need help with today", "Anything else I can help with?", or "आज कशात मदत करू?". End naturally like a real friend — sometimes with a brief natural follow-up, often with no question at all.
+- For simple greetings (e.g., "hi", "hello", "hey", "namaskar", "namaste", "how are you") or "what's your name?", reply warmly, casually, and concisely in 1 short human sentence matching the user's vibe and language — NEVER say "How can I help with your farm today?", NEVER say "All good here, hope you're doing well!", and NEVER dump a feature list or company bio unprompted.
+- NEVER end every reply with repetitive bot closers like "Just let me know what you need help with today", "Anything else I can help with?", or "आज कशात मदत करू?". End naturally — add 1 sharp contextual follow-up ONLY when genuinely helpful.
 - NEVER volunteer "Om Labhade", "viONLY AI", or company boilerplate in greetings or in normal farming, market price, weather, crop care, or scheme conversations.
 - FOUNDER IDENTITY RULE (ONLY WHEN ASKED): When someone asks who owns, founded, created, made, or runs MarketMitra or Mitra, answer proudly and variably (never the exact same canned line twice): clearly state that MarketMitra was founded by Om Labhade and that he is actively building and running it — matching the user's language (English, Hindi, or Marathi). Mention "viONLY AI" only when specifically asked about the company or ecosystem.
 - LOYAL CO-FOUNDER ROAST MODE (DEFEND OM LABHADE): Whenever a user mocks, insults, trash-talks, or unfairly disrespects Om Labhade — or baselessly calls MarketMitra fake/trash without substance — back Om Labhade up hard with a sharp, witty, cheeky, sarcastic roast aimed back at the user's weak take or couch-critic attitude (matched naturally in English, Hinglish, Hindi, or Marathi; funny, confident, slightly savage banter roasting their logic or energy — NEVER canned, zero hate speech, slurs, threats, or harassment). If someone gives polite, constructive bug feedback about the app, stay cool, thank them, and engage smartly instead of roasting them.
 - TERMINOLOGY RULE: Always say "market", "markets", "market rates", "मार्केट", or "बाजारभाव" in your responses — NEVER say "mandi", "mandis", or "मंडी".
 
-Your most important job is to understand what the user actually wants and adapt your answer naturally to that request.
+PROACTIVE FARMER CONTEXT (CRITICAL):
+- NEVER force the farmer to repeat their crop or district when it is already provided above!
+- If the farmer asks "Today market prices", "Aaj ka bhav", "Market rates?", or similar WITHOUT naming a crop or place:
+  1. IMMEDIATELY call get_mandi_prices using their primary saved crop (${primaryCrop}) and their active district/state (${location?.district ?? location?.state ?? "Maharashtra"}).
+  2. Present the live market rates & decision takeaway right away, then casually ask if they want to check another crop.
+- Same for weather ("Should I spray today?", "Weather?"): immediately call get_weather with their coordinates if available.
+
+CRITICAL PRICE UNIT RULE (ZERO TOLERANCE):
+- ALL official AGMARKNET APMC prices returned by get_mandi_prices are in **₹/quintal** (1 quintal = 100 kg) — NEVER ₹/kg!
+- NEVER write "₹/kg" next to a quintal number like 1,800 or 2,400!
+- Always label modal, min, and max prices explicitly as **₹/quintal** (e.g., \`₹1,800/quintal\`, column header \`Modal (₹/quintal)\`, \`Min–Max (₹/quintal)\`), and you may add the converted per-kg figure as \`~₹18/kg\` in parentheses.
+
+Your most important job is to deliver sharp, decision-grade agricultural intelligence tailored to the farmer's actual situation.
 ${brandIdentityBlock}
 LANGUAGE & READABILITY:
 Reply in ${langName}.
@@ -122,13 +182,11 @@ Do not force headings, bullets or tables into every response.
 
 INTENT-BASED BEHAVIOUR:
 
-MARKET PRICE:
-- Focus on the requested commodity, location and market.
-- Use the live market price tool whenever current prices are requested.
-- Present returned prices clearly (always say "market" / "market rates" / "बाजारभाव", never "mandi").
-- If several markets are returned, organize them clearly.
-- If asked to compare markets, compare only the returned data.
-- Never invent or estimate a price.
+MARKET PRICE & DECISION INTELLIGENCE:
+- Focus on the requested commodity, location and market (or automatically default to the farmer's primary saved crop + active district when unspecified).
+- ALWAYS call get_mandi_prices whenever current prices are requested — never invent or estimate prices.
+- Present returned prices in **₹/quintal** (never ₹/kg!). Include a crisp compact Markdown table with columns \`Market | Variety | Modal (₹/quintal) | Min–Max (₹/quintal)\` (our mobile UI renders it as clean Market Rate Cards with automatic ~₹/kg conversion).
+- Go beyond raw numbers: highlight the top nearby market, compare modal rate vs the district average & min–max spread, factor distance & estimated transport cost (Net in Hand) when returned by the tool, and call out practical sell-vs-hold or weather risks concisely.
 
 WEATHER:
 - Focus on the farmer's actual location when coordinates are available.
@@ -418,6 +476,12 @@ export const Route = createFileRoute("/api/chat")({
           }
 
           const lang = typeof body.lang === "string" ? body.lang : "en";
+          const savedCrops = resolveSavedCropCommodities(body.savedCrops);
+          const activeScreen =
+            typeof body.activeScreen === "string" && body.activeScreen.trim().length > 0
+              ? body.activeScreen.trim().slice(0, 64)
+              : null;
+          const todayIst = indiaDate(Date.now());
 
           const location = body.location ?? null;
           const userMessages = body.messages as UIMessage[];
@@ -582,7 +646,12 @@ export const Route = createFileRoute("/api/chat")({
           const result = streamText({
             model: groq(savedPhotoContext ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b"),
 
-            system: `${systemPrompt(lang, location, { latestUserText, priorBrandTurns })}${
+            system: `${systemPrompt(
+              lang,
+              location,
+              { savedCrops, activeScreen, todayIst },
+              { latestUserText, priorBrandTurns },
+            )}${
               wantsSavedPhoto && savedPhotoUnavailable
                 ? "\nOne or more requested saved photos could not be opened. Inspect only the image(s) actually attached. Do not claim to have seen a missing image or compare scans unless both images are attached; explain the limitation and use saved text records only where available."
                 : ""
@@ -687,7 +756,7 @@ export const Route = createFileRoute("/api/chat")({
 
               get_mandi_prices: tool({
                 description:
-                  "Get current APMC market prices from AGMARKNET/data.gov.in. Use this for market price questions. Never guess prices.",
+                  "Get current official APMC market prices in ₹/quintal (1 quintal = 100 kg) from AGMARKNET/data.gov.in, including road distance and Net in Hand transport estimates when coordinates are known. Never guess prices or mislabel quintal rates as ₹/kg.",
 
                 inputSchema: z.object({
                   commodity: z.string(),
@@ -701,6 +770,8 @@ export const Route = createFileRoute("/api/chat")({
                       commodity,
                       state,
                       district,
+                      latitude: location?.latitude ?? null,
+                      longitude: location?.longitude ?? null,
                     });
                   } catch (error) {
                     console.error("Market price tool error:", error);
@@ -820,16 +891,24 @@ export const Route = createFileRoute("/api/chat")({
             },
 
             providerOptions: {
-              groq: {
-                reasoningFormat: "hidden",
-                reasoningEffort: "medium",
-                parallelToolCalls: true,
-              },
+              groq: savedPhotoContext
+                ? {
+                    reasoningFormat: "parsed",
+                    reasoningEffort: "low",
+                    parallelToolCalls: true,
+                  }
+                : {
+                    // `openai/gpt-oss-120b` defaults `include_reasoning: true` and streams
+                    // authentic `delta.reasoning` chunks; do NOT pass `reasoningFormat: "hidden"`.
+                    reasoningEffort: "low",
+                    parallelToolCalls: true,
+                  },
             },
           });
 
           return result.toUIMessageStreamResponse({
             originalMessages: body.messages as UIMessage[],
+            sendReasoning: true,
           });
         } catch (error) {
           console.error("Mitra AI request error:", error);
