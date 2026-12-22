@@ -145,6 +145,8 @@ export function AdminBroadcastComposer() {
 
   // Confirmation modal + latest delivery summary
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmDark, setConfirmDark] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<SendBroadcastResult | null>(null);
 
   const audienceQuery = useQuery({
@@ -220,7 +222,11 @@ export function AdminBroadcastComposer() {
           publishPopupNotice: deliverInApp && publishPopupNotice,
         },
       }),
+    onMutate: () => {
+      setSendError(null);
+    },
     onSuccess: async (result) => {
+      setSendError(null);
       setConfirmOpen(false);
       setLastResult(result);
       toast.success(
@@ -238,8 +244,9 @@ export function AdminBroadcastComposer() {
       ]);
     },
     onError: (err) => {
-      setConfirmOpen(false);
-      toast.error(err instanceof Error ? err.message : "Could not send broadcast.");
+      const msg = err instanceof Error ? err.message : "Could not send broadcast.";
+      setSendError(msg);
+      toast.error(msg);
     },
   });
 
@@ -319,6 +326,15 @@ export function AdminBroadcastComposer() {
     if (!effectivePushEnabled && !deliverInApp) {
       toast.error("Enable at least one delivery channel.");
       return;
+    }
+    setSendError(null);
+    if (typeof document !== "undefined") {
+      const adminEl = document.querySelector(".mm-admin");
+      const themeAttr = adminEl?.getAttribute("data-admin-theme");
+      setConfirmDark(
+        themeAttr === "dark" ||
+          (themeAttr !== "light" && document.documentElement.classList.contains("dark")),
+      );
     }
     setConfirmOpen(true);
   };
@@ -958,16 +974,41 @@ export function AdminBroadcastComposer() {
         )}
       </AdminCard>
 
-      {/* Confirmation Dialog before Dispatch */}
-      <DialogPrimitive.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-[95] bg-black/45 backdrop-blur-[2px]" />
+      {/* Confirmation Dialog before Dispatch — portaled to document.body without `.mm-admin`
+          (avoiding `.mm-admin { position: relative; min-height: 100dvh }` overriding `fixed`). */}
+      <DialogPrimitive.Root
+        open={confirmOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && sendMutation.isPending) return;
+          setConfirmOpen(nextOpen);
+        }}
+      >
+        <DialogPrimitive.Portal
+          container={typeof document !== "undefined" ? document.body : undefined}
+        >
+          <DialogPrimitive.Overlay
+            className="fixed inset-0 bg-black/60 backdrop-blur-[3px]"
+            style={{ position: "fixed", inset: 0, zIndex: 9990 }}
+          />
           <DialogPrimitive.Content
-            className="mm-admin fixed top-1/2 left-1/2 z-[100] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl p-5 shadow-2xl outline-none"
+            onInteractOutside={(event) => {
+              if (sendMutation.isPending) event.preventDefault();
+            }}
+            onEscapeKeyDown={(event) => {
+              if (sendMutation.isPending) event.preventDefault();
+            }}
+            className={`fixed top-1/2 left-1/2 max-h-[85vh] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border p-5 opacity-100 shadow-2xl outline-none ${
+              confirmDark
+                ? "border-white/15 bg-[#12161b] text-slate-50"
+                : "border-slate-200 bg-white text-slate-950"
+            }`}
             style={{
-              background: "var(--adm-surface-strong)",
-              border: "1px solid var(--adm-border-strong)",
-              color: "var(--adm-text)",
+              position: "fixed",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              zIndex: 9999,
+              opacity: 1,
             }}
           >
             <div className="flex items-start justify-between gap-3">
@@ -976,35 +1017,43 @@ export function AdminBroadcastComposer() {
                   Confirm Broadcast Send
                 </DialogPrimitive.Title>
                 <DialogPrimitive.Description
-                  className="mt-1 text-xs leading-relaxed"
-                  style={{ color: "var(--adm-text-muted)" }}
+                  className={`mt-1 text-xs leading-relaxed ${
+                    confirmDark ? "text-slate-400" : "text-slate-500"
+                  }`}
                 >
                   Review the live audience and preview before dispatching.
                 </DialogPrimitive.Description>
               </div>
               <DialogPrimitive.Close
+                disabled={sendMutation.isPending}
                 aria-label="Close"
-                className="adm-btn grid size-8 place-items-center rounded-full"
+                className={`grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border transition-colors disabled:opacity-40 ${
+                  confirmDark
+                    ? "border-white/15 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
+                    : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                }`}
               >
                 <X className="size-4" />
               </DialogPrimitive.Close>
             </div>
 
             <div
-              className="mt-4 space-y-1.5 rounded-2xl p-3 text-xs"
-              style={{
-                background: "var(--adm-surface-subtle)",
-                border: "1px solid var(--adm-border)",
-              }}
+              className={`mt-4 space-y-1.5 rounded-2xl border p-3 text-xs ${
+                confirmDark
+                  ? "border-white/10 bg-white/[0.04]"
+                  : "border-slate-200/80 bg-slate-50/90"
+              }`}
             >
               <div className="flex justify-between gap-2">
-                <span style={{ color: "var(--adm-text-muted)" }}>Audience</span>
+                <span className={confirmDark ? "text-slate-400" : "text-slate-500"}>Audience</span>
                 <span className="font-semibold">
                   {audienceLabel(audience)} ({languageFilterLabel(languageFilter)})
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span style={{ color: "var(--adm-text-muted)" }}>Direct Push (FCM)</span>
+                <span className={confirmDark ? "text-slate-400" : "text-slate-500"}>
+                  Direct Push (FCM)
+                </span>
                 <span className="font-semibold">
                   {effectivePushEnabled
                     ? `${audienceStats?.androidPushDevices ?? 0} Android devices`
@@ -1012,7 +1061,9 @@ export function AdminBroadcastComposer() {
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span style={{ color: "var(--adm-text-muted)" }}>In-App Inbox / Notice</span>
+                <span className={confirmDark ? "text-slate-400" : "text-slate-500"}>
+                  In-App Inbox / Notice
+                </span>
                 <span className="font-semibold">
                   {deliverInApp
                     ? `${audienceStats?.inAppRecipients ?? 0} users${publishPopupNotice ? " + popup" : ""}`
@@ -1020,7 +1071,9 @@ export function AdminBroadcastComposer() {
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span style={{ color: "var(--adm-text-muted)" }}>Action Link</span>
+                <span className={confirmDark ? "text-slate-400" : "text-slate-500"}>
+                  Action Link
+                </span>
                 <span className="max-w-[190px] truncate font-mono text-[11px]">
                   {actionUrl.trim() || "/home"}
                 </span>
@@ -1028,35 +1081,58 @@ export function AdminBroadcastComposer() {
             </div>
 
             <div
-              className="mt-3 rounded-2xl p-3"
-              style={{
-                background: "var(--adm-surface-subtle)",
-                border: "1px solid var(--adm-border)",
-              }}
+              className={`mt-3 rounded-2xl border p-3 ${
+                confirmDark
+                  ? "border-white/10 bg-white/[0.04]"
+                  : "border-slate-200/80 bg-slate-50/90"
+              }`}
             >
               <p className="text-[12.5px] font-bold">{previewCopy.title}</p>
               <p
-                className="mt-1 text-xs leading-relaxed"
-                style={{ color: "var(--adm-text-secondary)" }}
+                className={`mt-1 text-xs leading-relaxed ${
+                  confirmDark ? "text-slate-300" : "text-slate-600"
+                }`}
               >
                 {previewCopy.body}
               </p>
               {hasMultilingual && (
                 <p
-                  className="mt-1.5 text-[10.5px] font-semibold"
-                  style={{ color: "var(--adm-accent)" }}
+                  className={`mt-1.5 text-[10.5px] font-semibold ${
+                    confirmDark ? "text-emerald-400" : "text-emerald-700"
+                  }`}
                 >
                   Includes EN + हिन्दी + मराठी localized variants.
                 </p>
               )}
             </div>
 
+            {sendError && (
+              <div
+                role="alert"
+                className={`mt-3 flex items-start gap-2 rounded-2xl border p-3 text-xs ${
+                  confirmDark
+                    ? "border-red-500/35 bg-red-500/15 text-red-200"
+                    : "border-red-200 bg-red-50 text-red-700"
+                }`}
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">Broadcast failed</p>
+                  <p className="mt-0.5 break-words text-[11.5px] opacity-90">{sendError}</p>
+                </div>
+              </div>
+            )}
+
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={sendMutation.isPending}
                 onClick={() => setConfirmOpen(false)}
-                className="adm-btn h-9 rounded-xl px-4 text-xs font-semibold"
+                className={`h-9 cursor-pointer rounded-xl border px-4 text-xs font-semibold transition-colors disabled:opacity-45 ${
+                  confirmDark
+                    ? "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
               >
                 Cancel
               </button>
@@ -1064,14 +1140,18 @@ export function AdminBroadcastComposer() {
                 type="button"
                 disabled={sendMutation.isPending}
                 onClick={() => sendMutation.mutate()}
-                className="adm-btn-primary inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold disabled:opacity-50"
+                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 ${
+                  confirmDark
+                    ? "bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
+                    : "bg-emerald-600 text-white hover:bg-emerald-700"
+                }`}
               >
                 {sendMutation.isPending ? (
                   <Loader2 className="size-3.5 animate-spin" />
                 ) : (
                   <Send className="size-3.5" />
                 )}
-                <span>{sendMutation.isPending ? "Sending…" : "Send Now"}</span>
+                <span>{sendMutation.isPending ? "Sending…" : "Confirm & Send"}</span>
               </button>
             </div>
           </DialogPrimitive.Content>
