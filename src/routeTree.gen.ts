@@ -34,6 +34,7 @@ import { Route as AuthenticatedSchemesRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedWeatherRouteImport } from './routes/_authenticated/weather'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiLinkDetectRouteImport } from './routes/api/link-detect'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
 import { Route as AuthenticatedMarketMarketIdRouteImport } from './routes/_authenticated/market.$marketId'
 import { Route as AuthenticatedSchemesIndexRouteImport } from './routes/_authenticated/schemes.index'
@@ -170,6 +171,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLinkDetectRoute = ApiLinkDetectRouteImport.update({
+  id: '/api/link-detect',
+  path: '/api/link-detect',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTtsRoute = ApiTtsRouteImport.update({
   id: '/api/tts',
   path: '/api/tts',
@@ -245,6 +251,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthenticatedSettingsRoute
   '/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/link-detect': typeof ApiLinkDetectRoute
   '/api/tts': typeof ApiTtsRoute
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
@@ -279,6 +286,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsRoute
   '/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/link-detect': typeof ApiLinkDetectRoute
   '/api/tts': typeof ApiTtsRoute
   '/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
@@ -316,6 +324,7 @@ export interface FileRoutesById {
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/link-detect': typeof ApiLinkDetectRoute
   '/api/tts': typeof ApiTtsRoute
   '/_authenticated/market/$marketId': typeof AuthenticatedMarketMarketIdRoute
   '/_authenticated/schemes/$schemeId': typeof AuthenticatedSchemesSchemeIdRoute
@@ -353,6 +362,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/weather'
     | '/api/chat'
+    | '/api/link-detect'
     | '/api/tts'
     | '/market/$marketId'
     | '/schemes/$schemeId'
@@ -387,6 +397,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/weather'
     | '/api/chat'
+    | '/api/link-detect'
     | '/api/tts'
     | '/market/$marketId'
     | '/schemes/$schemeId'
@@ -423,6 +434,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings'
     | '/_authenticated/weather'
     | '/api/chat'
+    | '/api/link-detect'
     | '/api/tts'
     | '/_authenticated/market/$marketId'
     | '/_authenticated/schemes/$schemeId'
@@ -448,6 +460,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiLinkDetectRoute: typeof ApiLinkDetectRoute
   ApiTtsRoute: typeof ApiTtsRoute
   ApiMarketsSyncRoute: typeof ApiMarketsSyncRoute
   ApiNotificationsRunRoute: typeof ApiNotificationsRunRoute
@@ -633,6 +646,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/link-detect': {
+      id: '/api/link-detect'
+      path: '/api/link-detect'
+      fullPath: '/api/link-detect'
+      preLoaderRoute: typeof ApiLinkDetectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/tts': {
       id: '/api/tts'
       path: '/api/tts'
@@ -761,6 +781,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiLinkDetectRoute: ApiLinkDetectRoute,
   ApiTtsRoute: ApiTtsRoute,
   ApiMarketsSyncRoute: ApiMarketsSyncRoute,
   ApiNotificationsRunRoute: ApiNotificationsRunRoute,

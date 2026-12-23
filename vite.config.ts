@@ -5,6 +5,7 @@
 //     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 
+import fs from "node:fs";
 import path from "node:path";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { loadEnv } from "vite";
@@ -34,6 +35,23 @@ if (!browserSupabasePublishableKey) {
 }
 
 const isMobileBuild = process.env["MOBILE_BUILD"] === "true";
+
+// Scan public/assets/equipment/*.webp at config/build time so the client never
+// fires 404 requests for studio cutouts that haven't been dropped in yet.
+function readAvailableEquipmentAssetSlugs(): string[] {
+  const equipmentDir = path.resolve(import.meta.dirname, "public/assets/equipment");
+  if (!fs.existsSync(equipmentDir)) return [];
+  try {
+    return fs
+      .readdirSync(equipmentDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".webp"))
+      .map((entry) => entry.name.slice(0, -".webp".length).toLowerCase());
+  } catch {
+    return [];
+  }
+}
+
+const availableEquipmentAssetSlugs = readAvailableEquipmentAssetSlugs();
 
 export default defineConfig({
   // Vercel supplies server environment variables to the Node runtime. The
@@ -67,6 +85,8 @@ export default defineConfig({
       "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(
         browserSupabasePublishableKey,
       ),
+
+      __MM_AVAILABLE_EQUIPMENT_ASSETS__: JSON.stringify(availableEquipmentAssetSlugs),
     },
 
     resolve: {

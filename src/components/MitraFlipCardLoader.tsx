@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 type MitraFlipCardLoaderProps = {
   /** Accessible status label for screen readers. */
   label: string;
-  /** Optional whisper-quiet muted label shown only on prolonged waits (> 950ms). */
+  /** Optional whisper-quiet muted label shown only on prolonged waits (> 1500ms). */
   prolongedLabel?: string;
   className?: string;
 };
@@ -24,7 +24,7 @@ export function MitraFlipCardLoader({
     if (!prolongedLabel) return;
     const timer = window.setTimeout(() => {
       setShowProlongedLabel(true);
-    }, 950);
+    }, 1500);
     return () => {
       window.clearTimeout(timer);
     };

@@ -266,7 +266,7 @@ function MandiResultCard({
 }) {
   const c = COPY[lang];
   return (
-    <div className="w-full max-w-[440px] rounded-[22px] border border-emerald-600/20 bg-white/95 p-3.5 shadow-[0_12px_32px_-20px_rgba(5,150,105,0.22)] backdrop-blur-xl dark:border-emerald-400/20 dark:bg-[#0D1110]/95 dark:shadow-none">
+    <div className="w-full max-w-[440px] rounded-[22px] border border-black/[0.06] bg-[#F4F5F7] p-3.5 dark:border-white/[0.08] dark:bg-[#141416]">
       <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] pb-2.5 dark:border-white/[0.08]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/12 dark:text-emerald-300">
@@ -350,7 +350,7 @@ function WeatherResultCard({
 }) {
   const c = COPY[lang];
   return (
-    <div className="w-full max-w-[440px] rounded-[22px] border border-emerald-600/20 bg-white/95 p-3.5 shadow-[0_12px_32px_-20px_rgba(5,150,105,0.22)] backdrop-blur-xl dark:border-emerald-400/20 dark:bg-[#0D1110]/95 dark:shadow-none">
+    <div className="w-full max-w-[440px] rounded-[22px] border border-black/[0.06] bg-[#F4F5F7] p-3.5 dark:border-white/[0.08] dark:bg-[#141416]">
       <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] pb-2.5 dark:border-white/[0.08]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/12 dark:text-emerald-300">
@@ -427,7 +427,7 @@ function SchemeResultCard({
   const doneCount = scheme.documents.filter((doc) => checkedSet.has(doc.id)).length;
 
   return (
-    <div className="w-full max-w-[440px] rounded-[22px] border border-emerald-600/20 bg-white/95 p-3.5 shadow-[0_12px_32px_-20px_rgba(5,150,105,0.22)] backdrop-blur-xl dark:border-emerald-400/20 dark:bg-[#0D1110]/95 dark:shadow-none">
+    <div className="w-full max-w-[440px] rounded-[22px] border border-black/[0.06] bg-[#F4F5F7] p-3.5 dark:border-white/[0.08] dark:bg-[#141416]">
       <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] pb-2.5 dark:border-white/[0.08]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/12 dark:text-emerald-300">
@@ -575,8 +575,6 @@ export function MitraLiveVoicePanel({
   const statusRef = useRef<MitraLiveStatus>(status);
   const quickMenuRef = useRef<HTMLDivElement | null>(null);
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
-  const backdropAuraRef = useRef<HTMLDivElement | null>(null);
-  const bottomRimRef = useRef<HTMLDivElement | null>(null);
   const onSyncTurnsRef = useRef(onSyncTurns);
   const onFlushTurnsRef = useRef(onFlushTurns);
   const sessionTurnsRef = useRef(sessionTurns);
@@ -596,76 +594,6 @@ export function MitraLiveVoicePanel({
       void startSession({ manual: false });
     }
   }, [startSession]);
-
-  // 60fps direct-DOM breathing emerald ambient halo + bottom rim glow in Main Call (ZERO React re-renders)
-  useEffect(() => {
-    if (mode !== "call") return;
-    let rafId = 0;
-    let smoothAura = 0;
-    let smoothRim = 0;
-    let lastTs = performance.now();
-
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-      lastTs = now;
-
-      const cur = statusRef.current;
-      const levels = audioLevelsRef.current;
-      const isDark =
-        typeof document !== "undefined" && document.documentElement.classList.contains("dark");
-
-      const rawEnergy =
-        cur === "speaking"
-          ? Math.max(levels.remote, 0.24 + 0.1 * Math.sin(now * 0.0055))
-          : cur === "listening"
-            ? Math.max(levels.mic, 0.1)
-            : cur === "thinking"
-              ? 0.24 + 0.08 * Math.sin(now * 0.004)
-              : cur === "connecting"
-                ? 0.12 + 0.05 * Math.sin(now * 0.003)
-                : 0;
-
-      const targetRim =
-        cur === "speaking"
-          ? 0.55 + Math.min(0.45, levels.remote * 0.85)
-          : cur === "listening"
-            ? 0.24 + Math.min(0.65, levels.mic * 0.95)
-            : cur === "thinking"
-              ? 0.28
-              : 0;
-
-      smoothAura += (rawEnergy - smoothAura) * (1 - Math.exp(-6.2 * dt));
-      smoothRim += (targetRim - smoothRim) * (1 - Math.exp(-5.5 * dt));
-
-      const auraEl = backdropAuraRef.current;
-      if (auraEl) {
-        const minOpacity = isDark ? 0.06 : 0.045;
-        const maxOpacity = isDark ? 0.15 : 0.1;
-        const activeFactor =
-          cur === "muted" || cur === "error" || cur === "limit_reached" || cur === "idle"
-            ? 0.32
-            : 1;
-        const nextOpacity =
-          (minOpacity + (maxOpacity - minOpacity) * Math.min(1, smoothAura * 1.15)) * activeFactor;
-        const nextScale = reducedMotion ? 1 : 0.95 + smoothAura * 0.22;
-        auraEl.style.opacity = nextOpacity.toFixed(3);
-        auraEl.style.transform = `translate3d(-50%, -50%, 0) scale(${nextScale.toFixed(4)})`;
-      }
-
-      const rimEl = bottomRimRef.current;
-      if (rimEl) {
-        const rimAlpha = (isDark ? 0.22 : 0.12) * smoothRim;
-        const rimScaleX = reducedMotion ? 1 : 0.94 + smoothRim * 0.12;
-        rimEl.style.opacity = rimAlpha.toFixed(3);
-        rimEl.style.transform = `translate3d(-50%, 0, 0) scaleX(${rimScaleX.toFixed(4)})`;
-      }
-
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [audioLevelsRef, mode, reducedMotion]);
 
   // Stream spoken turns inline into the chat thread during In-Chat Popup mode
   useEffect(() => {
@@ -849,15 +777,6 @@ export function MitraLiveVoicePanel({
             isPopup ? "mb-3 max-h-[30vh]" : "max-h-[36vh]"
           }`}
         >
-          {!reducedMotion && (
-            <motion.span
-              aria-hidden="true"
-              initial={{ opacity: 0.65 }}
-              animate={{ opacity: 0 }}
-              transition={{ duration: 0.85, ease: "easeOut" }}
-              className="pointer-events-none absolute inset-0 z-10 rounded-[22px] ring-1 ring-inset ring-emerald-400/60"
-            />
-          )}
           <LiveResultCard card={card} lang={lang} onNavigate={handleNavigateCard} />
         </motion.div>
       )}
@@ -931,36 +850,9 @@ export function MitraLiveVoicePanel({
       </div>
     </div>
   ) : (
-    /* MODE B: MAIN CALL MODE (from empty fresh Mitra AI screen)
-       Pure #FFFFFF / #000000 canvas, ambient halo + rim glow, 3 subtle idle chips,
-       bottom-anchored compact emerald orb (`gola`) flanked by dual-tone silk ribbons,
-       and rounded frosted-glass composer pill (`dabba`). */
+    /* MODE B: MAIN CALL MODE — Pure #FFFFFF / #000000 canvas, audio-reactive orb + wave */
     <div className="relative flex h-full min-h-0 w-full flex-1 flex-col justify-between overflow-hidden bg-[#FFFFFF] text-slate-950 dark:bg-[#000000] dark:text-white">
-      {/* 1. Soft Breathing Radial Emerald/Mint Ambient Halo (GPU-only, zero React re-renders) */}
-      <div
-        ref={backdropAuraRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute top-[68%] left-1/2 h-[340px] w-[340px] rounded-full opacity-0 will-change-[transform,opacity] md:h-[440px] md:w-[440px]"
-        style={{
-          transform: "translate3d(-50%, -50%, 0)",
-          background:
-            "radial-gradient(circle, rgba(16,185,129,1) 0%, rgba(52,211,153,0.48) 40%, rgba(5,150,105,0) 72%)",
-        }}
-      />
-
-      {/* 2. Delicate Lower-Edge Soundwave Rim Glow (GPU-only) */}
-      <div
-        ref={bottomRimRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 left-1/2 h-[120px] w-[120%] max-w-[780px] opacity-0 will-change-[transform,opacity]"
-        style={{
-          transform: "translate3d(-50%, 0, 0)",
-          background:
-            "radial-gradient(ellipse at 50% 100%, rgba(16,185,129,0.9) 0%, rgba(5,150,105,0.35) 45%, rgba(5,150,105,0) 74%)",
-        }}
-      />
-
-      {/* 3. Top-Right Voice Settings Glass Trigger & Popover (aligned cleanly with floating header pills) */}
+      {/* Top-Right Voice Settings Trigger & Popover */}
       <div
         ref={settingsMenuRef}
         className="absolute top-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.625rem)] right-3 z-40 md:top-3 md:right-3.5"
@@ -1246,11 +1138,12 @@ export function MitraLiveVoicePanel({
 
       {/* 5. Bottom Anchored Stage: Dual-Tone Silk Ribbons Flanking Compact Emerald Orb + Glass Composer Pill */}
       <div className="relative z-10 flex shrink-0 flex-col items-center px-3.5 pt-1 pb-[max(1rem,calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+0.65rem))] md:px-6 md:pb-6">
-        {/* Orb + Horizontal Dual-Tone Silk-Ribbon Stage */}
-        <div className="relative mb-4 flex h-[126px] w-full max-w-[740px] items-center justify-center md:h-[144px]">
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <MitraLiveOrb mode="ribbons" status={status} audioLevelsRef={audioLevelsRef} />
-          </div>
+        {/* Glowing Botanical Emerald Orb Stage (clean floating sphere, zero stark side lines) */}
+        <div className="relative mb-3 flex h-[164px] w-full max-w-[740px] items-center justify-center md:h-[172px]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute size-48 rounded-full bg-emerald-500/[0.11] blur-3xl dark:bg-emerald-400/[0.12]"
+          />
           <div className="relative z-10">
             <MitraLiveOrb
               mode="orb"

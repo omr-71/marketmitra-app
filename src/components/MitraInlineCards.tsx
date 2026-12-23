@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sprout,
-  TrendingUp,
   Wind,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -117,6 +116,66 @@ export function extractToolArtifacts(parts: UIMessage["parts"]): ExtractedToolAr
 
 function formatInr(amount: number): string {
   return `₹${Math.round(amount).toLocaleString("en-IN")}`;
+}
+
+function formatApmcDisplayDate(isoDate: string | null | undefined): string {
+  if (!isoDate) return "";
+  const trimmed = isoDate.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return isoDate;
+  try {
+    const istNow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+      new Date(),
+    );
+    if (trimmed === istNow) return "Today";
+    const todayMs = Date.parse(`${istNow}T00:00:00Z`);
+    const dateMs = Date.parse(`${trimmed}T00:00:00Z`);
+    if (Number.isFinite(todayMs) && Number.isFinite(dateMs)) {
+      const diffDays = Math.round((todayMs - dateMs) / 86_400_000);
+      if (diffDays === 1) return "Yesterday";
+      return new Intl.DateTimeFormat("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(dateMs));
+    }
+  } catch {
+    // Fall through to raw date
+  }
+  return trimmed;
+}
+
+function parseAssistantRecommendation(assistantText: string): "SELL" | "WATCH" | "HOLD" | null {
+  if (!assistantText) return null;
+  const cleaned = assistantText.replace(/[*_`]/g, "");
+  const explicitLine =
+    /(?:recommendation|verdict|decision|advice|निर्णय|सल्ला|सलाह)\s*[:\-–]\s*([^\n.]{1,60})/i.exec(
+      cleaned,
+    )?.[1];
+  const candidate = explicitLine ?? cleaned.slice(0, 220);
+
+  if (
+    /\b(?:sell\s+(?:today|now|immediately)|go\s+ahead\s+and\s+sell|recommended\s+to\s+sell)\b|आज\s*(?:विक्री|विका|बेचें|बेच\s*दें)/i.test(
+      candidate,
+    )
+  ) {
+    return "SELL";
+  }
+  if (
+    /\b(?:hold|wait\s+(?:for|a\s+few|2|3|today)|store\s+for\s+now|delay\s+selling)\b|थांबा|रुकें|रोककर\s*रखें/i.test(
+      candidate,
+    )
+  ) {
+    return "HOLD";
+  }
+  if (
+    /\b(?:watch|split\s+(?:lot|sales?)|sell\s+half|partial\s+sell|caution)\b|वाट\s*पहा|निगरानी|आधा\s*बेचें/i.test(
+      candidate,
+    )
+  ) {
+    return "WATCH";
+  }
+  return null;
 }
 
 function formatPerKg(modalPerQuintal: number): string {
@@ -219,24 +278,37 @@ function Trend7dSparkline({ trend, lang }: { trend: MitraTrend7d; lang: Lang }) 
 function MitraDecisionMeterCard({
   market,
   weather,
+  assistantText,
   lang,
 }: {
   market: OkMarketData;
   weather: OkWeatherData | null;
+  assistantText: string;
   lang: Lang;
 }) {
   const { verdict, markerPct, bullets } = useMemo(() => {
-    const { avgModal, minModal, maxModal, topModal, topMarket, bestNet20qMarket, hasOutlier } =
-      market.summary;
+    const {
+      avgModal,
+      minModal,
+      maxModal,
+      topModal,
+      topMarket,
+      totalMarkets,
+      bestNet20qMarket,
+      hasOutlier,
+      hasModalFallback,
+    } = market.summary;
     const spread = Math.max(0, maxModal - minModal);
     const spreadPct = avgModal > 0 ? Math.round((spread / avgModal) * 100) : 0;
     const topAboveAvgPct = avgModal > 0 ? Math.round(((topModal - avgModal) / avgModal) * 100) : 0;
     const rainRisk = weather?.rainRisk24h ?? "low";
 
     let score = 50;
-    if (topAboveAvgPct >= 12) score += 20;
-    else if (topAboveAvgPct >= 5) score += 10;
-    else if (topAboveAvgPct <= 2) score -= 12;
+    if (totalMarkets >= 2) {
+      if (topAboveAvgPct >= 12) score += 20;
+      else if (topAboveAvgPct >= 5) score += 10;
+      else if (topAboveAvgPct <= 2) score -= 12;
+    }
 
     if (rainRisk === "high") score += 22;
     else if (rainRisk === "moderate") score += 10;
@@ -244,18 +316,37 @@ function MitraDecisionMeterCard({
 
     if (spreadPct >= 25 && !hasOutlier) score += 8;
 
-    const clamped = Math.min(92, Math.max(10, score));
-    const computedVerdict: "SELL" | "WATCH" | "HOLD" =
+    let clamped = Math.min(92, Math.max(10, score));
+    let computedVerdict: "SELL" | "WATCH" | "HOLD" =
       clamped >= 64 ? "SELL" : clamped <= 38 ? "HOLD" : "WATCH";
 
+    // Sync immediately with the assistant's explicit recommendation on first paint
+    // so the badge never flashes HOLD under "Recommendation: Sell today."
+    const parsedRec = parseAssistantRecommendation(assistantText);
+    if (parsedRec) {
+      computedVerdict = parsedRec;
+      if (parsedRec === "SELL" && clamped < 68) clamped = Math.max(76, clamped);
+      else if (parsedRec === "HOLD" && clamped > 34) clamped = Math.min(24, clamped);
+      else if (parsedRec === "WATCH" && (clamped < 42 || clamped > 60)) clamped = 52;
+    }
+
+    const rateNote = hasModalFallback ? " (Top rate · modal N/A)" : "";
     const items: string[] = [];
-    if (topAboveAvgPct >= 5) {
+    if (totalMarkets >= 2 && topAboveAvgPct >= 5) {
       items.push(
         lang === "mr"
-          ? `${topMarket} मध्ये ${formatInr(topModal)}/q — सरासरीपेक्षा ${topAboveAvgPct}% जास्त`
+          ? `${topMarket} मध्ये ${formatInr(topModal)}/q${rateNote} — सरासरीपेक्षा ${topAboveAvgPct}% जास्त`
           : lang === "hi"
-            ? `${topMarket} में ${formatInr(topModal)}/q — औसत से ${topAboveAvgPct}% बेहतर`
-            : `${topMarket} at ${formatInr(topModal)}/q is ${topAboveAvgPct}% above the ${formatInr(avgModal)}/q average`,
+            ? `${topMarket} में ${formatInr(topModal)}/q${rateNote} — औसत से ${topAboveAvgPct}% बेहतर`
+            : `${topMarket} at ${formatInr(topModal)}/q${rateNote} is ${topAboveAvgPct}% above the ${formatInr(avgModal)}/q average`,
+      );
+    } else if (totalMarkets === 1) {
+      items.push(
+        lang === "mr"
+          ? `${topMarket} बाजारभाव ${formatInr(topModal)}/q${rateNote}`
+          : lang === "hi"
+            ? `${topMarket} बाज़ार भाव ${formatInr(topModal)}/q${rateNote}`
+            : `${topMarket} reported ${formatInr(topModal)}/q${rateNote}`,
       );
     } else {
       items.push(
@@ -280,15 +371,15 @@ function MitraDecisionMeterCard({
     if (weather) {
       items.push(
         rainRisk === "high"
-          ? "High 24h rain risk — moisture/spoilage risk favors selling ready stock"
+          ? "Heavy rain / storm risk in 24h — moisture/spoilage risk favors selling ready stock"
           : rainRisk === "moderate"
-            ? "Moderate 24h rain risk — keep stock covered and dry if waiting"
+            ? "Moderate / light rain caution in 24h — keep stock covered and dry if waiting"
             : "Low 24h rain risk — weather does not force a rushed sale today",
       );
     }
 
     return { verdict: computedVerdict, markerPct: clamped, bullets: items };
-  }, [market, weather, lang]);
+  }, [market, weather, assistantText, lang]);
 
   const badgeTone =
     verdict === "SELL"
@@ -298,13 +389,11 @@ function MitraDecisionMeterCard({
         : "border-zinc-500/25 bg-zinc-500/10 text-zinc-800 dark:border-zinc-400/25 dark:bg-zinc-400/15 dark:text-zinc-200";
 
   return (
-    <div className="rounded-2xl border border-black/[0.08] bg-white/95 p-3.5 shadow-[0_6px_22px_-16px_rgba(0,0,0,0.12)] dark:border-white/[0.09] dark:bg-[#0B0F0D] dark:shadow-none">
+    <div className="rounded-2xl border border-black/[0.06] bg-[#F7F8FA] p-3.5 dark:border-white/[0.07] dark:bg-[#141416]">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex size-6 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
-            <Scale className="size-3.5" />
-          </span>
-          <p className="text-[12.5px] font-semibold tracking-tight text-[#111827] dark:text-[#F3F4F6]">
+          <Scale className="size-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" />
+          <p className="text-[12.5px] font-semibold tracking-tight text-neutral-950 dark:text-white">
             {lang === "mr"
               ? "विक्री की थांबा? निर्णय मीटर"
               : lang === "hi"
@@ -357,7 +446,7 @@ function MitraDecisionMeterCard({
         <div className="mt-2.5 flex items-center gap-1.5 border-t border-black/[0.05] pt-2 text-[11px] text-[#6B7280] dark:border-white/[0.06] dark:text-[#9CA3AF]">
           <CalendarClock className="size-3 shrink-0" />
           <span>
-            {market.summary.commodity} · APMC data {market.latestDate}
+            {market.summary.commodity} · APMC data {formatApmcDisplayDate(market.latestDate)}
           </span>
         </div>
       )}
@@ -443,14 +532,12 @@ function MitraNetSliderCard({
         : `${quintals} q`;
 
   return (
-    <div className="rounded-2xl border border-black/[0.08] bg-white/95 p-3.5 shadow-[0_6px_22px_-16px_rgba(0,0,0,0.12)] dark:border-white/[0.09] dark:bg-[#0B0F0D] dark:shadow-none">
+    <div className="rounded-2xl border border-black/[0.06] bg-[#F7F8FA] p-3.5 dark:border-white/[0.07] dark:bg-[#141416]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex size-6 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
-            <SlidersHorizontal className="size-3.5" />
-          </span>
+          <SlidersHorizontal className="size-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" />
           <div>
-            <p className="text-[12.5px] font-semibold tracking-tight text-[#111827] dark:text-[#F3F4F6]">
+            <p className="text-[12.5px] font-semibold tracking-tight text-neutral-950 dark:text-white">
               {lang === "mr"
                 ? "निव्वळ नफा कॅल्क्युलेटर"
                 : lang === "hi"
@@ -554,6 +641,7 @@ function MitraNetSliderCard({
                   </div>
                   <p className="mt-0.5 text-[11px] tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
                     {formatRateForUnit(item.row.modal)}
+                    {item.row.rateBasis === "top_fallback" ? " (Top rate · modal N/A)" : ""}
                     {unitMode === "q" ? ` (~${formatPerKg(item.row.modal)})` : ""}
                     {item.row.km !== null ? ` · ${item.row.km} km` : ""}
                   </p>
@@ -687,14 +775,12 @@ function MitraPriceAlertCard({
   };
 
   return (
-    <div className="rounded-2xl border border-emerald-600/25 bg-emerald-500/[0.05] p-3.5 dark:border-emerald-400/25 dark:bg-emerald-400/[0.07]">
+    <div className="rounded-2xl border border-black/[0.06] bg-[#F7F8FA] p-3.5 dark:border-white/[0.07] dark:bg-[#141416]">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex size-6 items-center justify-center rounded-lg bg-emerald-600/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300">
-            <BellRing className="size-3.5" />
-          </span>
+          <BellRing className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <div>
-            <p className="text-[12.5px] font-semibold text-[#111827] dark:text-[#F3F4F6]">
+            <p className="text-[12.5px] font-semibold text-neutral-950 dark:text-white">
               {lang === "mr"
                 ? `${draft.crop} भाव अलर्ट`
                 : lang === "hi"
@@ -768,14 +854,12 @@ function MitraSprayTimelineCard({ weather, lang }: { weather: OkWeatherData; lan
   };
 
   return (
-    <div className="rounded-2xl border border-black/[0.08] bg-white/95 p-3.5 shadow-[0_6px_22px_-16px_rgba(0,0,0,0.12)] dark:border-white/[0.09] dark:bg-[#0B0F0D] dark:shadow-none">
+    <div className="rounded-2xl border border-black/[0.06] bg-[#F7F8FA] p-3.5 dark:border-white/[0.07] dark:bg-[#141416]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex size-6 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
-            <Droplets className="size-3.5" />
-          </span>
+          <Droplets className="size-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" />
           <div>
-            <p className="text-[12.5px] font-semibold tracking-tight text-[#111827] dark:text-[#F3F4F6]">
+            <p className="text-[12.5px] font-semibold tracking-tight text-neutral-950 dark:text-white">
               {lang === "mr"
                 ? `24 तास फवारणी वेळापत्रक · ${weather.location}`
                 : lang === "hi"
@@ -888,12 +972,10 @@ function MitraPhotoDiagnosisCard({ assistantText }: { assistantText: string }) {
   if (!parsed) return null;
 
   return (
-    <div className="rounded-2xl border border-emerald-600/20 bg-white/95 p-3.5 shadow-[0_6px_22px_-16px_rgba(0,0,0,0.12)] dark:border-emerald-400/20 dark:bg-[#0B0F0D] dark:shadow-none">
+    <div className="rounded-2xl border border-black/[0.06] bg-[#F7F8FA] p-3.5 dark:border-white/[0.07] dark:bg-[#141416]">
       <div className="flex items-center gap-2">
-        <span className="inline-flex size-6 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
-          <Sprout className="size-3.5" />
-        </span>
-        <p className="text-[12.5px] font-semibold text-[#111827] dark:text-[#F3F4F6]">
+        <Sprout className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <p className="text-[12.5px] font-semibold text-neutral-950 dark:text-white">
           Field Diagnosis & 15L Pump Guide
         </p>
       </div>
@@ -1032,7 +1114,27 @@ export function MitraInlineCards({
   const artifacts = useMemo(() => extractToolArtifacts(parts), [parts]);
   const [manualAlertDraft, setManualAlertDraft] = useState<PriceAlertDraft | null>(null);
 
-  const showDecision = Boolean(artifacts.market && isSellHoldQuestion(userPrompt));
+  const hasPendingWeather = useMemo(
+    () =>
+      parts.some((rawPart) => {
+        const p = rawPart as Record<string, unknown> | undefined;
+        return (
+          p?.["type"] === "tool-get_weather" &&
+          p["state"] !== "output-available" &&
+          p["state"] !== "output-error"
+        );
+      }),
+    [parts],
+  );
+  const hasParsedRecommendation = Boolean(parseAssistantRecommendation(assistantText));
+
+  // Avoid mounting Decision Meter prematurely while get_weather is still running and no
+  // assistant recommendation text exists yet (prevents flashing HOLD before SELL).
+  const showDecision = Boolean(
+    artifacts.market &&
+    isSellHoldQuestion(userPrompt) &&
+    (!hasPendingWeather || hasParsedRecommendation),
+  );
   const showSlider = Boolean(artifacts.market && artifacts.market.rows.length >= 2);
   const showSpray = Boolean(artifacts.weather && artifacts.weather.sprayTimeline.length > 0);
   const activeAlertDraft = artifacts.alertDraft ?? manualAlertDraft;
@@ -1057,8 +1159,9 @@ export function MitraInlineCards({
 
   const freshnessParts: string[] = [];
   if (artifacts.market) {
+    const formattedMarketDate = formatApmcDisplayDate(artifacts.market.latestDate);
     freshnessParts.push(
-      `APMC Market Data${artifacts.market.latestDate ? ` · Updated ${artifacts.market.latestDate}` : ""}`,
+      `APMC Market Data${formattedMarketDate ? ` · Updated ${formattedMarketDate}` : ""}`,
     );
   }
   if (artifacts.weather) {
@@ -1074,7 +1177,12 @@ export function MitraInlineCards({
     >
       {hasPhotoDiagnosis && <MitraPhotoDiagnosisCard assistantText={assistantText} />}
       {showDecision && artifacts.market && (
-        <MitraDecisionMeterCard market={artifacts.market} weather={artifacts.weather} lang={lang} />
+        <MitraDecisionMeterCard
+          market={artifacts.market}
+          weather={artifacts.weather}
+          assistantText={assistantText}
+          lang={lang}
+        />
       )}
       {showSlider && artifacts.market && (
         <MitraNetSliderCard
@@ -1239,11 +1347,10 @@ export function MitraFollowUpChips({
           type="button"
           disabled={disabled}
           onClick={() => onSelect(chip.prompt)}
-          className="group inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black/[0.09] bg-white px-3 py-1.5 text-[12px] font-medium text-[#1F2937] shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all hover:border-emerald-600/35 hover:bg-emerald-500/[0.05] hover:text-emerald-800 active:scale-[0.97] disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-[#E5E7EB] dark:hover:border-emerald-400/35 dark:hover:bg-emerald-400/[0.08] dark:hover:text-emerald-300"
+          className="group inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F2F3F5] px-3 py-1.5 text-[12px] font-medium text-neutral-800 transition-all hover:bg-[#E7E9ED] active:scale-[0.97] disabled:opacity-50 dark:bg-[#1A1A1D] dark:text-neutral-200 dark:hover:bg-[#252529]"
         >
-          <TrendingUp className="size-3 shrink-0 text-emerald-600/80 dark:text-emerald-400/80" />
           <span>{chip.label}</span>
-          <ArrowRight className="size-3 shrink-0 opacity-50 transition-transform group-hover:translate-x-0.5" />
+          <ArrowRight className="size-3 shrink-0 opacity-45 transition-transform group-hover:translate-x-0.5" />
         </button>
       ))}
     </div>
@@ -1258,14 +1365,17 @@ export function buildWhatsAppShareText(assistantText: string, parts: UIMessage["
   const lines: string[] = [];
 
   if (market) {
+    const formattedDate = formatApmcDisplayDate(market.latestDate);
     lines.push(
       `*MarketMitra — ${market.summary.commodity} Market Rates*${
-        market.latestDate ? ` (${market.latestDate})` : ""
+        formattedDate ? ` (${formattedDate})` : ""
       }`,
     );
     for (const row of market.rows.slice(0, 4)) {
       lines.push(
-        `• ${row.market}: ${formatInr(row.modal)}/quintal (~${formatPerKg(row.modal)})${
+        `• ${row.market}: ${formatInr(row.modal)}/quintal${
+          row.rateBasis === "top_fallback" ? " (Top rate · modal N/A)" : ""
+        } (~${formatPerKg(row.modal)})${
           row.variety ? ` · ${row.variety}` : ""
         }${row.outlierWarning ? " [Verify at gate]" : ""}`,
       );

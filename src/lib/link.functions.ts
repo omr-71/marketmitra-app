@@ -155,6 +155,7 @@ const listingSchema = z.object({
 
 const listingUpdateSchema = listingSchema.extend({
   listingId: z.string().uuid(),
+  photos: listingSchema.shape.photos.optional(),
 });
 
 function validateCategoryType(category: LinkCategory, resourceType: string) {
@@ -960,14 +961,21 @@ export const updateLinkListing = createServerFn({
     const {
       listingId,
       custom_text: _customText,
+      photos,
       ...updateData
     } = data;
-    await validateListingPhotos(supabase, userId, data.photos);
+    if (photos !== undefined) {
+      await validateListingPhotos(supabase, userId, photos);
+    }
     const window = listingWindow(data.available_from, data.available_to);
 
     const { error } = await supabaseAdmin
       .from("link_listings")
-      .update({ ...updateData, ...window } as never)
+      .update({
+        ...updateData,
+        ...(photos !== undefined ? { photos } : {}),
+        ...window,
+      } as never)
       .eq("id", listingId)
       .eq("owner_id", userId);
 

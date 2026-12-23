@@ -4,7 +4,7 @@
  * for weather — so the assistant never invents numbers.
  */
 
-import { locateMarket, locateMarketSync } from "./market-geo";
+import { locateMarket, locateMarketSync, lookupDistrictCoords } from "./market-geo";
 import { normalizeIndianPlaceName } from "./place-normalize";
 import { estimateFuelTransport, roadDistanceKm } from "./transport";
 
@@ -20,6 +20,8 @@ export type MitraMarketRow = {
   fuel20q: number | null;
   net20q: number | null;
   date: string;
+  /** "modal" = official modal/common rate; "top_fallback" = modal missing, using max/top rate. */
+  rateBasis?: "modal" | "top_fallback";
   outlierWarning?: string | null;
 };
 
@@ -53,6 +55,7 @@ export type MitraMarketResult =
         bestNet20qMarket: string | null;
         bestNet20qInr: number | null;
         hasOutlier: boolean;
+        hasModalFallback?: boolean;
       };
       rows: MitraMarketRow[];
       trend7d: MitraTrend7d | null;
@@ -90,6 +93,8 @@ export type MitraWeatherResult =
         weatherCode: number | null;
       };
       rainRisk24h: "low" | "moderate" | "high";
+      rainSummary?: string;
+      total24hRainMm?: number;
       bestSprayWindow: string | null;
       sprayTimeline: MitraSpraySlot[];
       days: Array<{
@@ -287,6 +292,64 @@ async function fetchTrend7dFromArchive(
   }
 }
 
+export function resolveMarketDistanceOrigin(input: {
+  farmOriginLabel?: string | null;
+  deviceOriginLabel?: string | null;
+  requestedDistrict?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}): { origin: { latitude: number; longitude: number } | null; label: string | null } {
+  const farmLabel = normalizeIndianPlaceName(input.farmOriginLabel ?? "");
+  const deviceLabel = normalizeIndianPlaceName(input.deviceOriginLabel ?? "");
+  const reqDistrict = normalizeIndianPlaceName(input.requestedDistrict ?? "");
+
+  const hasDeviceCoords =
+    typeof input.latitude === "number" &&
+    Number.isFinite(input.latitude) &&
+    typeof input.longitude === "number" &&
+    Number.isFinite(input.longitude);
+  const deviceCoords = hasDeviceCoords
+    ? { latitude: input.latitude as number, longitude: input.longitude as number }
+    : null;
+
+  const farmCoords = farmLabel ? lookupDistrictCoords(farmLabel, farmLabel) : null;
+  const devicePlaceCoords = deviceLabel ? lookupDistrictCoords(deviceLabel, deviceLabel) : null;
+
+  // 1. Farmer explicitly set My Farm (e.g. "Yeola"): prefer farm town coordinates whenever
+  //    device GPS is missing or >25 km away (prevents Nashik GPS showing 91 km to Yeola APMC!).
+  if (farmCoords) {
+    if (deviceCoords && roadDistanceKm(deviceCoords, farmCoords) <= 25) {
+      return { origin: deviceCoords, label: farmLabel };
+    }
+    return { origin: farmCoords, label: farmLabel };
+  }
+
+  // 2. Device GPS coordinates exist: verify they aren't stale/mismatched vs named place.
+  if (deviceCoords) {
+    if (devicePlaceCoords && roadDistanceKm(deviceCoords, devicePlaceCoords) > 35) {
+      return { origin: devicePlaceCoords, label: deviceLabel };
+    }
+    const gpsDiffersFromRequested =
+      Boolean(reqDistrict) &&
+      Boolean(deviceLabel) &&
+      marketIdentityKey(reqDistrict) !== marketIdentityKey(deviceLabel);
+    const label = deviceLabel
+      ? gpsDiffersFromRequested
+        ? `${deviceLabel} (GPS)`
+        : deviceLabel
+      : reqDistrict || null;
+    return { origin: deviceCoords, label };
+  }
+
+  // 3. Fallback to requested district/town centroid if known.
+  if (reqDistrict) {
+    const reqCoords = lookupDistrictCoords(reqDistrict, reqDistrict);
+    if (reqCoords) return { origin: reqCoords, label: reqDistrict };
+  }
+
+  return { origin: null, label: null };
+}
+
 export async function readMandiPrices(input: {
   commodity: string;
   state: string;
@@ -294,9 +357,19 @@ export async function readMandiPrices(input: {
   latitude?: number | null;
   longitude?: number | null;
   originLabel?: string | null;
+  farmOriginLabel?: string | null;
+  deviceOriginLabel?: string | null;
 }): Promise<MitraMarketResult> {
   const normalizedDistrict = input.district ? normalizeIndianPlaceName(input.district) : null;
-  const distanceOrigin = normalizeIndianPlaceName(input.originLabel ?? "") || normalizedDistrict;
+  const resolvedOrigin = resolveMarketDistanceOrigin({
+    farmOriginLabel: input.farmOriginLabel ?? null,
+    deviceOriginLabel: input.deviceOriginLabel ?? input.originLabel ?? null,
+    requestedDistrict: normalizedDistrict,
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
+  });
+  const origin = resolvedOrigin.origin;
+  const distanceOrigin = resolvedOrigin.label;
 
   try {
     const { aggregateMarketPrices } = await import("./market-providers.server");
@@ -310,27 +383,33 @@ export async function readMandiPrices(input: {
       "Market price lookup",
     );
 
-    const hasOrigin =
-      typeof input.latitude === "number" &&
-      Number.isFinite(input.latitude) &&
-      typeof input.longitude === "number" &&
-      Number.isFinite(input.longitude);
-    const origin = hasOrigin
-      ? { latitude: input.latitude as number, longitude: input.longitude as number }
-      : null;
+    // Strictly reject synthetic benchmark/fallback records — only real validated APMC rows allowed.
+    const realRecords = result.records.filter(
+      (record) =>
+        record.providerId !== "market_fallback" && record.providerId !== "market_benchmark",
+    );
+
+    if (realRecords.length === 0) {
+      return {
+        ok: false,
+        needsWebFallback: true,
+        code: "no_data",
+        error: "No verified official APMC market records are available for this crop and region.",
+      };
+    }
 
     // Deduplicate aggressively by canonical market identity + canonical variety so
     // "APMC Nashik" (Pole) and "Nashik (Pol)" merge cleanly into ONE row.
     const byMarketVariety = new Map<
       string,
       {
-        record: (typeof result.records)[number];
+        record: (typeof realRecords)[number];
         marketClean: string;
         varietyClean: string | null;
       }
     >();
 
-    for (const record of result.records) {
+    for (const record of realRecords) {
       const marketClean =
         canonicalMarketName(record.market)
           .replace(/\s*\([^)]*\)\s*/g, "")
@@ -387,11 +466,26 @@ export async function readMandiPrices(input: {
         let fuel20q: number | null = null;
         let net20q: number | null = null;
 
+        const rawModal = Number(record.modalPrice);
+        const rawMin = Number(record.minPrice);
+        const rawMax = Number(record.maxPrice);
+        const isTopFallback =
+          (!Number.isFinite(rawModal) || rawModal <= 0) && Number.isFinite(rawMax) && rawMax > 0
+            ? true
+            : rawMin === 0 && rawMax > 0 && rawModal === rawMax;
+        const effectiveRate = Number.isFinite(rawModal) && rawModal > 0 ? rawModal : rawMax;
+
         if (origin) {
           try {
             const coords = locateMarketSync(marketClean, districtName, record.state);
             if (coords) {
-              km = Math.max(1, Math.round(roadDistanceKm(origin, coords)));
+              const sameTown =
+                distanceOrigin !== null &&
+                distanceOrigin.length > 0 &&
+                marketIdentityKey(marketClean) === marketIdentityKey(distanceOrigin);
+              km = sameTown
+                ? Math.max(1, Math.min(8, Math.round(roadDistanceKm(origin, coords))))
+                : Math.max(1, Math.round(roadDistanceKm(origin, coords)));
               const transport = estimateFuelTransport({
                 distanceKm: km,
                 quintals: 20,
@@ -399,7 +493,7 @@ export async function readMandiPrices(input: {
                 fuelPricePerLitre: 91.5,
               });
               fuel20q = Math.round(transport.totalCost);
-              net20q = Math.max(0, Math.round(record.modalPrice * 20) - fuel20q);
+              net20q = Math.max(0, Math.round(effectiveRate * 20) - fuel20q);
             }
           } catch {
             km = null;
@@ -408,7 +502,7 @@ export async function readMandiPrices(input: {
           }
         }
 
-        const modalRounded = Math.round(record.modalPrice);
+        const modalRounded = Math.round(effectiveRate);
         const perKg = Math.round((modalRounded / 100) * 10) / 10;
 
         return {
@@ -416,13 +510,14 @@ export async function readMandiPrices(input: {
           district: districtName,
           variety: varietyClean,
           modal: modalRounded,
-          min: Math.round(record.minPrice),
-          max: Math.round(record.maxPrice),
+          min: Math.round(rawMin),
+          max: Math.round(rawMax),
           perKg,
           km,
           fuel20q,
           net20q,
           date: record.date,
+          rateBasis: isTopFallback ? "top_fallback" : "modal",
           outlierWarning: null,
         };
       },
@@ -479,13 +574,14 @@ export async function readMandiPrices(input: {
         : null;
 
     const topRows = enriched.slice(0, MAX_MARKET_ROWS);
-    const latestDate = result.latestDate ?? topRows[0]?.date ?? null;
+    const hasModalFallback = topRows.some((r) => r.rateBasis === "top_fallback");
+    const latestDate = topRows[0]?.date ?? result.latestDate ?? null;
     const staleDays = daysSinceIsoDate(latestDate);
     const needsWebFallback = staleDays > 3 || hasOutlier;
 
     // Real 7-day trend sparkline for the leading market (strictly from real DB/provider records)
     const trendTargetMarket = topByNet?.market ?? topByModal.market;
-    let trend7d = buildTrendFromRecords(trendTargetMarket, result.records);
+    let trend7d = buildTrendFromRecords(trendTargetMarket, realRecords);
     if (!trend7d) {
       trend7d = await fetchTrend7dFromArchive(input.commodity, input.state, trendTargetMarket);
     }
@@ -511,6 +607,7 @@ export async function readMandiPrices(input: {
         bestNet20qMarket: topByNet?.market ?? null,
         bestNet20qInr: topByNet?.net20q ?? null,
         hasOutlier,
+        hasModalFallback,
       },
       rows: topRows,
       trend7d,
@@ -705,8 +802,34 @@ export async function readWeather(input: {
 
     const max24hRainChance =
       sprayTimeline.length > 0 ? Math.max(...sprayTimeline.map((s) => s.rainChance)) : 0;
+    const rainSlice24h = rainMms.slice(0, Math.min(24, times.length)).filter(Number.isFinite);
+    const total24hRainMm =
+      Math.round(rainSlice24h.reduce((sum, mm) => sum + Math.max(0, mm), 0) * 10) / 10;
+    const maxHourlyRainMm = rainSlice24h.length > 0 ? Math.max(...rainSlice24h) : 0;
+    const currentWmoCode = numOrNull(currentRaw["weather_code"]);
+    const isSevereStormCode =
+      currentWmoCode !== null && [65, 67, 82, 95, 96, 99].includes(Math.round(currentWmoCode));
+
+    // Strictly calibrate 24h rain risk so light/scattered rain is "moderate" (Caution),
+    // reserving "high" (Severe) strictly for heavy rain (>= 10mm), heavy bursts, or storms/hail.
     const rainRisk24h: "low" | "moderate" | "high" =
-      max24hRainChance >= 55 ? "high" : max24hRainChance >= 25 ? "moderate" : "low";
+      isSevereStormCode ||
+      total24hRainMm >= 10 ||
+      maxHourlyRainMm >= 4 ||
+      (max24hRainChance >= 75 && total24hRainMm >= 4)
+        ? "high"
+        : max24hRainChance >= 25 || total24hRainMm >= 0.3
+          ? "moderate"
+          : "low";
+
+    const rainSummary =
+      rainRisk24h === "high"
+        ? "Heavy rain / storm risk"
+        : rainRisk24h === "moderate"
+          ? total24hRainMm < 2.5
+            ? "Light rain (caution)"
+            : "Moderate rain (caution)"
+          : "Dry / low rain risk";
 
     const daily = payload.daily ?? {};
     const days = (daily["time"] ?? []).slice(0, 5).map((date, i) => ({
@@ -729,9 +852,11 @@ export async function readWeather(input: {
         rainChance: numOrNull(currentRaw["precipitation_probability"]),
         windKmh: numOrNull(currentRaw["wind_speed_10m"]),
         gustKmh: numOrNull(currentRaw["wind_gusts_10m"]),
-        weatherCode: numOrNull(currentRaw["weather_code"]),
+        weatherCode: currentWmoCode,
       },
       rainRisk24h,
+      rainSummary,
+      total24hRainMm,
       bestSprayWindow: computeBestSprayWindow(sprayTimeline),
       sprayTimeline,
       days,

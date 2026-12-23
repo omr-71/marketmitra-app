@@ -1331,7 +1331,16 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       if (user) {
         const cropMatch = findCrop(next.crop.toLowerCase());
         const patch: Partial<typeof profile> = {};
-        if (next.district) patch.district = normalizeIndianPlaceName(next.district);
+        if (next.district) {
+          const normalizedPlace = normalizeIndianPlaceName(next.district);
+          // Only overwrite profile.district when empty; otherwise store town/taluka in village
+          // so saving a taluka like "Yeola" in My Farm never breaks Nashik district APMC queries.
+          if (!profile?.district) {
+            patch.district = normalizedPlace;
+          } else if (profile.district.toLowerCase() !== normalizedPlace.toLowerCase()) {
+            patch.village = normalizedPlace;
+          }
+        }
         if (cropMatch) {
           const prev = profile?.saved_crops ?? [];
           patch.saved_crops = [cropMatch.id, ...prev.filter((c) => c !== cropMatch.id)].slice(0, 6);
@@ -1343,7 +1352,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
         }
       }
     },
-    [user, profile?.saved_crops, updateProfile],
+    [user, profile?.district, profile?.saved_crops, updateProfile],
   );
 
   const profileSummary = useMemo(() => {
@@ -3135,7 +3144,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                                 ? "वॉइस मोड"
                                                 : "Voice mode"
                                           }
-                                          className="press grid size-10 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                          className="press grid size-10 place-items-center rounded-full bg-[#059669] text-white shadow-[0_4px_12px_-3px_rgba(5,150,105,0.45)] transition-[background-color,transform] duration-150 hover:bg-[#047857] active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-[#10B981] dark:text-[#042316] dark:shadow-none dark:hover:bg-[#34D399]"
                                         >
                                           <AudioLines className="size-[18px]" strokeWidth={2.1} />
                                         </button>
@@ -3169,8 +3178,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         </div>
                       ) : (
                         <>
-                          <Conversation className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]">
-                            <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-16 pb-24 dark:bg-[#0B0F0D] sm:px-6">
+                          <Conversation className="min-h-0 flex-1 bg-white dark:bg-black">
+                            <ConversationContent className="mx-auto w-full max-w-3xl gap-5 bg-white px-4 pt-16 pb-24 dark:bg-black sm:px-6">
                               {renderedMessages.map(
                                 ({ message, id, body, precedingUserPrompt }) => {
                                   const isAssistant = message.role === "assistant";
@@ -3399,9 +3408,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               {isPopupVoice && <div aria-hidden="true" className="h-44 shrink-0" />}
                             </ConversationContent>
 
-                            {!isPopupVoice && (
-                              <ConversationScrollButton className="right-4 bottom-4 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white/92 text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] backdrop-blur-md hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420]/92 dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
-                            )}
+                            {!isPopupVoice && <ConversationScrollButton />}
                           </Conversation>
 
                           <AnimatePresence initial={false}>
@@ -3536,7 +3543,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                                 ? "वॉइस मोड"
                                                 : "Voice mode"
                                           }
-                                          className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                          className="press grid size-9 place-items-center rounded-full bg-[#059669] text-white shadow-[0_4px_12px_-3px_rgba(5,150,105,0.45)] transition-[background-color,transform] duration-150 hover:bg-[#047857] active:scale-[0.94] dark:bg-[#10B981] dark:text-[#042316] dark:shadow-none dark:hover:bg-[#34D399]"
                                         >
                                           <AudioLines className="size-4" strokeWidth={2.15} />
                                         </button>
@@ -3857,7 +3864,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                                 ? "वॉइस मोड"
                                                 : "Voice mode"
                                           }
-                                          className="press grid size-10 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                          className="press grid size-10 place-items-center rounded-full bg-[#059669] text-white shadow-[0_4px_12px_-3px_rgba(5,150,105,0.45)] transition-[background-color,transform] duration-150 hover:bg-[#047857] active:scale-[0.94] disabled:pointer-events-none disabled:opacity-50 dark:bg-[#10B981] dark:text-[#042316] dark:shadow-none dark:hover:bg-[#34D399]"
                                         >
                                           <AudioLines className="size-[18px]" strokeWidth={2.1} />
                                         </button>
@@ -3898,9 +3905,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 dismissRevealedActions();
                               }
                             }}
-                            className="min-h-0 flex-1 bg-white dark:bg-[#0B0F0D]"
+                            className="min-h-0 flex-1 bg-white dark:bg-black"
                           >
-                            <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+4.75rem)] pb-24 dark:bg-[#0B0F0D] sm:px-6 md:gap-5 md:pt-20">
+                            <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-white px-4 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+4.75rem)] pb-24 dark:bg-black sm:px-6 md:gap-5 md:pt-20">
                               {renderedMessages.map(
                                 ({ message, id, body, precedingUserPrompt }) => {
                                   const isAssistant = message.role === "assistant";
@@ -4153,9 +4160,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               {isPopupVoice && <div aria-hidden="true" className="h-44 shrink-0" />}
                             </ConversationContent>
 
-                            {!isPopupVoice && (
-                              <ConversationScrollButton className="right-4 bottom-4 left-auto z-20 size-8 translate-x-0 border border-[#E5E7EB] bg-white/92 text-[#374151] shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)] backdrop-blur-md hover:bg-[#F8FAFC] hover:text-[#14532D] dark:border-white/10 dark:bg-[#1C2420]/92 dark:text-[#F2F5F3] dark:shadow-none dark:hover:bg-[#25302B] dark:hover:text-[#34D399]" />
-                            )}
+                            {!isPopupVoice && <ConversationScrollButton />}
                           </Conversation>
 
                           <AnimatePresence initial={false}>
@@ -4290,7 +4295,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                                 ? "वॉइस मोड"
                                                 : "Voice mode"
                                           }
-                                          className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                          className="press grid size-9 place-items-center rounded-full bg-[#059669] text-white shadow-[0_4px_12px_-3px_rgba(5,150,105,0.45)] transition-[background-color,transform] duration-150 hover:bg-[#047857] active:scale-[0.94] dark:bg-[#10B981] dark:text-[#042316] dark:shadow-none dark:hover:bg-[#34D399]"
                                         >
                                           <AudioLines className="size-4" strokeWidth={2.15} />
                                         </button>

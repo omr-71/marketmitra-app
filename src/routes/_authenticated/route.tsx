@@ -19,27 +19,20 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { usePageTracking } from "@/lib/analytics";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
-import {
-  notifyNativeReady,
-  syncNativeSurface,
-} from "@/lib/native-surface";
+import { notifyNativeReady, syncNativeSurface } from "@/lib/native-surface";
 import { useSession } from "@/lib/session";
 import { readDeviceAlertPreferences } from "@/lib/web-push";
 
 const LazyHomeTab = lazy(() =>
-  import("./home").then((m) => ({ default: m.HomePage })),
+  import("@/components/HomePage").then((m) => ({ default: m.HomePage })),
 );
-const LazyMarketsTab = lazy(() =>
-  import("./crops").then((m) => ({ default: m.CropsPage })),
-);
-const LazyDiagnoseTab = lazy(() =>
-  import("./diagnose").then((m) => ({ default: m.DiagnosePage })),
-);
+const LazyMarketsTab = lazy(() => import("./crops").then((m) => ({ default: m.CropsPage })));
+const LazyDiagnoseTab = lazy(() => import("./diagnose").then((m) => ({ default: m.DiagnosePage })));
 const LazyLinkTab = lazy(() =>
-  import("./link").then((m) => ({ default: m.LinkPage })),
+  import("@/components/MitraLinkPage").then((m) => ({ default: m.LinkPage })),
 );
 const LazyProfileTab = lazy(() =>
-  import("./profile").then((m) => ({ default: m.ProfilePage })),
+  import("@/components/ProfilePage").then((m) => ({ default: m.ProfilePage })),
 );
 
 const PAGER_PANELS = [
@@ -86,10 +79,7 @@ if (typeof window !== "undefined") {
 
 function hasAuthCallbackParams(): boolean {
   if (typeof window === "undefined") return false;
-  return (
-    window.location.hash.includes("access_token") ||
-    window.location.search.includes("code=")
-  );
+  return window.location.hash.includes("access_token") || window.location.search.includes("code=");
 }
 
 function AuthenticatedPendingLayout() {
@@ -278,10 +268,7 @@ function AuthenticatedLayout() {
             ref={viewportRef}
             className="mm-tab-viewport relative m-0 h-full w-full overflow-hidden p-0"
           >
-            <div
-              ref={trackRef}
-              className="mm-tab-track m-0 flex h-full w-full gap-0 p-0"
-            >
+            <div ref={trackRef} className="mm-tab-track m-0 flex h-full w-full gap-0 p-0">
               {PAGER_PANELS.map(({ path, Component }, index) => (
                 <MemoTabPanel
                   key={path}

@@ -6,13 +6,7 @@
 export type LinkCategory = "machine" | "resource";
 
 export type PricingModel =
-  | "free"
-  | "per_hour"
-  | "per_day"
-  | "per_acre"
-  | "per_unit"
-  | "fixed"
-  | "negotiable";
+  "free" | "per_hour" | "per_day" | "per_acre" | "per_unit" | "fixed" | "negotiable";
 
 export type ListingStatus =
   | "available"
@@ -34,13 +28,7 @@ export type RequestStatus =
   | "expired";
 
 export type MatchStatus =
-  | "requested"
-  | "accepted"
-  | "rejected"
-  | "scheduled"
-  | "in_progress"
-  | "completed"
-  | "cancelled";
+  "requested" | "accepted" | "rejected" | "scheduled" | "in_progress" | "completed" | "cancelled";
 
 export type BudgetMode = "none" | "max" | "range" | "negotiable";
 
@@ -213,8 +201,7 @@ export function haversineKm(
   const dLon = ((b.longitude - a.longitude) * Math.PI) / 180;
   const lat1 = (a.latitude * Math.PI) / 180;
   const lat2 = (b.latitude * Math.PI) / 180;
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
   return Math.round(2 * R * Math.asin(Math.min(1, Math.sqrt(h))) * 10) / 10;
 }
 
@@ -311,27 +298,37 @@ export function shareCost(price: number | null, farmers: number) {
 }
 
 const SMART_TITLE_PREFIX = "[title:";
+const SMART_SPECS_PREFIX = "[specs:";
 const SMART_KW_PREFIX = "[kw:";
 
 /**
- * Packs a standardized display title and hidden bilingual keywords into an existing
- * text column (note/description) without altering the database schema.
+ * Packs a standardized display title, structured spec tags, and hidden bilingual keywords
+ * into an existing text column (note/description) without altering the database schema.
  */
 export function packSmartText(input: {
   visibleText?: string | null | undefined;
   title?: string | null | undefined;
+  specs?: string[] | undefined;
   keywords?: string[] | undefined;
   maxLength?: number | undefined;
 }): string | null {
   const maxLen = input.maxLength ?? 400;
   const visible = (input.visibleText ?? "").trim();
-  const cleanTitle = (input.title ?? "").replace(/[\[\]\r\n]+/g, " ").trim();
+  const cleanTitle = (input.title ?? "").replace(/[[\]\r\n]+/g, " ").trim();
+  const uniqueSpecs = [
+    ...new Set(
+      (input.specs ?? [])
+        .map((s) => s.replace(/[[\]|\r\n]+/g, " ").trim())
+        .filter((s) => s.length >= 2 && s.length <= 28),
+    ),
+  ].slice(0, 6);
   const uniqueKw = [
     ...new Set((input.keywords ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean)),
   ].slice(0, 8);
 
   const parts: string[] = [];
   if (cleanTitle) parts.push(`${SMART_TITLE_PREFIX}${cleanTitle}]`);
+  if (uniqueSpecs.length) parts.push(`${SMART_SPECS_PREFIX}${uniqueSpecs.join("|")}]`);
   if (visible) parts.push(visible);
 
   const base = parts.join("\n");
@@ -350,9 +347,7 @@ export function packSmartText(input: {
         .slice(0, availableForKw - SMART_KW_PREFIX.length - 1)
         .replace(/,[^,]*$/, "");
       if (trimmed) {
-        return base
-          ? `${base}\n${SMART_KW_PREFIX}${trimmed}]`
-          : `${SMART_KW_PREFIX}${trimmed}]`;
+        return base ? `${base}\n${SMART_KW_PREFIX}${trimmed}]` : `${SMART_KW_PREFIX}${trimmed}]`;
       }
     }
   }
@@ -361,22 +356,32 @@ export function packSmartText(input: {
 }
 
 /**
- * Extracts standardized display title, clean visible note/description, and hidden
- * bilingual matching keywords from text stored via `packSmartText`.
+ * Extracts standardized display title, clean visible note/description, spec pills,
+ * and hidden bilingual matching keywords from text stored via `packSmartText`.
  */
 export function unpackSmartText(raw: string | null | undefined): {
   title: string | null;
   visibleText: string | null;
   keywords: string[];
+  specs: string[];
 } {
-  if (!raw) return { title: null, visibleText: null, keywords: [] };
+  if (!raw) return { title: null, visibleText: null, keywords: [], specs: [] };
 
   let title: string | null = null;
   let keywords: string[] = [];
+  let specs: string[] = [];
 
   let cleaned = raw.replace(/\[title:([^\]]+)\]\s*/gi, (_match, group: string) => {
     const candidate = group.trim();
     if (candidate && !title) title = candidate;
+    return "";
+  });
+
+  cleaned = cleaned.replace(/\[specs:([^\]]+)\]\s*/gi, (_match, group: string) => {
+    specs = group
+      .split("|")
+      .map((item) => item.trim())
+      .filter(Boolean);
     return "";
   });
 
@@ -389,5 +394,5 @@ export function unpackSmartText(raw: string | null | undefined): {
   });
 
   const visibleText = cleaned.trim() || null;
-  return { title, visibleText, keywords };
+  return { title, visibleText, keywords, specs };
 }

@@ -51,6 +51,7 @@ import {
   normalizeMarketName,
   normalizeToken,
   normalizeVarietyName,
+  resolveMaharashtraDistrict,
 } from "./market-adapters/normalize.server";
 
 export type PriceRecord = {
@@ -1104,13 +1105,9 @@ const agmarknetVariety: Provider = {
       let usedStateSweep = false;
       let commodityRecords: PriceRecord[] = [];
       if (isMhDistrictQuery) {
-        const stateSweepBatch = await runDateBatch(
-          state,
-          commodity,
-          primaryDates,
-          yesterday,
-          [undefined],
-        );
+        const stateSweepBatch = await runDateBatch(state, commodity, primaryDates, yesterday, [
+          undefined,
+        ]);
         if (stateSweepBatch.length > 0) {
           commodityRecords = stateSweepBatch;
           usedStateSweep = true;
@@ -1353,7 +1350,11 @@ const agmarknetDaily: Provider = {
         const attempt = await fetchAgmarknetRows(
           AGMARKNET_DAILY,
           apiKey,
-          { ...filters, state: stateAttempts[0]!, commodity: commodityPlan.active[0] ?? filters.commodity },
+          {
+            ...filters,
+            state: stateAttempts[0]!,
+            commodity: commodityPlan.active[0] ?? filters.commodity,
+          },
           AGMARKNET_MAX_RECORDS,
           undefined,
           deadlineAtMs,
@@ -1509,10 +1510,7 @@ let cedaConsecutiveFailures = 0;
 
 function recordCedaFailure() {
   cedaConsecutiveFailures += 1;
-  const delayMs = Math.min(
-    CEDA_BACKOFF_MAX_MS,
-    CEDA_BACKOFF_INITIAL_MS * cedaConsecutiveFailures,
-  );
+  const delayMs = Math.min(CEDA_BACKOFF_MAX_MS, CEDA_BACKOFF_INITIAL_MS * cedaConsecutiveFailures);
   cedaBackoffUntilMs = Date.now() + delayMs;
 }
 
@@ -2050,12 +2048,14 @@ export async function persistMarketRecords(records: PriceRecord[]): Promise<numb
         }));
 
         // Cast table insert payload cleanly since optional migration columns may not yet be in generated types
-        const { error } = await (supabaseAdmin.from("market_prices") as unknown as {
-          upsert: (
-            values: Record<string, unknown>[],
-            opts: { onConflict: string },
-          ) => Promise<{ error: { code?: string; message: string } | null }>;
-        }).upsert(extendedPayload, {
+        const { error } = await (
+          supabaseAdmin.from("market_prices") as unknown as {
+            upsert: (
+              values: Record<string, unknown>[],
+              opts: { onConflict: string },
+            ) => Promise<{ error: { code?: string; message: string } | null }>;
+          }
+        ).upsert(extendedPayload, {
           onConflict: "commodity,state,district,market,variety,arrival_date",
         });
 
@@ -2193,7 +2193,28 @@ export function selectLatestPerMarket(records: PriceRecord[]) {
  * for each market. Results are normalized to ₹/quintal, validated, deduplicated across
  * sources, and briefly cached to stay fast on mobile APK and desktop.
  */
-export async function aggregateMarketPrices(filters: MarketFilters): Promise<AggregateResult> {
+/**
+ * Resolves Maharashtra taluka / APMC town names passed as `district` (e.g. "Yeola",
+ * "Lasalgaon", "Baramati", "Kopargaon") to their parent official district ("Nashik",
+ * "Pune", "Ahilyanagar") so both `/home` and Mitra AI query real verified records instead
+ * of returning 0 rows on a taluka name.
+ */
+function normalizeFiltersDistrict(rawFilters: MarketFilters): MarketFilters {
+  if (!rawFilters.district || !isMaharashtraState(rawFilters.state)) {
+    return rawFilters;
+  }
+  const resolved = resolveMaharashtraDistrict(rawFilters.district);
+  if (
+    resolved &&
+    canonicalDistrictToken(resolved) !== canonicalDistrictToken(rawFilters.district)
+  ) {
+    return { ...rawFilters, district: resolved };
+  }
+  return rawFilters;
+}
+
+export async function aggregateMarketPrices(rawFilters: MarketFilters): Promise<AggregateResult> {
+  const filters = normalizeFiltersDistrict(rawFilters);
   const cacheKey = mergedCacheKey(filters);
   const cached = mergedResultCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
@@ -2514,15 +2535,15 @@ async function runAggregateMarketPrices(filters: MarketFilters): Promise<Aggrega
   };
 
   if (pool.length === 0) {
-    if (filters.market) {
-      const rollingSingle = await readRollingMarketRecordsFromDb(filters.commodity, {
+    if (filters.market || filters.district) {
+      const rollingDb = await readRollingMarketRecordsFromDb(filters.commodity, {
         state: filters.state,
-        district: filters.district,
-        market: filters.market,
+        ...(filters.district ? { district: filters.district } : {}),
+        ...(filters.market ? { market: filters.market } : {}),
         lookbackDays: ROLLING_MARKET_WINDOW_DAYS,
       });
-      if (rollingSingle.length > 0) {
-        const selected = selectLatestPerMarket(rollingSingle);
+      if (rollingDb.length > 0) {
+        const selected = selectLatestPerMarket(rollingDb);
         const newestDate = selected[0]?.date ?? "";
         if (selected.length > 0 && newestDate) {
           const age = Math.max(
@@ -2940,7 +2961,9 @@ export async function readRollingMarketRecordsFromDb(
       const offset = page * PAGE_SIZE;
       let query = supabaseAdmin
         .from("market_prices")
-        .select("commodity, variety, state, district, market, min_price, max_price, modal_price, arrival_date, fetched_at")
+        .select(
+          "commodity, variety, state, district, market, min_price, max_price, modal_price, arrival_date, fetched_at",
+        )
         .in("commodity", commodityVariants)
         .gte("arrival_date", minDate)
         .lte("arrival_date", today)
@@ -2974,7 +2997,10 @@ export async function readRollingMarketRecordsFromDb(
       if (!marketCommodityMatches(r.commodity, commodity)) return false;
       if (options?.state && !statesMatch(r.state, options.state)) return false;
       if (options?.district && !districtEq(r.district, options.district)) return false;
-      if (options?.market && normalizeMarketName(r.market) !== normalizeMarketName(options.market)) {
+      if (
+        options?.market &&
+        normalizeMarketName(r.market) !== normalizeMarketName(options.market)
+      ) {
         return false;
       }
       return true;
@@ -3032,7 +3058,8 @@ function collapseRollingLatestRecords(records: PriceRecord[]): PriceRecord[] {
       record.date > existing.record.date ||
       (record.date === existing.record.date &&
         ((record.arrival ?? -1) > (existing.record.arrival ?? -1) ||
-          (existing.record.providerId === storedArchive.id && record.providerId !== storedArchive.id)))
+          (existing.record.providerId === storedArchive.id &&
+            record.providerId !== storedArchive.id)))
     ) {
       byKey.set(fullKey, { record, baseKey, varietyKey });
     }
@@ -3172,7 +3199,9 @@ export async function aggregateScopedMarketPrices(input: {
 
     for (const r of merged) {
       const inState = statesMatch(r.state, input.state);
-      const inDistrict = Boolean(input.district && inState && districtEq(r.district, input.district));
+      const inDistrict = Boolean(
+        input.district && inState && districtEq(r.district, input.district),
+      );
       if (inState) stateCount += 1;
       if (inDistrict) {
         districtCount += 1;

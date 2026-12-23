@@ -82,6 +82,33 @@ function formatRupeeCompact(amount: number): string {
   return `₹${Math.round(amount).toLocaleString("en-IN")}`;
 }
 
+function formatApmcDisplayDate(isoDate: string | null): string | null {
+  if (!isoDate) return null;
+  const trimmed = isoDate.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return isoDate;
+  try {
+    const istNow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+      new Date(),
+    );
+    if (trimmed === istNow) return "Today";
+    const todayMs = Date.parse(`${istNow}T00:00:00Z`);
+    const dateMs = Date.parse(`${trimmed}T00:00:00Z`);
+    if (Number.isFinite(todayMs) && Number.isFinite(dateMs)) {
+      const diffDays = Math.round((todayMs - dateMs) / 86_400_000);
+      if (diffDays === 1) return "Yesterday";
+      return new Intl.DateTimeFormat("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(dateMs));
+    }
+  } catch {
+    // Fall through to raw string
+  }
+  return trimmed;
+}
+
 function formatDurationMs(ms: number): string {
   if (ms < 1000) return `${Math.max(80, Math.round(ms))}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
@@ -155,7 +182,14 @@ function buildStepFromTool(
             ? `${target} बाज़ार भाव जाँचे`
             : `Checked ${target} market rates`;
 
-    const badge = !failed && topModal ? `Top ${formatRupeeCompact(topModal)}/q` : null;
+    const hasModalFallback = Boolean(summary?.["hasModalFallback"]);
+    const badge =
+      !failed && topModal
+        ? hasModalFallback
+          ? `Top ${formatRupeeCompact(topModal)}/q (modal N/A)`
+          : `Top ${formatRupeeCompact(topModal)}/q`
+        : null;
+    const formattedDate = formatApmcDisplayDate(latestDate);
 
     const subStep =
       done && !failed && bestNetMarket && bestNetInr
@@ -178,7 +212,7 @@ function buildStepFromTool(
       doneLabel,
       badge,
       sourceLabel: source,
-      timestampLabel: latestDate ? `Updated ${latestDate}` : null,
+      timestampLabel: formattedDate ? `Updated ${formattedDate}` : null,
       subStep,
       webLinks: [],
       contextLabel,
@@ -667,7 +701,7 @@ export function MitraThinkingTrace({
             setExpanded((prev) => !prev);
           }}
           aria-expanded={expanded}
-          className="group inline-flex max-w-full items-center gap-2 rounded-full border border-black/[0.08] bg-white/90 px-3 py-1.5 text-left text-[12px] font-medium text-[#374151] shadow-[0_1px_2px_rgba(0,0,0,0.03)] backdrop-blur-md transition-colors hover:border-emerald-600/30 hover:bg-emerald-500/[0.04] dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-[#D1D5DB] dark:hover:border-emerald-400/30 dark:hover:bg-emerald-400/[0.08]"
+          className="group inline-flex max-w-full items-center gap-2 rounded-full border border-black/[0.06] bg-[#F4F5F7] px-3 py-1.5 text-left text-[12px] font-medium text-neutral-700 transition-colors hover:bg-[#ECEEF2] active:scale-[0.97] dark:border-white/[0.08] dark:bg-[#141416] dark:text-neutral-300 dark:hover:bg-[#1C1C20]"
         >
           <OrbitMicroRing active={isThinkingActive} />
           <span
@@ -743,7 +777,7 @@ export function MitraThinkingTrace({
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="overflow-hidden"
           >
-            <div className="mt-2 rounded-2xl border border-black/[0.07] bg-white/95 px-3.5 py-3 shadow-[0_6px_20px_-14px_rgba(0,0,0,0.12)] backdrop-blur-md dark:border-white/[0.09] dark:bg-[#0B0F0D]/95 dark:shadow-none">
+            <div className="mt-2 rounded-2xl border border-black/[0.06] bg-[#F7F8FA] px-3.5 py-3 dark:border-white/[0.07] dark:bg-[#141416]">
               <ol className="relative space-y-2.5 before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-[1.5px] before:bg-gradient-to-b before:from-emerald-500/40 before:via-emerald-500/20 before:to-transparent">
                 {trace.steps.map((step) => {
                   const t = timingsRef.current.get(step.id);

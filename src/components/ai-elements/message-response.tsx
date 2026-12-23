@@ -348,7 +348,43 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
     );
   }
 
-  // Generic crisp stacked mobile cards for any non-market table (< 640px)
+  // 2-column non-market tables (e.g. Factor | Assessment): render a crisp left-aligned
+  // 2-column table directly on mobile (36%/64%) so cells never cramp into right-aligned vertical strips
+  if (data.headers.length === 2) {
+    return (
+      <div className="my-3 w-full overflow-hidden rounded-xl border border-[#E5E7EB] bg-white dark:border-white/[0.08] dark:bg-[#141A17] sm:hidden">
+        <table className="mm-mitra-table w-full table-fixed border-collapse text-left tabular-nums">
+          <thead>
+            <tr className="bg-[#F8FAFC] dark:bg-[#1C2420]">
+              <th className="w-[36%] border-b border-[#E5E7EB] px-3 py-2 text-left align-top text-[12px] font-semibold leading-snug text-[#111827] dark:border-white/[0.08] dark:text-[#F2F5F3]">
+                {data.headers[0]}
+              </th>
+              <th className="w-[64%] border-b border-[#E5E7EB] px-3 py-2 text-left align-top text-[12px] font-semibold leading-snug text-[#111827] dark:border-white/[0.08] dark:text-[#F2F5F3]">
+                {data.headers[1]}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E5E7EB] dark:divide-white/[0.08]">
+            {data.rows.map((row, rowIdx) => (
+              <tr
+                key={`two-col-${rowIdx}`}
+                className="odd:bg-white even:bg-[#FAFBFB] dark:odd:bg-[#141A17] dark:even:bg-[#18201C]"
+              >
+                <td className="w-[36%] px-3 py-2.5 align-top text-[12.5px] font-semibold leading-[1.45] text-[#111827] whitespace-normal break-words dark:text-[#F2F5F3]">
+                  {row[0] ?? ""}
+                </td>
+                <td className="w-[64%] px-3 py-2.5 align-top text-[12.5px] leading-[1.52] text-[#374151] whitespace-normal break-words dark:text-[#D5DFDA]">
+                  {row[1] ?? ""}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  // Generic crisp stacked mobile cards for 3+ column non-market tables (< 640px)
   return (
     <div className="my-3 space-y-2 sm:hidden">
       {data.rows.map((row, rowIdx) => (
@@ -361,14 +397,11 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
               const val = row[colIdx] ?? "";
               if (!val) return null;
               return (
-                <div
-                  key={`${rowIdx}-${colIdx}`}
-                  className="flex items-baseline justify-between gap-3 text-[13px]"
-                >
-                  <dt className="shrink-0 font-medium text-[#6B7280] dark:text-[#9AA8A0]">
+                <div key={`${rowIdx}-${colIdx}`} className="flex flex-col gap-0.5 text-[12.5px]">
+                  <dt className="text-[11px] font-semibold text-[#6B7280] dark:text-[#9AA8A0]">
                     {header}
                   </dt>
-                  <dd className="min-w-0 text-right font-medium tabular-nums text-[#111827] dark:text-[#F2F5F3]">
+                  <dd className="min-w-0 text-left font-medium leading-snug tabular-nums text-[#111827] dark:text-[#F2F5F3]">
                     {val}
                   </dd>
                 </div>

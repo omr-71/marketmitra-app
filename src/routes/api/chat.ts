@@ -170,10 +170,28 @@ SMART TOOL & WEB RESEARCH RULES:
 PRICE UNITS, OUTLIERS & EXACT NUMBERS (ZERO TOLERANCE):
 - ALL AGMARKNET prices are **₹/quintal** (1 quintal = 100 kg) — NEVER ₹/kg!
 - Cite the EXACT integer \`net20q\` / \`modal\` returned by get_mandi_prices (e.g., if tool returns \`38399\`, write \`₹38,399\`, NOT \`₹38,400\`).
+- RATE BASIS & DATES: Always format dates cleanly as \`23 Dec 2026\` or \`Today\` (NEVER raw ISO \`2026-12-23\`). If a row has \`rateBasis: "top_fallback"\` (modal N/A), explicitly label it \`Top rate (modal N/A)\` instead of implying it is the modal/common rate.
+- WEATHER RISK WORDING: Classify light or scattered rain (< 4mm, no storm) strictly as **Moderate** or **Caution** — NEVER call light rain "Severe" or "Extreme". Reserve **Severe** strictly for heavy rain (≥ 10mm), thunderstorm, hail, or damaging wind.
 - OUTLIER GUARD: If any row has \`outlierWarning\`, do NOT blindly hype it as the best net profit! Calmly flag that the rate is 2×+ above nearby markets and advise verifying grade, crate-vs-quintal reporting, or stale quote at the gate before hauling.
 - For market comparisons, output a crisp Markdown table: \`Market | Variety | Modal (₹/quintal) | Min–Max (₹/quintal)\`. Leave Variety blank (not "-") if null.
 - Keep analysis sharp and decision-ready (top reliable market, modal vs median/spread, transport distance & exact Net in Hand, Sell/Watch/Hold risk).
 - For disease/pesticide questions: never invent unverified dosages; refer to product labels & local agronomy guidance.`;
+}
+
+function isPureCasualGreeting(text: string): boolean {
+  const cleaned = text.trim();
+  if (!cleaned || cleaned.length > 42) return false;
+  // Never short-circuit if the message hints at any farming, market, weather, scheme, or brand topic.
+  if (
+    /\b(price|rate|rates|market|mandi|bhav|onion|tomato|potato|wheat|cotton|soya|crop|weather|rain|spray|sell|hold|scheme|pm|subsidy|loan|scan|photo|leaf|pest|disease|founder|om|vionly|marketmitra|alert|remember|yeola|nashik|pune|lasalgaon|quintal|acre)\b|भाव|बाजार|कांदा|टोमॅटो|पाऊस|हवामान|फवारणी|विकू|थांबू|बेच|बारिश|योजना/i.test(
+      cleaned,
+    )
+  ) {
+    return false;
+  }
+  return /^(?:hi+|hey+|hello+|hlo+|yo+|sup|what'?s\s*up|wassup|namaste|namaskar|ram\s*ram|good\s*(?:morning|afternoon|evening|night)|how\s*(?:are\s*you|r\s*u)|kaise\s*ho|kasa\s*ahes|kase\s*ahat|thank(?:s|\s*you)|ok(?:ay)?|cool|nice|haha+|lol|नमस्कार|नमस्ते|राम\s*राम|कसे\s*आहात|कसा\s*आहेस|कैसे\s*हो)[!.,?\s😊🙏👋]*$/iu.test(
+    cleaned,
+  );
 }
 
 function indiaDate(value: string | number | Date) {
@@ -519,6 +537,9 @@ export const Route = createFileRoute("/api/chat")({
                     latitude: location?.latitude ?? null,
                     longitude: location?.longitude ?? null,
                     originLabel: fallbackLocationLabel,
+                    farmOriginLabel: normalizeIndianPlaceName(farmMemory?.district ?? "") || null,
+                    deviceOriginLabel:
+                      normalizeIndianPlaceName(location?.place || location?.district || "") || null,
                   });
                 } catch (error) {
                   console.error("mitra_tool_error", {
@@ -786,6 +807,46 @@ export const Route = createFileRoute("/api/chat")({
                 }
               : {}),
           };
+
+          const fastCasualTurn =
+            !usesVisionModel &&
+            !includeBrandIdentity &&
+            !includeFounderLookup &&
+            isPureCasualGreeting(latestUserText);
+
+          if (fastCasualTurn) {
+            const langName = LANG_NAME[lang] ?? "English";
+            const fastResult = streamText({
+              model: groq("llama-3.1-8b-instant"),
+              system: [
+                "You are Mitra, a sharp, warm, friendly companion inside MarketMitra.",
+                `Reply in ${langName} (or match the user's exact language: English, Marathi, Hindi, or Hinglish).`,
+                "Respond naturally in 1 brief, warm human sentence matching their vibe.",
+                "NEVER add unsolicited farming/crop/market follow-ups like 'How's the farm today?' or 'How can I help with your crops?'.",
+              ].join("\n"),
+              messages: modelMessages,
+              abortSignal: request.signal,
+              onError: ({ error }) => {
+                const classified = classifyProviderError(error);
+                console.error("mitra_stream_error", {
+                  requestId,
+                  code: classified.code,
+                  status: classified.status,
+                  model: "llama-3.1-8b-instant",
+                  message: error instanceof Error ? error.message.slice(0, 240) : "unknown",
+                });
+              },
+            });
+
+            return fastResult.toUIMessageStreamResponse({
+              originalMessages: allMessages,
+              sendReasoning: false,
+              onError: (error) => {
+                const classified = classifyProviderError(error);
+                return classified.message;
+              },
+            });
+          }
 
           const result = streamText({
             model: groq(usesVisionModel ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b"),
