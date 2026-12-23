@@ -7830,102 +7830,439 @@ html.dark[data-motion="reduced"] .mm-mitra-status-shimmer {
 }
 
 /* =========================================================
-   /auth — PURE WHITE FROSTED GLASS & TACTILE 3D SURFACES
+   /auth — 3D NEUMORPHISM × LIQUID GLASS (BOTANICAL EMERALD)
+   Light: cool ice-slate (#F4F7FA / #FFFFFF)
+   Dark:  matte obsidian-charcoal (#000000 / #0D110F)
    ========================================================= */
 
 .mm-auth-canvas {
-  background-color: #ffffff;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(16, 185, 129, 0.085) 0%, transparent 46%),
+    radial-gradient(circle at 86% 84%, rgba(5, 150, 105, 0.065) 0%, transparent 48%),
+    linear-gradient(160deg, #f7f9fc 0%, #f1f5f9 52%, #edf2f7 100%);
+}
+
+.dark .mm-auth-canvas {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(16, 185, 129, 0.12) 0%, transparent 46%),
+    radial-gradient(circle at 86% 84%, rgba(52, 211, 153, 0.07) 0%, transparent 48%),
+    linear-gradient(160deg, #000000 0%, #090d0b 55%, #0d110f 100%);
 }
 
 .mm-auth-grid {
   background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.038) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.038) 1px, transparent 1px);
+    linear-gradient(to right, rgba(15, 23, 42, 0.036) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.036) 1px, transparent 1px);
   background-size: 32px 32px;
-  mask-image: radial-gradient(ellipse 76% 68% at 50% 42%, #000 22%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 76% 68% at 50% 42%, #000 22%, transparent 100%);
+  mask-image: radial-gradient(ellipse 78% 70% at 50% 44%, #000 24%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 78% 70% at 50% 44%, #000 24%, transparent 100%);
+}
+
+.dark .mm-auth-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
 }
 
 .mm-auth-pill {
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
-  border: 1px solid rgba(15, 23, 42, 0.085);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(244, 247, 250, 0.86));
+  border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    0 2px 0 rgba(226, 232, 240, 0.65),
-    0 10px 24px -14px rgba(15, 23, 42, 0.13);
+    6px 6px 16px rgba(15, 23, 42, 0.07),
+    -4px -4px 12px rgba(255, 255, 255, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 
-.mm-auth-glass-card {
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
-  border: 1px solid rgba(15, 23, 42, 0.09);
+.dark .mm-auth-pill {
+  background: linear-gradient(145deg, rgba(19, 25, 22, 0.92), rgba(13, 17, 15, 0.88));
+  border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    0 3px 0 rgba(226, 232, 240, 0.85),
-    0 22px 44px -24px rgba(15, 23, 42, 0.15);
+    0 12px 26px -14px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.mm-auth-3d-emblem {
+/* Raised tactile 3D neumorphic outer container (desktop split shell & mobile card) */
+.mm-auth-neu-card {
+  background: linear-gradient(150deg, #ffffff 0%, #f6f9fc 55%, #f2f6fa 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    18px 20px 44px rgba(15, 23, 42, 0.095),
+    -12px -12px 30px rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .mm-auth-neu-card {
+  background: linear-gradient(155deg, #131916 0%, #0d110f 60%, #090c0a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow:
+    0 28px 60px -24px rgba(0, 0, 0, 0.92),
+    0 6px 18px -6px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.085),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+}
+
+/* Desktop left hero panel */
+.mm-auth-neu-hero {
+  background:
+    radial-gradient(circle at 50% 46%, rgba(16, 185, 129, 0.085) 0%, transparent 62%),
+    linear-gradient(165deg, #f8fafd 0%, #eef3f8 100%);
+  border-right: 1px solid rgba(15, 23, 42, 0.065);
+}
+
+.dark .mm-auth-neu-hero {
+  background:
+    radial-gradient(circle at 50% 46%, rgba(16, 185, 129, 0.13) 0%, transparent 60%),
+    linear-gradient(165deg, #0c110e 0%, #070a08 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Raised tactile 3D Padlock Medallion pillow */
+.mm-auth-neu-medallion {
   transform-style: preserve-3d;
-  transform: perspective(600px) rotateX(var(--auth-rx, 0deg)) rotateY(var(--auth-ry, 0deg)) translate3d(0, 0, 0);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-  border: 1px solid rgba(15, 23, 42, 0.1);
+  transform: perspective(640px) rotateX(var(--auth-rx, 0deg)) rotateY(var(--auth-ry, 0deg))
+    translate3d(0, 0, 0);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease,
+    border-color 260ms ease;
+  background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.04),
-    0 3px 0 rgba(203, 213, 225, 0.85),
-    0 12px 22px -10px rgba(15, 23, 42, 0.18);
+    12px 14px 28px rgba(15, 23, 42, 0.1),
+    -9px -9px 22px rgba(255, 255, 255, 0.96),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -2px 4px rgba(15, 23, 42, 0.04);
 }
 
-.mm-auth-3d-emblem:active {
-  transform: perspective(600px) rotateX(0deg) rotateY(0deg) scale(0.96) translate3d(0, 1px, 0);
+.dark .mm-auth-neu-medallion {
+  background: linear-gradient(145deg, #171f1b 0%, #0e1310 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 1px 0 rgba(203, 213, 225, 0.9);
+    10px 14px 30px rgba(0, 0, 0, 0.78),
+    -4px -4px 16px rgba(52, 211, 153, 0.045),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.45);
 }
 
-.mm-auth-3d-layer-sm {
-  transform: translate3d(0, 0, 14px);
+.mm-auth-neu-medallion-verified {
+  border-color: rgba(16, 185, 129, 0.42);
+  box-shadow:
+    0 14px 34px -8px rgba(16, 185, 129, 0.32),
+    -8px -8px 20px rgba(255, 255, 255, 0.94),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
 }
 
+.dark .mm-auth-neu-medallion-verified {
+  border-color: rgba(52, 211, 153, 0.45);
+  box-shadow:
+    0 16px 38px -8px rgba(16, 185, 129, 0.38),
+    inset 0 1px 0 rgba(52, 211, 153, 0.28);
+}
+
+.mm-auth-medallion-ring {
+  border: 1px solid rgba(5, 150, 105, 0.14);
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.07) 0%, transparent 70%);
+}
+
+.dark .mm-auth-medallion-ring {
+  border-color: rgba(52, 211, 153, 0.16);
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.11) 0%, transparent 72%);
+}
+
+.mm-auth-medallion-ring-verified {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, transparent 72%);
+}
+
+/* Padlock shackle lift + cross-fade out + emerald checkmark spring in */
+.mm-auth-shackle {
+  transform-origin: 57px 38px;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.mm-auth-shackle-open {
+  transform: translate3d(0, -6px, 0) rotate(-13deg);
+}
+
+.mm-auth-padlock-layer {
+  opacity: 1;
+  transform: scale(1) translate3d(0, 0, 10px);
+  transition:
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.mm-auth-padlock-unlocked {
+  opacity: 0;
+  transform: scale(0.84) translate3d(0, -4px, 0);
+}
+
+.mm-auth-check-layer {
+  opacity: 0;
+  transform: scale(0.55) translate3d(0, 0, 12px);
+  transition:
+    opacity 200ms ease 110ms,
+    transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1) 110ms;
+  will-change: transform, opacity;
+}
+
+.mm-auth-check-visible {
+  opacity: 1;
+  transform: scale(1) translate3d(0, 0, 12px);
+}
+
+.mm-auth-check-disc {
+  background: linear-gradient(145deg, #34d399 0%, #10b981 48%, #059669 100%);
+  box-shadow:
+    0 12px 24px -6px rgba(5, 150, 105, 0.55),
+    inset 0 2px 1px rgba(255, 255, 255, 0.42),
+    inset 0 -2px 3px rgba(4, 120, 87, 0.38);
+}
+
+@keyframes mm-auth-ripple-out {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+.mm-auth-unlock-ripple {
+  border: 2px solid rgba(16, 185, 129, 0.55);
+  will-change: transform, opacity;
+  animation: mm-auth-ripple-out 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.mm-auth-unlock-ripple-delay {
+  border-color: rgba(52, 211, 153, 0.38);
+  animation-delay: 140ms;
+}
+
+@keyframes mm-auth-dot-pulse-anim {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.mm-auth-dot-pulse {
+  animation: mm-auth-dot-pulse-anim 1.2s ease-in-out infinite;
+}
+
+/* Segmented Sign In / Sign Up recessed track + raised thumb */
+.mm-auth-neu-segment {
+  background: #eaf0f5;
+  border: 1px solid rgba(15, 23, 42, 0.055);
+  box-shadow:
+    inset 2px 2px 5px rgba(15, 23, 42, 0.075),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.85);
+}
+
+.dark .mm-auth-neu-segment {
+  background: #070a08;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 2px 2px 6px rgba(0, 0, 0, 0.75),
+    inset -1px -1px 3px rgba(255, 255, 255, 0.04);
+}
+
+.mm-auth-neu-segment-active {
+  background: linear-gradient(145deg, #ffffff 0%, #f8fafc 100%);
+  color: #065f46;
+  box-shadow:
+    3px 4px 10px rgba(15, 23, 42, 0.09),
+    -2px -2px 6px rgba(255, 255, 255, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .mm-auth-neu-segment-active {
+  background: linear-gradient(145deg, #1b2420 0%, #141c18 100%);
+  color: #34d399;
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* Recessed inner-shadow 3D inputs & 6-box OTP cells */
+.mm-auth-neu-input,
+.mm-auth-neu-otp-box {
+  background: #eef3f8;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  box-shadow:
+    inset 3px 3px 7px rgba(15, 23, 42, 0.075),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.92);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.mm-auth-neu-input:hover:not(:disabled),
+.mm-auth-neu-otp-box:hover:not(:disabled) {
+  border-color: rgba(5, 150, 105, 0.25);
+}
+
+.mm-auth-neu-input:focus,
+.mm-auth-neu-otp-box:focus {
+  background: #ffffff;
+  border-color: #059669;
+  box-shadow:
+    inset 2px 2px 5px rgba(15, 23, 42, 0.05),
+    0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+.dark .mm-auth-neu-input,
+.dark .mm-auth-neu-otp-box {
+  background: #070a08;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow:
+    inset 3px 3px 8px rgba(0, 0, 0, 0.78),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.035);
+}
+
+.dark .mm-auth-neu-input:hover:not(:disabled),
+.dark .mm-auth-neu-otp-box:hover:not(:disabled) {
+  border-color: rgba(52, 211, 153, 0.26);
+}
+
+.dark .mm-auth-neu-input:focus,
+.dark .mm-auth-neu-otp-box:focus {
+  background: #0b100d;
+  border-color: #34d399;
+  box-shadow:
+    inset 2px 2px 6px rgba(0, 0, 0, 0.65),
+    0 0 0 3px rgba(52, 211, 153, 0.2);
+}
+
+/* Raised tactile 3D Google button & secondary bevel buttons */
 .mm-auth-tactile-btn {
+  background: linear-gradient(145deg, #ffffff 0%, #f3f7fb 100%);
+  border: 1px solid rgba(15, 23, 42, 0.075);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 2px 0 rgba(203, 213, 225, 0.85),
-    0 6px 14px -8px rgba(15, 23, 42, 0.11);
-  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, border-color 140ms ease, box-shadow 120ms ease;
+    5px 6px 14px rgba(15, 23, 42, 0.08),
+    -4px -4px 10px rgba(255, 255, 255, 0.96),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 120ms ease;
+}
+
+.mm-auth-tactile-btn:hover:not(:disabled) {
+  border-color: rgba(5, 150, 105, 0.24);
 }
 
 .mm-auth-tactile-btn:active:not(:disabled) {
-  transform: translate3d(0, 1px, 0) scale(0.992);
+  transform: translate3d(0, 1px, 0) scale(0.99);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 1px 0 rgba(203, 213, 225, 0.85);
+    inset 3px 3px 7px rgba(15, 23, 42, 0.09),
+    inset -2px -2px 6px rgba(255, 255, 255, 0.85);
 }
 
-.mm-auth-primary-btn {
+.dark .mm-auth-tactile-btn {
+  background: linear-gradient(145deg, #171f1b 0%, #101613 100%);
+  border: 1px solid rgba(255, 255, 255, 0.095);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 2px 0 #020617,
-    0 10px 22px -10px rgba(15, 23, 42, 0.36);
-  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, box-shadow 120ms ease;
+    0 8px 18px -8px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.095);
+}
+
+.dark .mm-auth-tactile-btn:hover:not(:disabled) {
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+.dark .mm-auth-tactile-btn:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0) scale(0.99);
+  box-shadow:
+    inset 3px 3px 8px rgba(0, 0, 0, 0.72),
+    inset -1px -1px 3px rgba(255, 255, 255, 0.05);
+}
+
+/* Raised tactile 3D Botanical Emerald Primary CTA */
+.mm-auth-primary-btn {
+  background: linear-gradient(145deg, #10b981 0%, #059669 58%, #047857 100%);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  box-shadow:
+    0 12px 24px -10px rgba(5, 150, 105, 0.56),
+    0 3px 0 #047857,
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 2px rgba(4, 120, 87, 0.38);
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 140ms ease,
+    box-shadow 120ms ease;
+}
+
+.mm-auth-primary-btn:hover:not(:disabled) {
+  filter: brightness(1.03);
 }
 
 .mm-auth-primary-btn:active:not(:disabled) {
-  transform: translate3d(0, 1px, 0) scale(0.992);
+  transform: translate3d(0, 1.5px, 0) scale(0.99);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 1px 0 #020617;
+    inset 0 3px 8px rgba(4, 120, 87, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 0 #047857;
+}
+
+.mm-auth-primary-btn-verified {
+  background: linear-gradient(145deg, #34d399 0%, #10b981 55%, #059669 100%);
+  box-shadow:
+    0 14px 30px -8px rgba(16, 185, 129, 0.65),
+    0 2px 0 #047857,
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* Gentle horizontal error shake (pure GPU transform) */
+@keyframes mm-auth-card-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  40% {
+    transform: translate3d(5px, 0, 0);
+  }
+  65% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  85% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+.mm-auth-shake {
+  animation: mm-auth-card-shake 340ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mm-auth-3d-emblem {
+  .mm-auth-neu-medallion {
     transform: none !important;
     transition: none;
+  }
+  .mm-auth-shackle,
+  .mm-auth-padlock-layer,
+  .mm-auth-check-layer {
+    transition-duration: 120ms !important;
+  }
+  .mm-auth-unlock-ripple,
+  .mm-auth-dot-pulse,
+  .mm-auth-shake {
+    animation: none !important;
   }
 }
 
@@ -8406,4 +8743,180 @@ html.dark[data-contrast="high"] :focus-visible {
   .mm-mitra-streaming > :last-child {
     animation: none;
   }
+}
+
+/* =========================================================
+   MITRA AI — 3D FLIPPING CARD LOADER (NORMAL CHATS, 60FPS)
+   Two-axis perspective(140px) flip: rotateX(-180deg) -> rotateY(180deg)
+   Pure GPU-composited transform & opacity.
+   ========================================================= */
+
+@keyframes mm-flip-card-spin {
+  0% {
+    transform: rotateX(0deg) rotateY(0deg);
+  }
+  23% {
+    transform: rotateX(-180deg) rotateY(0deg);
+  }
+  25% {
+    transform: rotateX(-180deg) rotateY(0deg);
+  }
+  48% {
+    transform: rotateX(-180deg) rotateY(180deg);
+  }
+  50% {
+    transform: rotateX(-180deg) rotateY(180deg);
+  }
+  73% {
+    transform: rotateX(-360deg) rotateY(180deg);
+  }
+  75% {
+    transform: rotateX(-360deg) rotateY(180deg);
+  }
+  98%,
+  100% {
+    transform: rotateX(-360deg) rotateY(360deg);
+  }
+}
+
+@keyframes mm-flip-card-shadow-pulse {
+  0%,
+  100% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: scaleX(0.46) scaleY(0.75);
+    opacity: 0.14;
+  }
+}
+
+@keyframes mm-flip-card-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes mm-flip-label-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-4px, 0, 0);
+  }
+  to {
+    opacity: 0.78;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mm-flip-card-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  padding-top: 1px;
+  padding-bottom: 5px;
+}
+
+.mm-flip-card-stage {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  perspective: 140px;
+  -webkit-perspective: 140px;
+}
+
+.mm-flip-card-cube {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform;
+  /* Two full 1.3s X->Y cycles (2.6s total) so 100% returns cleanly to exact 0deg identity */
+  animation: mm-flip-card-spin 2.6s cubic-bezier(0.45, 0.05, 0.25, 0.98) infinite;
+}
+
+.mm-flip-card-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.mm-flip-card-front {
+  transform: rotateX(0deg) translateZ(0.5px);
+  background: linear-gradient(145deg, #34d399 0%, #10b981 48%, #059669 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.52),
+    inset 0 -1px 1px rgba(4, 120, 87, 0.36);
+}
+
+.mm-flip-card-back {
+  transform: rotateX(180deg) translateZ(0.5px);
+  background: linear-gradient(145deg, #1f2937 0%, #111827 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(16, 185, 129, 0.28);
+}
+
+.dark .mm-flip-card-back {
+  background: linear-gradient(145deg, #ecfdf5 0%, #e2e8f0 62%, #a7f3d0 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(52, 211, 153, 0.45);
+}
+
+.mm-flip-card-shadow {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 18px;
+  height: 3.5px;
+  margin-left: -9px;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at center, rgba(5, 150, 105, 0.42) 0%, rgba(15, 23, 42, 0.18) 58%, transparent 100%);
+  will-change: transform, opacity;
+  animation: mm-flip-card-shadow-pulse 0.65s ease-in-out infinite;
+}
+
+.dark .mm-flip-card-shadow {
+  background: radial-gradient(ellipse at center, rgba(52, 211, 153, 0.45) 0%, rgba(16, 185, 129, 0.14) 60%, transparent 100%);
+}
+
+.mm-flip-card-label {
+  animation: mm-flip-label-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-flip-card-cube {
+    transform: none !important;
+    animation: mm-flip-card-breathe 1.7s ease-in-out infinite !important;
+  }
+  .mm-flip-card-shadow {
+    animation: none !important;
+    opacity: 0.2;
+    transform: scaleX(0.85);
+  }
+  .mm-flip-card-label {
+    animation: none !important;
+    opacity: 0.8;
+  }
+}
+
+html[data-motion="reduced"] .mm-flip-card-cube {
+  transform: none !important;
+  animation: mm-flip-card-breathe 1.7s ease-in-out infinite !important;
+}
+
+html[data-motion="reduced"] .mm-flip-card-shadow {
+  animation: none !important;
+  opacity: 0.2;
 }

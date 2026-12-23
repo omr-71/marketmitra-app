@@ -58,6 +58,7 @@ import {
   MitraInlineCards,
   extractToolArtifacts,
 } from "@/components/MitraInlineCards";
+import { MitraFlipCardLoader } from "@/components/MitraFlipCardLoader";
 import { MitraLiveVoicePanel, type MitraLiveDisplayMode } from "@/components/MitraLiveVoicePanel";
 import { MitraThinkingTrace, extractRealThinkingTrace } from "@/components/MitraThinkingTrace";
 import type { MitraLiveCaption } from "@/hooks/useMitraLive";
@@ -3322,30 +3323,34 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 },
                               )}
 
-                              {showWaitingLoader && (
-                                <div
-                                  className="flex items-center gap-2 py-2"
-                                  role="status"
-                                  aria-label={copy.thinking[lang]}
-                                >
-                                  <span className="mm-mitra-loader-orb shrink-0">
-                                    <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
-                                    <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
-                                    <span aria-hidden="true" className="mm-mitra-aura-core" />
-                                    <span className="mm-mitra-loader-leaf">
-                                      <LeafInsightMark size={16} />
-                                    </span>
-                                  </span>
-                                  <span
-                                    aria-hidden="true"
-                                    className="inline-flex items-center gap-1"
+                              <AnimatePresence initial={false}>
+                                {showWaitingLoader && (
+                                  <motion.div
+                                    key="mitra-flip-card-loader"
+                                    initial={
+                                      reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }
+                                    }
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    exit={
+                                      reducedMotion
+                                        ? { opacity: 0 }
+                                        : { opacity: 0, scale: 0.84, height: 0 }
+                                    }
+                                    transition={{
+                                      duration: 0.12,
+                                      ease: [0.22, 1, 0.36, 1],
+                                    }}
+                                    className="w-full overflow-hidden"
                                   >
-                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/75 [animation-delay:0ms] dark:bg-emerald-400/75" />
-                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/60 [animation-delay:180ms] dark:bg-emerald-400/60" />
-                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/45 [animation-delay:360ms] dark:bg-emerald-400/45" />
-                                  </span>
-                                </div>
-                              )}
+                                    <div className="flex items-center py-1.5">
+                                      <MitraFlipCardLoader
+                                        label={copy.thinking[lang]}
+                                        prolongedLabel={copy.thinking[lang]}
+                                      />
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
 
                               {isPopupVoice &&
                                 liveInterimTurns.map((turn) => (
@@ -4076,30 +4081,34 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 },
                               )}
 
-                              {showWaitingLoader && (
-                                <div
-                                  className="flex items-center gap-2 py-2"
-                                  role="status"
-                                  aria-label={copy.thinking[lang]}
-                                >
-                                  <span className="mm-mitra-loader-orb shrink-0">
-                                    <span aria-hidden="true" className="mm-mitra-pulse-ring-1" />
-                                    <span aria-hidden="true" className="mm-mitra-pulse-ring-2" />
-                                    <span aria-hidden="true" className="mm-mitra-aura-core" />
-                                    <span className="mm-mitra-loader-leaf">
-                                      <LeafInsightMark size={16} />
-                                    </span>
-                                  </span>
-                                  <span
-                                    aria-hidden="true"
-                                    className="inline-flex items-center gap-1"
+                              <AnimatePresence initial={false}>
+                                {showWaitingLoader && (
+                                  <motion.div
+                                    key="mitra-flip-card-loader"
+                                    initial={
+                                      reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }
+                                    }
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    exit={
+                                      reducedMotion
+                                        ? { opacity: 0 }
+                                        : { opacity: 0, scale: 0.84, height: 0 }
+                                    }
+                                    transition={{
+                                      duration: 0.12,
+                                      ease: [0.22, 1, 0.36, 1],
+                                    }}
+                                    className="w-full overflow-hidden"
                                   >
-                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/75 [animation-delay:0ms] dark:bg-emerald-400/75" />
-                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/60 [animation-delay:180ms] dark:bg-emerald-400/60" />
-                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500/45 [animation-delay:360ms] dark:bg-emerald-400/45" />
-                                  </span>
-                                </div>
-                              )}
+                                    <div className="flex items-center py-1.5">
+                                      <MitraFlipCardLoader
+                                        label={copy.thinking[lang]}
+                                        prolongedLabel={copy.thinking[lang]}
+                                      />
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
 
                               {isPopupVoice &&
                                 liveInterimTurns.map((turn) => (
