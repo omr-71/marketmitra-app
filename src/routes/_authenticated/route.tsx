@@ -26,8 +26,12 @@ import { readDeviceAlertPreferences } from "@/lib/web-push";
 const LazyHomeTab = lazy(() =>
   import("@/components/HomePage").then((m) => ({ default: m.HomePage })),
 );
-const LazyMarketsTab = lazy(() => import("./crops").then((m) => ({ default: m.CropsPage })));
-const LazyDiagnoseTab = lazy(() => import("./diagnose").then((m) => ({ default: m.DiagnosePage })));
+const LazyMarketsTab = lazy(() =>
+  import("@/components/CropsPage").then((m) => ({ default: m.CropsPage })),
+);
+const LazyDiagnoseTab = lazy(() =>
+  import("@/components/DiagnosePage").then((m) => ({ default: m.DiagnosePage })),
+);
 const LazyLinkTab = lazy(() =>
   import("@/components/MitraLinkPage").then((m) => ({ default: m.LinkPage })),
 );

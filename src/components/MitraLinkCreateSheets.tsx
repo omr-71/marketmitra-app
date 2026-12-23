@@ -1698,6 +1698,8 @@ export function UberNeedSheet({
   const [neededDate, setNeededDate] = useState(todayIsoDate());
   const [slotPeriod, setSlotPeriod] = useState<"am" | "pm" | null>(null);
   const [note, setNote] = useState("");
+  const [farmPin, setFarmPin] = useState<{ lat: number; lng: number } | null>(null);
+  const [pinningGps, setPinningGps] = useState(false);
   const [budgetMax, setBudgetMax] = useState("");
   const [showOptional, setShowOptional] = useState(false);
   const [receipt, setReceipt] = useState<{
@@ -1721,6 +1723,8 @@ export function UberNeedSheet({
     setShowOptional(false);
     setReceipt(null);
     budgetTouchedRef.current = false;
+    setFarmPin(null);
+    setPinningGps(false);
   }, [open, initialResourceType]);
 
   const { listening, toggleListening } = useVoiceDictation(lang, (spoken) => {
@@ -1834,8 +1838,8 @@ export function UberNeedSheet({
       custom_text: null,
       state: location?.state ?? null,
       district: location?.district ?? null,
-      latitude: location?.latitude ?? null,
-      longitude: location?.longitude ?? null,
+      latitude: farmPin?.lat ?? location?.latitude ?? null,
+      longitude: farmPin?.lng ?? location?.longitude ?? null,
       budget_mode: hasBudget ? "max" : "none",
       budget_min: null,
       budget_max: hasBudget ? parsedMax : null,
@@ -2292,6 +2296,67 @@ export function UberNeedSheet({
                   }
                   className="h-11 w-full rounded-xl bg-white px-3.5 font-sans text-[13.5px] text-neutral-950 outline-none placeholder:text-neutral-400 focus:ring-2 focus:ring-emerald-600/35 dark:bg-[#1E2622] dark:text-white dark:placeholder:text-neutral-500"
                 />
+
+                {/* Optional compact Set Farm Pin button */}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={pinningGps}
+                    onClick={() => {
+                      vibrateLight(6);
+                      if (farmPin) {
+                        setFarmPin(null);
+                        return;
+                      }
+                      if (typeof navigator === "undefined" || !navigator.geolocation) {
+                        toast.error("GPS is unavailable on this device.");
+                        return;
+                      }
+                      setPinningGps(true);
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                          setFarmPin({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+                          setPinningGps(false);
+                          toast.success("Farm GPS pin attached.");
+                        },
+                        () => {
+                          setPinningGps(false);
+                          toast.error("Location permission off — you can also set the pin later.");
+                        },
+                        { enableHighAccuracy: true, timeout: 10_000 },
+                      );
+                    }}
+                    className={`inline-flex h-8.5 items-center gap-1.5 rounded-full border px-3 font-sans text-[12px] font-semibold transition-colors active:scale-[0.97] ${
+                      farmPin
+                        ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-800 dark:border-emerald-400/35 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        : "border-emerald-950/[0.08] bg-white text-neutral-700 hover:border-emerald-600/30 dark:border-white/[0.08] dark:bg-[#1E2622] dark:text-neutral-200"
+                    }`}
+                  >
+                    {pinningGps ? (
+                      <Loader2 className="size-3.5 animate-spin text-emerald-600" />
+                    ) : (
+                      <MapPin className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    <span>
+                      {farmPin
+                        ? lang === "mr"
+                          ? "शेत पिन जोडला ✓"
+                          : lang === "hi"
+                            ? "खेत पिन जोड़ा ✓"
+                            : "Farm pin set ✓"
+                        : lang === "mr"
+                          ? "शेत पिन जोडा (ऐच्छिक)"
+                          : lang === "hi"
+                            ? "खेत पिन जोड़ें (वैकल्पिक)"
+                            : "Set Farm Pin (optional)"}
+                    </span>
+                  </button>
+                  {farmPin && (
+                    <span className="truncate font-mono text-[10.5px] text-emerald-700 tabular-nums dark:text-emerald-400">
+                      {farmPin.lat.toFixed(4)}, {farmPin.lng.toFixed(4)}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Optional Budget Drawer */}

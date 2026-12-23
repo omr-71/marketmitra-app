@@ -79,6 +79,10 @@ export default defineConfig({
   },
 
   vite: {
+    optimizeDeps: {
+      exclude: ["maplibre-gl"],
+    },
+
     define: {
       "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(browserSupabaseUrl),
 
@@ -148,6 +152,11 @@ export default defineConfig({
                     name: "vendor-charts",
                     test: /node_modules[\\/](recharts|d3-.*)[\\/]/,
                     priority: 18,
+                  },
+                  {
+                    name: "vendor-maplibre",
+                    test: /node_modules[\\/]maplibre-gl[\\/]/,
+                    priority: 22,
                   },
                   {
                     name: "vendor-supabase",

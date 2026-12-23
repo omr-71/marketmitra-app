@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
+import { MitraLinkLiveTripCard } from "@/components/MitraLinkLiveTrip";
 import { EquipmentStudioImage } from "@/components/EquipmentStudioVisual";
 import { vibrateLight } from "@/components/MitraChatControls";
 import {
@@ -1746,7 +1747,15 @@ function IncomingRequestCard({
       const nextStatus = status === "declined" ? ("rejected" as const) : status;
       const previous = patchLinkOverview(queryClient, userId, (prev) => ({
         ...prev,
-        matches: prev.matches.map((m) => (m.id === match.id ? { ...m, status: nextStatus } : m)),
+        matches: prev.matches.map((m) =>
+          m.id === match.id
+            ? {
+                ...m,
+                status: nextStatus,
+                ...(nextStatus === "completed" || nextStatus === "rejected" ? { trip: null } : {}),
+              }
+            : m,
+        ),
       }));
       toast.success(
         status === "accepted"
@@ -1896,9 +1905,17 @@ function IncomingRequestCard({
         </div>
       )}
 
-      {/* Accepted: Call + WhatsApp + Mark Completed + Remove */}
+      {/* Accepted: Live Trip & Safety Map (strictly mounted ONLY when accepted/active) + Call + WhatsApp + Complete */}
       {isAccepted && (
         <div className="mt-3.5 space-y-2 border-t border-border/60 pt-3">
+          {match.trip && (
+            <MitraLinkLiveTripCard
+              match={match}
+              currentUserId={userId}
+              onChanged={onChanged}
+            />
+          )}
+
           {requesterPhone && (
             <div className="grid grid-cols-2 gap-2">
               <a
@@ -2194,43 +2211,53 @@ function SentRequestCard({
         <RequestProgressRail step={isAccepted ? 3 : isPending ? 2 : 3} lang={lang} />
       )}
 
-      {/* ONLY WHEN ACCEPTED: Unlock Owner Name + Mobile Number + Call / WhatsApp */}
+      {/* ONLY WHEN ACCEPTED: Live Trip & Safety Map + Owner Contact Unlocked */}
       {isAccepted && (
-        <div className="mt-3.5 rounded-2xl border border-primary/25 bg-primary/[0.08] p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="truncate font-sans text-xs font-bold text-foreground dark:text-[#F2F5F3]">
-                {ownerName}
-              </p>
-              {formattedOwnerPhone && (
-                <p className="font-sans text-xs font-semibold text-primary tabular-nums dark:text-[#34D399]">
-                  {formattedOwnerPhone}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {ownerPhone && (
-            <div className="mt-2.5 grid grid-cols-2 gap-2">
-              <a
-                href={`tel:${ownerPhone}`}
-                className="press inline-flex h-9.5 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-              >
-                <Phone className="size-3.5" />
-                <span>{lk("call", lang)}</span>
-              </a>
-
-              <a
-                href={whatsappDirectUrl(ownerPhone, waText)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="press inline-flex h-9.5 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-white px-3 font-sans text-xs font-semibold text-primary dark:border-primary/35 dark:bg-[#1C2420] dark:text-[#34D399]"
-              >
-                <MessageCircle className="size-3.5" />
-                <span>{lk("whatsapp", lang)}</span>
-              </a>
-            </div>
+        <div className="mt-3.5 space-y-2.5">
+          {match.trip && (
+            <MitraLinkLiveTripCard
+              match={match}
+              currentUserId={userId}
+              onChanged={onChanged}
+            />
           )}
+
+          <div className="rounded-2xl border border-primary/25 bg-primary/[0.08] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-sans text-xs font-bold text-foreground dark:text-[#F2F5F3]">
+                  {ownerName}
+                </p>
+                {formattedOwnerPhone && (
+                  <p className="font-sans text-xs font-semibold text-primary tabular-nums dark:text-[#34D399]">
+                    {formattedOwnerPhone}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {ownerPhone && (
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                <a
+                  href={`tel:${ownerPhone}`}
+                  className="press inline-flex h-9.5 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  <Phone className="size-3.5" />
+                  <span>{lk("call", lang)}</span>
+                </a>
+
+                <a
+                  href={whatsappDirectUrl(ownerPhone, waText)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="press inline-flex h-9.5 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-white px-3 font-sans text-xs font-semibold text-primary dark:border-primary/35 dark:bg-[#1C2420] dark:text-[#34D399]"
+                >
+                  <MessageCircle className="size-3.5" />
+                  <span>{lk("whatsapp", lang)}</span>
+                </a>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

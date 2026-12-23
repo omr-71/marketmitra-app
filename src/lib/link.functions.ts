@@ -25,6 +25,15 @@ import {
   type LinkRequest,
   type MatchStatus,
 } from "./link-types";
+import {
+  isLiveTripEligibleStatus,
+  parseTripStateFromReason,
+  serializeTripStateToReason,
+  type LinkTripMeta,
+  type LinkTripPhase,
+} from "./link-trip";
+import { buildAuthorizedTripMeta } from "./link-trip.server";
+import type { PricingModel } from "./link-types";
 import { validateIndianMobileNumber } from "./phone-validation";
 
 function formatShortDateForNotif(isoDate: string | null | undefined): string {
@@ -291,6 +300,8 @@ export type LinkOverview = {
     counterpart_location: string | null;
     counterpart_phone: string | null;
     created_at: string;
+    /** Strictly non-null ONLY for accepted / scheduled / in_progress matches. */
+    trip?: LinkTripMeta | null;
   }[];
 
   notifications: LinkNotification[];
@@ -351,7 +362,7 @@ export const getLinkOverview = createServerFn({ method: "GET" })
 
       supabaseAdmin
         .from("link_matches")
-        .select("id, request_id, listing_id, status, requester_id, provider_id, created_at")
+        .select("id, request_id, listing_id, status, requester_id, provider_id, reason, created_at")
         .or(`requester_id.eq.${userId},provider_id.eq.${userId}`)
         .order("created_at", { ascending: false })
         .limit(30),
@@ -430,6 +441,7 @@ export const getLinkOverview = createServerFn({ method: "GET" })
       status: string;
       requester_id: string;
       provider_id: string;
+      reason?: string | null;
       created_at: string;
     };
 
@@ -500,7 +512,7 @@ export const getLinkOverview = createServerFn({ method: "GET" })
     if (ownedListingIds.length > 0) {
       const { data: ownerListingMatches } = await supabaseAdmin
         .from("link_matches")
-        .select("id, request_id, listing_id, status, requester_id, provider_id, created_at")
+        .select("id, request_id, listing_id, status, requester_id, provider_id, reason, created_at")
         .in("listing_id", ownedListingIds)
         .order("created_at", { ascending: false })
         .limit(30);
@@ -520,13 +532,34 @@ export const getLinkOverview = createServerFn({ method: "GET" })
 
     const matchListingIds = [...new Set(allMatches.map((m) => m.listing_id))];
     const matchRequestIds = [...new Set(allMatches.map((m) => m.request_id))];
+    // Strict privacy gate: only load coordinates for accepted/active matches
+    const eligibleMatchListingIds = [
+      ...new Set(
+        allMatches
+          .filter((m) => isLiveTripEligibleStatus(m.status))
+          .map((m) => m.listing_id),
+      ),
+    ];
+    const eligibleMatchRequestIds = [
+      ...new Set(
+        allMatches
+          .filter((m) => isLiveTripEligibleStatus(m.status))
+          .map((m) => m.request_id),
+      ),
+    ];
     const counterpartIds = [
       ...new Set(
         allMatches.map((m) => (m.requester_id === userId ? m.provider_id : m.requester_id)),
       ),
     ];
 
-    const [matchListingsRes, matchRequestsRes, counterpartProfilesRes] = await Promise.all([
+    const [
+      matchListingsRes,
+      matchRequestsRes,
+      counterpartProfilesRes,
+      eligibleListingCoordsRes,
+      eligibleRequestCoordsRes,
+    ] = await Promise.all([
       matchListingIds.length > 0
         ? supabaseAdmin
             .from("link_listings")
@@ -566,6 +599,28 @@ export const getLinkOverview = createServerFn({ method: "GET" })
               phone: string | null;
             }[],
           }),
+      eligibleMatchListingIds.length > 0
+        ? supabaseAdmin
+            .from("link_listings")
+            .select("id, latitude, longitude, pricing_model, price")
+            .in("id", eligibleMatchListingIds)
+        : Promise.resolve({
+            data: [] as {
+              id: string;
+              latitude: number | null;
+              longitude: number | null;
+              pricing_model: string;
+              price: number | null;
+            }[],
+          }),
+      eligibleMatchRequestIds.length > 0
+        ? supabaseAdmin
+            .from("link_requests")
+            .select("id, latitude, longitude")
+            .in("id", eligibleMatchRequestIds)
+        : Promise.resolve({
+            data: [] as { id: string; latitude: number | null; longitude: number | null }[],
+          }),
     ]);
 
     const matchListingMap = new Map(
@@ -576,6 +631,27 @@ export const getLinkOverview = createServerFn({ method: "GET" })
     );
     const counterpartMap = new Map(
       (counterpartProfilesRes.data ?? []).map((item) => [item.id, item]),
+    );
+    const eligibleListingInfoMap = new Map(
+      (eligibleListingCoordsRes.data ?? []).map((item) => [
+        item.id,
+        {
+          coords:
+            item.latitude != null && item.longitude != null
+              ? { lat: item.latitude, lng: item.longitude }
+              : null,
+          pricingModel: (item.pricing_model as PricingModel | null) ?? null,
+          price: item.price ?? null,
+        },
+      ]),
+    );
+    const eligibleRequestCoordsMap = new Map(
+      (eligibleRequestCoordsRes.data ?? []).map((item) => [
+        item.id,
+        item.latitude != null && item.longitude != null
+          ? { lat: item.latitude, lng: item.longitude }
+          : null,
+      ]),
     );
 
     const enrichedMatches: LinkOverview["matches"] = allMatches.map((row) => {
@@ -620,6 +696,20 @@ export const getLinkOverview = createServerFn({ method: "GET" })
         counterpart_location: locationParts.slice(0, 2).join(", ") || null,
         counterpart_phone: revealPhone ? counterpart?.phone ?? null : null,
         created_at: row.created_at,
+        trip: (() => {
+          const listingMeta = eligibleListingInfoMap.get(row.listing_id);
+          return buildAuthorizedTripMeta({
+            matchId: row.id,
+            createdAt: row.created_at,
+            matchStatus: row.status,
+            reason: row.reason ?? null,
+            requestCoords: eligibleRequestCoordsMap.get(row.request_id) ?? null,
+            listingCoords: listingMeta?.coords ?? null,
+            pricingModel: listingMeta?.pricingModel ?? null,
+            price: listingMeta?.price ?? null,
+            areaHint: locationParts.slice(0, 2).join(", ") || null,
+          });
+        })(),
       };
     });
 
@@ -1655,7 +1745,7 @@ export const updateMatchStatus = createServerFn({
 
     const { data: match, error: lookupError } = await supabaseAdmin
       .from("link_matches")
-      .select("id, request_id, listing_id, requester_id, provider_id, status")
+      .select("id, request_id, listing_id, requester_id, provider_id, status, reason")
       .eq("id", data.matchId)
       .maybeSingle();
 
@@ -1673,6 +1763,7 @@ export const updateMatchStatus = createServerFn({
       requester_id: string;
       provider_id: string;
       status: string;
+      reason?: string | null;
     };
 
     if (matchData.requester_id !== userId && matchData.provider_id !== userId) {
@@ -1688,9 +1779,27 @@ export const updateMatchStatus = createServerFn({
       throw new Error("Only the resource owner can accept or decline this request.");
     }
 
+    const updatePayload: { status: string; reason?: string | null } = { status: dbStatus };
+    // Automatic shutoff: wipe live GPS pings & sharingActive immediately when booking ends
+    if (dbStatus === "completed" || dbStatus === "cancelled" || dbStatus === "rejected") {
+      const priorTrip = parseTripStateFromReason(matchData.reason);
+      if (priorTrip.phase || priorTrip.sharingActive || priorTrip.lastPing || priorTrip.farmerPing) {
+        updatePayload.reason = serializeTripStateToReason({
+          phase: dbStatus === "completed" ? "completed" : "cancelled",
+          sharingActive: false,
+          workStartedAt: null,
+          dest: null,
+          destLabel: null,
+          lastPing: null,
+          farmerPing: null,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+
     const { error } = await supabaseAdmin
       .from("link_matches")
-      .update({ status: dbStatus } as never)
+      .update(updatePayload as never)
       .eq("id", data.matchId);
 
     if (error) {
@@ -2006,4 +2115,234 @@ export const deleteLinkRequest = createServerFn({
     if (deleteErr) throw new Error(deleteErr.message);
 
     return { ok: true, id: data.requestId };
+  });
+
+const tripCoordsSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+
+const tripPingSchema = tripCoordsSchema.extend({
+  heading: z.number().min(-360).max(360).nullable().optional(),
+  speedMps: z.number().min(0).max(80).nullable().optional(),
+  ts: z.number().positive(),
+});
+
+/**
+ * Updates live trip phase, opt-in two-way GPS state, farm gate waypoint,
+ * and job timer start timestamp WITHOUT any PIN/OTP friction or destructive
+ * SQL migrations. Strictly checks participant & role permissions.
+ */
+export const updateLinkTripState = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        matchId: z.string().uuid(),
+        phase: z
+          .enum(["accepted", "on_the_way", "arrived", "working", "completed", "cancelled"])
+          .optional(),
+        sharingActive: z.boolean().optional(),
+        workStartedAt: z.number().positive().nullable().optional(),
+        lastPing: tripPingSchema.nullable().optional(),
+        farmerPing: tripPingSchema.nullable().optional(),
+        destination: tripCoordsSchema.nullable().optional(),
+        destinationLabel: z.string().trim().max(48).nullable().optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: match, error: lookupError } = await supabaseAdmin
+      .from("link_matches")
+      .select("id, request_id, requester_id, provider_id, status, reason, created_at")
+      .eq("id", data.matchId)
+      .maybeSingle();
+
+    if (lookupError) throw new Error(lookupError.message);
+    if (!match) throw new Error("This booking no longer exists.");
+
+    const row = match as {
+      id: string;
+      request_id: string;
+      requester_id: string;
+      provider_id: string;
+      status: string;
+      reason: string | null;
+      created_at: string;
+    };
+
+    const isProvider = row.provider_id === userId;
+    const isRequester = row.requester_id === userId;
+    if (!isProvider && !isRequester) {
+      throw new Error("You are not a participant of this booking.");
+    }
+    if (!isLiveTripEligibleStatus(row.status)) {
+      throw new Error("Live tracking is only available for accepted active bookings.");
+    }
+
+    const prior = parseTripStateFromReason(row.reason);
+    const nextPhase: LinkTripPhase = data.phase ?? prior.phase ?? "accepted";
+    if (
+      !isProvider &&
+      (data.phase === "on_the_way" || data.phase === "working" || data.sharingActive === true)
+    ) {
+      throw new Error("Only the equipment owner can start live trip sharing or work.");
+    }
+
+    const ending = nextPhase === "completed" || nextPhase === "cancelled";
+    const nextSharing =
+      ending || nextPhase === "working"
+        ? false
+        : typeof data.sharingActive === "boolean"
+          ? data.sharingActive
+          : Boolean(prior.sharingActive);
+
+    const nextWorkStartedAt = ending
+      ? null
+      : data.workStartedAt !== undefined
+        ? data.workStartedAt
+        : nextPhase === "working"
+          ? (prior.workStartedAt ?? Date.now())
+          : (prior.workStartedAt ?? null);
+
+    const nextDest =
+      data.destination !== undefined && isRequester ? data.destination : (prior.dest ?? null);
+    const nextDestLabel =
+      data.destinationLabel !== undefined && isRequester
+        ? data.destinationLabel
+        : (prior.destLabel ?? null);
+
+    const nextLastPing =
+      !nextSharing || ending
+        ? null
+        : data.lastPing !== undefined && isProvider
+          ? data.lastPing
+            ? {
+                lat: data.lastPing.lat,
+                lng: data.lastPing.lng,
+                heading: data.lastPing.heading ?? null,
+                speedMps: data.lastPing.speedMps ?? null,
+                ts: data.lastPing.ts,
+              }
+            : null
+          : (prior.lastPing ?? null);
+
+    const nextFarmerPing = ending
+      ? null
+      : data.farmerPing !== undefined && isRequester
+        ? data.farmerPing
+          ? {
+              lat: data.farmerPing.lat,
+              lng: data.farmerPing.lng,
+              heading: data.farmerPing.heading ?? null,
+              speedMps: data.farmerPing.speedMps ?? null,
+              ts: data.farmerPing.ts,
+            }
+          : null
+        : (prior.farmerPing ?? null);
+
+    const nextReason = serializeTripStateToReason({
+      phase: nextPhase,
+      sharingActive: nextSharing,
+      workStartedAt: nextWorkStartedAt,
+      dest: nextDest,
+      destLabel: nextDestLabel,
+      lastPing: nextLastPing,
+      farmerPing: nextFarmerPing,
+      updatedAt: new Date().toISOString(),
+    });
+
+    // Keep DB `status` strictly inside the existing CHECK constraint
+    const nextDbStatus =
+      nextPhase === "completed"
+        ? "completed"
+        : nextPhase === "cancelled"
+          ? "cancelled"
+          : nextPhase === "on_the_way" || nextPhase === "arrived" || nextPhase === "working"
+            ? "in_progress"
+            : "accepted";
+
+    const { error: updateErr } = await supabaseAdmin
+      .from("link_matches")
+      .update({ status: nextDbStatus, reason: nextReason } as never)
+      .eq("id", row.id);
+
+    if (updateErr) throw new Error(updateErr.message);
+
+    // Sync exact farm gate coordinates onto the backing request row when farmer sets them
+    if (isRequester && data.destination) {
+      await supabaseAdmin
+        .from("link_requests")
+        .update({
+          latitude: data.destination.lat,
+          longitude: data.destination.lng,
+        } as never)
+        .eq("id", row.request_id)
+        .eq("requester_id", userId);
+    }
+
+    if (nextDbStatus === "completed") {
+      await supabaseAdmin
+        .from("link_requests")
+        .update({ status: "completed" } as never)
+        .eq("id", row.request_id);
+    }
+
+    return {
+      ok: true,
+      status: nextDbStatus,
+      phase: nextPhase,
+      sharingActive: nextSharing,
+      workStartedAt: nextWorkStartedAt,
+      destination: nextDest,
+      destinationLabel: nextDestLabel,
+      lastPing: nextLastPing,
+      farmerPing: nextFarmerPing,
+    };
+  });
+
+/**
+ * Lightweight safety issue report for an active booking.
+ */
+export const reportLinkTripIssue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        matchId: z.string().uuid(),
+        message: z.string().trim().min(4).max(300),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: match, error: lookupError } = await supabaseAdmin
+      .from("link_matches")
+      .select("id, requester_id, provider_id, status")
+      .eq("id", data.matchId)
+      .maybeSingle();
+
+    if (lookupError) throw new Error(lookupError.message);
+    if (!match) throw new Error("This booking no longer exists.");
+
+    const row = match as { id: string; requester_id: string; provider_id: string };
+    if (row.requester_id !== userId && row.provider_id !== userId) {
+      throw new Error("You are not a participant of this booking.");
+    }
+
+    const counterpartId = row.requester_id === userId ? row.provider_id : row.requester_id;
+    await insertLinkNotification(supabaseAdmin, {
+      user_id: counterpartId,
+      type: "new_request",
+      title: "Trip Safety Note",
+      body: data.message,
+      request_id: row.id,
+    });
+
+    return { ok: true };
   });

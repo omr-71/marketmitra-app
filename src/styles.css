@@ -8467,10 +8467,57 @@ html[data-capacitor="true"] .weather-float-3 {
   will-change: transform, opacity;
 }
 
+@keyframes mm-trip-pin-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.75);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.35);
+    opacity: 0;
+  }
+}
+
+.mm-trip-pin-pulse {
+  animation: mm-trip-pin-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.mm-trip-map .maplibregl-ctrl-attrib {
+  font-size: 10px !important;
+  line-height: 1.2 !important;
+  padding: 1px 5px !important;
+  border-radius: 6px 0 0 0 !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  color: rgba(15, 23, 42, 0.62) !important;
+  backdrop-filter: blur(4px);
+}
+
+.dark .mm-trip-map .maplibregl-ctrl-attrib {
+  background: rgba(15, 20, 25, 0.68) !important;
+  color: rgba(226, 232, 240, 0.56) !important;
+}
+
+.mm-trip-map .maplibregl-ctrl-attrib a {
+  color: inherit !important;
+}
+
+.mm-trip-map .maplibregl-canvas {
+  filter: none;
+}
+
+.dark .mm-trip-map .maplibregl-canvas {
+  filter: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mm-link-radar-ring {
     animation: none;
     opacity: 0.25;
+  }
+  .mm-trip-pin-pulse {
+    animation: none;
+    opacity: 0.28;
   }
 }
 
