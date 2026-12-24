@@ -9023,3 +9023,214 @@ html[data-motion="reduced"] .mm-flip-card-shadow {
   animation: none !important;
   opacity: 0.2;
 }
+
+/* =========================================================
+   FLAGSHIP CROP DIAGNOSE (/diagnose) — SCOPED TOPBAR
+   ========================================================= */
+
+html:not(.dark) [data-route="/diagnose"],
+html:not(.dark) [data-diagnose-page] {
+  background-color: #f4f7f5 !important;
+}
+
+html.dark [data-route="/diagnose"],
+html.dark [data-diagnose-page] {
+  background-color: #000000 !important;
+}
+
+.mm-tab-panel:has([data-diagnose-page]) {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mm-tab-panel:has([data-diagnose-page])::-webkit-scrollbar {
+  display: none;
+}
+
+[data-route="/diagnose"] {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+[data-route="/diagnose"]::-webkit-scrollbar {
+  display: none;
+}
+
+/* ===== MarketMitra /diagnose Exact Preview Tokens (Scoped — Zero Leak) ===== */
+.mm-diagnose-scope {
+  --mm-d-bg: #f4f7f5;
+  --mm-d-surface: #ffffff;
+  --mm-d-well: #eef2ef;
+  --mm-d-hero: #ecfdf5;
+  --mm-d-hairline: rgba(0, 0, 0, 0.06);
+  --mm-d-text: #0b120e;
+  --mm-d-muted: #47554d;
+  --mm-d-accent: #059669;
+  --mm-d-accent-soft: rgba(5, 150, 105, 0.12);
+  --mm-d-accent-strong: #047857;
+  --mm-d-pill: #e4ebe6;
+  --mm-d-thumb: #ffffff;
+  --mm-d-thumb-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  --mm-d-btn-bg: #059669;
+  --mm-d-btn-fg: #ffffff;
+  --mm-d-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  color: var(--mm-d-text);
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  word-spacing: 0.02em;
+  text-rendering: auto;
+}
+
+html.dark .mm-diagnose-scope {
+  --mm-d-bg: #000000;
+  --mm-d-surface: #121614;
+  --mm-d-well: #18201c;
+  --mm-d-hero: #071f16;
+  --mm-d-hairline: rgba(255, 255, 255, 0.08);
+  --mm-d-text: #f4f7f5;
+  --mm-d-muted: #b2c2b8;
+  --mm-d-accent: #10b981;
+  --mm-d-accent-soft: rgba(16, 185, 129, 0.16);
+  --mm-d-accent-strong: #34d399;
+  --mm-d-pill: #18201c;
+  --mm-d-thumb: #232d27;
+  --mm-d-thumb-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  --mm-d-btn-bg: #10b981;
+  --mm-d-btn-fg: #04130c;
+}
+
+.mm-d-card {
+  background: var(--mm-d-surface);
+  border: 1px solid var(--mm-d-hairline);
+}
+
+.mm-d-well {
+  background: var(--mm-d-well);
+}
+
+.mm-d-hero {
+  background: var(--mm-d-hero);
+  border: 1px solid var(--mm-d-hairline);
+}
+
+.mm-d-muted {
+  color: var(--mm-d-muted);
+}
+
+.mm-d-emerald {
+  color: var(--mm-d-accent);
+}
+
+.mm-d-btn-primary {
+  background: var(--mm-d-btn-bg);
+  color: var(--mm-d-btn-fg);
+}
+
+.mm-d-tap {
+  transition: transform 140ms var(--mm-d-spring), opacity 140ms ease, background 180ms ease;
+}
+
+.mm-d-tap:active {
+  transform: scale(0.97);
+}
+
+.mm-d-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.mm-d-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.mm-d-seg-track {
+  position: relative;
+  background: var(--mm-d-pill);
+  border-radius: 999px;
+  padding: 3px;
+  display: grid;
+  border: 1px solid var(--mm-d-hairline);
+}
+
+.mm-d-seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  background: var(--mm-d-thumb);
+  border-radius: 999px;
+  box-shadow: var(--mm-d-thumb-shadow);
+  transition: transform 280ms var(--mm-d-spring), width 280ms var(--mm-d-spring);
+  pointer-events: none;
+}
+
+.mm-d-flip-card {
+  width: 28px;
+  height: 28px;
+  perspective: 140px;
+}
+
+.mm-d-flip-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  position: relative;
+  transform-style: preserve-3d;
+  animation: mmDiagnoseFlip 1.35s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.mm-d-flip-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  backface-visibility: hidden;
+}
+
+.mm-d-flip-front {
+  background: linear-gradient(145deg, #34d399, #059669);
+}
+
+.mm-d-flip-back {
+  background: linear-gradient(145deg, #065f46, #047857);
+  transform: rotateX(180deg);
+}
+
+@keyframes mmDiagnoseFlip {
+  0% {
+    transform: rotateX(0deg) rotateY(0deg);
+  }
+  45% {
+    transform: rotateX(-180deg) rotateY(0deg);
+  }
+  90%,
+  100% {
+    transform: rotateX(-180deg) rotateY(180deg);
+  }
+}
+
+@keyframes mmDiagnoseReticleBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.025);
+    opacity: 1;
+  }
+}
+
+.mm-d-reticle-breathe {
+  animation: mmDiagnoseReticleBreathe 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-d-flip-inner,
+  .mm-d-reticle-breathe {
+    animation: none;
+  }
+  .mm-d-tap,
+  .mm-d-seg-thumb {
+    transition: none;
+  }
+}

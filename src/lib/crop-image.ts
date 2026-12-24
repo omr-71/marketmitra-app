@@ -1,6 +1,6 @@
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_ENCODED_CHARACTERS = 4_500_000;
-const MAX_DIMENSION_PX = 1280;
+const MAX_DIMENSION_PX = 896;
 const MIN_DIMENSION_PX = 64;
 
 const EXPLICIT_NON_IMAGE_PREFIXES = ["video/", "audio/", "text/", "font/", "model/"];
@@ -12,9 +12,7 @@ const EXPLICIT_NON_IMAGE_MIMES = new Set([
   "application/msword",
 ]);
 
-export function validateCropImageFile(
-  file: File,
-): "empty" | "too_large" | "unsupported" | null {
+export function validateCropImageFile(file: File): "empty" | "too_large" | "unsupported" | null {
   if (!file || file.size === 0) return "empty";
   if (file.size > MAX_UPLOAD_BYTES) return "too_large";
 
@@ -153,7 +151,7 @@ export async function toCompactCropImageDataUrl(file: File): Promise<string> {
     }
 
     let scale = Math.min(1, MAX_DIMENSION_PX / Math.max(decoded.width, decoded.height));
-    const qualities = [0.88, 0.82, 0.76, 0.7, 0.64];
+    const qualities = [0.78, 0.72, 0.66, 0.6];
 
     for (let attempt = 0; attempt < qualities.length; attempt += 1) {
       const canvas = document.createElement("canvas");
@@ -169,7 +167,10 @@ export async function toCompactCropImageDataUrl(file: File): Promise<string> {
 
       const quality = qualities[attempt] ?? 0.64;
       const dataUrl = canvas.toDataURL("image/jpeg", quality);
-      if (dataUrl.startsWith("data:image/jpeg;base64,") && dataUrl.length <= MAX_ENCODED_CHARACTERS) {
+      if (
+        dataUrl.startsWith("data:image/jpeg;base64,") &&
+        dataUrl.length <= MAX_ENCODED_CHARACTERS
+      ) {
         return dataUrl;
       }
       scale *= 0.8;
@@ -178,5 +179,152 @@ export async function toCompactCropImageDataUrl(file: File): Promise<string> {
     throw new Error("IMAGE_TOO_LARGE");
   } finally {
     decoded.cleanup();
+  }
+}
+
+export type PhotoQualityIssue = "dark" | "blurry" | "small";
+
+export type PhotoQualityReport = {
+  ok: boolean;
+  issues: PhotoQualityIssue[];
+  meanLuminance: number;
+  laplacianVariance: number;
+  width: number;
+  height: number;
+};
+
+/**
+ * Pure pixel-buffer photo quality analyzer (0 API tokens, safe to unit-test in Node).
+ * Detects dark frames (low luminance), blurry/flat frames (low Laplacian variance),
+ * and undersized captures (< 240px on shortest side).
+ */
+export function analyzeRgbaPhotoQuality(
+  rgba: Uint8ClampedArray | number[],
+  sampleWidth: number,
+  sampleHeight: number,
+  originalWidth = sampleWidth,
+  originalHeight = sampleHeight,
+): PhotoQualityReport {
+  const issues: PhotoQualityIssue[] = [];
+  const count = sampleWidth * sampleHeight;
+
+  if (originalWidth < 240 || originalHeight < 240) {
+    issues.push("small");
+  }
+
+  if (count <= 0 || rgba.length < count * 4) {
+    return {
+      ok: issues.length === 0,
+      issues,
+      meanLuminance: 0,
+      laplacianVariance: 0,
+      width: originalWidth,
+      height: originalHeight,
+    };
+  }
+
+  const gray = new Float32Array(count);
+  let lumSum = 0;
+  for (let i = 0; i < count; i += 1) {
+    const p = i * 4;
+    const r = rgba[p] ?? 0;
+    const g = rgba[p + 1] ?? 0;
+    const b = rgba[p + 2] ?? 0;
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    gray[i] = y;
+    lumSum += y;
+  }
+
+  const meanLuminance = lumSum / count;
+  if (meanLuminance < 42) {
+    issues.push("dark");
+  }
+
+  // 3x3 discrete Laplacian variance on interior pixels
+  let lapSum = 0;
+  let lapSqSum = 0;
+  let lapCount = 0;
+  for (let y = 1; y < sampleHeight - 1; y += 1) {
+    for (let x = 1; x < sampleWidth - 1; x += 1) {
+      const idx = y * sampleWidth + x;
+      const lap =
+        gray[idx - sampleWidth]! +
+        gray[idx + sampleWidth]! +
+        gray[idx - 1]! +
+        gray[idx + 1]! -
+        4 * gray[idx]!;
+      lapSum += lap;
+      lapSqSum += lap * lap;
+      lapCount += 1;
+    }
+  }
+
+  const lapMean = lapCount > 0 ? lapSum / lapCount : 0;
+  const laplacianVariance = lapCount > 0 ? Math.max(0, lapSqSum / lapCount - lapMean * lapMean) : 0;
+
+  if (lapCount > 0 && laplacianVariance < 55) {
+    issues.push("blurry");
+  }
+
+  return {
+    ok: issues.length === 0,
+    issues,
+    meanLuminance: Math.round(meanLuminance * 10) / 10,
+    laplacianVariance: Math.round(laplacianVariance * 10) / 10,
+    width: originalWidth,
+    height: originalHeight,
+  };
+}
+
+/**
+ * Lightweight client-side canvas quality check (< 150ms, 0 API tokens).
+ * Fails open gracefully if canvas decoding is unavailable in a given environment.
+ */
+export async function checkCropPhotoQuality(dataUrl: string): Promise<PhotoQualityReport> {
+  if (typeof document === "undefined") {
+    return {
+      ok: true,
+      issues: [],
+      meanLuminance: 128,
+      laplacianVariance: 200,
+      width: 1024,
+      height: 1024,
+    };
+  }
+
+  try {
+    const img = await loadHtmlImage(dataUrl);
+    const maxSample = 160;
+    const scale = Math.min(1, maxSample / Math.max(img.naturalWidth, img.naturalHeight));
+    const sw = Math.max(16, Math.round(img.naturalWidth * scale));
+    const sh = Math.max(16, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = sw;
+    canvas.height = sh;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) {
+      return {
+        ok: true,
+        issues: [],
+        meanLuminance: 128,
+        laplacianVariance: 200,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      };
+    }
+
+    ctx.drawImage(img, 0, 0, sw, sh);
+    const pixels = ctx.getImageData(0, 0, sw, sh).data;
+    return analyzeRgbaPhotoQuality(pixels, sw, sh, img.naturalWidth, img.naturalHeight);
+  } catch {
+    return {
+      ok: true,
+      issues: [],
+      meanLuminance: 128,
+      laplacianVariance: 200,
+      width: 0,
+      height: 0,
+    };
   }
 }

@@ -53,6 +53,23 @@ function readAvailableEquipmentAssetSlugs(): string[] {
 
 const availableEquipmentAssetSlugs = readAvailableEquipmentAssetSlugs();
 
+// Scan public/assets/diagnose/*.webp at config/build time so the client never
+// fires 404 requests for diagnose studio cutouts that haven't been dropped in yet.
+function readAvailableDiagnoseAssetSlugs(): string[] {
+  const diagnoseDir = path.resolve(import.meta.dirname, "public/assets/diagnose");
+  if (!fs.existsSync(diagnoseDir)) return [];
+  try {
+    return fs
+      .readdirSync(diagnoseDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".webp"))
+      .map((entry) => entry.name.slice(0, -".webp".length).toLowerCase());
+  } catch {
+    return [];
+  }
+}
+
+const availableDiagnoseAssetSlugs = readAvailableDiagnoseAssetSlugs();
+
 export default defineConfig({
   // Vercel supplies server environment variables to the Node runtime. The
   // default Cloudflare output cannot read them through process.env.
@@ -91,6 +108,8 @@ export default defineConfig({
       ),
 
       __MM_AVAILABLE_EQUIPMENT_ASSETS__: JSON.stringify(availableEquipmentAssetSlugs),
+
+      __MM_AVAILABLE_DIAGNOSE_ASSETS__: JSON.stringify(availableDiagnoseAssetSlugs),
     },
 
     resolve: {

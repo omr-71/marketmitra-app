@@ -9,6 +9,11 @@ import {
   decodeCropImageDataUrl,
   validStoredSprayRecommendations,
 } from "./diagnose.server";
+import {
+  extractStoredDiagnosisPlan,
+  type StoredPlanEnvelope,
+  type StructuredDiagnosisPlan,
+} from "./diagnose-plan";
 import type { DiagnosisResult, SprayRecommendation } from "./diagnose.server";
 export { getDiagnosisTreatmentGuidance } from "./treatments.functions";
 export type {
@@ -25,12 +30,22 @@ export type {
   SprayRecommendation,
 } from "./diagnose.server";
 
+const symptomClueSchema = z.enum([
+  "yellow_spots",
+  "curling",
+  "white_powder",
+  "holes_insects",
+  "wilting",
+  "fruit_rot",
+]);
+
 const inputSchema = z.object({
   /** JPEG/PNG/WebP data URL of the farmer's photo, already downscaled in the browser. */
   requestId: z.string().uuid(),
   image: cropImageDataUrlSchema,
   lang: z.enum(["en", "mr", "hi"]),
   cropHint: z.string().trim().max(60).optional(),
+  clues: z.array(symptomClueSchema).max(6).optional(),
 });
 
 export type SavedDiagnosis = {
@@ -51,6 +66,7 @@ export type SavedDiagnosis = {
   prevention: string[];
   monitoring: string[];
   sprayRecommendations: SprayRecommendation[];
+  plan: StructuredDiagnosisPlan | null;
   uncertaintyNote: string | null;
   imagePath: string | null;
   imageUrl: string | null;
@@ -63,6 +79,7 @@ function toSavedResult(row: DiagnosisRow): DiagnosisResult & { savedId: string }
     throw new Error("Stored diagnosis is incomplete.");
   }
   const sprayRecommendations = validStoredSprayRecommendations(row.spray_recommendations);
+  const plan = extractStoredDiagnosisPlan(row.spray_recommendations);
   return {
     ok: true,
     usable: true,
@@ -83,6 +100,7 @@ function toSavedResult(row: DiagnosisRow): DiagnosisResult & { savedId: string }
     analysedAt: row.created_at,
     model: row.provider ?? "saved",
     savedId: row.id,
+    ...(plan ? { plan } : {}),
   };
 }
 
@@ -159,6 +177,9 @@ export const diagnoseCropImage = createServerFn({ method: "POST" })
     }
 
     type Row = Database["public"]["Tables"]["crop_diagnoses"]["Insert"];
+    const storedSprayPayload: Row["spray_recommendations"] = result.plan
+      ? ({ version: 2, plan: result.plan } satisfies StoredPlanEnvelope)
+      : result.sprayRecommendations;
     const row: Row = {
       user_id: context.userId,
       request_id: data.requestId,
@@ -178,7 +199,7 @@ export const diagnoseCropImage = createServerFn({ method: "POST" })
       what_to_do_now: result.whatToDoNow,
       prevention: result.prevention,
       monitoring: result.monitoring,
-      spray_recommendations: result.sprayRecommendations,
+      spray_recommendations: storedSprayPayload,
       uncertainty_note: result.uncertaintyNote,
       provider: result.model,
     };
@@ -279,6 +300,7 @@ export const listCropDiagnoses = createServerFn({ method: "GET" })
           prevention: r.prevention ?? [],
           monitoring: r.monitoring ?? [],
           sprayRecommendations: validStoredSprayRecommendations(r.spray_recommendations),
+          plan: extractStoredDiagnosisPlan(r.spray_recommendations),
           uncertaintyNote: r.uncertainty_note,
           imagePath: r.image_path,
           imageUrl,

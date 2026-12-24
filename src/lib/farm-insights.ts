@@ -276,9 +276,9 @@ export function getHeroHighLow(data: Ok): { high: number | null; low: number | n
  * Single source of truth for hourly spray suitability across both the Spray tile and
  * the 24h `Wind & Spray` timeline:
  * - Night (`isDay === false`): muted `night` (NEVER green `good`)
- * - Wind > 18 km/h, gusts > 24 km/h, or rain >= 20%: red `avoid`
- * - Hot/high-UV midday (temp >= 30°C or UV >= 6), wind 13–18, gusts 19–24, rain >= 15%, or RH >= 85%: amber `caution`
- * - Calm, dry, mild daylight hours only: emerald `good`
+ * - Wind >= 18 km/h, gusts > 24 km/h, or rain >= 20%: red `avoid`
+ * - Hot/high-UV midday (temp >= 30°C or UV >= 6), wind 12–17, gusts 19–24, rain >= 15%, or RH >= 85%: amber `caution`
+ * - Calm (<= 11 km/h), dry, mild daylight hours only: emerald `good`
  */
 export function evaluateHourSprayStatus(hour: HourlyForecast): SpraySafety {
   if (hour.isDay === false) {
@@ -291,13 +291,13 @@ export function evaluateHourSprayStatus(hour: HourlyForecast): SpraySafety {
   const uv = hour.uvIndex ?? null;
   const hum = hour.humidity ?? 50;
 
-  if (wind > 18 || gust > 24 || rain >= 20) {
+  if (wind >= 18 || gust > 24 || rain >= 20) {
     return "avoid";
   }
   if (
     temp >= 30 ||
     (uv !== null && uv >= 6) ||
-    wind >= 13 ||
+    wind >= 12 ||
     gust >= 19 ||
     rain >= 15 ||
     hum >= 85

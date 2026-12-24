@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   analyseCropPhoto,
+  clearServerScanCacheForTests,
   cropImageDataUrlSchema,
   decodeCropImageDataUrl,
   validStoredSprayRecommendations,
@@ -146,6 +147,7 @@ test("reports provider failures and malformed model output without fabricating a
   console.error = () => {};
 
   try {
+    clearServerScanCacheForTests();
     globalThis.fetch = (async () => new Response("quota", { status: 429 })) as typeof fetch;
     const busy = await analyseCropPhoto({ image: jpegDataUrl(), lang: "en" });
     assert.equal(busy.ok, false);
@@ -209,6 +211,7 @@ test("takes one focused second look only for an inconclusive low-confidence diag
   }) as typeof fetch;
 
   try {
+    clearServerScanCacheForTests();
     const result = await analyseCropPhoto({ image: jpegDataUrl(), lang: "en" });
     assert.equal(calls, 2);
     assert.match(secondLookText, /focused second look/i);
@@ -251,6 +254,7 @@ test("does not retry analysis automatically when the first result is confident",
   }) as typeof fetch;
 
   try {
+    clearServerScanCacheForTests();
     await analyseCropPhoto({ image: jpegDataUrl(), lang: "en" });
     assert.equal(calls, 1);
   } finally {
