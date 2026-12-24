@@ -11,7 +11,20 @@ const LazyLocationDialog = lazy(() =>
   })),
 );
 
-export const LocationCard = memo(function LocationCard({ className = "" }: { className?: string }) {
+const CHANGE_SHORT: Record<"en" | "mr" | "hi", string> = {
+  en: "Change",
+  mr: "बदला",
+  hi: "बदलें",
+};
+
+export const LocationCard = memo(function LocationCard({
+  className = "",
+  compact = false,
+}: {
+  className?: string;
+  /** Single-row compact horizontal pill card used on `/crops` to keep more crop rows above the fold. */
+  compact?: boolean;
+}) {
   const { t, lang } = useLang();
   const { location, status, error, detect, setManual } = useLocationContext();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -29,6 +42,93 @@ export const LocationCard = memo(function LocationCard({ className = "" }: { cla
     : null;
   const primaryPlace = localized?.primary || t("locationNeeded");
   const subPlace = localized?.secondary || "";
+
+  if (compact) {
+    return (
+      <div
+        className={`rounded-2xl border border-black/[0.06] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141916] dark:shadow-none ${className}`}
+      >
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#059669]/12 text-[#059669] dark:bg-[#10B981]/16 dark:text-[#34D399]">
+            <MapPin className="size-4.5" strokeWidth={2.2} />
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <p
+                className="truncate text-[14.5px] font-bold leading-snug text-foreground"
+                title={primaryPlace}
+              >
+                {primaryPlace}
+              </p>
+              {location && (
+                <span className="shrink-0 rounded-md bg-muted/80 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-muted-foreground dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+                  {location.source === "gps" ? t("autoLocation") : t("manualLocation")}
+                </span>
+              )}
+            </div>
+            {subPlace ? (
+              <p className="truncate text-[11.5px] font-medium leading-tight text-muted-foreground">
+                {subPlace}
+              </p>
+            ) : !location ? (
+              <p className="truncate text-[11.5px] text-muted-foreground">
+                {t("tapChooseLocation")}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDialogOpen(true)}
+              className="press h-8 rounded-full border border-border/80 bg-background px-3 text-[12px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-muted dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+            >
+              {location ? CHANGE_SHORT[lang] : t("enterLocationShort")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void detect()}
+              disabled={status === "locating"}
+              className="press grid size-9 shrink-0 place-items-center rounded-full border border-border/70 bg-background text-foreground transition-colors hover:border-primary/40 hover:bg-muted disabled:opacity-60 dark:border-white/10 dark:bg-[#1C2420]"
+              aria-label={t("useMyLocation")}
+              title="Auto-detect current GPS location"
+            >
+              {status === "locating" ? (
+                <Loader2 className="size-4 animate-spin text-primary" />
+              ) : (
+                <Crosshair className="size-4 text-primary" />
+              )}
+            </button>
+          </div>
+        </div>
+        {error && (
+          <p className="mt-1.5 text-[11px] font-medium leading-tight text-destructive">{error}</p>
+        )}
+        {dialogOpen && (
+          <Suspense fallback={null}>
+            <LazyLocationDialog
+              open={dialogOpen}
+              onOpenChange={setDialogOpen}
+              currentLocation={location}
+              onSave={async (sel) => {
+                await setManual({
+                  state: sel.state,
+                  district: sel.district,
+                  city: sel.village || sel.taluka,
+                  taluka: sel.taluka,
+                  village: sel.village,
+                  ...(sel.latitude != null && sel.longitude != null
+                    ? { latitude: sel.latitude, longitude: sel.longitude }
+                    : {}),
+                });
+              }}
+            />
+          </Suspense>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -85,15 +185,15 @@ export const LocationCard = memo(function LocationCard({ className = "" }: { cla
                 {subPlace}
               </p>
             ) : !location ? (
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {t("tapChooseLocation")}
-              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{t("tapChooseLocation")}</p>
             ) : null}
           </div>
         </div>
 
         {error && (
-          <p className="mt-2.5 text-[11px] font-medium text-destructive leading-tight md:mt-3">{error}</p>
+          <p className="mt-2.5 text-[11px] font-medium text-destructive leading-tight md:mt-3">
+            {error}
+          </p>
         )}
       </div>
 

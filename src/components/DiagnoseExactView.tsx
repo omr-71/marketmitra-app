@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import { Share2, Trash2 } from "lucide-react";
 import { DiagnoseCameraModal } from "@/components/DiagnoseCameraModal";
-import { findDiagnoseCropOption, isDiagnoseAssetAvailable } from "@/lib/diagnose-assets";
 import type { Lang } from "@/lib/crops";
 import { CropStudioIcon } from "@/components/CropStudioIcon";
 import { reprojectPlanForLang } from "@/lib/diagnose-catalog";
@@ -286,306 +285,12 @@ function splitCompanionNote(note: string | null | undefined): {
 }
 
 /**
- * Distinct, unmistakable per-crop SVG fallback icons (used ONLY when a crop's
- * real 3D `.webp` studio cutout is not yet present in `public/assets/diagnose/`).
- */
-function FallbackCropGlyph({ id }: { id: string }) {
-  const key = id.trim().toLowerCase();
-  if (key === "onion") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M20 4c0 6-3 8-3 11 0 0 3 1 3-3 1 3 3 3 3 3 0-3-3-5-3-11Z" fill="#059669" />
-        <ellipse cx="20" cy="24" rx="10" ry="11" fill="#be123c" />
-        <path
-          d="M16 15c-2 5-2 13 0 18M24 15c2 5 2 13 0 18"
-          stroke="#fda4af"
-          strokeWidth="1.2"
-          fill="none"
-          opacity="0.6"
-        />
-      </svg>
-    );
-  }
-  if (key === "tomato") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <circle cx="20" cy="23" r="11" fill="#dc2626" />
-        <ellipse cx="16" cy="19" rx="3" ry="2" fill="#fca5a5" opacity="0.55" />
-        <path
-          d="M20 12c-3-4-7-3-8-1 3 1 5 2 8 1Zm0 0c3-4 7-3 8-1-3 1-5 2-8 1ZM20 12V8"
-          stroke="#059669"
-          strokeWidth="2.2"
-          fill="#059669"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  if (key === "potato") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <ellipse cx="18" cy="23" rx="10" ry="8" transform="rotate(-15 18 23)" fill="#d4a373" />
-        <ellipse cx="24" cy="25" rx="7" ry="6" transform="rotate(18 24 25)" fill="#b08968" />
-        <circle cx="14" cy="21" r="1.2" fill="#7f5539" />
-        <circle cx="21" cy="25" r="1.1" fill="#7f5539" />
-      </svg>
-    );
-  }
-  if (key === "grapes" || key === "grape") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M20 12V7" stroke="#065f46" strokeWidth="2.2" strokeLinecap="round" />
-        <path d="M20 8c3-3 7-2 8 1-3 1-6 1-8-1Z" fill="#059669" />
-        <circle cx="15" cy="17" r="4.5" fill="#6d28d9" />
-        <circle cx="25" cy="17" r="4.5" fill="#5b21b6" />
-        <circle cx="20" cy="17" r="4.5" fill="#7c3aed" />
-        <circle cx="17.5" cy="23" r="4.5" fill="#5b21b6" />
-        <circle cx="22.5" cy="23" r="4.5" fill="#6d28d9" />
-        <circle cx="20" cy="29" r="4.2" fill="#4c1d95" />
-      </svg>
-    );
-  }
-  if (key === "wheat") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M20 35V7" stroke="#b45309" strokeWidth="2.2" strokeLinecap="round" />
-        <ellipse cx="15" cy="14" rx="2.8" ry="4.8" transform="rotate(-30 15 14)" fill="#f59e0b" />
-        <ellipse cx="25" cy="14" rx="2.8" ry="4.8" transform="rotate(30 25 14)" fill="#d97706" />
-        <ellipse cx="15" cy="22" rx="2.8" ry="4.8" transform="rotate(-30 15 22)" fill="#d97706" />
-        <ellipse cx="25" cy="22" rx="2.8" ry="4.8" transform="rotate(30 25 22)" fill="#f59e0b" />
-      </svg>
-    );
-  }
-  if (key === "paddy" || key === "rice") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path
-          d="M12 34c2-12 7-22 18-24"
-          stroke="#059669"
-          strokeWidth="2.2"
-          fill="none"
-          strokeLinecap="round"
-        />
-        <ellipse cx="21" cy="15" rx="2.6" ry="4.4" transform="rotate(28 21 15)" fill="#eab308" />
-        <ellipse cx="26" cy="11" rx="2.6" ry="4.2" transform="rotate(55 26 11)" fill="#facc15" />
-        <ellipse cx="27" cy="18" rx="2.4" ry="4.2" transform="rotate(68 27 18)" fill="#ca8a04" />
-        <ellipse cx="17" cy="22" rx="2.4" ry="4.2" transform="rotate(15 17 22)" fill="#eab308" />
-        <path
-          d="M12 34c-3-5-3-11 0-16"
-          stroke="#10b981"
-          strokeWidth="2"
-          fill="none"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  if (key === "cotton") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <circle cx="15" cy="21" r="6" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1" />
-        <circle cx="25" cy="21" r="6" fill="#e2e8f0" stroke="#cbd5e1" strokeWidth="1" />
-        <circle cx="20" cy="15" r="6.5" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1" />
-        <path d="M12 24c3 3 13 3 16 0l-8 6-8-6Z" fill="#065f46" />
-        <path d="M20 30v5" stroke="#065f46" strokeWidth="2.2" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (key === "soybean" || key === "soyabean") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M10 29c1-12 10-19 20-18-1 12-10 19-20 18Z" fill="#16a34a" />
-        <circle cx="16" cy="24" r="2.8" fill="#fef08a" />
-        <circle cx="21.5" cy="19.5" r="2.8" fill="#fde047" />
-        <circle cx="26" cy="14.5" r="2.2" fill="#fef08a" />
-      </svg>
-    );
-  }
-  if (key === "maize" || key === "corn") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <ellipse cx="20" cy="18" rx="6.5" ry="11.5" fill="#facc15" />
-        <path d="M16 12h8M14.5 17h11M15 22h10" stroke="#ca8a04" strokeWidth="1.2" opacity="0.65" />
-        <path d="M20 8v19" stroke="#ca8a04" strokeWidth="1.2" opacity="0.55" />
-        <path d="M20 34c-6-2-10-8-10-16 4 2 7 7 10 16Z" fill="#16a34a" />
-        <path d="M20 34c6-2 10-8 10-16-4 2-7 7-10 16Z" fill="#15803d" />
-      </svg>
-    );
-  }
-  if (key === "bajra" || key === "pearl millet") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M20 36V23" stroke="#059669" strokeWidth="2.4" strokeLinecap="round" />
-        <rect x="15.5" y="6" width="9" height="20" rx="4.5" fill="#9ca3af" />
-        <path
-          d="M17.5 10h5M17.5 14h5M17.5 18h5M17.5 22h5"
-          stroke="#4b5563"
-          strokeWidth="1.4"
-          strokeLinecap="round"
-          opacity="0.65"
-        />
-        <path d="M20 31c-5-2-8-5-9-9 4 1 7 4 9 9Z" fill="#10b981" />
-      </svg>
-    );
-  }
-  if (key === "jowar" || key === "sorghum") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M20 36V22" stroke="#059669" strokeWidth="2.4" strokeLinecap="round" />
-        <ellipse cx="20" cy="14" rx="7.5" ry="9" fill="#d97706" />
-        <circle cx="17" cy="11" r="2.2" fill="#fde68a" />
-        <circle cx="22.5" cy="11.5" r="2.2" fill="#fef3c7" />
-        <circle cx="19.5" cy="16" r="2.3" fill="#fde68a" />
-        <circle cx="16.5" cy="17.5" r="1.9" fill="#fef3c7" />
-        <circle cx="23.5" cy="17.5" r="2" fill="#fcd34d" />
-      </svg>
-    );
-  }
-  if (key === "tur" || key === "tur / arhar" || key === "pigeon pea") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M12 28c2-9 9-16 18-16-2 10-9 16-18 16Z" fill="#65a30d" />
-        <path d="M15 32c3-7 9-12 16-12-2 8-8 12-16 12Z" fill="#4d7c0f" />
-        <circle cx="17.5" cy="23" r="2.2" fill="#fef08a" />
-        <circle cx="22.5" cy="18.5" r="2.2" fill="#fef08a" />
-        <circle cx="21" cy="27.5" r="2" fill="#fde047" />
-      </svg>
-    );
-  }
-  if (key === "gram" || key === "chickpea" || key === "chana") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <circle cx="16" cy="22" r="6.5" fill="#d4a373" />
-        <circle cx="24.5" cy="24" r="6" fill="#c68b59" />
-        <circle cx="20" cy="14" r="5.5" fill="#e6ccb2" />
-        <path
-          d="M14 20c1.5-2 3-2 4 0M22.5 22c1.5-2 3-2 4 0"
-          stroke="#7f5539"
-          strokeWidth="1.2"
-          fill="none"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  if (key === "groundnut" || key === "peanut") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path
-          d="M13 27c-3-3-2-8 2-11 2-1.5 3-3 5-5 3-3 8-3 10 0 3 3 2 8-2 10-2 1-3 3-5 5-3 3-7 4-10 1Z"
-          fill="#c2956e"
-          stroke="#8d6542"
-          strokeWidth="1.4"
-        />
-        <path d="M16 21l6-6M19 24l6-6" stroke="#8d6542" strokeWidth="1.2" opacity="0.65" />
-      </svg>
-    );
-  }
-  if (key === "sugarcane") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <rect
-          x="13"
-          y="8"
-          width="5.5"
-          height="26"
-          rx="2.5"
-          transform="rotate(-8 15 21)"
-          fill="#84cc16"
-        />
-        <rect
-          x="21"
-          y="10"
-          width="5.5"
-          height="25"
-          rx="2.5"
-          transform="rotate(8 23 22)"
-          fill="#4d7c0f"
-        />
-        <path
-          d="M12.5 16h5.5M13.5 24h5.5M21.5 18h5.5M20.5 26h5.5"
-          stroke="#fef9c3"
-          strokeWidth="1.5"
-          opacity="0.85"
-        />
-        <path d="M16 10c-4-4-8-3-10-1 3 1 7 2 10 1Z" fill="#059669" />
-      </svg>
-    );
-  }
-  if (key === "banana") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M26 7c1 10-3 22-16 25 3-5 10-8 12-22 1-2 2-3 4-3Z" fill="#facc15" />
-        <path d="M29 10c2 10-2 22-14 23 3-4 9-8 11-20 1-2 2-3 3-3Z" fill="#eab308" />
-        <path d="M27 7l1.5 3" stroke="#78350f" strokeWidth="2.2" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (key === "chilli" || key === "green chilli") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M24 9c-2 10-8 18-16 22 4-8 8-15 16-22Z" fill="#dc2626" />
-        <path d="M30 13c-1 9-6 16-14 21 3-8 7-15 14-21Z" fill="#059669" />
-        <path
-          d="M24 9c1-2 2.5-3 4.5-3M30 13c1-2 2.5-2.5 4-2"
-          stroke="#065f46"
-          strokeWidth="2"
-          fill="none"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  if (key === "turmeric") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M9 22c0-4 4-6 8-6h9c4 0 6 3 5 7s-5 6-10 6H14c-3 0-5-3-5-7Z" fill="#d97706" />
-        <circle cx="29" cy="21" r="4.5" fill="#f59e0b" />
-        <circle cx="28.5" cy="21" r="2.2" fill="#f97316" />
-        <path d="M14 16v13M20 16v13" stroke="#92400e" strokeWidth="1.2" opacity="0.45" />
-      </svg>
-    );
-  }
-  if (key === "pomegranate") {
-    return (
-      <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-        <path d="M16 11l2-4 2 3 2-3 2 4H16Z" fill="#be123c" />
-        <circle cx="20" cy="22" r="11.5" fill="#e11d48" />
-        <ellipse cx="16" cy="18" rx="3" ry="2.2" fill="#fda4af" opacity="0.5" />
-        <circle cx="23" cy="25" r="1.4" fill="#881337" opacity="0.35" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 40 40" className="w-9 h-9" aria-hidden="true">
-      <path d="M22 6c-8 4-13 13-11 23 9 2 18-4 19-14-1-5-4-8-8-9Z" fill="#10b981" />
-      <path
-        d="M17 24c2-5 5-10 8-14"
-        stroke="#065f46"
-        strokeWidth="1.8"
-        fill="none"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-/**
  * Renders the real 3D `.webp` studio cutout when present in `public/assets/diagnose/`
  * (guarded by `__MM_AVAILABLE_DIAGNOSE_ASSETS__` for ZERO 404s); otherwise renders
  * the unmistakable distinct botanical fallback icon for that exact crop.
  */
 function CropVisual({ id, className = "w-11 h-11" }: { id: string; className?: string }) {
-  const opt = findDiagnoseCropOption(id);
-  const slug = opt?.slug ?? null;
-  if (!slug || !isDiagnoseAssetAvailable(slug)) return <FallbackCropGlyph id={id} />;
-  return (
-    <CropStudioIcon
-      id={id}
-      className={`${className} scale-[1.08]`}
-      fallback={<FallbackCropGlyph id={id} />}
-    />
-  );
+  return <CropStudioIcon id={id} className={`${className} scale-[1.08]`} />;
 }
 
 function guideCropId(guide: RegionalGuideItem): string {
@@ -1534,8 +1239,8 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
       <div
         className="flex gap-2.5 overflow-x-auto mm-d-no-scrollbar snap-x snap-mandatory -mx-4 px-4 pr-10 pb-1 mb-6"
         style={{
-          WebkitMaskImage: "linear-gradient(to right, black 82%, transparent 100%)",
-          maskImage: "linear-gradient(to right, black 82%, transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to right, black 86%, transparent 100%)",
+          maskImage: "linear-gradient(to right, black 86%, transparent 100%)",
         }}
       >
         {orderedGuides.map((g) => {
@@ -2385,8 +2090,10 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                       className="mm-d-tap flex flex-col items-center gap-1.5"
                     >
                       <div
-                        className={`w-14 h-14 rounded-full mm-d-well flex items-center justify-center overflow-hidden p-1.5 ${
-                          active ? "ring-2 ring-[#059669] bg-[#ecfdf5] dark:bg-[#0b2a1e]" : ""
+                        className={`w-14 h-14 rounded-full mm-d-well flex items-center justify-center overflow-hidden p-1.5 transition-shadow ${
+                          active
+                            ? "ring-2 ring-[#059669] bg-[#ecfdf5] dark:bg-[#0b2a1e]"
+                            : "hover:ring-1 hover:ring-[#059669]/35"
                         }`}
                       >
                         <CropVisual id={crop.id} className="w-11 h-11" />

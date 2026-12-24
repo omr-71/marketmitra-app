@@ -9,7 +9,7 @@ import { CropPricePreviewSkeleton } from "@/components/skeletons";
 import { isPagerTabActive } from "@/hooks/useTabSwipeNavigation";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
-import { crops } from "@/lib/crops";
+import { crops, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { marketDistrictMatches } from "@/lib/market-district";
 import { istToday } from "@/lib/market-freshness";
@@ -26,6 +26,39 @@ import {
   localizeUnitShort,
 } from "@/lib/market-locale";
 import { ArrowRight, Check, Minus, Plus } from "lucide-react";
+
+type CropCategory = "all" | "veg" | "grains" | "pulses" | "cash";
+
+const CROP_CATEGORIES: readonly { id: CropCategory; label: Record<Lang, string> }[] = [
+  { id: "all", label: { en: "All", mr: "सर्व", hi: "सभी" } },
+  { id: "veg", label: { en: "Veg", mr: "भाजीपाला", hi: "सब्ज़ियाँ" } },
+  { id: "grains", label: { en: "Grains", mr: "धान्य", hi: "अनाज" } },
+  { id: "pulses", label: { en: "Pulses", mr: "कडधान्ये", hi: "दालें" } },
+  { id: "cash", label: { en: "Fruit & Cash", mr: "फळे व नगदी", hi: "फल व नकदी" } },
+];
+
+const CROP_CATEGORY_MAP: Readonly<Record<string, Exclude<CropCategory, "all">>> = {
+  onion: "veg",
+  tomato: "veg",
+  potato: "veg",
+  chilli: "veg",
+  wheat: "grains",
+  paddy: "grains",
+  maize: "grains",
+  bajra: "grains",
+  jowar: "grains",
+  soyabean: "pulses",
+  tur: "pulses",
+  gram: "pulses",
+  groundnut: "pulses",
+  cotton: "cash",
+  sugarcane: "cash",
+  grapes: "cash",
+  banana: "cash",
+  turmeric: "cash",
+};
+
+const QTY_PRESETS = [10, 20, 50, 100] as const;
 
 function vibrateTick() {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
@@ -47,6 +80,7 @@ export function CropsPage() {
   const { location } = useLocationContext();
   const [selected, setSelectedState] = useState(() => cachedCropState.selected);
   const [qty, setQtyState] = useState(() => cachedCropState.qty);
+  const [category, setCategory] = useState<CropCategory>("all");
 
   const setSelected = (val: string) => {
     cachedCropState.selected = val;
@@ -62,6 +96,11 @@ export function CropsPage() {
   };
 
   const crop = crops.find((c) => c.id === selected) ?? crops[0]!;
+  const visibleCrops = useMemo(
+    () => (category === "all" ? crops : crops.filter((c) => CROP_CATEGORY_MAP[c.id] === category)),
+    [category],
+  );
+  const unitShort = localizeUnitShort(lang);
 
   // Pre-warm common crops and /markets route chunk ONLY when /crops is the active tab.
   useEffect(() => {
@@ -120,11 +159,43 @@ export function CropsPage() {
     <Screen>
       <TopBar title={t("selectCrop")} subtitle={t("step1Of2")} back="/home" />
 
-      <div className="px-5 pt-5 md:pt-6">
-        <LocationCard />
+      <div className="px-4 pt-3.5 md:px-5 md:pt-5">
+        <LocationCard compact />
 
-        <div className="mt-5 grid grid-cols-3 gap-2.5">
-          {crops.map((c, idx) => {
+        {/* Ultra-slim category filter row */}
+        <div
+          className="mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5 pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          style={{
+            WebkitMaskImage: "linear-gradient(to right, black 88%, transparent 100%)",
+            maskImage: "linear-gradient(to right, black 88%, transparent 100%)",
+          }}
+        >
+          {CROP_CATEGORIES.map((cat) => {
+            const active = category === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  vibrateTick();
+                  setCategory(cat.id);
+                }}
+                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-semibold leading-none transition-colors active:scale-[0.96] motion-reduce:transition-none ${
+                  active
+                    ? "bg-[#059669] text-white dark:bg-[#10B981] dark:text-[#04130C]"
+                    : "border border-black/[0.06] bg-white text-foreground/80 dark:border-white/[0.08] dark:bg-[#141916] dark:text-[#D5DFD9]"
+                }`}
+              >
+                {cat.label[lang]}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Normal, compact, well-proportioned 3D crop tiles (6×3 grid for 18 crops) */}
+        <div className="mt-3 grid grid-cols-3 gap-2.5">
+          {visibleCrops.map((c, idx) => {
             const active = c.id === selected;
             return (
               <button
@@ -136,28 +207,28 @@ export function CropsPage() {
                   setSelected(c.id);
                   track("crop_selected", { label: c.commodity });
                 }}
-                className={`group relative flex flex-col items-center gap-2 rounded-[22px] border px-1.5 pb-3 pt-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[transform,background-color,box-shadow] duration-150 active:scale-[0.96] motion-reduce:transition-none ${
+                className={`group relative flex flex-col items-center rounded-[18px] border px-2 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[transform,background-color,box-shadow] duration-150 active:scale-[0.96] motion-reduce:transition-none ${
                   active
-                    ? "border-transparent bg-[#ECFDF5] ring-2 ring-[#059669] dark:bg-[#082419] dark:ring-[#10B981]"
-                    : "border-black/[0.06] bg-white dark:border-white/[0.08] dark:bg-[#141916]"
+                    ? "border-transparent bg-[#ECFDF5] ring-[1.5px] ring-[#059669] dark:bg-[#082419] dark:ring-[#10B981]"
+                    : "border-black/[0.06] bg-white hover:border-[#059669]/25 dark:border-white/[0.08] dark:bg-[#141916] dark:hover:border-[#10B981]/30"
                 }`}
               >
                 {active && (
-                  <span className="absolute right-2 top-2 z-10 grid size-5 place-items-center rounded-full bg-[#059669] dark:bg-[#10B981]">
+                  <span className="absolute right-1.5 top-1.5 z-10 grid size-5 place-items-center rounded-full bg-[#059669] dark:bg-[#10B981]">
                     <Check className="size-3 text-white dark:text-[#04130C]" strokeWidth={3} />
                   </span>
                 )}
-                <span className="grid size-16 place-items-center rounded-full bg-[#F3F6F4] dark:bg-[#1B231F]">
+                <span className="grid size-[52px] place-items-center rounded-full bg-[#F1F5F2] dark:bg-[#1C2520]">
                   <CropStudioIcon
                     id={c.id}
                     emoji={c.emoji}
                     eager={idx < 9}
-                    className={`size-[54px] transition-transform duration-150 motion-reduce:transition-none ${
-                      active ? "scale-[1.12]" : "scale-[1.06]"
+                    className={`size-11 transition-transform duration-150 motion-reduce:transition-none ${
+                      active ? "scale-[1.14]" : "scale-[1.08]"
                     }`}
                   />
                 </span>
-                <span className="line-clamp-2 min-h-[2.6em] px-0.5 text-center text-[14px] font-semibold leading-[1.3] text-foreground dark:text-[#F2F5F3]">
+                <span className="mt-1.5 w-full truncate text-center text-[12.5px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
                   {c.name[lang]}
                 </span>
               </button>
@@ -165,7 +236,7 @@ export function CropsPage() {
           })}
         </div>
 
-        <div className="card-surface hover-lift mt-4 mb-6 p-3.5 md:mt-6 md:mb-0 md:p-5">
+        <div className="card-surface hover-lift mt-4 mb-5 p-3.5 md:mt-6 md:mb-0 md:p-5">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <div className="min-w-0">
               <p className="text-sm font-bold">{t("quantity")}</p>
@@ -176,7 +247,10 @@ export function CropsPage() {
             <div className="flex shrink-0 items-center gap-2 md:gap-2.5">
               <button
                 type="button"
-                onClick={() => setQty((q) => Math.max(1, q - 5))}
+                onClick={() => {
+                  vibrateTick();
+                  setQty((q) => Math.max(1, q - 5));
+                }}
                 className="press grid size-9 place-items-center rounded-full bg-muted md:size-10 dark:bg-[#1C2420]"
                 aria-label="Decrease"
               >
@@ -201,13 +275,41 @@ export function CropsPage() {
               />
               <button
                 type="button"
-                onClick={() => setQty((q) => Math.min(500, q + 5))}
+                onClick={() => {
+                  vibrateTick();
+                  setQty((q) => Math.min(500, q + 5));
+                }}
                 className="press grid size-9 place-items-center rounded-full bg-primary text-primary-foreground md:size-10"
                 aria-label="Increase"
               >
                 <Plus className="size-4" />
               </button>
             </div>
+          </div>
+
+          {/* 1-tap quick quantity presets */}
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+            {QTY_PRESETS.map((preset) => {
+              const active = qty === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    vibrateTick();
+                    setQty(preset);
+                  }}
+                  className={`h-8 rounded-full text-[12px] font-semibold tabular-nums transition-colors active:scale-[0.96] motion-reduce:transition-none ${
+                    active
+                      ? "bg-[#059669] text-white dark:bg-[#10B981] dark:text-[#04130C]"
+                      : "bg-muted/80 text-foreground/80 hover:bg-muted dark:bg-[#1C2420] dark:text-[#D5DFD9]"
+                  }`}
+                >
+                  {preset} {unitShort}
+                </button>
+              );
+            })}
           </div>
 
           <SafeRangeSlider
@@ -237,7 +339,7 @@ export function CropsPage() {
                   <p className="mt-0.5 text-base font-extrabold tabular-nums">
                     {inr(best.modalPrice)}
                     <span className="ml-1 text-[11px] font-medium text-muted-foreground">
-                      /{localizeUnitShort(lang)}
+                      /{unitShort}
                     </span>
                   </p>
                 </div>
@@ -254,15 +356,15 @@ export function CropsPage() {
           </div>
         </div>
 
-        {/* Compact sticky bottom CTA above floating bottom nav on mobile with clean fade separating scrolled tiles */}
-        <div className="sticky bottom-[calc(100px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] z-20 -mx-5 mt-6 bg-gradient-to-t from-background via-background/98 to-transparent px-5 pt-5 pb-2.5 dark:from-[#0B0F0D] dark:via-[#0B0F0D]/98 md:static md:mx-0 md:mt-6 md:bg-none md:p-0">
+        {/* Sticky bottom CTA positioned cleanly above the 66px + safe-area Liquid Glass dock */}
+        <div className="sticky bottom-[calc(84px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] z-20 -mx-4 mt-4 bg-gradient-to-t from-background via-background/95 to-transparent px-4 pt-4 pb-2 dark:from-[#0B0F0D] dark:via-[#0B0F0D]/95 md:static md:mx-0 md:mt-6 md:bg-none md:p-0">
           <button
             onClick={() => navigate({ to: "/markets", search: { crop: selected, qty } })}
             disabled={!location?.district}
             className="press grad-primary flex h-12 w-full items-center justify-between gap-2 rounded-2xl px-3.5 text-sm font-bold text-primary-foreground shadow-[var(--shadow-float)] disabled:opacity-60 md:h-14 md:justify-center md:px-4 md:text-base"
           >
             <span className="whitespace-nowrap font-sans text-xs font-semibold text-primary-foreground/95 tabular-nums md:hidden">
-              {crop.name[lang]} · {qty} {localizeUnitShort(lang)}
+              {crop.name[lang]} · {qty} {unitShort}
             </span>
             <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
               {t("compareMarkets")}
@@ -272,7 +374,7 @@ export function CropsPage() {
         </div>
         <div
           aria-hidden="true"
-          className="h-[calc(96px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:hidden"
+          className="h-[calc(88px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:hidden"
         />
       </div>
     </Screen>
