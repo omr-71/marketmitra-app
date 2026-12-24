@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { Lang } from "@/lib/crops";
 import { checkCropPhotoQuality } from "@/lib/crop-image";
+import { DIAGNOSE_I18N } from "@/lib/diagnose-i18n";
 
 export interface DiagnoseCameraCropItem {
   id: string;
@@ -9,6 +11,7 @@ export interface DiagnoseCameraCropItem {
 
 export interface DiagnoseCameraModalProps {
   open: boolean;
+  lang?: Lang;
   selectedCropId: string | null;
   cropOptions: DiagnoseCameraCropItem[];
   onSelectCrop: (cropId: string | null) => void;
@@ -30,6 +33,7 @@ function haptic(ms = 6) {
 
 export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
   open,
+  lang = "en",
   selectedCropId,
   cropOptions,
   onSelectCrop,
@@ -37,6 +41,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
   onConfirmPhoto,
   renderCropIcon,
 }) => {
+  const cpy = DIAGNOSE_I18N[lang];
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -92,7 +97,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
         !navigator.mediaDevices ||
         typeof navigator.mediaDevices.getUserMedia !== "function"
       ) {
-        setCameraError("Camera unavailable — pick a leaf photo from your device.");
+        setCameraError(cpy.cameraUnavailable);
         return;
       }
 
@@ -128,10 +133,10 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
           setHasMultiCamera(cams.length > 1);
         }
       } catch {
-        setCameraError("Camera blocked — pick a leaf photo from your device.");
+        setCameraError(cpy.cameraBlocked);
       }
     },
-    [stopStream],
+    [cpy.cameraBlocked, cpy.cameraUnavailable, stopStream],
   );
 
   // Start camera only when modal opens and not showing a captured preview
@@ -185,9 +190,9 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
     try {
       const q = await checkCropPhotoQuality(url);
       if (!q.ok) {
-        if (q.issues.includes("blurry")) setPreviewWarning("Looks blurry — try closer");
-        else if (q.issues.includes("dark")) setPreviewWarning("Looks dark — move to daylight");
-        else if (q.issues.includes("small")) setPreviewWarning("Move closer to one leaf");
+        if (q.issues.includes("blurry")) setPreviewWarning(cpy.qualityBlurry);
+        else if (q.issues.includes("dark")) setPreviewWarning(cpy.qualityDark);
+        else if (q.issues.includes("small")) setPreviewWarning(cpy.qualitySmall);
         else setPreviewWarning(null);
       } else {
         setPreviewWarning(null);
@@ -266,14 +271,14 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
   const activeCropLabel = selectedCropId
     ? (cropOptions.find((c) => c.id.toLowerCase() === selectedCropId.toLowerCase())?.label ??
       selectedCropId)
-    : "Auto";
+    : cpy.autoShort;
 
   return createPortal(
     <div
       className="fixed inset-0 z-[110] bg-black text-white flex flex-col overflow-hidden"
       role="dialog"
       aria-modal="true"
-      aria-label="Leaf camera"
+      aria-label={cpy.leafCameraAria}
     >
       <input
         ref={galleryInputRef}
@@ -345,14 +350,14 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
                 onClick={() => galleryInputRef.current?.click()}
                 className="w-full px-5 py-3 rounded-full bg-[#10b981] text-[#04130c] text-[14px] font-bold active:scale-95 transition-transform"
               >
-                Choose Leaf Photo
+                {cpy.chooseLeafPhoto}
               </button>
               <button
                 type="button"
                 onClick={() => void startCamera(facingMode)}
                 className="w-full px-5 py-2.5 rounded-full bg-white/12 border border-white/15 text-white text-[13.5px] font-semibold active:scale-95 transition-transform"
               >
-                Try Camera Again
+                {cpy.tryCameraAgain}
               </button>
             </div>
           </div>
@@ -363,7 +368,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Close camera"
+            aria-label={cpy.close}
             className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md border border-white/15 flex items-center justify-center active:scale-95 transition-transform shrink-0"
           >
             <svg
@@ -410,7 +415,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
             <button
               type="button"
               onClick={() => void handleToggleTorch()}
-              aria-label="Toggle flash"
+              aria-label={cpy.toggleFlash}
               className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center active:scale-95 transition-transform shrink-0 ${
                 torchOn
                   ? "bg-amber-400 text-black border-amber-300"
@@ -449,7 +454,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
                 selectedCropId === null ? "bg-[#10b981] text-[#04130c]" : "bg-white/10 text-white"
               }`}
             >
-              Auto
+              {cpy.autoShort}
             </button>
             {cropOptions.map((c) => (
               <button
@@ -475,7 +480,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
         {!previewUrl && !cameraError && (
           <div className="pointer-events-none absolute inset-x-0 top-[calc(max(14px,env(safe-area-inset-top))+58px)] flex justify-center">
             <span className="px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[12px] font-medium text-white/90">
-              1 leaf · Daylight · Hold steady
+              {cpy.cameraHint}
             </span>
           </div>
         )}
@@ -500,14 +505,14 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
               }}
               className="px-5 py-3.5 rounded-full bg-white/12 border border-white/15 text-[14px] font-semibold active:scale-95 transition-transform"
             >
-              Retake
+              {cpy.retake}
             </button>
             <button
               type="button"
               onClick={handleConfirm}
               className="flex-1 py-3.5 rounded-full bg-[#10b981] text-[#04130c] text-[14.5px] font-bold active:scale-[0.97] transition-transform"
             >
-              Check Leaf →
+              {cpy.checkLeaf} →
             </button>
           </div>
         ) : (
@@ -534,7 +539,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
                   <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
                 </svg>
               </span>
-              <span className="text-[11px] font-medium text-white/85">Gallery</span>
+              <span className="text-[11px] font-medium text-white/85">{cpy.gallery}</span>
             </button>
 
             <button
@@ -543,7 +548,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
                 if (cameraReady) void handleShutter();
                 else if (!cameraError) nativeCameraInputRef.current?.click();
               }}
-              aria-label="Capture leaf photo"
+              aria-label={cpy.capturePhotoAria}
               disabled={!cameraReady && Boolean(cameraError)}
               className={`w-[74px] h-[74px] rounded-full border-[3.5px] border-white p-1 flex items-center justify-center active:scale-[0.92] transition-transform ${
                 !cameraReady && cameraError ? "opacity-40" : ""
@@ -582,7 +587,7 @@ export const DiagnoseCameraModal: React.FC<DiagnoseCameraModalProps> = ({
                       <path d="m6 2 3 3-3 3" />
                     </svg>
                   </span>
-                  <span className="text-[11px] font-medium text-white/85">Flip</span>
+                  <span className="text-[11px] font-medium text-white/85">{cpy.flip}</span>
                 </button>
               ) : (
                 <span className="w-11 h-11" />

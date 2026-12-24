@@ -336,8 +336,9 @@ export function suggestPackSize(
 }
 
 /**
- * Strips duplicate leading crop words from an issue name (e.g.,
- * `cleanIssueTitle("Onion Onion Purple Blotch", "Onion")` -> `"Purple Blotch"`).
+ * Strips duplicate leading crop words from an issue name (Devanagari-safe, e.g.,
+ * `cleanIssueTitle("Onion Onion Purple Blotch", "Onion")` -> `"Purple Blotch"`,
+ * `cleanIssueTitle("कांदा कांदा जांभळा करपा", "कांदा")` -> `"जांभळा करपा"`).
  */
 export function cleanIssueTitle(issueName: string, cropDetected: string): string {
   const issue = issueName.trim();
@@ -346,7 +347,7 @@ export function cleanIssueTitle(issueName: string, cropDetected: string): string
   if (!crop) return issue;
 
   const escapedCrop = crop.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const leadingCropRe = new RegExp(`^(?:${escapedCrop}[\\s·:—–-]+)+`, "i");
+  const leadingCropRe = new RegExp(`^(?:${escapedCrop}[\\s·:—–-]+)+`, "iu");
   const stripped = issue.replace(leadingCropRe, "").trim();
   return stripped || issue;
 }
@@ -388,15 +389,16 @@ export function shortVerdictLine(summary: string, maxWords = 12): string {
 }
 
 /**
- * Computes a deterministic SHA-256 cache key for `(imageBytes, cropHint, lang)`
- * so re-uploading the exact same photo + crop returns the identical diagnosis immediately.
+ * Computes a deterministic SHA-256 cache key for `(imageBytes, cropHint)`
+ * decoupled from display language so switching EN / HI / MR resolves
+ * from the verified catalog instantly with ZERO extra API calls.
  */
 export async function computeImageScanHash(
   dataUrl: string,
   cropHint: string | null | undefined,
-  lang: Lang,
+  _lang?: Lang,
 ): Promise<string> {
-  const scope = `${(cropHint ?? "auto").trim().toLowerCase()}|${lang}`;
+  const scope = `${(cropHint ?? "auto").trim().toLowerCase()}`;
   if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.subtle) {
     try {
       const encoder = new TextEncoder();

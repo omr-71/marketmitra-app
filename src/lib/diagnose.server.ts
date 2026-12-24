@@ -413,9 +413,12 @@ STEP 4 — FALLBACK FIELDS (used ONLY if canonicalIssueId is null)
 - Leave "chemicalProducts": [] and "organicProducts": [] when canonicalIssueId matches a catalog ID (Stage 2 verified catalog supplies all products deterministically!).
 - Only if canonicalIssueId is null AND issue is treatable (fungal/bacterial/pest) with confidencePct >= 60: provide at most 1–2 standard verified salts, NEVER invent fake brands or impossible formulations.
 
-LANGUAGE:
-- Write shortVerdict, whyThisHappened, nonSprayFix, and visualEvidence in the requested language.
-- Keep JSON keys, enum values, canonicalIssueId, and crop/salt identifiers clean in English.
+LANGUAGE (CRITICAL):
+- Write EVERY farmer-facing prose field ("shortVerdict", "summarySimple", "whyThisHappened", "nonSprayFix", "mixAndSpraySteps", "visualEvidence", "targetNote") in warm, simple, everyday rural phrasing in the requested language:
+  * Marathi ("mr"): natural Shetkari Marathi in Devanagari (never robotic textbook Marathi or English paragraphs!).
+  * Hindi ("hi"): natural everyday farmer Hindi in Devanagari (never robotic textbook Hindi or English paragraphs!).
+  * English ("en"): plain, friendly farmer English.
+- Keep ONLY JSON keys, enum values, canonicalIssueId, chemical activeIngredient, formulation, and verified brand names in English so Krishi Kendra shopkeepers match the exact bottle cleanly.
 
 OUTPUT:
 Return ONLY one valid JSON object. No Markdown, no code fences, no extra text.

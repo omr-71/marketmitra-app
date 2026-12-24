@@ -1,4 +1,5 @@
 import type { Lang } from "./crops";
+import { localizeCropLabel, localizeModeTag } from "./diagnose-i18n.ts";
 import type {
   DiagnosisIssueType,
   StructuredDiagnosisPlan,
@@ -1865,6 +1866,165 @@ export function applyCatalogToPlan(params: {
     nonSprayFix: entry.nonSprayFix[lang].slice(0, 3),
     chemicalProducts: isLow ? [] : entry.chemicalProducts.map((p) => ({ ...p })),
     organicProducts: isLow ? [] : entry.organicProducts.map((p) => ({ ...p })),
+    companionNote: isLow ? null : companionText,
+    pestCheckNote: isLow ? null : (entry.pestCheckNote?.[lang] ?? null),
+    mixAndSpraySteps: isLow ? [] : entry.mixAndSpraySteps[lang].slice(0, 3),
+    safetyTips: [entry.safetyNote[lang]],
+  };
+}
+
+const TARGET_NOTE_I18N: Readonly<Record<string, Record<Lang, string>>> = {
+  "Amistar Top": {
+    en: "Dual-action control for active leaf spots and blights.",
+    mr: "पानांवरील डाग व करप्यावर प्रभावी आंतरप्रवाही उपाय.",
+    hi: "पत्तियों के धब्बों और झुलसा पर असरदार दवा।",
+  },
+  Custodia: {
+    en: "Stops spreading fungal blight across leaves.",
+    mr: "पानांवर पसरणारा करपा लवकर थांबवते.",
+    hi: "पत्तियों पर फैलते झुलसा को रोकती है।",
+  },
+  "Indofil M-45": {
+    en: "Affordable protective barrier against fungal spores.",
+    mr: "बुरशी वाढू नये म्हणून किफायतशीर संरक्षक फवारणी.",
+    hi: "फफूंद रोकने के लिए किफ़ायती सुरक्षात्मक छिड़काव।",
+  },
+  Kavach: {
+    en: "Protective contact spray for leaf blight and mildew.",
+    mr: "करपा व बुरशीसाठी संरक्षक स्पर्शजन्य फवारणी.",
+    hi: "झुलसा और फफूंद के लिए स्पर्शजन्य छिड़काव।",
+  },
+  "Ridomil Gold": {
+    en: "Targeted control for downy mildew and late blight.",
+    mr: "केवडा व उशिराच्या करप्यावर अचूक उपाय.",
+    hi: "डाउनी मिल्ड्यू और पछेती झुलसा पर असरदार दवा।",
+  },
+  "Blitox-50": {
+    en: "Protects against bacterial spots and rots.",
+    mr: "जिवाणूजन्य डाग व सड यापासून संरक्षण देते.",
+    hi: "जीवाणु धब्बे और सड़न से बचाती है।",
+  },
+  Bavistin: {
+    en: "Soil drench protecting root and bulb neck zone.",
+    mr: "मुळ व कांद्याच्या मानेजवळ सड रोखणारी आळवणी.",
+    hi: "जड़ और कंद गर्दन में सड़न रोकने की ड्रेन्च दवा।",
+  },
+  Saaf: {
+    en: "Dual-action collar and root rot drench.",
+    mr: "खोड व मूळकूज रोखण्यासाठी दुहेरी आळवणी.",
+    hi: "तना और जड़ सड़न रोकने की दोहरी ड्रेन्च दवा।",
+  },
+  Tilt: {
+    en: "Systemic control for cereal rusts and sheath blight.",
+    mr: "तांबेरा व पानावरील करप्यावर प्रभावी उपाय.",
+    hi: "रतुआ और झुलसा रोग पर असरदार दवा।",
+  },
+  Score: {
+    en: "Curative systemic spray for anthracnose and leaf spots.",
+    mr: "फळसड व पानांवरील डागांवर प्रभावी फवारणी.",
+    hi: "फल सड़न और धब्बों पर असरदार छिड़काव।",
+  },
+  Folicur: {
+    en: "Systemic protection against rust and powdery mildew.",
+    mr: "तांबेरा व भुरीपासून संरक्षण देते.",
+    hi: "रतुआ और पाउडरी मिल्ड्यू से बचाव।",
+  },
+  Confidor: {
+    en: "Controls sucking pests like thrips, aphids, and whitefly.",
+    mr: "थ्रिप्स, मावा व पांढऱ्या माशीवर नियंत्रण ठेवते.",
+    hi: "थ्रिप्स, माहू और सफ़ेद मक्खी को रोकती है।",
+  },
+  Coragen: {
+    en: "Effective against caterpillars, bollworms, and armyworm.",
+    mr: "बोंडअळी व लष्करी अळीवर प्रभावी उपाय.",
+    hi: "सुंडी और लश्करी इल्ली पर असरदार दवा।",
+  },
+  "Trichoderma viride": {
+    en: "Beneficial fungus suppressing soil-borne root and bulb rots.",
+    mr: "जमिनीतील मूळकूज व सड रोखणारी जैविक बुरशी.",
+    hi: "मिट्टी की जड़ सड़न रोकने वाली जैविक फफूंद।",
+  },
+  "Pseudomonas fluorescens": {
+    en: "Beneficial bacteria protecting roots and foliage naturally.",
+    mr: "नैसर्गिक पद्धतीने मुळे व पानांचे रक्षण करते.",
+    hi: "प्राकृतिक तरीके से जड़ व पत्तियों की रक्षा।",
+  },
+  "Neem Oil (Azadirachtin)": {
+    en: "Organic repellent for sucking pests and mild fungal pressure.",
+    mr: "रसशोषक कीड व सौम्य बुरशीसाठी सेंद्रिय उपाय.",
+    hi: "रस चूसक कीट और हल्की फफूंद का जैविक उपाय।",
+  },
+  "Beauveria bassiana": {
+    en: "Biological control against thrips, mites, and larvae.",
+    mr: "थ्रिप्स, कोळी व अळ्यांसाठी जैविक नियंत्रण.",
+    hi: "थ्रिप्स, माइट्स और सुंडी पर जैविक असर।",
+  },
+  "Bacillus subtilis": {
+    en: "Bio-protectant limiting foliar fungal and bacterial spots.",
+    mr: "बुरशी व जिवाणूंचे डाग रोखणारे जैविक रक्षण.",
+    hi: "फफूंद व जीवाणु धब्बे रोकने वाला जैविक उपाय।",
+  },
+};
+
+export function localizeProductForLang(
+  product: StructuredSprayProduct,
+  lang: Lang,
+): StructuredSprayProduct {
+  const modeTag = localizeModeTag(product.modeTag ?? null, lang) ?? product.modeTag ?? null;
+  const targetNote =
+    TARGET_NOTE_I18N[product.name]?.[lang] ??
+    TARGET_NOTE_I18N[product.activeIngredient]?.[lang] ??
+    product.targetNote;
+  return {
+    ...product,
+    modeTag,
+    targetNote,
+  };
+}
+
+/**
+ * Dynamically re-projects a cached or saved diagnosis plan into the user's CURRENT
+ * live app language (`en` | `mr` | `hi`) in 0ms with ZERO extra API calls!
+ */
+export function reprojectPlanForLang(
+  plan: StructuredDiagnosisPlan,
+  lang: Lang,
+): StructuredDiagnosisPlan {
+  const entry = resolveCatalogEntry(
+    plan.canonicalIssueId ?? null,
+    plan.cropDetected,
+    plan.issueName,
+    plan.issueType,
+  );
+  if (!entry) {
+    return {
+      ...plan,
+      cropDetected: localizeCropLabel(plan.cropDetected, lang),
+      chemicalProducts: plan.chemicalProducts.map((p) => localizeProductForLang(p, lang)),
+      organicProducts: plan.organicProducts.map((p) => localizeProductForLang(p, lang)),
+    };
+  }
+
+  const isLow = plan.confidencePct < 60;
+  const isWaxyCrop = WAXY_CROP_IDS.has(entry.cropId.toLowerCase());
+  const companionText =
+    entry.applicationType === "foliar_spray"
+      ? (entry.companionNote?.[lang] ?? (isWaxyCrop ? WAXY_STICKER_NOTE[lang] : null))
+      : null;
+
+  return {
+    ...plan,
+    cropDetected: localizeCropLabel(plan.cropDetected || entry.cropId, lang),
+    issueName: entry.issueName[lang],
+    summarySimple: entry.summaryDefault[lang],
+    whyThisHappened: entry.whyThisHappened[lang],
+    nonSprayFix: entry.nonSprayFix[lang].slice(0, 3),
+    chemicalProducts: isLow
+      ? []
+      : entry.chemicalProducts.map((p) => localizeProductForLang({ ...p }, lang)),
+    organicProducts: isLow
+      ? []
+      : entry.organicProducts.map((p) => localizeProductForLang({ ...p }, lang)),
     companionNote: isLow ? null : companionText,
     pestCheckNote: isLow ? null : (entry.pestCheckNote?.[lang] ?? null),
     mixAndSpraySteps: isLow ? [] : entry.mixAndSpraySteps[lang].slice(0, 3),

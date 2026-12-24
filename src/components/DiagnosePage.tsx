@@ -21,7 +21,8 @@ import { useAuth } from "@/lib/auth";
 import { checkCropPhotoQuality, toCompactCropImageDataUrl } from "@/lib/crop-image";
 import { crops } from "@/lib/crops";
 import { COMMON_CROP_ISSUES } from "@/lib/diagnose-common-guide";
-import { localizeDiagnosisText } from "@/lib/diagnose-display-i18n";
+import { reprojectPlanForLang } from "@/lib/diagnose-catalog";
+import { DIAGNOSE_I18N, localizeCropLabel } from "@/lib/diagnose-i18n";
 import {
   cleanIssueTitle,
   computeImageScanHash,
@@ -250,17 +251,44 @@ function normalizeCropId(raw: string | null | undefined): string | null {
 }
 
 function formatCheckDate(iso: string, lang: "en" | "mr" | "hi"): string {
+  const cpy = DIAGNOSE_I18N[lang];
   try {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "";
     const diffDays = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
-    if (diffDays <= 0) return lang === "mr" ? "आज" : lang === "hi" ? "आज" : "Today";
-    if (diffDays === 1) return lang === "mr" ? "काल" : lang === "hi" ? "कल" : "1d ago";
-    if (diffDays < 14) return `${diffDays}d ago`;
+    if (diffDays <= 0) return cpy.today;
+    if (diffDays === 1) return cpy.yesterday;
+    if (diffDays < 14) return cpy.daysAgo(diffDays);
     const locale = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-GB";
     return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
   } catch {
     return "";
+  }
+}
+
+function computeFollowUpLabel(
+  iso: string,
+  plan: StructuredDiagnosisPlan,
+  lang: "en" | "mr" | "hi",
+): string | null {
+  if (plan.issueType === "healthy" || plan.issueType === "unclear" || plan.confidencePct < 60) {
+    return null;
+  }
+  const interval =
+    plan.chemicalProducts[0]?.sprayIntervalDays ??
+    plan.organicProducts[0]?.sprayIntervalDays ??
+    null;
+  if (!interval || interval <= 0) return null;
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    const elapsedDays = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
+    const remaining = interval - elapsedDays;
+    const cpy = DIAGNOSE_I18N[lang];
+    if (remaining <= 0) return cpy.recheckDueNow;
+    return cpy.recheckInDays(remaining);
+  } catch {
+    return null;
   }
 }
 
@@ -277,9 +305,10 @@ export function DiagnosePage() {
   const userId = session?.user?.id ?? null;
   const isAuthenticated = !authLoading && Boolean(userId);
 
+  const cpy = DIAGNOSE_I18N[lang];
   const [tipsOpen, setTipsOpen] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
-  const [scanStatusText, setScanStatusText] = useState("Uploading photo...");
+  const [scanStatusText, setScanStatusText] = useState(cpy.scanStage1);
   const [scanningImageUrl, setScanningImageUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [photoWarning, setPhotoWarning] = useState<string | null>(null);
@@ -287,9 +316,24 @@ export function DiagnosePage() {
   const lastPreviewUrlRef = useRef<string | null>(null);
   const activeScanTokenRef = useRef(0);
 
-  const [result, setResult] = useState<DiagnoseResultData | null>(null);
+  // Store language-independent raw plan so switching EN / HI / MR updates the open
+  // Result Screen instantaneously in 0ms with ZERO extra API calls!
+  const [rawResultPlan, setRawResultPlan] = useState<{
+    plan: StructuredDiagnosisPlan;
+    imageUrl?: string | null;
+    beforeImageUrl?: string | null;
+  } | null>(null);
   const [activeCheck, setActiveCheck] = useState<RecentCheckItem | null>(null);
   const [isSaved, setIsSaved] = useState(false);
+
+  const result = useMemo<DiagnoseResultData | null>(() => {
+    if (!rawResultPlan) return null;
+    const localized = reprojectPlanForLang(rawResultPlan.plan, lang);
+    return mapPlanToResultData(localized, {
+      imageUrl: rawResultPlan.imageUrl ?? null,
+      beforeImageUrl: rawResultPlan.beforeImageUrl ?? null,
+    });
+  }, [lang, rawResultPlan]);
 
   const diagnoseFn = useServerFn(diagnoseCropImage);
   const listFn = useServerFn(listCropDiagnoses);
@@ -331,9 +375,10 @@ export function DiagnosePage() {
     if (!isAuthenticated || historyUnauthorized) return [];
     const rows = history.data ?? [];
     const seen = new Set<string>();
+    const seenFollowUpCrop = new Set<string>();
     const out: RecentCheckItem[] = [];
     for (const row of rows) {
-      const plan =
+      const basePlan =
         row.plan ??
         derivePlanFromLegacyDiagnosis({
           crop: row.crop ?? row.cropHint ?? "",
@@ -344,20 +389,30 @@ export function DiagnosePage() {
           whyItHappens: row.whyItHappens ?? "",
           whatToDoNow: row.whatToDoNow,
         });
-      const displayCrop = localizeDiagnosisText(row.crop ?? row.cropHint ?? "Crop", lang);
-      const rawIssue = localizeDiagnosisText(row.condition ?? plan.issueName, lang);
-      const displayIssue = cleanIssueTitle(rawIssue, displayCrop);
+      const localized = reprojectPlanForLang(basePlan, lang);
+      const displayCrop = localizeCropLabel(localized.cropDetected || row.cropHint, lang);
+      const displayIssue = cleanIssueTitle(localized.issueName, displayCrop);
       const dedupeKey = `${displayCrop.toLowerCase()}|${displayIssue.toLowerCase()}|${formatCheckDate(row.createdAt, lang)}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
+
+      const cropKey = displayCrop.toLowerCase();
+      let followUpLabel: string | null = null;
+      if (!seenFollowUpCrop.has(cropKey)) {
+        followUpLabel = computeFollowUpLabel(row.createdAt, basePlan, lang);
+        if (followUpLabel) seenFollowUpCrop.add(cropKey);
+      }
+
       out.push({
         id: row.id,
         crop: displayCrop,
         issueName: displayIssue,
         dateLabel: formatCheckDate(row.createdAt, lang),
-        severity: mapSeverity(plan.severity),
+        severity: mapSeverity(localized.severity),
+        ...(followUpLabel ? { followUpLabel } : {}),
         ...(row.imageUrl ? { thumbnailUrl: row.imageUrl } : {}),
-        result: mapPlanToResultData(plan, { imageUrl: row.imageUrl }),
+        result: mapPlanToResultData(localized, { imageUrl: row.imageUrl }),
+        rawPlan: basePlan,
       });
     }
     return out;
@@ -402,19 +457,19 @@ export function DiagnosePage() {
     [lang],
   );
 
-  // Clean scan status text timer while real API call runs (with honest 8s note)
+  // Clean scan status text timer while real API call runs (localized, honest 8s note)
   useEffect(() => {
     if (!isScanning) return;
-    setScanStatusText("Uploading photo...");
-    const t1 = window.setTimeout(() => setScanStatusText("Checking leaf issue..."), 1000);
-    const t2 = window.setTimeout(() => setScanStatusText("Building spray guide..."), 2800);
-    const t3 = window.setTimeout(() => setScanStatusText("Still analyzing — almost done..."), 8000);
+    setScanStatusText(cpy.scanStage1);
+    const t1 = window.setTimeout(() => setScanStatusText(cpy.scanStage2), 1000);
+    const t2 = window.setTimeout(() => setScanStatusText(cpy.scanStage3), 2800);
+    const t3 = window.setTimeout(() => setScanStatusText(cpy.scanStageSlow), 8000);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
     };
-  }, [isScanning]);
+  }, [cpy.scanStage1, cpy.scanStage2, cpy.scanStage3, cpy.scanStageSlow, isScanning]);
 
   const handleCancelScan = useCallback(() => {
     activeScanTokenRef.current += 1;
@@ -480,16 +535,16 @@ export function DiagnosePage() {
         return;
       }
 
-      // SHA-256 cache check: same photo + crop + language returns exact same diagnosis immediately!
-      const scanHash = await computeImageScanHash(dataUrl, cropId, lang);
+      // SHA-256 cache check decoupled from display language:
+      // same photo + crop returns identical classification in 0ms across EN / HI / MR!
+      const scanHash = await computeImageScanHash(dataUrl, cropId);
       const cachedHit = readClientScanCache(scanHash);
       if (cachedHit) {
-        setResult(
-          mapPlanToResultData(cachedHit.plan, {
-            imageUrl: dataUrl,
-            beforeImageUrl: compareCheck?.thumbnailUrl ?? null,
-          }),
-        );
+        setRawResultPlan({
+          plan: cachedHit.plan,
+          imageUrl: dataUrl,
+          beforeImageUrl: compareCheck?.thumbnailUrl ?? null,
+        });
         setActiveCheck(compareCheck ?? null);
         setIsSaved(Boolean(cachedHit.savedId));
         return;
@@ -519,18 +574,25 @@ export function DiagnosePage() {
         }
 
         if (!res.usable) {
-          setResult({
-            isValidPlantPhoto: false,
-            cropDetected: cropId ?? "Crop",
-            issueName: "",
-            issueType: "unclear",
-            confidencePct: 0,
-            severity: "none",
-            summarySimple: res.advice,
-            chemicalProducts: [],
-            organicProducts: [],
+          setRawResultPlan({
+            plan: {
+              isValidPlantPhoto: false,
+              cropDetected: cropId ?? "Crop",
+              issueName: "",
+              issueType: "unclear",
+              confidencePct: 0,
+              severity: "none",
+              urgency: "monitor",
+              summarySimple: res.advice,
+              whyThisHappened: "",
+              nonSprayFix: [],
+              chemicalProducts: [],
+              organicProducts: [],
+              mixAndSpraySteps: [],
+              safetyTips: [],
+            },
             imageUrl: dataUrl,
-            ...(compareCheck?.thumbnailUrl ? { beforeImageUrl: compareCheck.thumbnailUrl } : {}),
+            beforeImageUrl: compareCheck?.thumbnailUrl ?? null,
           });
           setActiveCheck(compareCheck ?? null);
           setIsSaved(false);
@@ -556,12 +618,11 @@ export function DiagnosePage() {
           savedId: res.savedId ?? null,
         });
 
-        setResult(
-          mapPlanToResultData(plan, {
-            imageUrl: dataUrl,
-            beforeImageUrl: compareCheck?.thumbnailUrl ?? null,
-          }),
-        );
+        setRawResultPlan({
+          plan,
+          imageUrl: dataUrl,
+          beforeImageUrl: compareCheck?.thumbnailUrl ?? null,
+        });
         setActiveCheck(compareCheck ?? null);
         setIsSaved(Boolean(res.savedId));
 
@@ -589,10 +650,15 @@ export function DiagnosePage() {
   );
 
   const handleOpenRecentCheck = useCallback((check: RecentCheckItem) => {
-    if (!check.result) return;
-    setResult(check.result);
-    setActiveCheck(check);
-    setIsSaved(true);
+    if (check.rawPlan) {
+      setRawResultPlan({
+        plan: check.rawPlan,
+        imageUrl: check.thumbnailUrl ?? null,
+        beforeImageUrl: null,
+      });
+      setActiveCheck(check);
+      setIsSaved(true);
+    }
   }, []);
 
   const handleDeleteRecentCheck = useCallback(
@@ -655,6 +721,8 @@ export function DiagnosePage() {
         className="mx-auto w-full max-w-[460px] pt-1 lg:pt-4"
       >
         <DiagnoseExactView
+          lang={lang}
+          rawResultPlan={rawResultPlan?.plan ?? null}
           defaultCropId={defaultCropId}
           regionLabel={regionLabel}
           allCrops={allCropOptions}
@@ -668,7 +736,7 @@ export function DiagnosePage() {
           photoWarning={photoWarning}
           result={result}
           activeCheck={activeCheck}
-          onCloseResult={() => setResult(null)}
+          onCloseResult={() => setRawResultPlan(null)}
           onAnalyzePhoto={(file, cropId, previewUrl) =>
             void runAnalysis(file, cropId, undefined, previewUrl)
           }
@@ -695,11 +763,11 @@ export function DiagnosePage() {
           isSaved={isSaved}
           onSaveToFarm={() => setIsSaved(true)}
           onAskMitraAI={() => {
-            setResult(null);
+            setRawResultPlan(null);
             openMitraAI();
           }}
           onOpenMitraLink={() => {
-            setResult(null);
+            setRawResultPlan(null);
             void router.navigate({ to: "/link" });
           }}
         />

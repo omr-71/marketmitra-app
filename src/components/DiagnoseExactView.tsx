@@ -1,13 +1,24 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Share2, Trash2 } from "lucide-react";
 import { DiagnoseCameraModal } from "@/components/DiagnoseCameraModal";
 import { findDiagnoseCropOption, isDiagnoseAssetAvailable } from "@/lib/diagnose-assets";
+import type { Lang } from "@/lib/crops";
+import { CropStudioIcon } from "@/components/CropStudioIcon";
+import { reprojectPlanForLang } from "@/lib/diagnose-catalog";
+import {
+  DIAGNOSE_I18N,
+  formatPackSizeLocalized,
+  localizeCropLabel,
+  localizeModeTag,
+  type DiagnoseCopy,
+} from "@/lib/diagnose-i18n";
 import {
   cleanIssueTitle,
   isSoilDrenchIssue,
   shortVerdictLine,
   suggestPackSize,
+  type StructuredDiagnosisPlan,
 } from "@/lib/diagnose-plan";
 
 export type DiagnoseSeverity = "low" | "moderate" | "high" | "none";
@@ -62,6 +73,8 @@ export interface RecentCheckItem {
   severity: DiagnoseSeverity;
   thumbnailUrl?: string;
   result?: DiagnoseResultData;
+  followUpLabel?: string;
+  rawPlan?: StructuredDiagnosisPlan;
 }
 
 export interface SpraySlotItem {
@@ -110,6 +123,56 @@ export interface DiagnoseExactViewProps {
   onOpenMitraLink?: () => void;
   onShareSlip?: (message: string) => void;
   photoWarning?: string | null;
+  lang?: Lang;
+  rawResultPlan?: StructuredDiagnosisPlan | null;
+}
+
+const PREFS_KEY = "mm_diagnose_prefs_v1";
+type DiagnosePrefs = { tankLiters?: number; sprayMode?: "chemical" | "organic" };
+
+function readPrefs(): DiagnosePrefs {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as DiagnosePrefs;
+    const out: DiagnosePrefs = {};
+    if (parsed.tankLiters && [15, 16, 20, 200].includes(parsed.tankLiters)) {
+      out.tankLiters = parsed.tankLiters;
+    }
+    if (parsed.sprayMode === "chemical" || parsed.sprayMode === "organic") {
+      out.sprayMode = parsed.sprayMode;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writePrefs(patch: DiagnosePrefs) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...patch }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function wrapCanvasLine(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const words = text.split(" ");
+  const out: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w;
+    if (cur && ctx.measureText(next).width > maxWidth) {
+      out.push(cur);
+      cur = w;
+    } else {
+      cur = next;
+    }
+  }
+  if (cur) out.push(cur);
+  return out.length > 0 ? out : [""];
 }
 
 const DEFAULT_PRIMARY_CROPS: CropOption[] = [
@@ -183,7 +246,14 @@ const TANK_MODES = [
   { liters: 200, label: "1 Acre", sub: "200L", unitMode: "acre" as const },
 ] as const;
 
-function productDisplay(product: DiagnoseProduct) {
+function productDisplay(product: {
+  name: string;
+  activeIngredient: string;
+  formulation?: string | null | undefined;
+  brandExamples?: string[] | undefined;
+  doseValuePerLiter: number | null;
+  doseUnit: "g" | "ml";
+}) {
   const fullSalt = [product.activeIngredient, product.formulation].filter(Boolean).join(" ");
   const hasRealBrand = Boolean(product.brandExamples && product.brandExamples.length > 0);
   const firstBrand = hasRealBrand ? product.brandExamples![0]! : null;
@@ -507,18 +577,15 @@ function FallbackCropGlyph({ id }: { id: string }) {
  */
 function CropVisual({ id, className = "w-11 h-11" }: { id: string; className?: string }) {
   const opt = findDiagnoseCropOption(id);
-  if (opt && isDiagnoseAssetAvailable(opt.slug)) {
-    return (
-      <img
-        src={opt.src}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        className={`${className} object-contain scale-[1.08] drop-shadow-[0_3px_8px_rgba(0,0,0,0.16)] pointer-events-none select-none`}
-      />
-    );
-  }
-  return <FallbackCropGlyph id={id} />;
+  const slug = opt?.slug ?? null;
+  if (!slug || !isDiagnoseAssetAvailable(slug)) return <FallbackCropGlyph id={id} />;
+  return (
+    <CropStudioIcon
+      id={id}
+      className={`${className} scale-[1.08]`}
+      fallback={<FallbackCropGlyph id={id} />}
+    />
+  );
 }
 
 function guideCropId(guide: RegionalGuideItem): string {
@@ -654,26 +721,26 @@ function formatAmount(value: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.0$/, "");
 }
 
-function severityMeta(sev: DiagnoseSeverity) {
+function severityMeta(sev: DiagnoseSeverity, cpy: DiagnoseCopy) {
   switch (sev) {
     case "high":
       return {
-        label: "High",
+        label: cpy.sevHigh,
         badgeClass: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
       };
     case "moderate":
       return {
-        label: "Moderate",
+        label: cpy.sevModerate,
         badgeClass: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
       };
     case "none":
       return {
-        label: "Healthy",
+        label: cpy.sevHealthy,
         badgeClass: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
       };
     default:
       return {
-        label: "Low",
+        label: cpy.sevLow,
         badgeClass: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
       };
   }
@@ -710,6 +777,8 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
   onOpenMitraLink,
   onShareSlip,
   photoWarning = null,
+  lang = "en",
+  rawResultPlan = null,
 }) => {
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const pendingCompareCheckRef = useRef<RecentCheckItem | null>(null);
@@ -724,14 +793,43 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
   const [showResultCropSwitcher, setShowResultCropSwitcher] = useState(false);
 
   const [resultTab, setResultTab] = useState<"treatment" | "prevention">("treatment");
-  const [sprayMode, setSprayMode] = useState<"chemical" | "organic">("chemical");
-  const [tankLiters, setTankLiters] = useState<number>(15);
+  const [sprayMode, setSprayMode] = useState<"chemical" | "organic">(
+    () => readPrefs().sprayMode ?? "chemical",
+  );
+  const [tankLiters, setTankLiters] = useState<number>(() => readPrefs().tankLiters ?? 15);
   const [unitCount, setUnitCount] = useState<number>(1);
   const [selectedProductRank, setSelectedProductRank] = useState<"primary" | "backup">("primary");
   const [showBeforePhoto, setShowBeforePhoto] = useState(false);
   const [zoomedPhotoUrl, setZoomedPhotoUrl] = useState<string | null>(null);
 
   const isAcreMode = tankLiters === 200;
+  const [slipLang, setSlipLang] = useState<Lang>(lang);
+  const [slipCopied, setSlipCopied] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const cpy = DIAGNOSE_I18N[lang];
+  const scpy = DIAGNOSE_I18N[slipLang];
+
+  useEffect(() => {
+    setSpeechSupported(typeof window !== "undefined" && "speechSynthesis" in window);
+  }, []);
+
+  const stopSpeech = useCallback(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  }, []);
+
+  // Stop reading aloud whenever the result closes, changes, or the tab switches
+  useEffect(() => {
+    stopSpeech();
+    return () => stopSpeech();
+  }, [result, resultTab, stopSpeech]);
+
+  useEffect(() => {
+    if (showShopSlip) setSlipLang(lang);
+  }, [showShopSlip, lang]);
 
   useEffect(() => {
     setSelectedCrop(defaultCropId ?? null);
@@ -744,7 +842,9 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
     setShowBeforePhoto(false);
     setShowResultCropSwitcher(false);
     setZoomedPhotoUrl(null);
-    if (result.chemicalProducts.length > 0) setSprayMode("chemical");
+    const prefMode = readPrefs().sprayMode;
+    if (prefMode === "organic" && result.organicProducts.length > 0) setSprayMode("organic");
+    else if (result.chemicalProducts.length > 0) setSprayMode("chemical");
     else if (result.organicProducts.length > 0) setSprayMode("organic");
   }, [result]);
 
@@ -799,18 +899,23 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
   const filteredAllCrops = useMemo(() => {
     const q = cropSearch.trim().toLowerCase();
     if (!q) return fullCropCatalog;
-    return fullCropCatalog.filter((c) => c.label.toLowerCase().includes(q));
-  }, [cropSearch, fullCropCatalog]);
+    return fullCropCatalog.filter(
+      (c) =>
+        c.label.toLowerCase().includes(q) ||
+        localizeCropLabel(c.id, lang).toLowerCase().includes(q),
+    );
+  }, [cropSearch, fullCropCatalog, lang]);
 
   const selectedCropLabel = useMemo(() => {
-    if (!selectedCrop) return "Auto-detect active";
+    if (!selectedCrop) return DIAGNOSE_I18N[lang].autoDetectActive;
     const found = fullCropCatalog.find((c) => c.id.toLowerCase() === selectedCrop.toLowerCase());
-    const name = found ? found.label : selectedCrop;
+    const name = found ? localizeCropLabel(found.id, lang) : selectedCrop;
     return regionLabel ? `${name} · ${regionLabel}` : name;
-  }, [fullCropCatalog, regionLabel, selectedCrop]);
+  }, [fullCropCatalog, lang, regionLabel, selectedCrop]);
 
   const handleSelectTank = (liters: number) => {
     hapticTap();
+    writePrefs({ tankLiters: liters });
     setTankLiters((prev) => {
       const switchingMode = (prev === 200) !== (liters === 200);
       if (switchingMode) {
@@ -895,43 +1000,167 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
     [result?.companionNote],
   );
 
-  const buildShopSlipText = () => {
+  const packLabel = suggestedPack
+    ? formatPackSizeLocalized(suggestedPack.size, suggestedPack.unit, lang)
+    : null;
+  const slipPackLabel = suggestedPack
+    ? formatPackSizeLocalized(suggestedPack.size, suggestedPack.unit, slipLang)
+    : null;
+
+  const slipPlan = useMemo(
+    () => (rawResultPlan ? reprojectPlanForLang(rawResultPlan, slipLang) : null),
+    [rawResultPlan, slipLang],
+  );
+  const slipCrop = localizeCropLabel(slipPlan?.cropDetected ?? result?.cropDetected, slipLang);
+  const slipTitle = result
+    ? cleanIssueTitle(slipPlan?.issueName ?? result.issueName, slipCrop)
+    : "";
+  const slipCompanion = splitCompanionNote(
+    slipPlan ? slipPlan.companionNote : result?.companionNote,
+  );
+
+  // Exact salt, %, and brand names always stay in English letters; only farmer wording is localized.
+  const buildShopSlipText = (sl: Lang) => {
     if (!result || !selectedProduct) return "";
+    const sc = DIAGNOSE_I18N[sl];
+    const plan = rawResultPlan ? reprojectPlanForLang(rawResultPlan, sl) : null;
+    const crop = localizeCropLabel(plan?.cropDetected ?? result.cropDetected, sl);
+    const title = cleanIssueTitle(plan?.issueName ?? result.issueName, crop);
+    const comp = splitCompanionNote(plan ? plan.companionNote : result.companionNote);
     const disp = productDisplay(selectedProduct);
     const lines = [
-      `MarketMitra Krishi Kendra Slip`,
-      `${result.cropDetected} · ${cleanTitle}`,
-      `Type: ${sprayMode === "chemical" ? "Chemical" : "Organic"}`,
-      `1st Choice: ${disp.hasRealBrand ? `${disp.primaryTitle} (${disp.saltLine})` : disp.saltLine}`,
+      sc.slipTitleWhatsapp,
+      `${crop} · ${title}`,
+      sprayMode === "chemical" ? sc.chemical : sc.organic,
+      `${sc.firstChoice}: ${disp.hasRealBrand ? `${disp.primaryTitle} (${disp.saltLine})` : disp.saltLine}`,
     ];
     if (dosePerUnit !== null && doseTotal !== null) {
-      const unitLabel = isAcreMode ? "200L (1 acre)" : `${tankLiters}L pump`;
-      lines.push(`Mix ${formatAmount(dosePerUnit)} ${selectedProduct.doseUnit} in ${unitLabel}`);
+      const amt = formatAmount(dosePerUnit);
+      lines.push(
+        isAcreMode
+          ? sc.in200LLine(amt, selectedProduct.doseUnit)
+          : sc.perPumpLine(amt, selectedProduct.doseUnit, tankLiters),
+      );
       if (unitCount > 1) {
         lines.push(
-          `Total (${unitCount} ${isAcreMode ? "acres" : "pumps"}): ${formatAmount(doseTotal)} ${selectedProduct.doseUnit}`,
+          sc.totalLine(unitCount, isAcreMode, formatAmount(doseTotal), selectedProduct.doseUnit),
         );
       }
-      if (suggestedPack) lines.push(`Buy: ${suggestedPack.label}`);
+      if (suggestedPack) {
+        lines.push(
+          sc.buyPackLine(formatPackSizeLocalized(suggestedPack.size, suggestedPack.unit, sl)),
+        );
+      }
     }
     const backupOther = selectedProductRank === "primary" ? backupProduct : primaryProduct;
     if (backupOther) {
       const bDisp = productDisplay(backupOther);
       lines.push(
-        `Backup: ${bDisp.hasRealBrand ? `${bDisp.primaryTitle} (${bDisp.saltLine})` : bDisp.saltLine}${bDisp.dosePerL ? ` · ${bDisp.dosePerL}` : ""}`,
+        `${sc.backupIfUnavailable}: ${bDisp.hasRealBrand ? `${bDisp.primaryTitle} (${bDisp.saltLine})` : bDisp.saltLine}${bDisp.dosePerL ? ` · ${bDisp.dosePerL}` : ""}`,
       );
     }
-    if (companionParts.mainNote) lines.push(`Add-on: ${companionParts.mainNote}`);
-    if (companionParts.thripsHint) lines.push(companionParts.thripsHint);
-    if (selectedProduct.phiDays != null) {
-      lines.push(`Wait ${selectedProduct.phiDays}d before harvest`);
-    }
+    if (comp.mainNote) lines.push(`${sc.addOnLabel} ${comp.mainNote}`);
+    if (comp.thripsHint) lines.push(comp.thripsHint);
+    if (selectedProduct.phiDays != null) lines.push(sc.harvestGapValue(selectedProduct.phiDays));
+    lines.push(sc.slipSameSaltNote);
     return lines.join("\n");
+  };
+
+  const handleCopySlip = async () => {
+    hapticTap();
+    const text = buildShopSlipText(slipLang);
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setSlipCopied(true);
+      window.setTimeout(() => setSlipCopied(false), 1800);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  const handleSaveCard = async () => {
+    hapticTap();
+    const text = buildShopSlipText(slipLang);
+    if (!text || typeof document === "undefined") return;
+    const canvas = document.createElement("canvas");
+    const W = 1080;
+    const pad = 64;
+    const lineH = 58;
+    canvas.width = W;
+    canvas.height = 400;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      void handleCopySlip();
+      return;
+    }
+    const family = '"Noto Sans Devanagari", "Inter", system-ui, sans-serif';
+    const rows: { t: string; bold: boolean }[] = [];
+    text.split("\n").forEach((ln, i) => {
+      const bold = i < 4;
+      ctx.font = `${bold ? 700 : 500} 40px ${family}`;
+      wrapCanvasLine(ctx, ln, W - pad * 2).forEach((t) => rows.push({ t, bold }));
+    });
+    canvas.height = pad * 2 + rows.length * lineH;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#059669";
+    ctx.fillRect(0, 0, W, 14);
+    ctx.textBaseline = "top";
+    rows.forEach((r, i) => {
+      ctx.font = `${r.bold ? 700 : 500} 40px ${family}`;
+      ctx.fillStyle = i === 0 ? "#059669" : "#0b120e";
+      ctx.fillText(r.t, pad, pad + i * lineH);
+    });
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) {
+      void handleCopySlip();
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "marketmitra-slip.png";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  const handleListen = () => {
+    hapticTap();
+    if (typeof window === "undefined" || !("speechSynthesis" in window) || !result) return;
+    if (isSpeaking) {
+      stopSpeech();
+      return;
+    }
+    const parts: string[] = [cleanTitle, conciseVerdict];
+    if (selectedProduct && !isHealthy && !isViral) {
+      const d = productDisplay(selectedProduct);
+      parts.push(d.hasRealBrand ? d.primaryTitle : d.saltLine);
+      if (dosePerUnit !== null) {
+        const amt = formatAmount(dosePerUnit);
+        parts.push(
+          isAcreMode
+            ? cpy.in200LLine(amt, selectedProduct.doseUnit)
+            : cpy.perPumpLine(amt, selectedProduct.doseUnit, tankLiters),
+        );
+      }
+      (result.mixAndSpraySteps ?? []).slice(0, 3).forEach((s) => parts.push(s));
+    }
+    const utter = new SpeechSynthesisUtterance(parts.filter(Boolean).join(". "));
+    utter.lang = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN";
+    utter.rate = 0.95;
+    utter.onend = () => setIsSpeaking(false);
+    utter.onerror = () => setIsSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+    setIsSpeaking(true);
   };
 
   const handleShare = () => {
     hapticTap();
-    const text = buildShopSlipText();
+    const text = buildShopSlipText(showShopSlip ? slipLang : lang);
     if (!text) return;
     if (onShareSlip) {
       onShareSlip(text);
@@ -949,7 +1178,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
     result !== null && (!result.isValidPlantPhoto || result.confidencePct < 60);
   const isHealthy = result !== null && result.isValidPlantPhoto && result.issueType === "healthy";
   const isViral = result !== null && result.isValidPlantPhoto && result.issueType === "viral";
-  const sev = result ? severityMeta(result.severity) : severityMeta("low");
+  const sev = result ? severityMeta(result.severity, cpy) : severityMeta("low", cpy);
 
   const renderUnifiedActiveCard = () => {
     if (!selectedProduct) return null;
@@ -960,11 +1189,11 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
         {/* Header line */}
         <div className="flex items-center justify-between gap-2">
           <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide bg-[#059669] text-white dark:bg-[#10b981] dark:text-[#04130c]">
-            {isPrimaryActive ? "Best choice" : "Alternative"}
+            {isPrimaryActive ? cpy.bestChoice : cpy.alternative}
           </span>
           {selectedProduct.modeTag && (
             <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold mm-d-well mm-d-muted">
-              {selectedProduct.modeTag}
+              {localizeModeTag(selectedProduct.modeTag, lang)}
             </span>
           )}
         </div>
@@ -974,7 +1203,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
           <div className="text-[18px] font-bold leading-snug">{disp.primaryTitle}</div>
           <div className="flex items-start justify-between gap-2">
             <div className="text-[13px] leading-snug mm-d-muted min-w-0">
-              {disp.hasRealBrand ? disp.saltLine : "Standard salt / active ingredient"}
+              {disp.hasRealBrand ? disp.saltLine : cpy.genericSaltSub}
             </div>
             {disp.dosePerL && (
               <span className="shrink-0 whitespace-nowrap rounded-lg bg-[#059669]/12 dark:bg-[#10b981]/18 px-2 py-0.5 text-[12px] font-bold mm-d-emerald tabular-nums">
@@ -984,7 +1213,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
           </div>
           {disp.extraBrands.length > 0 && (
             <div className="text-[12px] mm-d-muted">
-              Also sold as: {disp.extraBrands.join(", ")}
+              {cpy.alsoSoldAs} {disp.extraBrands.join(", ")}
             </div>
           )}
         </div>
@@ -1004,7 +1233,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                     : "mm-d-well"
                 }`}
               >
-                <span>{t.label}</span>
+                <span>{t.liters === 200 ? cpy.oneAcreLabel : t.label}</span>
                 {t.sub && (
                   <span
                     className={`text-[10px] font-medium ${active ? "opacity-85" : "mm-d-muted"}`}
@@ -1019,13 +1248,15 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
 
         {/* Compact stepper row */}
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-semibold">{isAcreMode ? "Acres" : "Pumps"}</span>
+          <span className="text-[13px] font-semibold">
+            {isAcreMode ? cpy.acresLabel : cpy.pumpsLabel}
+          </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setUnitCount((c) => Math.max(1, c - 1))}
               className="w-8 h-8 rounded-full mm-d-well text-base font-bold flex items-center justify-center active:scale-95"
-              aria-label="Decrease"
+              aria-label={cpy.decrease}
             >
               −
             </button>
@@ -1036,7 +1267,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
               type="button"
               onClick={() => setUnitCount((c) => Math.min(20, c + 1))}
               className="w-8 h-8 rounded-full mm-d-well text-base font-bold flex items-center justify-center active:scale-95"
-              aria-label="Increase"
+              aria-label={cpy.increase}
             >
               +
             </button>
@@ -1049,20 +1280,24 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
             <>
               <div className="text-[20px] font-bold mm-d-emerald leading-tight">
                 {isAcreMode
-                  ? `${formatAmount(dosePerUnit)} ${selectedProduct.doseUnit} in 200L water`
-                  : `${formatAmount(dosePerUnit)} ${selectedProduct.doseUnit} per ${tankLiters}L pump`}
+                  ? cpy.in200LLine(formatAmount(dosePerUnit), selectedProduct.doseUnit)
+                  : cpy.perPumpLine(
+                      formatAmount(dosePerUnit),
+                      selectedProduct.doseUnit,
+                      tankLiters,
+                    )}
               </div>
               <div className="text-[13px] font-medium mm-d-muted mt-0.5">
                 {unitCount > 1
-                  ? `Total (${unitCount} ${isAcreMode ? "acres" : "pumps"}): ${formatAmount(doseTotal)} ${selectedProduct.doseUnit}${suggestedPack ? ` · Buy: ${suggestedPack.label}` : ""}`
+                  ? `${cpy.totalLine(unitCount, isAcreMode, formatAmount(doseTotal), selectedProduct.doseUnit)}${packLabel ? ` · ${cpy.buyPackLine(packLabel)}` : ""}`
                   : suggestedPack
-                    ? `Buy: ${suggestedPack.label}`
-                    : "Verify dose on pack label"}
+                    ? cpy.buyPackLine(packLabel ?? "")
+                    : cpy.checkLabelDose}
               </div>
             </>
           ) : (
             <div className="text-[14px] font-bold text-amber-800 dark:text-amber-300">
-              Check pack label dose before mixing
+              {cpy.checkLabelDose}
             </div>
           )}
         </div>
@@ -1076,24 +1311,24 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
             {selectedProduct.sprayIntervalDays != null && (
               <span className="rounded-lg mm-d-well px-2.5 py-1 text-[11.5px] font-semibold mm-d-muted whitespace-nowrap tabular-nums">
                 {soilDrenchMode
-                  ? `Re-drench ${selectedProduct.sprayIntervalDays} days`
-                  : `Every ${selectedProduct.sprayIntervalDays} days`}
+                  ? cpy.redrenchXDays(selectedProduct.sprayIntervalDays)
+                  : cpy.everyXDays(selectedProduct.sprayIntervalDays)}
               </span>
             )}
             {soilDrenchMode ? (
               <span className="rounded-lg mm-d-well px-2.5 py-1 text-[11.5px] font-semibold mm-d-muted whitespace-nowrap">
-                Apply to moist soil
+                {cpy.applyMoistSoil}
               </span>
             ) : (
               selectedProduct.rainfastHours != null && (
                 <span className="rounded-lg mm-d-well px-2.5 py-1 text-[11.5px] font-semibold mm-d-muted whitespace-nowrap tabular-nums">
-                  Rain-safe {selectedProduct.rainfastHours}h
+                  {cpy.rainSafeXh(selectedProduct.rainfastHours)}
                 </span>
               )
             )}
             {selectedProduct.phiDays != null && (
               <span className="rounded-lg mm-d-well px-2.5 py-1 text-[11.5px] font-semibold mm-d-muted whitespace-nowrap tabular-nums">
-                Wait {selectedProduct.phiDays}d to harvest
+                {cpy.waitXdHarvest(selectedProduct.phiDays)}
               </span>
             )}
           </div>
@@ -1112,7 +1347,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
       >
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="text-[10.5px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-            If not available
+            {cpy.ifNotAvailable}
           </div>
           <div className="text-[15px] font-bold leading-snug">{disp.primaryTitle}</div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1125,7 +1360,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
               </span>
             )}
           </div>
-          <div className="text-[11.5px] mm-d-muted">Use instead — don&apos;t mix both</div>
+          <div className="text-[11.5px] mm-d-muted">{cpy.dontMixBoth}</div>
         </div>
         <button
           type="button"
@@ -1137,14 +1372,14 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
             isUsingThis ? "mm-d-btn-primary" : "mm-d-well mm-d-emerald"
           }`}
         >
-          {isUsingThis ? "Reset" : "Use"}
+          {isUsingThis ? cpy.resetOption : cpy.useOption}
         </button>
       </div>
     );
   };
 
   return (
-    <div className="mm-diagnose-scope w-full px-4 pt-2 pb-28">
+    <div className="mm-diagnose-scope w-full px-4 pt-2 pb-28" data-lang={lang}>
       <input
         ref={galleryInputRef}
         type="file"
@@ -1163,12 +1398,10 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
       <div className="mm-d-hero rounded-3xl p-4 flex items-center gap-2 mb-5 overflow-hidden">
         <div className="flex-1 min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-[0.08em] mm-d-emerald mb-1">
-            Diagnose
+            {cpy.eyebrow}
           </div>
-          <h2 className="text-[20px] font-bold leading-tight mb-1.5">Spot disease early</h2>
-          <p className="text-[13px] leading-snug mm-d-muted mb-3.5">
-            Clear leaf photo in daylight gives best accuracy.
-          </p>
+          <h2 className="text-[20px] font-bold leading-tight mb-1.5">{cpy.heroTitle}</h2>
+          <p className="text-[13px] leading-snug mm-d-muted mb-3.5">{cpy.heroSubtitle}</p>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1189,14 +1422,14 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                 <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
                 <circle cx="12" cy="13" r="3" />
               </svg>
-              Scan leaf
+              {cpy.scanLeaf}
             </button>
             <button
               type="button"
               onClick={openGallery}
               className="mm-d-tap px-3.5 py-2.5 rounded-full text-[13px] font-semibold mm-d-card whitespace-nowrap"
             >
-              Gallery
+              {cpy.gallery}
             </button>
           </div>
         </div>
@@ -1207,7 +1440,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
 
       {/* 2. 4-COLUMN CIRCULAR 3D CROP GRID */}
       <div className="flex items-baseline justify-between mb-2.5">
-        <h3 className="text-[16px] font-bold">Select crop</h3>
+        <h3 className="text-[16px] font-bold">{cpy.selectCrop}</h3>
         <span className="text-[12px] font-medium mm-d-muted truncate max-w-[180px]">
           {selectedCropLabel}
         </span>
@@ -1241,7 +1474,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                   isSelected ? "mm-d-emerald font-semibold" : "font-medium"
                 }`}
               >
-                {crop.label}
+                {localizeCropLabel(crop.id, lang)}
               </span>
             </button>
           );
@@ -1280,13 +1513,13 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
               <circle cx="19" cy="19" r="2" />
             </svg>
           </div>
-          <span className="text-[12px] font-medium leading-none">Auto / More</span>
+          <span className="text-[12px] font-medium leading-none">{cpy.autoMore}</span>
         </button>
       </div>
 
       {/* 3. COMMON RIGHT NOW HORIZONTAL STRIP (with right-edge fade mask) */}
       <div className="flex items-baseline justify-between mb-2.5">
-        <h3 className="text-[16px] font-bold">Common right now</h3>
+        <h3 className="text-[16px] font-bold">{cpy.commonRightNow}</h3>
         <button
           type="button"
           onClick={() => {
@@ -1295,7 +1528,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
           }}
           className="text-[12px] font-semibold mm-d-emerald"
         >
-          Regional guide
+          {cpy.regionalGuide}
         </button>
       </div>
       <div
@@ -1339,7 +1572,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
 
       {/* 4. RECENT CHECKS */}
       <div className="flex items-baseline justify-between mb-2.5">
-        <h3 className="text-[16px] font-bold">Recent checks</h3>
+        <h3 className="text-[16px] font-bold">{cpy.recentChecks}</h3>
         {recentChecks.length > 0 && (
           <span className="text-[12px] font-medium mm-d-muted px-2 py-0.5 rounded-full mm-d-well tabular-nums">
             {recentChecks.length}
@@ -1375,16 +1608,14 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
             </svg>
           </div>
           <div className="min-w-0">
-            <div className="text-[14px] font-semibold">No checks yet</div>
-            <div className="text-[12px] mm-d-muted">
-              Past scans appear here to compare after spraying.
-            </div>
+            <div className="text-[14px] font-semibold">{cpy.noChecksYet}</div>
+            <div className="text-[12px] mm-d-muted">{cpy.pastScansHint}</div>
           </div>
         </div>
       ) : (
         <div className="space-y-2.5">
           {recentChecks.map((check) => {
-            const meta = severityMeta(check.severity);
+            const meta = severityMeta(check.severity, cpy);
             return (
               <div
                 key={check.id}
@@ -1416,9 +1647,14 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                     <div className="text-[12.5px] mm-d-muted tabular-nums truncate">
                       {check.crop} · {check.dateLabel} · {meta.label}
                     </div>
+                    {check.followUpLabel && (
+                      <span className="mt-1 inline-block max-w-full truncate rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11.5px] font-semibold text-amber-800 dark:text-amber-300">
+                        {check.followUpLabel}
+                      </span>
+                    )}
                   </div>
                   <span className="text-[13px] font-semibold mm-d-emerald flex items-center gap-0.5 shrink-0">
-                    View
+                    {cpy.view}
                     <svg
                       width="14"
                       height="14"
@@ -1439,7 +1675,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                       hapticTap();
                       onDeleteRecentCheck(check);
                     }}
-                    aria-label="Delete check"
+                    aria-label={cpy.deleteCheck}
                     className="mm-d-tap w-8 h-8 rounded-full mm-d-well mm-d-muted flex items-center justify-center shrink-0 hover:text-rose-600 dark:hover:text-rose-400"
                   >
                     <Trash2 className="size-3.5" strokeWidth={2.2} />
@@ -1453,6 +1689,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
 
       {/* FULL-SCREEN LIVE CAMERA POPUP (handles both new scan & Retake to compare!) */}
       <DiagnoseCameraModal
+        lang={lang}
         open={cameraOpen}
         selectedCropId={selectedCrop}
         cropOptions={fullCropCatalog}
@@ -1516,7 +1753,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                 onClick={onCancelScan}
                 className="relative z-10 mt-6 px-5 py-2 rounded-full bg-white/12 border border-white/20 text-[13px] font-semibold text-white active:scale-95 transition-transform"
               >
-                Cancel
+                {cpy.cancel}
               </button>
             )}
           </div>
@@ -1530,6 +1767,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label={cleanTitle || "Diagnosis result"}
+            data-lang={lang}
             className="mm-diagnose-scope fixed inset-0 z-[100] w-full h-[100dvh] rounded-none flex flex-col overflow-hidden"
             style={{ background: "var(--mm-d-bg)" }}
           >
@@ -1538,7 +1776,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
               <button
                 type="button"
                 onClick={onCloseResult}
-                aria-label="Back"
+                aria-label={cpy.back}
                 className="mm-d-tap w-10 h-10 rounded-full mm-d-well flex items-center justify-center shrink-0 text-[#0b120e] dark:text-[#f4f7f5]"
               >
                 <svg
@@ -1557,11 +1795,12 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
               </button>
               <div className="flex-1 min-w-0">
                 <h2 className="truncate text-[16px] font-bold leading-tight">
-                  {isLowConfidenceOrInvalid ? "Photo unclear" : cleanTitle}
+                  {isLowConfidenceOrInvalid ? cpy.photoUnclear : cleanTitle}
                 </h2>
                 {!isLowConfidenceOrInvalid && (
                   <p className="truncate text-[11px] font-medium mm-d-muted leading-tight">
-                    {result.cropDetected} · {soilDrenchMode ? "Root/bulb issue" : "Leaf issue"}
+                    {result.cropDetected} ·{" "}
+                    {soilDrenchMode ? cpy.rootBulbIssueSub : cpy.leafIssueSub}
                   </p>
                 )}
               </div>
@@ -1572,7 +1811,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                     hapticTap();
                     onSaveToFarm(result);
                   }}
-                  aria-label={isSaved ? "Saved" : "Save check"}
+                  aria-label={isSaved ? cpy.savedCheckAria : cpy.saveCheckAria}
                   className={`mm-d-tap w-10 h-10 rounded-full mm-d-well flex items-center justify-center shrink-0 ${
                     isSaved ? "mm-d-emerald" : "text-[#0b120e] dark:text-[#f4f7f5]"
                   }`}
@@ -1616,10 +1855,9 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                         <circle cx="12" cy="13" r="3" />
                       </svg>
                     </div>
-                    <h3 className="text-lg font-bold">Not sure yet — retake closer</h3>
+                    <h3 className="text-lg font-bold">{cpy.notSureTitle}</h3>
                     <p className="text-[13.5px] mm-d-muted max-w-xs mx-auto leading-relaxed">
-                      {result.summarySimple ||
-                        "Take a sharp close-up of a single affected leaf in natural daylight so no spray is recommended by mistake."}
+                      {result.summarySimple || cpy.notSureBody}
                     </p>
                     <button
                       type="button"
@@ -1629,7 +1867,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                       }}
                       className="mm-d-tap mm-d-btn-primary px-5 py-2.5 rounded-full text-[13.5px] font-semibold"
                     >
-                      Retake photo
+                      {cpy.retakePhoto}
                     </button>
                   </div>
                 ) : (
@@ -1642,7 +1880,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                           const src = showBeforePhoto ? result.beforeImageUrl : result.imageUrl;
                           if (src) setZoomedPhotoUrl(src);
                         }}
-                        aria-label="Zoom leaf photo"
+                        aria-label={cpy.zoomLeafAria}
                         className="w-14 h-14 rounded-xl mm-d-well shrink-0 overflow-hidden p-0.5 active:scale-95 transition-transform"
                       >
                         {(showBeforePhoto ? result.beforeImageUrl : result.imageUrl) ? (
@@ -1696,7 +1934,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                               onClick={() => setShowBeforePhoto((p) => !p)}
                               className="px-2 py-0.5 rounded-full text-[11px] font-semibold mm-d-emerald bg-[#059669]/12 whitespace-nowrap"
                             >
-                              {showBeforePhoto ? "Before" : "Compare"}
+                              {showBeforePhoto ? cpy.showingBefore : cpy.compare}
                             </button>
                           )}
                           {activeCheck && onCompareRetake && (
@@ -1705,7 +1943,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                               onClick={() => triggerCompareRetake(activeCheck)}
                               className="px-2 py-0.5 rounded-full text-[11px] font-semibold mm-d-well mm-d-emerald whitespace-nowrap"
                             >
-                              Retake
+                              {cpy.retake}
                             </button>
                           )}
                         </div>
@@ -1714,17 +1952,49 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                           result.possibleMatches &&
                           result.possibleMatches.length > 0 && (
                             <p className="text-[12px] font-medium mm-d-emerald">
-                              Also check: {result.possibleMatches.map((m) => m.label).join(", ")}
+                              {cpy.alsoCheck}{" "}
+                              {result.possibleMatches.map((m) => m.label).join(", ")}
                             </p>
                           )}
                       </div>
                     </div>
 
+                    {speechSupported && (
+                      <button
+                        type="button"
+                        onClick={handleListen}
+                        className="mm-d-tap inline-flex h-9 items-center gap-1.5 self-start rounded-full mm-d-well px-3.5 text-[13px] font-semibold mm-d-emerald"
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          {isSpeaking ? (
+                            <rect x="6" y="6" width="12" height="12" rx="2" />
+                          ) : (
+                            <>
+                              <path d="M11 5 6 9H3v6h3l5 4V5z" />
+                              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                              <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+                            </>
+                          )}
+                        </svg>
+                        {isSpeaking ? cpy.stop : cpy.listen}
+                      </button>
+                    )}
+
                     {/* Inline crop switcher */}
                     {showResultCropSwitcher && onChangeCropAndRescan && (
                       <div className="rounded-2xl mm-d-well p-2.5 space-y-1.5">
                         <div className="text-[11.5px] font-semibold mm-d-muted px-1">
-                          Wrong crop? Tap to re-check:
+                          {cpy.wrongCropPrompt}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {fullCropCatalog.slice(0, 12).map((c) => (
@@ -1748,12 +2018,9 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
 
                     {isHealthy ? (
                       <div className="mm-d-hero rounded-2xl p-4 space-y-1.5">
-                        <div className="text-[15px] font-bold mm-d-emerald">
-                          Healthy leaf — no spray needed
-                        </div>
+                        <div className="text-[15px] font-bold mm-d-emerald">{cpy.healthyTitle}</div>
                         <p className="text-[13.5px] mm-d-muted leading-relaxed">
-                          {result.summarySimple ||
-                            "Keep regular watering and check again if spots appear after humid nights."}
+                          {result.summarySimple || cpy.healthyFallbackBody}
                         </p>
                       </div>
                     ) : (
@@ -1763,8 +2030,8 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                           value={resultTab}
                           onChange={setResultTab}
                           options={[
-                            { value: "treatment", label: "Treatment" },
-                            { value: "prevention", label: "Prevention" },
+                            { value: "treatment", label: cpy.tabTreatment },
+                            { value: "prevention", label: cpy.tabPrevention },
                           ]}
                         />
 
@@ -1772,12 +2039,9 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                           <div className="space-y-4">
                             {isViral ? (
                               <div className="rounded-2xl mm-d-card p-4 space-y-2">
-                                <div className="text-[15px] font-bold">
-                                  No fungicide cures viral infection
-                                </div>
+                                <div className="text-[15px] font-bold">{cpy.viralTitle}</div>
                                 <p className="text-[13.5px] mm-d-muted leading-relaxed">
-                                  Remove severely infected plants early and manage sap-sucking
-                                  insects (whitefly / thrips) to stop spread.
+                                  {cpy.viralBody}
                                 </p>
                               </div>
                             ) : (
@@ -1794,6 +2058,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                                     type="button"
                                     onClick={() => {
                                       hapticTap();
+                                      writePrefs({ sprayMode: "chemical" });
                                       setSprayMode("chemical");
                                       setSelectedProductRank("primary");
                                     }}
@@ -1801,12 +2066,13 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                                       sprayMode === "chemical" ? "mm-d-btn-primary" : "mm-d-muted"
                                     }`}
                                   >
-                                    Chemical
+                                    {cpy.chemical}
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => {
                                       hapticTap();
+                                      writePrefs({ sprayMode: "organic" });
                                       setSprayMode("organic");
                                       setSelectedProductRank("primary");
                                     }}
@@ -1814,7 +2080,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                                       sprayMode === "organic" ? "mm-d-btn-primary" : "mm-d-muted"
                                     }`}
                                   >
-                                    Organic
+                                    {cpy.organic}
                                   </button>
                                 </div>
 
@@ -1823,8 +2089,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                                   renderUnifiedActiveCard()
                                 ) : (
                                   <div className="rounded-2xl mm-d-well p-4 text-[13.5px] mm-d-muted">
-                                    No verified {sprayMode} option for this issue. Check the other
-                                    tab or ask your Krishi Kendra.
+                                    {cpy.noVerifiedOption(sprayMode)}
                                   </div>
                                 )}
 
@@ -1843,7 +2108,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                                   companionParts.thripsHint) && (
                                   <div className="rounded-2xl mm-d-card p-4 space-y-3">
                                     <h3 className="text-[15px] font-bold">
-                                      {soilDrenchMode ? "How to apply drench" : "How to spray"}
+                                      {soilDrenchMode ? cpy.howToApplyDrench : cpy.howToSpray}
                                     </h3>
                                     {result.mixAndSpraySteps &&
                                       result.mixAndSpraySteps.length > 0 && (
@@ -1860,7 +2125,9 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                                       )}
                                     {!soilDrenchMode && companionParts.mainNote && (
                                       <div className="inline-flex items-center gap-1.5 rounded-full bg-[#059669]/10 dark:bg-[#10b981]/15 border border-[#059669]/20 px-3 py-1 text-[12px] font-medium">
-                                        <span className="font-bold mm-d-emerald">Add-on:</span>
+                                        <span className="font-bold mm-d-emerald">
+                                          {cpy.addOnLabel}
+                                        </span>
                                         <span>{companionParts.mainNote}</span>
                                       </div>
                                     )}
@@ -1880,7 +2147,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                           <div className="space-y-3">
                             <div className="mm-d-card rounded-2xl p-4">
                               <div className="text-[12px] font-bold uppercase tracking-wide mm-d-muted mb-1">
-                                About this issue
+                                {cpy.aboutIssue}
                               </div>
                               <p className="text-[14px] leading-relaxed">{result.summarySimple}</p>
                             </div>
@@ -1888,7 +2155,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                             {result.whyThisHappened && (
                               <div className="rounded-2xl border-l-4 border-amber-500 bg-amber-500/[0.08] p-4">
                                 <div className="text-[12px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300 mb-1">
-                                  Why it happened
+                                  {cpy.whyHappened}
                                 </div>
                                 <p className="text-[14px] leading-relaxed">
                                   {result.whyThisHappened}
@@ -1899,7 +2166,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                             {result.nonSprayFix && result.nonSprayFix.length > 0 && (
                               <div className="mm-d-card rounded-2xl p-4 space-y-2">
                                 <div className="text-[12px] font-bold uppercase tracking-wide mm-d-emerald">
-                                  Stop it spreading
+                                  {cpy.stopSpreading}
                                 </div>
                                 <ul className="space-y-2 text-[14px] leading-snug">
                                   {result.nonSprayFix.slice(0, 3).map((tip, idx) => (
@@ -1913,7 +2180,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                             )}
 
                             <div className="rounded-2xl mm-d-well px-4 py-3 text-[13px] mm-d-muted">
-                              Wear gloves &amp; mask · Check pack label before mixing
+                              {cpy.safetyLine}
                             </div>
 
                             {onOpenMitraLink &&
@@ -1924,10 +2191,10 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                                   className="mm-d-tap w-full mm-d-card rounded-2xl p-4 flex items-center justify-between text-left"
                                 >
                                   <span className="text-[14px] font-semibold">
-                                    Need a sprayer nearby?
+                                    {cpy.needSprayerNearby}
                                   </span>
                                   <span className="text-[13.5px] font-semibold mm-d-emerald">
-                                    Mitra Link →
+                                    {cpy.mitraLink}
                                   </span>
                                 </button>
                               )}
@@ -1968,10 +2235,10 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                       className="mm-d-tap flex-1 min-w-0 h-11 rounded-full bg-[#059669] dark:bg-[#10B981] text-white dark:text-[#04130c] text-sm font-semibold px-4 truncate"
                     >
                       {selectedProduct && !isViral && !isHealthy
-                        ? "Show at Shop"
+                        ? cpy.showAtShop
                         : isSaved
-                          ? "Saved ✓"
-                          : "Save"}
+                          ? cpy.saved
+                          : cpy.save}
                     </button>
                     <button
                       type="button"
@@ -1981,12 +2248,12 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                       }}
                       className="mm-d-tap shrink-0 h-11 px-4 rounded-full bg-[#EEF2EF] dark:bg-[#1C2621] text-[#0B120E] dark:text-[#F4F7F5] text-sm font-semibold border border-black/[0.06] dark:border-white/[0.08] whitespace-nowrap"
                     >
-                      Ask Mitra
+                      {cpy.askMitra}
                     </button>
                     <button
                       type="button"
                       onClick={handleShare}
-                      aria-label="Share on WhatsApp"
+                      aria-label={cpy.shareOnWhatsApp}
                       className="mm-d-tap shrink-0 w-11 h-11 rounded-full bg-[#EEF2EF] dark:bg-[#1C2621] text-[#0B120E] dark:text-[#F4F7F5] border border-black/[0.08] dark:border-white/[0.12] flex items-center justify-center"
                     >
                       <Share2 className="size-4.5" strokeWidth={2.2} />
@@ -2007,12 +2274,12 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
             onClick={() => setZoomedPhotoUrl(null)}
             role="dialog"
             aria-modal="true"
-            aria-label="Zoomed leaf photo"
+            aria-label={cpy.zoomLeafAria}
           >
             <button
               type="button"
               onClick={() => setZoomedPhotoUrl(null)}
-              aria-label="Close zoom"
+              aria-label={cpy.closeZoomAria}
               className="absolute top-[max(16px,env(safe-area-inset-top))] right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center"
             >
               <svg
@@ -2047,7 +2314,8 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="All crops"
+            aria-label={cpy.allCrops}
+            data-lang={lang}
             className="mm-diagnose-scope fixed inset-x-0 bottom-0 max-h-[82dvh] max-w-[460px] mx-auto z-[100] rounded-t-[28px] border-t flex flex-col overflow-hidden"
             style={{
               background: "var(--mm-d-surface)",
@@ -2058,11 +2326,11 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
               <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/25" />
             </div>
             <div className="px-4 pb-3 flex items-center justify-between shrink-0">
-              <h3 className="text-[17px] font-bold">All crops</h3>
+              <h3 className="text-[17px] font-bold">{cpy.allCrops}</h3>
               <button
                 type="button"
                 onClick={() => setShowAllCrops(false)}
-                aria-label="Close"
+                aria-label={cpy.close}
                 className="mm-d-tap w-8 h-8 rounded-full mm-d-well flex items-center justify-center"
               >
                 <svg
@@ -2083,7 +2351,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                 type="search"
                 value={cropSearch}
                 onChange={(e) => setCropSearch(e.target.value)}
-                placeholder="Find crop..."
+                placeholder={cpy.findCropPlaceholder}
                 className="w-full rounded-2xl px-3.5 py-2.5 text-sm mm-d-well outline-none border"
                 style={{ borderColor: "var(--mm-d-hairline)" }}
               />
@@ -2099,8 +2367,8 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                   selectedCrop === null ? "mm-d-hero mm-d-emerald" : "mm-d-well"
                 }`}
               >
-                <span>Auto-detect / Not sure</span>
-                {selectedCrop === null && <span>Active</span>}
+                <span>{cpy.autoDetectNotSure}</span>
+                {selectedCrop === null && <span>{cpy.active}</span>}
               </button>
               <div className="grid grid-cols-4 gap-y-4 gap-x-2">
                 {filteredAllCrops.map((crop) => {
@@ -2128,7 +2396,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                           active ? "mm-d-emerald font-semibold" : "font-medium"
                         }`}
                       >
-                        {crop.label}
+                        {localizeCropLabel(crop.id, lang)}
                       </span>
                     </button>
                   );
@@ -2152,7 +2420,8 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={activeGuide ? activeGuide.title : "Regional guide"}
+            aria-label={activeGuide ? activeGuide.title : cpy.regionalGuide}
+            data-lang={lang}
             className="mm-diagnose-scope fixed inset-x-0 bottom-0 max-h-[75dvh] max-w-[460px] mx-auto z-[100] rounded-t-[28px] border-t p-4 pb-[max(24px,env(safe-area-inset-bottom))] overflow-y-auto"
             style={{
               background: "var(--mm-d-surface)",
@@ -2161,7 +2430,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
           >
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[17px] font-bold">
-                {activeGuide ? activeGuide.title : "Regional guide"}
+                {activeGuide ? activeGuide.title : cpy.regionalGuide}
               </h3>
               <button
                 type="button"
@@ -2169,7 +2438,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                   setActiveGuide(null);
                   setShowRegionalList(false);
                 }}
-                aria-label="Close"
+                aria-label={cpy.close}
                 className="mm-d-tap w-8 h-8 rounded-full mm-d-well flex items-center justify-center"
               >
                 <svg
@@ -2210,7 +2479,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                   }}
                   className="mm-d-tap w-full mm-d-btn-primary py-3 rounded-full text-[14px] font-semibold"
                 >
-                  Scan a leaf
+                  {cpy.scanLeaf}
                 </button>
               </div>
             ) : (
@@ -2246,6 +2515,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
         result &&
         selectedProduct &&
         (() => {
+          const companionParts = slipCompanion;
           const activeDisp = productDisplay(selectedProduct);
           const backupOther = selectedProduct === primaryProduct ? backupProduct : primaryProduct;
           const backupDisp = backupOther ? productDisplay(backupOther) : null;
@@ -2255,6 +2525,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                 role="dialog"
                 aria-modal="true"
                 aria-label="Krishi Kendra Shop Slip"
+                data-lang={slipLang}
                 className="mm-diagnose-scope fixed inset-0 z-[120] w-full h-[100dvh] flex flex-col overflow-hidden"
                 style={{ background: "var(--mm-d-surface)" }}
               >
@@ -2269,7 +2540,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowShopSlip(false)}
-                      aria-label="Back"
+                      aria-label={cpy.back}
                       className="mm-d-tap h-9 px-3 rounded-full mm-d-well text-[13px] font-semibold inline-flex items-center gap-1"
                     >
                       <svg
@@ -2285,12 +2556,28 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                       >
                         <path d="m15 18-6-6 6-6" />
                       </svg>
-                      Back
+                      {scpy.back}
                     </button>
-                    <span className="text-[12px] font-bold uppercase tracking-[0.08em] mm-d-emerald">
-                      Krishi Kendra Slip
+                    <span className="min-w-0 flex-1 truncate text-center text-[11.5px] font-bold uppercase tracking-[0.06em] mm-d-emerald">
+                      {scpy.shopSlipTitle}
                     </span>
-                    <span className="w-16 shrink-0" />
+                    <div className="flex shrink-0 rounded-full p-0.5 mm-d-well text-[11.5px] font-bold">
+                      {(["en", "hi", "mr"] as const).map((l) => (
+                        <button
+                          key={l}
+                          type="button"
+                          onClick={() => {
+                            hapticTap();
+                            setSlipLang(l);
+                          }}
+                          className={`h-7 min-w-8 rounded-full px-2 ${
+                            slipLang === l ? "mm-d-btn-primary" : "mm-d-muted"
+                          }`}
+                        >
+                          {l === "en" ? "EN" : l === "hi" ? "हिं" : "म."}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </header>
 
@@ -2298,8 +2585,8 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                   <div className="max-w-lg mx-auto w-full space-y-5">
                     <div>
                       <div className="text-[13px] font-semibold mm-d-muted uppercase tracking-wide">
-                        {result.cropDetected} · {cleanTitle} ·{" "}
-                        {sprayMode === "chemical" ? "Chemical" : "Organic"}
+                        {slipCrop} · {slipTitle} ·{" "}
+                        {sprayMode === "chemical" ? scpy.chemical : scpy.organic}
                       </div>
                       <div className="text-[26px] font-bold leading-tight mt-2">
                         {activeDisp.primaryTitle}
@@ -2322,28 +2609,38 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                         <>
                           <div className="text-[22px] font-bold mm-d-emerald leading-tight">
                             {isAcreMode
-                              ? `Mix ${formatAmount(dosePerUnit)} ${selectedProduct.doseUnit} in 200L water`
-                              : `Mix ${formatAmount(dosePerUnit)} ${selectedProduct.doseUnit} in ${tankLiters}L pump`}
+                              ? scpy.in200LLine(formatAmount(dosePerUnit), selectedProduct.doseUnit)
+                              : scpy.perPumpLine(
+                                  formatAmount(dosePerUnit),
+                                  selectedProduct.doseUnit,
+                                  tankLiters,
+                                )}
                           </div>
                           {suggestedPack && (
-                            <div className="text-[17px] font-bold">Buy: {suggestedPack.label}</div>
+                            <div className="text-[17px] font-bold">
+                              {scpy.buyPackLine(slipPackLabel ?? "")}
+                            </div>
                           )}
                           {unitCount > 1 && (
                             <div className="text-[14px] font-semibold mm-d-muted">
-                              Total ({unitCount} {isAcreMode ? "acres" : "pumps"}):{" "}
-                              {formatAmount(doseTotal)} {selectedProduct.doseUnit}
+                              {scpy.totalLine(
+                                unitCount,
+                                isAcreMode,
+                                formatAmount(doseTotal),
+                                selectedProduct.doseUnit,
+                              )}
                             </div>
                           )}
                         </>
                       ) : (
-                        <div className="text-[17px] font-bold">Check pack label for exact dose</div>
+                        <div className="text-[17px] font-bold">{scpy.checkLabelDose}</div>
                       )}
                     </div>
 
                     {backupOther && backupDisp && (
                       <div className="rounded-2xl mm-d-well p-4 space-y-1">
                         <div className="text-[11.5px] font-bold uppercase tracking-wide mm-d-muted">
-                          Backup if unavailable
+                          {scpy.backupIfUnavailable}
                         </div>
                         <div className="text-[15px] font-bold leading-snug">
                           {backupDisp.hasRealBrand
@@ -2358,7 +2655,7 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                       <div className="space-y-2">
                         {companionParts.mainNote && (
                           <div className="rounded-2xl mm-d-well px-4 py-3 text-[14px]">
-                            <span className="font-bold mm-d-emerald">Add-on: </span>
+                            <span className="font-bold mm-d-emerald">{scpy.addOnLabel} </span>
                             {companionParts.mainNote}
                           </div>
                         )}
@@ -2372,8 +2669,10 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
 
                     {selectedProduct.phiDays != null && (
                       <div className="text-[14.5px] mm-d-muted px-1 tabular-nums">
-                        <span className="font-bold text-[var(--mm-d-text)]">Harvest gap:</span> Wait{" "}
-                        {selectedProduct.phiDays}d before harvest
+                        <span className="font-bold text-[var(--mm-d-text)]">
+                          {scpy.harvestGapLabel}
+                        </span>{" "}
+                        {scpy.harvestGapValue(selectedProduct.phiDays)}
                       </div>
                     )}
                   </div>
@@ -2392,8 +2691,24 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                       onClick={handleShare}
                       className="mm-d-tap w-full h-12 rounded-full bg-[#059669] dark:bg-[#10B981] text-white dark:text-[#04130c] text-[15px] font-bold"
                     >
-                      Share on WhatsApp
+                      {scpy.shareOnWhatsApp}
                     </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveCard()}
+                        className="mm-d-tap h-11 rounded-full mm-d-well text-[14px] font-semibold"
+                      >
+                        {scpy.saveCard}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySlip()}
+                        className="mm-d-tap h-11 rounded-full mm-d-well text-[14px] font-semibold"
+                      >
+                        {slipCopied ? scpy.copied : scpy.copyText}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

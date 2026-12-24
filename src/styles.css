@@ -9076,9 +9076,14 @@ html.dark [data-diagnose-page] {
   --mm-d-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
   color: var(--mm-d-text);
-  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Noto Sans Devanagari", "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   word-spacing: 0.02em;
   text-rendering: auto;
+}
+
+.mm-diagnose-scope[data-lang="mr"],
+.mm-diagnose-scope[data-lang="hi"] {
+  line-height: 1.5;
 }
 
 html.dark .mm-diagnose-scope {

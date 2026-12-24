@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { analyzeRgbaPhotoQuality } from "./crop-image.ts";
-import { DIAGNOSE_CATALOG, applyCatalogToPlan, resolveCatalogEntry } from "./diagnose-catalog.ts";
+import {
+  DIAGNOSE_CATALOG,
+  applyCatalogToPlan,
+  reprojectPlanForLang,
+  resolveCatalogEntry,
+} from "./diagnose-catalog.ts";
 import {
   buildCompanionNote,
   calculateTankDose,
@@ -625,6 +630,43 @@ test("diagnose-catalog passes strict agronomy, brand, formulation, and soil-dren
   }
 });
 
+test("cleanIssueTitle strips Devanagari duplicate crop names", () => {
+  assert.equal(cleanIssueTitle("कांदा कांदा जांभळा करपा", "कांदा"), "जांभळा करपा");
+});
+
+test("every catalog entry has non-empty en/hi/mr copy", () => {
+  for (const entry of Object.values(DIAGNOSE_CATALOG)) {
+    for (const l of ["en", "hi", "mr"] as const) {
+      assert.ok(entry.issueName[l].trim(), `${entry.id} issueName ${l}`);
+      assert.ok(entry.summaryDefault[l].trim(), `${entry.id} summary ${l}`);
+      assert.ok(entry.whyThisHappened[l].trim(), `${entry.id} why ${l}`);
+      assert.ok(entry.cropLabel[l].trim(), `${entry.id} cropLabel ${l}`);
+      assert.ok(entry.safetyNote[l].trim(), `${entry.id} safety ${l}`);
+      assert.ok(entry.nonSprayFix[l].length > 0, `${entry.id} nonSprayFix ${l}`);
+    }
+  }
+});
+
+test("reprojectPlanForLang localizes prose but keeps brand and salt in English", () => {
+  const entry = resolveCatalogEntry("onion_purple_blotch", "Onion", "Purple Blotch", "fungal");
+  assert.ok(entry);
+  const plan = applyCatalogToPlan({
+    entry,
+    lang: "en",
+    cropDetected: "Onion",
+    confidencePct: 85,
+    severity: "moderate",
+    plantPartVisible: "leaf_blade",
+    visualEvidence: [],
+  });
+  for (const l of ["mr", "hi"] as const) {
+    const out = reprojectPlanForLang(plan, l);
+    assert.notEqual(out.issueName, plan.issueName);
+    assert.equal(out.chemicalProducts[0]?.name, "Amistar Top");
+    assert.match(out.chemicalProducts[0]?.activeIngredient ?? "", /Azoxystrobin/);
+  }
+});
+
 test("anti-hallucination rule downgrades bulb rot confidence on leaf-only photos", () => {
   const entry = resolveCatalogEntry("onion_bulb_rot", "Onion", "Bulb Rot", "fungal");
   assert.ok(entry);
@@ -686,6 +728,8 @@ test("same image hash + crop returns identical cached diagnosis with zero extra 
     const h3 = await computeImageScanHash(img, "tomato", "en");
     assert.equal(h1, h2);
     assert.notEqual(h1, h3);
+    const hMr = await computeImageScanHash(img, "onion", "mr");
+    assert.equal(h1, hMr);
 
     const first = await analyseCropPhoto({ image: img, lang: "en", cropHint: "onion" });
     const second = await analyseCropPhoto({ image: img, lang: "en", cropHint: "onion" });
