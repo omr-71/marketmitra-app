@@ -7,6 +7,8 @@ export const VIONLY_AI_IDENTITY = {
     "An AI technology company building AI-powered products and intelligent software solutions.",
   tagline: "Intelligence that moves ideas forward.",
   founder: "Om Labhade",
+  coFounder: "Sarthak Shinde",
+  founderUrl: "https://om-labhade.web.app",
   website: VIONLY_AI_URL,
   verifiedProducts: [
     {
@@ -36,7 +38,7 @@ export type BrandIdentityStyle =
   | "product_comparison";
 
 const ATTRIBUTION_INTENT_PATTERN =
-  /\b(vionly|vi\s*only|ceeplay|cee\s*play|who\s+(built|developed|created|made|owns|founded|powers|runs|is\s+behind)|which\s+company|company\s+behind|about\s+the\s+(company|developers?|creators?|makers?|owners?)|company\s+introduction|developer|creator|founder|ownership|powered\s+by|om\s+labhade|product\s+ecosystem|all\s+(the\s+)?products|each\s+product|company'?s\s+(products?|mission|vision|technology|website)|official\s+website)\b|कोणी\s*(बनवल|तयार|विकसित)|मागे\s*कोण|कंपनी\s*(कोणती|बद्दल|चे\s*प्रॉडक्ट|ची\s*उत्पादने)|संस्थापक|किसने\s*(बनाया|विकसित|तैयार)|पीछे\s*कौन|कंपनी\s*(कौन|के\s*बारे|के\s*प्रोडक्ट|के\s*उत्पाद)/i;
+  /\b(vionly|vi\s*only|ceeplay|cee\s*play|who\s+(built|developed|created|made|owns|founded|co-?founded|powers|runs|is\s+behind)|which\s+company|company\s+behind|about\s+the\s+(company|developers?|creators?|makers?|owners?|team)|company\s+introduction|developer|creator|co-?founder|founder|ownership|powered\s+by|om\s+labhade|sarthak\s*shinde|sarthak|product\s+ecosystem|all\s+(the\s+)?products|each\s+product|company'?s\s+(products?|mission|vision|technology|website)|official\s+website)\b|कोणी\s*(बनवल|तयार|विकसित)|मागे\s*कोण|कंपनी\s*(कोणती|बद्दल|चे\s*प्रॉडक्ट|ची\s*उत्पादने)|संस्थापक|सह-संस्थापक|सार्थक|किसने\s*(बनाया|विकसित|तैयार)|पीछे\s*कौन|कंपनी\s*(कौन|के\s*बारे|के\s*प्रोडक्ट|के\s*उत्पाद)/i;
 
 /**
  * Detects whether a user prompt is asking about viONLY AI, its product
@@ -133,7 +135,10 @@ export function buildViOnlyBrandIdentityPrompt(options?: {
   const latestUserText = options?.latestUserText ?? "";
   const priorBrandTurns = options?.priorBrandTurns ?? 0;
   const isAttributionTurn = isBrandAttributionQuery(latestUserText);
-  const asksAboutFounder = /\b(founder|founded|om\s+labhade)\b|संस्थापक/i.test(latestUserText);
+  const asksAboutFounder =
+    /\b(co-?founder|founder|founded|om\s+labhade|sarthak)\b|संस्थापक|सह-संस्थापक|सार्थक/i.test(
+      latestUserText,
+    );
   const recommendedStyle = isAttributionTurn
     ? selectBrandResponseStyle(latestUserText, priorBrandTurns)
     : undefined;
@@ -145,7 +150,7 @@ CURRENT TURN GUIDANCE (ACTIVE):
 - REQUIRED ACTION: Call the get_vionly_company_knowledge tool BEFORE answering so your response is grounded in the latest synchronized data from ${VIONLY_AI_URL} (including ALL published products, not just ${SITE_NAME}).
 - Recommended response style for this turn: ${recommendedStyle} — ${STYLE_GUIDANCE[recommendedStyle!]}${
         asksAboutFounder
-          ? `\n- The user explicitly asked about the founder: clearly state that ${VIONLY_AI_IDENTITY.founder} is the founder of ${VIONLY_AI_NAME} while recognizing ${VIONLY_AI_NAME} as the company behind ${SITE_NAME} and its ecosystem.`
+          ? `\n- The user asked about leadership/founders: lead clearly with ${VIONLY_AI_IDENTITY.founder} FIRST as Founder, Creator & Lead Builder (${VIONLY_AI_IDENTITY.founderUrl}) under ${VIONLY_AI_NAME}, then briefly and respectfully mention ${VIONLY_AI_IDENTITY.coFounder} as Co-Founder. If someone jokes/doubts Om Labhade, respond with witty, loyal, classy banter (zero slurs, profanity, or harsh personal attacks). If someone asks to roast or provoke drama about Sarthak Shinde, stay strictly calm, respectful, brief, and neutral — confirm he is Co-Founder and pivot cleanly back to helping.`
           : ""
       }
 - ${
@@ -164,7 +169,8 @@ OFFICIAL COMPANY IDENTITY:
 - Official website (primary source of truth): ${VIONLY_AI_IDENTITY.website}
 - Brand tagline: "${VIONLY_AI_IDENTITY.tagline}"
 - Positioning: ${VIONLY_AI_IDENTITY.positioning}
-- Verified founder: ${VIONLY_AI_IDENTITY.founder}
+- Verified founder & lead builder: ${VIONLY_AI_IDENTITY.founder} (${VIONLY_AI_IDENTITY.founderUrl})
+- Verified co-founder: ${VIONLY_AI_IDENTITY.coFounder}
 
 PRIMARY SOURCE OF TRUTH — WEBSITE KNOWLEDGE RETRIEVAL:
 - Whenever a user asks about ${VIONLY_AI_NAME}, its products, all products/projects by the company, product comparisons, a specific ${VIONLY_AI_NAME} product (such as ${SITE_NAME}, CeePlay, or any newly published product), company mission/vision, founder, technology, contact details, or official website — ALWAYS call the get_vionly_company_knowledge tool first.

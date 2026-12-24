@@ -17,7 +17,8 @@ export const LEGAL_PUBLISHED_DATE = "2026-04-01";
 export const LEGAL_LAST_UPDATED = "2026-12-22";
 
 export const FOUNDER_NAME = "Om Labhade";
-export const FOUNDER_URL = "https://om-labhade.web.app/";
+export const FOUNDER_URL = "https://om-labhade.web.app";
+export const CO_FOUNDER_NAME = "Sarthak Shinde";
 
 /**
  * Configurable Grievance Officer name (IT Rules, 2021 Rule 3(2)).
@@ -126,7 +127,17 @@ export function buildSiteStructuredData() {
         "@id": `${SITE_URL}/#founder`,
         name: FOUNDER_NAME,
         url: FOUNDER_URL,
-        jobTitle: "Founder",
+        sameAs: [FOUNDER_URL],
+        jobTitle: "Founder & Lead Builder",
+        worksFor: {
+          "@id": `${SITE_URL}/#organization`,
+        },
+      },
+      {
+        "@type": "Person",
+        "@id": `${SITE_URL}/#co-founder`,
+        name: CO_FOUNDER_NAME,
+        jobTitle: "Co-Founder",
         worksFor: {
           "@id": `${SITE_URL}/#organization`,
         },
@@ -135,14 +146,12 @@ export function buildSiteStructuredData() {
         "@type": "Organization",
         "@id": `${SITE_URL}/#vionly-ai`,
         name: VIONLY_AI_NAME,
-        url: VIONLY_AI_CANONICAL_URL,
+        url: VIONLY_AI_URL,
         logo: {
           "@type": "ImageObject",
           url: VIONLY_AI_LOGO_URL,
         },
-        founder: {
-          "@id": `${SITE_URL}/#founder`,
-        },
+        founder: [{ "@id": `${SITE_URL}/#founder` }, { "@id": `${SITE_URL}/#co-founder` }],
       },
       {
         "@type": "Organization",
@@ -154,9 +163,7 @@ export function buildSiteStructuredData() {
           "@type": "ImageObject",
           url: SITE_LOGO_URL,
         },
-        founder: {
-          "@id": `${SITE_URL}/#founder`,
-        },
+        founder: [{ "@id": `${SITE_URL}/#founder` }, { "@id": `${SITE_URL}/#co-founder` }],
         parentOrganization: {
           "@id": `${SITE_URL}/#vionly-ai`,
         },
@@ -169,7 +176,7 @@ export function buildSiteStructuredData() {
           "Crop Disease Diagnosis",
           "Agricultural Weather Advisories",
         ],
-        sameAs: [VIONLY_AI_CANONICAL_URL, FOUNDER_URL],
+        sameAs: [VIONLY_AI_URL, FOUNDER_URL],
         description: DEFAULT_DESCRIPTION,
       },
       {

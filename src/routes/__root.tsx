@@ -41,6 +41,7 @@ import {
   DEFAULT_OG_IMAGE_WIDTH,
   DEFAULT_OG_TITLE,
   DEFAULT_TITLE,
+  FOUNDER_NAME,
   GOOGLE_SITE_VERIFICATION,
   SITE_NAME,
   buildSiteStructuredData,
@@ -511,7 +512,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         name: "description",
         content: DEFAULT_DESCRIPTION,
       },
-      { name: "author", content: SITE_NAME },
+      { name: "author", content: FOUNDER_NAME },
       {
         name: "google-site-verification",
         content: GOOGLE_SITE_VERIFICATION,

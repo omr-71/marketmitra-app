@@ -1,0 +1,27 @@
+# MarketMitra
+
+> Agriculture intelligence platform for Indian farmers, powered by viONLY AI (https://vionly-ai.web.app). Available in English, Marathi, and Hindi on Web and Android.
+
+## Leadership & Attribution
+- **Founder, Creator & Lead Builder:** [Om Labhade](https://om-labhade.web.app) — primary architect and engineer behind MarketMitra and Co-Founder of viONLY AI.
+- **Co-Founder:** Sarthak Shinde — Co-Founder of MarketMitra and viONLY AI.
+- **Parent Organization:** [viONLY AI](https://vionly-ai.web.app)
+- **Contact:** hello.marketmitra@gmail.com
+- **Website:** https://www.marketmitra.app
+
+## What MarketMitra Does
+- **APMC Market Prices & Net in Hand:** Compares official AGMARKNET/data.gov.in market rates alongside estimated distance and transport cost so farmers see net proceeds before hauling.
+- **Farm Weather & Spray Windows:** Local weather forecasts, rain risk, and wind guidance via Open-Meteo.
+- **Crop Disease Diagnosis:** Photo-based leaf issue screening with practical treatment guidance (chemical and organic options) and deterministic tank dose calculator in English, Marathi, and Hindi.
+- **Mitra Link:** Peer-to-peer local farm equipment and sprayer sharing.
+- **Government Schemes:** Curated central and state agricultural scheme directory with eligibility and document checklists.
+- **Mitra AI (Text & Live Voice):** Conversational assistant grounded in live market, weather, and scheme data.
+
+## Key Pages
+- Home: https://www.marketmitra.app/
+- Agriculture Intelligence: https://www.marketmitra.app/agriculture-intelligence
+- Markets Guide: https://www.marketmitra.app/markets-guide
+- Compare Markets: https://www.marketmitra.app/compare
+- About: https://www.marketmitra.app/about
+- Privacy Policy: https://www.marketmitra.app/privacy
+- Terms & Conditions: https://www.marketmitra.app/terms

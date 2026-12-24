@@ -7,19 +7,14 @@ import {
   APK_DOWNLOAD_PATH,
   buildPageHead,
   buildWebPageJsonLd,
-  FOUNDER_NAME,
-  FOUNDER_URL,
   jsonLdScript,
   LEGAL_LAST_UPDATED,
   LEGAL_PUBLISHED_DATE,
-  VIONLY_AI_CANONICAL_URL,
-  VIONLY_AI_NAME,
 } from "@/lib/seo";
 import {
   ArrowRight,
   BarChart3,
   CloudSun,
-  ExternalLink,
   Leaf,
   Mail,
   MapPinned,
@@ -436,7 +431,12 @@ function AboutPage() {
 
   return (
     <Screen className="!px-3.5 sm:!px-6 lg:!px-4">
-      <TopBar title={c.topTitle} subtitle="MarketMitra" back="/home" />
+      <TopBar
+        title={c.topTitle}
+        subtitle="MarketMitra"
+        back="/home"
+        className="!bg-white/95 !backdrop-blur-md !shadow-sm dark:!bg-[#111714]/95"
+      />
 
       <div className="mx-auto w-full max-w-5xl space-y-5 pb-4 pt-3 md:space-y-10 md:pt-6 lg:space-y-12 lg:pt-8">
         {/* HERO */}
@@ -733,41 +733,17 @@ function AboutPage() {
                   {c.aboutBody}
                 </p>
 
-                {/* Founded by Om Labhade + Powered by viONLY AI + contact email */}
-                <div className="mt-5 space-y-3 border-t border-slate-200/75 pt-4 dark:border-white/10">
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {lang === "mr" ? "संस्थापक: " : lang === "hi" ? "संस्थापक: " : "Founded by "}
-                    <a
-                      href={FOUNDER_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-bold text-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
-                    >
-                      {FOUNDER_NAME}
-                      <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
-                    </a>
-                    {" · "}
-                    <a
-                      href={VIONLY_AI_CANONICAL_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-bold text-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
-                    >
-                      {VIONLY_AI_NAME}
-                    </a>
-                  </p>
+                {/* Powered by viONLY AI & contact email (clean, minimal brand attribution) */}
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-t border-slate-200/75 pt-4 dark:border-white/10">
+                  <PoweredByViOnly variant="card" />
 
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-                    <PoweredByViOnly variant="card" />
-
-                    <a
-                      href="mailto:hello.marketmitra@gmail.com"
-                      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-emerald-900/12 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-[#14532d] transition-colors hover:bg-emerald-100/80 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
-                    >
-                      <Mail className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span className="truncate">hello.marketmitra@gmail.com</span>
-                    </a>
-                  </div>
+                  <a
+                    href="mailto:hello.marketmitra@gmail.com"
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-emerald-900/12 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-[#14532d] transition-colors hover:bg-emerald-100/80 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
+                  >
+                    <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">hello.marketmitra@gmail.com</span>
+                  </a>
                 </div>
               </div>
 

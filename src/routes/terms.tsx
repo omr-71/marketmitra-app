@@ -882,6 +882,28 @@ function TermsPage() {
             </div>
           </div>
         </footer>
+
+        <p className="px-2 pt-1 text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          Built under viONLY AI (
+          <a
+            href="https://vionly-ai.web.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-slate-400/60 underline-offset-2 transition-colors hover:text-slate-700 dark:hover:text-slate-200"
+          >
+            vionly-ai.web.app
+          </a>
+          ) — Om Labhade (Founder &amp; Lead Builder,{" "}
+          <a
+            href="https://om-labhade.web.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-slate-400/60 underline-offset-2 transition-colors hover:text-slate-700 dark:hover:text-slate-200"
+          >
+            om-labhade.web.app
+          </a>
+          ), Sarthak Shinde (Co-Founder).
+        </p>
       </main>
     </Screen>
   );

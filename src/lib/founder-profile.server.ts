@@ -126,7 +126,7 @@ export type FounderProfileSnapshot = {
 };
 
 export function isFounderQuery(text: string): boolean {
-  return /\b(om\s*labhade|founder|owner|creator|who\s+(built|made|created|owns|runs|developed)|how\s+old\s+is\s+om|om'?s\s+(age|birth|dob|birthday|college|university|portfolio|background|projects)|sanjivani)\b|ओम\s*लभाडे|कोणी\s*बनवलं|किसने\s*बनाया/i.test(
+  return /\b(om\s*labhade|sarthak\s*shinde|sarthak|co-?founder|founder|owner|creator|who\s+(built|made|created|owns|runs|developed|co-?founded)|how\s+old\s+is\s+om|om'?s\s+(age|birth|dob|birthday|college|university|portfolio|background|projects)|sanjivani)\b|ओम\s*लभाडे|सार्थक|सह-संस्थापक|कोणी\s*बनवलं|किसने\s*बनाया/i.test(
     text,
   );
 }
