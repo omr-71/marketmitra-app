@@ -23,7 +23,12 @@ import {
 import type { PriceRecord } from "@/lib/market-types";
 import { resolveStateCode, type FarmerScheme } from "@/lib/schemes";
 import { publishedSchemesQueryOptions } from "@/lib/schemes-client";
-import { estimateFuelTransport, roadDistanceKm, type Coords } from "@/lib/transport";
+import {
+  DEFAULT_DIESEL_PRICE_PER_LITRE,
+  DEFAULT_MARKET_FEE_PERCENT,
+  calculateMarketNet,
+} from "@/lib/market-math";
+import { roadDistanceKm, type Coords } from "@/lib/transport";
 import { getLiveFuelRates } from "@/lib/transport.functions";
 import { getWeather } from "@/lib/weather-fetch";
 
@@ -287,7 +292,7 @@ async function runGetMandiPrices(
   }
 
   // Resolve real diesel rate (cached or live via existing MarketMitra transport helper)
-  let dieselPrice = 91.5;
+  let dieselPrice = DEFAULT_DIESEL_PRICE_PER_LITRE;
   const cachedFuel = effectiveDistrict
     ? readCachedFuelRates(effectiveState, effectiveDistrict)
     : null;
@@ -316,19 +321,17 @@ async function runGetMandiPrices(
     const marketCoords = locateMarketSync(record.market, record.district, record.state);
     const distanceKm =
       origin && marketCoords ? Math.max(1, Math.round(roadDistanceKm(origin, marketCoords))) : null;
-    const transport =
-      distanceKm !== null
-        ? estimateFuelTransport({
-            distanceKm,
-            quintals: quantityQuintals,
-            vehicleId: "pickup",
-            fuelPricePerLitre: dieselPrice,
-          })
-        : null;
-    const grossValue = Math.round(record.modalPrice * quantityQuintals);
-    const transportCost = transport?.totalCost ?? 0;
-    const netInHand = Math.max(0, grossValue - transportCost);
-    const netPerQuintal = Math.round(netInHand / quantityQuintals);
+    const calc = calculateMarketNet({
+      modalPrice: record.modalPrice,
+      quintals: quantityQuintals,
+      distanceKm,
+      fuelPricePerLitre: dieselPrice,
+      feePercent: DEFAULT_MARKET_FEE_PERCENT,
+    });
+    const grossValue = calc.grossValue;
+    const transportCost = calc.transportCost;
+    const netInHand = calc.netInHand;
+    const netPerQuintal = calc.netPerQuintal;
 
     return {
       market: record.market,

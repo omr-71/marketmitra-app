@@ -22,10 +22,10 @@ function apply(theme: ThemeId) {
   const isDark = DARK_THEMES.includes(theme);
   root.setAttribute("data-theme", theme);
   root.classList.toggle("dark", isDark);
-  root.style.backgroundColor = isDark ? "#0B0F0D" : "";
+  root.style.backgroundColor = isDark ? "#000000" : "#FFFFFF";
   const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (themeColorMeta && root.getAttribute("data-auth-surface") !== "dark") {
-    themeColorMeta.content = isDark ? "#0B0F0D" : "#f9fafb";
+    themeColorMeta.content = isDark ? "#000000" : "#f9fafb";
   }
 }
 

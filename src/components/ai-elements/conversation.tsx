@@ -7,7 +7,7 @@ import type { UIMessage } from "ai";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps } from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
@@ -125,26 +125,41 @@ export const ConversationScrollButton = ({
   className,
   ...props
 }: ConversationScrollButtonProps) => {
-  const { isAtBottom, scrollToBottom } = useStickToBottomContext();
+  const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
+  const [scrolledUpEnough, setScrolledUpEnough] = useState(false);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const check = () => {
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      setScrolledUpEnough(distanceFromBottom > 120);
+    };
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    return () => el.removeEventListener("scroll", check);
+  }, [scrollRef]);
 
   const handleScrollToBottom = useCallback(() => {
     vibrateLight(6);
     scrollToBottom();
   }, [scrollToBottom]);
 
+  const visible = !isAtBottom && scrolledUpEnough;
+
   return (
     <AnimatePresence>
-      {!isAtBottom && (
+      {visible && (
         <motion.div
           initial={{ opacity: 0, y: 6, scale: 0.92 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 6, scale: 0.92 }}
           transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-          className="pointer-events-auto absolute bottom-4 left-1/2 z-20 -translate-x-1/2"
+          className="pointer-events-auto absolute bottom-3 right-3.5 z-20"
         >
           <Button
             className={cn(
-              "size-8 rounded-full border border-black/[0.08] bg-white/95 text-neutral-800 shadow-[0_6px_16px_-6px_rgba(0,0,0,0.2)] backdrop-blur-md transition-transform hover:bg-neutral-50 active:scale-[0.94] dark:border-white/[0.12] dark:bg-[#1C1C1E]/95 dark:text-neutral-100 dark:shadow-none dark:hover:bg-[#27272B]",
+              "size-9 rounded-full border border-black/[0.1] bg-white text-neutral-800 shadow-[0_6px_18px_-4px_rgba(0,0,0,0.22)] transition-transform hover:bg-neutral-50 active:scale-[0.94] dark:border-white/[0.14] dark:bg-[#1C2420] dark:text-neutral-100 dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.65)] dark:hover:bg-[#25302B]",
               className,
             )}
             onClick={handleScrollToBottom}
@@ -154,7 +169,7 @@ export const ConversationScrollButton = ({
             aria-label="Scroll to latest message"
             {...props}
           >
-            <ArrowDownIcon className="size-3.5" strokeWidth={2.2} />
+            <ArrowDownIcon className="size-4" strokeWidth={2.2} />
           </Button>
         </motion.div>
       )}

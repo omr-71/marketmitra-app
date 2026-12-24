@@ -10,11 +10,20 @@ import { Reveal } from "@/components/reveal";
 import { useLang, type DictKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
+import { useSyncedFarmMemory } from "@/lib/farm-memory";
 import { useLocationContext } from "@/lib/location";
 import { marketDistrictMatches } from "@/lib/market-district";
-import { marketRecordAgeDays } from "@/lib/market-freshness";
+import { istToday, marketRecordAgeDays } from "@/lib/market-freshness";
+import {
+  DEFAULT_DIESEL_PRICE_PER_LITRE,
+  DEFAULT_MARKET_FEE_PERCENT,
+  autoSelectVehicleForLoad,
+  calculateMarketNet,
+  normalizeRouteDistanceKm,
+} from "@/lib/market-math";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
+  canonicalVarietyKey,
   latestRollingPerMarket,
   prefetchCommonCrops,
   readCachedFuelRates,
@@ -24,7 +33,7 @@ import {
   writeCachedRoadRoutes,
   type CachedRoadRoute,
 } from "@/lib/market-queries";
-import type { MarketScope, PriceRecord } from "@/lib/market-types";
+import type { AggregateResult, MarketScope, PriceRecord } from "@/lib/market-types";
 import { useServerFn } from "@tanstack/react-start";
 import {
   locateMarketSyncWithMeta,
@@ -32,7 +41,6 @@ import {
   type MarketCoordMatch,
 } from "@/lib/market-geo";
 import {
-  estimateFuelTransport,
   getTransportVehicle,
   roadDistanceKm,
   type Coords,
@@ -43,6 +51,7 @@ import { inr } from "@/lib/format";
 import {
   formatApmcCount,
   formatCompactMandiName,
+  formatShortChartDate,
   localizeDistrict,
   localizeMarketName,
   localizeState,
@@ -64,7 +73,7 @@ import {
 
 const searchSchema = z.object({
   crop: z.string().catch("onion"),
-  qty: z.number().min(1).max(500).catch(20),
+  qty: z.number().min(1).max(500).optional().catch(undefined),
   district: z.string().optional(),
   state: z.string().optional(),
 });
@@ -186,29 +195,46 @@ function MarketsPage() {
   const loadRoadRoutes = useServerFn(getRoadRoutes);
   const loadFuelRates = useServerFn(getLiveFuelRates);
 
+  const { quintals: syncedQty, updateMemory: updateFarmMemory } = useSyncedFarmMemory();
   const [query, setQuery] = useState("");
-  const [batchQty, setBatchQty] = useState(qty);
-  const [commission, setCommission] = useState(2);
+  const [batchQty, setBatchQty] = useState(qty ?? syncedQty);
+  const [commission, setCommission] = useState(DEFAULT_MARKET_FEE_PERCENT);
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<"profit" | "price" | "distance" | "name">("profit");
   const [scope, setScope] = useState<MarketScope>("district");
+  const [varietyFilter, setVarietyFilter] = useState<string>("all");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_CHUNK);
 
   useEffect(() => {
-    setBatchQty(qty);
-  }, [qty]);
+    if (qty != null) {
+      setBatchQty(qty);
+    } else {
+      setBatchQty(syncedQty);
+    }
+  }, [qty, syncedQty]);
 
-  // Reset scope & chunk limit when user switches crop or location
+  const handleSetBatchQty = useCallback(
+    (nextQty: number) => {
+      const clamped = Math.max(1, Math.min(500, Math.round(nextQty)));
+      setBatchQty(clamped);
+      updateFarmMemory({ quintals: clamped });
+    },
+    [updateFarmMemory],
+  );
+
+  // Reset scope, variety filter & chunk limit when user switches crop or location
   useEffect(() => {
     setScope("district");
+    setVarietyFilter("all");
     setVisibleLimit(PAGE_CHUNK);
   }, [crop.id, currentDistrict, currentState]);
 
   useEffect(() => {
     setVisibleLimit(PAGE_CHUNK);
-  }, [scope, sortBy, query]);
+  }, [scope, sortBy, query, varietyFilter]);
 
-  const defaultVehicle = useMemo(() => getTransportVehicle("pickup"), []);
+  const activeVehicleId = autoSelectVehicleForLoad(batchQty);
+  const defaultVehicle = useMemo(() => getTransportVehicle(activeVehicleId), [activeVehicleId]);
 
   const cachedFuel = useMemo(
     () => readCachedFuelRates(currentState, currentDistrict),
@@ -234,7 +260,7 @@ function MarketsPage() {
     retry: false,
   });
 
-  const effectiveFuelPrice = fuelQuery.data?.diesel ?? 91.5;
+  const effectiveFuelPrice = fuelQuery.data?.diesel ?? DEFAULT_DIESEL_PRICE_PER_LITRE;
   const effectiveMileage = defaultVehicle.defaultMileageKmL;
 
   useEffect(() => {
@@ -376,7 +402,30 @@ function MarketsPage() {
     return expanded;
   }, [buckets, scope, query, lang]);
 
-  const visible = activePool;
+  // Available distinct varieties inside the active geographic pool (for 1-tap Variety Switcher)
+  const availableVarieties = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const r of activePool) {
+      const vKey = canonicalVarietyKey(r.variety);
+      if (!vKey || !r.variety) continue;
+      const existing = map.get(vKey);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(vKey, {
+          key: vKey,
+          label: localizeVariety(r.variety, lang),
+          count: 1,
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 6);
+  }, [activePool, lang]);
+
+  const visible = useMemo(() => {
+    if (varietyFilter === "all") return activePool;
+    return activePool.filter((r) => canonicalVarietyKey(r.variety) === varietyFilter);
+  }, [activePool, varietyFilter]);
 
   // Synchronous 0ms mandi coordinates + precision metadata (exact town vs district centroid fallback).
   // Locking comparison-card distances to this deterministic synchronous path prevents mid-read jumps
@@ -455,37 +504,44 @@ function MarketsPage() {
   const rows = useMemo(
     () =>
       visible.map((record) => {
-        const gross = record.modalPrice * batchQty;
         const cachedExactRoute = cachedRoutesByMarket[record.market];
         const coordMatch = syncCoordMeta[record.market];
         const isExactRoute = Boolean(cachedExactRoute?.exact && coordMatch?.precision === "exact");
         const fallbackKm = origin && coordMatch ? roadDistanceKm(origin, coordMatch.coords) : null;
         const rawKm = isExactRoute ? cachedExactRoute!.distanceKm : fallbackKm;
-        const roundedKm = rawKm != null ? Math.max(1, Math.round(rawKm)) : null;
+        const roundedKm = normalizeRouteDistanceKm(rawKm);
 
-        const transport =
-          roundedKm != null
-            ? estimateFuelTransport({
-                distanceKm: roundedKm,
-                quintals: batchQty,
-                vehicleId: defaultVehicle.id,
-                fuelPricePerLitre: effectiveFuelPrice,
-                mileageKmPerLitre: effectiveMileage,
-                durationMin: isExactRoute ? (cachedExactRoute?.durationMin ?? null) : null,
-                isExactRoute,
-              })
-            : null;
+        const netCalc = calculateMarketNet({
+          modalPrice: record.modalPrice,
+          quintals: batchQty,
+          distanceKm: roundedKm,
+          vehicleId: defaultVehicle.id,
+          trips: 1,
+          fuelPricePerLitre: effectiveFuelPrice,
+          mileageKmPerLitre: effectiveMileage,
+          feePercent: commission,
+          durationMin: isExactRoute ? (cachedExactRoute?.durationMin ?? null) : null,
+          isExactRoute,
+        });
 
-        const commissionCost = Math.round((gross * commission) / 100);
-        const net = gross - (transport?.totalCost ?? 0) - commissionCost;
+        const ageDays = marketRecordAgeDays(record.date);
+        const isFresh = isFreshAuctionDate(record.date);
+        const shortDate = formatShortChartDate(record.date, lang);
+        const varietyText = record.variety ? localizeVariety(record.variety, lang) : "";
+        const moreReasonLabel = !isFresh
+          ? [varietyText || null, shortDate || (ageDays != null ? `${ageDays}d ago` : "Earlier")]
+              .filter(Boolean)
+              .join(" · ")
+          : null;
 
         return {
           record,
-          gross,
-          transport,
-          commissionCost,
-          net,
-          isFresh: isFreshAuctionDate(record.date),
+          gross: netCalc.grossValue,
+          transport: netCalc.transport,
+          commissionCost: netCalc.marketFee,
+          net: netCalc.netInHand,
+          isFresh,
+          moreReasonLabel,
           distanceLabel: roundedKm != null ? `${isExactRoute ? "" : "~"}${roundedKm} km` : null,
         };
       }),
@@ -499,6 +555,7 @@ function MarketsPage() {
       effectiveFuelPrice,
       effectiveMileage,
       commission,
+      lang,
     ],
   );
 
@@ -673,6 +730,40 @@ function MarketsPage() {
 
   const prefetchMarketHistory = useCallback(
     (record: PriceRecord) => {
+      // Pre-seed Market Detail's exact single-market query cache synchronously so opening
+      // Market Detail renders Net in Hand & Transport instantaneously with zero skeleton flash.
+      const detailKey = [
+        "market-prices",
+        istToday(),
+        crop.commodity,
+        record.state,
+        record.district,
+        record.market,
+      ];
+      if (!queryClient.getQueryData<AggregateResult>(detailKey)) {
+        const seed: AggregateResult = {
+          records: [record],
+          todayRecords: isFreshAuctionDate(record.date) ? [record] : [],
+          yesterdayRecords: [],
+          todayAvailable: isFreshAuctionDate(record.date),
+          attempts: [],
+          providerId: record.providerId,
+          source: record.source,
+          archive: false,
+          latestDate: record.date,
+          sourceUpdatedAt: record.sourceUpdatedAt,
+          fetchedAt: record.fetchedAt,
+          freshness: {
+            level: "today",
+            label: "CACHED",
+            ageDays: marketRecordAgeDays(record.date) ?? 0,
+          },
+          corroboratedBy: [],
+          consensus: "single",
+        };
+        queryClient.setQueryData(detailKey, seed);
+      }
+
       void queryClient.prefetchQuery({
         queryKey: ["history", crop.commodity, record.state, record.district, record.market],
         queryFn: () =>
@@ -767,9 +858,17 @@ function MarketsPage() {
             </div>
 
             {!isInitialLoading && visible.length > 0 && (
-              <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
-                {formatApmcCount(visible.length, lang, true)}
-              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {result?.latestDate && (
+                  <span className="hidden whitespace-nowrap font-sans text-[11px] font-medium text-muted-foreground sm:inline dark:text-[#9AA8A0]">
+                    {lang === "mr" ? "अपडेट" : lang === "hi" ? "अपडेट" : "Updated"}{" "}
+                    {formatShortChartDate(result.latestDate, lang)}
+                  </span>
+                )}
+                <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
+                  {formatApmcCount(visible.length, lang, true)}
+                </span>
+              </div>
             )}
           </div>
 
@@ -847,6 +946,44 @@ function MarketsPage() {
               );
             })}
           </div>
+
+          {/* 1-Tap Variety Filter Pills (only when multiple varieties exist) */}
+          {!isInitialLoading && availableVarieties.length >= 2 && (
+            <div
+              data-no-tab-swipe
+              className="no-scrollbar mb-3 flex items-center gap-1.5 overflow-x-auto pb-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setVarietyFilter("all")}
+                className={`press shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 font-sans text-[11px] font-semibold transition-colors ${
+                  varietyFilter === "all"
+                    ? "border-emerald-700 bg-emerald-700 text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#051A11]"
+                    : "border-slate-200/90 bg-white text-muted-foreground hover:text-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]"
+                }`}
+              >
+                {lang === "mr" ? "सर्व वाण" : lang === "hi" ? "सभी किस्में" : "All varieties"}
+              </button>
+              {availableVarieties.map((v) => {
+                const active = varietyFilter === v.key;
+                return (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onClick={() => setVarietyFilter(v.key)}
+                    className={`press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-sans text-[11px] font-semibold transition-colors ${
+                      active
+                        ? "border-amber-600 bg-amber-600 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-black"
+                        : "border-slate-200/90 bg-white text-muted-foreground hover:text-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]"
+                    }`}
+                  >
+                    <span>{v.label}</span>
+                    <span className="tabular-nums opacity-75">{v.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Search, Sort & Filters Bar */}
           <div className="mb-3.5 flex flex-col sm:flex-row gap-2 sm:gap-2.5 items-stretch sm:items-center justify-between">
@@ -942,7 +1079,7 @@ function MarketsPage() {
                       max={200}
                       step={1}
                       value={Math.min(batchQty, 200)}
-                      onChange={setBatchQty}
+                      onChange={handleSetBatchQty}
                       ariaLabel={t("batchLabel")}
                       className="mt-1.5"
                     />
@@ -1118,7 +1255,14 @@ function MarketsPage() {
                         {showEarlierDivider && (
                           <div className="flex items-center justify-between px-1 pt-1">
                             <h2 className="font-sans text-xs font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-                              {copy.earlierReports}
+                              {copy.earlierReports} ·{" "}
+                              <span className="font-medium normal-case tracking-normal opacity-80">
+                                {lang === "mr"
+                                  ? "पूर्वीच्या नोंदी"
+                                  : lang === "hi"
+                                    ? "पुरानी रिपोर्ट"
+                                    : "older dates (>3d)"}
+                              </span>
                             </h2>
                             <span className="font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:text-[#9AA8A0]">
                               {earlierSortedRows.length}
@@ -1155,6 +1299,7 @@ type MarketRow = {
   commissionCost: number;
   net: number;
   isFresh: boolean;
+  moreReasonLabel: string | null;
   distanceLabel: string | null;
 };
 
@@ -1222,6 +1367,12 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
             {displayVariety && (
               <span className="inline-flex max-w-full items-center truncate rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 font-sans text-[11px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
                 {displayVariety}
+              </span>
+            )}
+
+            {row.moreReasonLabel && (
+              <span className="inline-flex max-w-full items-center truncate rounded-full border border-slate-300/70 bg-slate-100 px-2 py-0.5 font-sans text-[10.5px] font-medium text-slate-600 dark:border-white/10 dark:bg-white/[0.06] dark:text-[#9AA8A0]">
+                {row.moreReasonLabel}
               </span>
             )}
           </div>

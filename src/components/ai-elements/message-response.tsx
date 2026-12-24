@@ -8,6 +8,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 
 import { cn } from "@/lib/utils";
+import { isNetOrTotalColumnLabel, isPlausiblePerQuintalRate } from "@/lib/market-math";
 
 export type MessageResponseRendererProps = ComponentProps<typeof Streamdown>;
 
@@ -160,12 +161,14 @@ function extractTableData(tableNode: Element | undefined): ExtractedTableData | 
 
   if (rawHeaders.length < 2 || bodyRows.length === 0) return null;
 
-  // Defensive unit safeguard: AGMARKNET modal/min/max prices >= 400 are ALWAYS ₹/quintal, never ₹/kg
+  // Defensive unit safeguard: AGMARKNET modal/min/max unit rates >= 400 are ALWAYS ₹/quintal,
+  // never ₹/kg. Net/total payout columns are NEVER rewritten as per-quintal rates.
   const headers = rawHeaders.map((header, colIdx) => {
+    if (isNetOrTotalColumnLabel(header)) return header;
     if (/\/?\s*kg\b|प्रति\s*किलो/i.test(header)) {
       const hasQuintalMagnitude = bodyRows.some((row) => {
         const val = parseFirstRupeeNumber(row[colIdx] ?? "");
-        return val !== null && val >= 400;
+        return val !== null && val >= 400 && isPlausiblePerQuintalRate(val);
       });
       if (hasQuintalMagnitude) {
         return header.replace(/₹\s*\/\s*kg|rs\.?\s*\/\s*kg|\/\s*kg/gi, "₹/quintal");
@@ -176,12 +179,18 @@ function extractTableData(tableNode: Element | undefined): ExtractedTableData | 
 
   const rows = bodyRows.map((row) =>
     row.map((cell, colIdx) => {
+      if (isNetOrTotalColumnLabel(headers[colIdx] ?? "")) return cell;
       const val = parseFirstRupeeNumber(cell);
-      if (val !== null && val >= 400 && /\/\s*kg\b/i.test(cell)) {
+      if (val !== null && val >= 400 && isPlausiblePerQuintalRate(val) && /\/\s*kg\b/i.test(cell)) {
         return cell.replace(/\/\s*kg\b/gi, "/q");
       }
       // Also normalize if this column was corrected to quintal
-      if (val !== null && val >= 400 && headers[colIdx] !== rawHeaders[colIdx]) {
+      if (
+        val !== null &&
+        val >= 400 &&
+        isPlausiblePerQuintalRate(val) &&
+        headers[colIdx] !== rawHeaders[colIdx]
+      ) {
         return cell.replace(/\/\s*kg\b/gi, "/q");
       }
       return cell;
@@ -205,7 +214,8 @@ function isMarketRateTable(data: ExtractedTableData): boolean {
 function formatApproxKgFromText(value: string): string | null {
   if (/\/\s*kg\b|kg\)/i.test(value)) return null;
   const num = parseFirstRupeeNumber(value);
-  if (num === null || num < 200 || num > 150_000) return null;
+  // Strict unit-rate sanity guard: never convert load totals (e.g. ₹32,389 net) to ₹/kg
+  if (num === null || num < 200 || !isPlausiblePerQuintalRate(num)) return null;
   const perKg = Math.round((num / 100) * 10) / 10;
   const formatted = Number.isInteger(perKg) ? perKg.toString() : perKg.toFixed(1);
   return `~₹${formatted}/kg`;
@@ -239,14 +249,28 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
     const varietyCol = data.headers.findIndex((h) =>
       /\b(variety|grade|quality)\b|वाण|किस्म/i.test(h),
     );
-    const modalCol = data.headers.findIndex((h) =>
-      /\b(modal|avg|rate|price)\b|सर्वसाधारण|मॉडल|भाव/i.test(h),
+    // Strictly distinguish unit-rate columns (₹/quintal) from total load payout columns (Net 20q, Gross, Profit).
+    // NEVER append `/q` or compute `~₹/kg` for a total payout like ₹32,389!
+    const isUnitRateCol = (h: string) =>
+      !isNetOrTotalColumnLabel(h) &&
+      (/\b(modal|avg|rate|price)\b|सर्वसाधारण|मॉडल|भाव|दर/i.test(h) ||
+        /\/\s*(?:q|qtl|quintal)\b/i.test(h));
+    const modalCol = data.headers.findIndex(isUnitRateCol);
+    const netCol = data.headers.findIndex((h) =>
+      /\b(net|payout|in\s*hand|profit|earnings?)\b|निव्वळ|शुद्ध|कमाई/i.test(h),
     );
     const rangeCol = data.headers.findIndex(
-      (h, idx) => idx !== modalCol && /\b(min|max|range)\b|किमान|कमाल|न्यूनतम|अधिकतम/i.test(h),
+      (h, idx) =>
+        idx !== modalCol &&
+        !isNetOrTotalColumnLabel(h) &&
+        /\b(min|max|range)\b|किमान|कमाल|न्यूनतम|अधिकतम/i.test(h),
     );
-    const minCol = data.headers.findIndex((h) => /\bmin\b|किमान|न्यूनतम/i.test(h));
-    const maxCol = data.headers.findIndex((h) => /\bmax\b|कमाल|अधिकतम/i.test(h));
+    const minCol = data.headers.findIndex(
+      (h) => !isNetOrTotalColumnLabel(h) && /\bmin\b|किमान|न्यूनतम/i.test(h),
+    );
+    const maxCol = data.headers.findIndex(
+      (h) => !isNetOrTotalColumnLabel(h) && /\bmax\b|कमाल|अधिकतम/i.test(h),
+    );
 
     return (
       <div className="my-3 space-y-2 sm:hidden">
@@ -254,20 +278,28 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
           const marketName = row[marketCol] || row[0] || "";
           const rawVariety = varietyCol >= 0 ? row[varietyCol] : "";
           const variety = isMeaningfulVariety(rawVariety) ? rawVariety!.trim() : "";
-          const primaryPriceIdx = modalCol >= 0 ? modalCol : Math.min(1, row.length - 1);
-          const modalVal = row[primaryPriceIdx] ?? "";
-          const approxKg = formatApproxKgFromText(modalVal);
+
+          const hasUnitRate = modalCol >= 0;
+          const modalVal = hasUnitRate ? (row[modalCol] ?? "") : "";
+          const modalNum = hasUnitRate ? parseFirstRupeeNumber(modalVal) : null;
+          const validUnitRate = modalNum !== null && isPlausiblePerQuintalRate(modalNum);
+
+          const hasNetCol = netCol >= 0 && netCol !== modalCol;
+          const netVal = hasNetCol ? (row[netCol] ?? "") : "";
+          const netHeaderLabel = hasNetCol ? (data.headers[netCol] ?? "Net") : "";
+
+          const approxKg = hasUnitRate && validUnitRate ? formatApproxKgFromText(modalVal) : null;
 
           const hasSeparateMinMax =
             minCol >= 0 && maxCol >= 0 && minCol !== maxCol && row[minCol] && row[maxCol];
           const minMaxText = hasSeparateMinMax
             ? `${row[minCol]} – ${row[maxCol]}`
-            : rangeCol >= 0 && rangeCol !== primaryPriceIdx
+            : rangeCol >= 0 && rangeCol !== modalCol
               ? row[rangeCol]
               : "";
 
           const handledCols = new Set(
-            [marketCol, varietyCol, primaryPriceIdx, minCol, maxCol, rangeCol].filter(
+            [marketCol, varietyCol, modalCol, netCol, minCol, maxCol, rangeCol].filter(
               (idx) => idx >= 0,
             ),
           );
@@ -281,10 +313,12 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
                 !handledCols.has(idx) && entry.value.length > 0 && !/^[-–—]+$/.test(entry.value),
             );
 
-          const displayPrice =
-            modalVal && !/\/\s*(q|quintal|kg)/i.test(modalVal) && parseFirstRupeeNumber(modalVal)
-              ? `${modalVal.startsWith("₹") ? modalVal : `₹${modalVal}`}/q`
-              : modalVal;
+          const displayUnitPrice =
+            hasUnitRate && modalVal
+              ? validUnitRate && !/\/\s*(q|quintal|kg)/i.test(modalVal)
+                ? `${modalVal.startsWith("₹") ? modalVal : `₹${modalVal}`}/q`
+                : modalVal
+              : "";
 
           return (
             <div
@@ -303,10 +337,10 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
                   )}
                 </div>
 
-                {displayPrice && (
+                {displayUnitPrice ? (
                   <div className="shrink-0 text-right">
                     <p className="text-[15px] font-bold tabular-nums text-[#14532D] dark:text-[#34D399]">
-                      {displayPrice}
+                      {displayUnitPrice}
                     </p>
                     {approxKg && (
                       <p className="mt-0.5 text-[11px] font-medium tabular-nums text-[#6B7280] dark:text-[#9AA8A0]">
@@ -314,11 +348,32 @@ function MobileStackedTableCards({ data }: { data: ExtractedTableData }) {
                       </p>
                     )}
                   </div>
-                )}
+                ) : hasNetCol && netVal ? (
+                  <div className="shrink-0 text-right">
+                    <p className="text-[10.5px] font-medium text-[#6B7280] dark:text-[#9AA8A0]">
+                      {netHeaderLabel}
+                    </p>
+                    <p className="text-[15px] font-bold tabular-nums text-[#14532D] dark:text-[#34D399]">
+                      {netVal}
+                    </p>
+                  </div>
+                ) : null}
               </div>
 
-              {(minMaxText || extraEntries.length > 0) && (
+              {(minMaxText ||
+                (displayUnitPrice && hasNetCol && netVal) ||
+                extraEntries.length > 0) && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#F1F5F9] pt-2 text-[11.5px] text-[#4B5563] dark:border-white/[0.06] dark:text-[#9AA8A0]">
+                  {displayUnitPrice && hasNetCol && netVal && (
+                    <span className="tabular-nums">
+                      <span className="font-medium text-[#6B7280] dark:text-[#7D8C84]">
+                        {netHeaderLabel}:{" "}
+                      </span>
+                      <span className="font-semibold text-[#14532D] dark:text-[#34D399]">
+                        {netVal}
+                      </span>
+                    </span>
+                  )}
                   {minMaxText && (
                     <span className="tabular-nums">
                       <span className="font-medium text-[#6B7280] dark:text-[#7D8C84]">

@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useId, useMemo, useState, type ComponentType } from "react";
 
@@ -16,15 +16,19 @@ import { MitraAiLogo } from "@/components/mitra-ai-logo";
 
 import { useLang, type DictKey } from "@/lib/i18n";
 import { useFeature } from "@/lib/features";
+import { useSyncedFarmMemory } from "@/lib/farm-memory";
 import { useSession } from "@/lib/session";
 import { useLocationContext, type FarmLocation } from "@/lib/location";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
+import { marketDistrictMatches } from "@/lib/market-district";
+import { marketRecordAgeDays } from "@/lib/market-freshness";
 import {
   buildRecentPriceHistoryWindow,
   latestPerMarket,
   latestRollingPerMarket,
   marketPricesQuery,
   prefetchCommonCrops,
+  scopedMarketPricesQuery,
 } from "@/lib/market-queries";
 import { fetchPriceHistory, type PricePoint } from "@/lib/market.functions";
 import { readSwrCache, writeSwrCache } from "@/lib/swr-cache";
@@ -123,10 +127,22 @@ function homeWeatherCacheKey(
 
 export function HomePage() {
   const { t, lang } = useLang();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { profile, loading: profileLoading } = useSession();
   const { location } = useLocationContext();
+  const { quintals: syncedQty } = useSyncedFarmMemory();
   const isDesktop = useIsDesktopViewport();
+
+  // Lightly prefetch top tab routes after /home paints so switching bottom tabs feels instant.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const timer = window.setTimeout(() => {
+      void router.preloadRoute({ to: "/markets" }).catch(() => undefined);
+      void router.preloadRoute({ to: "/weather" }).catch(() => undefined);
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [router]);
 
   const savedIds = useMemo(
     () => (profile?.saved_crops?.length ? profile.saved_crops : ["onion"]),
@@ -165,6 +181,19 @@ export function HomePage() {
     refetchOnWindowFocus: false,
   });
 
+  // Also prefetch the exact scoped markets query used by Compare Markets so /home hero & tab switch match 1:1
+  const scopedQuery = useQuery({
+    ...scopedMarketPricesQuery({
+      commodity: primary.commodity,
+      ...(location?.state ? { state: location.state } : {}),
+      ...(location?.district ? { district: location.district } : {}),
+      userLat: location?.latitude ?? null,
+      userLon: location?.longitude ?? null,
+    }),
+    enabled: Boolean(location?.state && location?.district),
+    refetchOnWindowFocus: false,
+  });
+
   const weatherQuery = useQuery({
     ...weatherQueryOptions(location?.latitude, location?.longitude),
     refetchOnWindowFocus: false,
@@ -186,12 +215,28 @@ export function HomePage() {
 
   const rawRecords = priceQuery.data?.records;
   const liveLatestRecords = useMemo(() => {
+    // Prefer fresh (<= 3d) district rows from the shared scoped query so /home & Compare Markets
+    // show the exact same verified winner (e.g. Sinnar-Nandur Shingote ₹1,800 instead of stale Satana ₹1,675).
+    const scopedRaw = scopedQuery.data?.records;
+    if (scopedRaw?.length && location?.district) {
+      const districtScoped = latestRollingPerMarket(scopedRaw).filter((r) =>
+        marketDistrictMatches(r.district, location.district),
+      );
+      if (districtScoped.length > 0) {
+        const fresh = districtScoped.filter((r) => {
+          const age = marketRecordAgeDays(r.date);
+          return age !== null && age >= 0 && age <= 3;
+        });
+        const pool = fresh.length > 0 ? fresh : districtScoped;
+        return [...pool].sort((a, b) => b.modalPrice - a.modalPrice);
+      }
+    }
     if (!rawRecords?.length) return null;
     const current = latestPerMarket(rawRecords);
     if (current.length > 0) return current;
     const rolling = latestRollingPerMarket(rawRecords);
     return rolling.length > 0 ? rolling : null;
-  }, [rawRecords]);
+  }, [scopedQuery.data?.records, location?.district, rawRecords]);
 
   // Persist last validated real records to localStorage for instant next launch
   useEffect(() => {
@@ -405,6 +450,7 @@ export function HomePage() {
                 priceError={priceQuery.isError && records.length === 0}
                 onRetryPrice={onRetryPrices}
                 best={best}
+                qty={syncedQty}
                 t={t}
               />
             </Reveal>
@@ -504,6 +550,7 @@ export function HomePage() {
                 priceError={priceQuery.isError && records.length === 0}
                 onRetryPrice={onRetryPrices}
                 best={best}
+                qty={syncedQty}
                 trendPoints={trendWindow.points}
                 trendSpanDays={trendWindow.spanDays}
                 trendPending={trendPending}
@@ -814,6 +861,7 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   priceError,
   onRetryPrice,
   best,
+  qty = 20,
   trendPoints = [],
   trendSpanDays = 0,
   trendPending = false,
@@ -826,6 +874,7 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
   priceError: boolean;
   onRetryPrice: () => void;
   best: PriceRecord | undefined;
+  qty?: number;
   trendPoints?: PricePoint[];
   trendSpanDays?: number;
   trendPending?: boolean;
@@ -846,6 +895,11 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
             <h2 className="font-display text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
               {primary.name[lang]}
             </h2>
+            {best?.variety && (
+              <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 font-sans text-[11px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
+                {localizeVariety(best.variety, lang)}
+              </span>
+            )}
             <span className="hidden rounded-full border border-border bg-muted/60 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground sm:inline-block">
               {primary.commodity}
             </span>
@@ -965,7 +1019,7 @@ const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
               to="/markets"
               search={{
                 crop: primary.id,
-                qty: 20,
+                qty,
               }}
               className="press mt-3.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-[transform,opacity] duration-150 ease-out hover:-translate-y-0.5 hover:opacity-95 active:scale-[0.985] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 md:mt-5 md:h-11"
             >
@@ -1672,6 +1726,7 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
   priceError,
   onRetryPrice,
   best,
+  qty = 20,
   t,
 }: {
   primary: Crop;
@@ -1681,6 +1736,7 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
   priceError: boolean;
   onRetryPrice: () => void;
   best: PriceRecord | undefined;
+  qty?: number;
   t: (key: DictKey) => string;
 }) {
   const formattedMarketName = best
@@ -1760,9 +1816,14 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
             <span className="text-xs font-bold text-muted-foreground">{t("perQuintal")}</span>
           </div>
 
-          <div className="mt-2 flex items-start gap-1.5 text-xs font-extrabold text-foreground">
-            <Navigation className="mt-0.5 size-3.5 shrink-0 text-primary" />
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-foreground">
+            <Navigation className="size-3.5 shrink-0 text-primary" />
             <span className="min-w-0 break-words leading-snug">{formattedMarketName}</span>
+            {best.variety && (
+              <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 font-sans text-[10.5px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
+                {localizeVariety(best.variety, lang)}
+              </span>
+            )}
           </div>
 
           <div className="mt-3.5">
@@ -1800,7 +1861,7 @@ const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
             to="/markets"
             search={{
               crop: primary.id,
-              qty: 20,
+              qty,
             }}
             className="press mt-3.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-all duration-150 active:scale-[0.985]"
           >

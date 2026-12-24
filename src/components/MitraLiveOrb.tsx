@@ -83,6 +83,10 @@ function MitraFluidOrb({
   statusRef.current = status;
 
   const px = SIZE_PX[size];
+  // Extra transparent canvas margin so max outer emerald pulse rings (up to ~1.73x radius)
+  // and luminous halo NEVER clip into a flat edge at the bottom or sides.
+  const canvasPad = Math.round(px * 0.38);
+  const canvasPx = px + canvasPad * 2;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -91,8 +95,8 @@ function MitraFluidOrb({
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(px * dpr);
-    canvas.height = Math.round(px * dpr);
+    canvas.width = Math.round(canvasPx * dpr);
+    canvas.height = Math.round(canvasPx * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     let rafId = 0;
@@ -135,10 +139,10 @@ function MitraFluidOrb({
         : 0.72 + smoothLevel * 1.9 + smoothSpeaking * 0.55 + (isConnecting ? 0.65 : 0);
       driftPhase += dt * driftSpeed;
 
-      ctx.clearRect(0, 0, px, px);
+      ctx.clearRect(0, 0, canvasPx, canvasPx);
 
-      const cx = px / 2;
-      const cy = px / 2;
+      const cx = canvasPx / 2;
+      const cy = canvasPx / 2;
       const baseR = px * 0.305;
 
       // Calm idle emerald breathe when silent; lively organic expansion when speaking/listening
@@ -304,7 +308,7 @@ function MitraFluidOrb({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [audioLevelsRef, px, reducedMotion]);
+  }, [audioLevelsRef, canvasPx, px, reducedMotion]);
 
   if (onClick) {
     return (
@@ -312,13 +316,18 @@ function MitraFluidOrb({
         type="button"
         onClick={onClick}
         aria-label={ariaLabel ?? "Mitra Live Voice"}
-        className={`group relative flex cursor-pointer items-center justify-center rounded-full select-none transition-transform duration-150 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${className}`}
+        className={`group relative flex cursor-pointer items-center justify-center overflow-visible rounded-full select-none transition-transform duration-150 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${className}`}
         style={{ width: px, height: px }}
       >
         <canvas
           ref={canvasRef}
-          className="pointer-events-none block h-full w-full"
-          style={{ width: px, height: px }}
+          className="pointer-events-none absolute max-w-none"
+          style={{
+            width: canvasPx,
+            height: canvasPx,
+            left: -canvasPad,
+            top: -canvasPad,
+          }}
         />
       </button>
     );
@@ -326,11 +335,20 @@ function MitraFluidOrb({
 
   return (
     <div
-      className={`relative flex items-center justify-center select-none ${className}`}
+      className={`relative flex items-center justify-center overflow-visible select-none ${className}`}
       style={{ width: px, height: px }}
       aria-hidden="true"
     >
-      <canvas ref={canvasRef} className="block h-full w-full" style={{ width: px, height: px }} />
+      <canvas
+        ref={canvasRef}
+        className="pointer-events-none absolute max-w-none"
+        style={{
+          width: canvasPx,
+          height: canvasPx,
+          left: -canvasPad,
+          top: -canvasPad,
+        }}
+      />
     </div>
   );
 }

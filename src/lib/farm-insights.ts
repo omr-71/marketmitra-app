@@ -246,6 +246,33 @@ export function assessFungalRisk(
 export type SpraySafety = "good" | "caution" | "avoid" | "night";
 
 /**
+ * Single source of truth for Today's High / Low temperatures shared by BOTH
+ * the Weather Hero card (`H / L`) AND the `Today` forecast row so they ALWAYS
+ * match identically on first paint with zero stale jump.
+ */
+export function getHeroHighLow(data: Ok): { high: number | null; low: number | null } {
+  const today = data.days[0];
+  if (today && today.max !== null && today.min !== null) {
+    return { high: Math.round(today.max), low: Math.round(today.min) };
+  }
+  const todayDate = (today?.date || data.observedAt || "").slice(0, 10);
+  const matchingHours = data.hourly.filter(
+    (h) => (!todayDate || h.time.slice(0, 10) === todayDate) && Number.isFinite(h.temperature),
+  );
+  const temps = matchingHours.map((h) => Math.round(h.temperature));
+  if (temps.length === 0) {
+    return {
+      high: today?.max != null ? Math.round(today.max) : null,
+      low: today?.min != null ? Math.round(today.min) : null,
+    };
+  }
+  return {
+    high: today?.max != null ? Math.round(today.max) : Math.max(...temps),
+    low: today?.min != null ? Math.round(today.min) : Math.min(...temps),
+  };
+}
+
+/**
  * Single source of truth for hourly spray suitability across both the Spray tile and
  * the 24h `Wind & Spray` timeline:
  * - Night (`isDay === false`): muted `night` (NEVER green `good`)

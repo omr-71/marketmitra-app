@@ -281,7 +281,7 @@ function buildSystemInstruction(
   const langGuidance =
     requestedLanguage === "auto"
       ? `Auto-match whichever language the user speaks (Marathi, Hindi, English, or natural Minglish/Hinglish, including local town and APMC market names like Lasalgaon, Yeola, Nashik, Pimpalgaon). If they open with a quick greeting, lean gently toward ${lang === "mr" ? "Marathi" : lang === "hi" ? "Hindi" : "warm Indian English"} and switch effortlessly on the very next sentence.`
-      : `Speak primarily in ${lang === "mr" ? "natural everyday Marathi" : lang === "hi" ? "natural everyday Hindi" : "warm Indian English"}, while comfortably understanding mixed Marathi/Hindi/English crop and market names like Lasalgaon, Yeola, and Nashik.`;
+      : `STRICT LANGUAGE LOCK (MANDATORY): The user explicitly locked the voice language to ${lang === "mr" ? "Marathi (मराठी)" : lang === "hi" ? "Hindi (हिंदी)" : "warm Indian English"}. You MUST reply strictly in ${lang === "mr" ? "natural everyday Marathi (Devanagari script for captions)" : lang === "hi" ? "natural everyday Hindi (Devanagari script for captions)" : "warm Indian English"} on EVERY single turn — even if the user types or speaks English slang like "Hey what's up my gang" or mixes another language. Understand their input comfortably, but NEVER switch your reply language away from ${lang === "mr" ? "Marathi" : lang === "hi" ? "Hindi" : "English"}.`;
 
   const contextLines: string[] = [];
   if (context.district || context.state) {

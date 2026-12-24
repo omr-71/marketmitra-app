@@ -43,6 +43,8 @@ import {
   computeFarmReadiness,
   conditionLabel,
   evaluateHourSprayStatus,
+  findNextOptimalSprayWindow,
+  getHeroHighLow,
   heroFarmerVerdict,
   summarizeDayForFarmer,
   uvLabel,
@@ -591,21 +593,32 @@ const TodaysWorkStrip = memo(function TodaysWorkStrip({
 const HourlyTimelineCard = memo(function HourlyTimelineCard({
   hourly,
   currentIsDay,
+  currentTemp,
+  currentHumidity,
+  currentRainChance,
+  currentUvIndex,
   currentWind,
   currentGust,
+  nextSafeWindowLabel,
   lang,
 }: {
   hourly: HourlyForecast[];
   currentIsDay: boolean | null;
+  currentTemp: number;
+  currentHumidity: number | null;
+  currentRainChance: number | null;
+  currentUvIndex: number | null;
   currentWind: number | null;
   currentGust: number | null;
+  nextSafeWindowLabel: string | null;
   lang: Lang;
 }) {
   const copy = WEATHER_COPY[lang];
   const [mode, setMode] = useState<"temp" | "spray">("temp");
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Strictly sync index 0 ("Now") with live current.isDay/wind/gust so Now NEVER turns green at night
+  // Strictly sync index 0 ("Now") with EVERY live current field used by evaluateHourSprayStatus
+  // so `Now` and `Today's Work -> Spray` NEVER contradict at sunset/night or during rain/wind!
   const next24 = useMemo(() => {
     const slice = hourly.slice(0, 24);
     if (slice.length === 0) return slice;
@@ -613,13 +626,26 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
     return [
       {
         ...first,
+        temperature: currentTemp,
         isDay: currentIsDay !== null ? currentIsDay : first.isDay,
+        humidity: currentHumidity !== null ? currentHumidity : (first.humidity ?? null),
+        rainChance: currentRainChance !== null ? currentRainChance : (first.rainChance ?? null),
+        uvIndex: currentUvIndex !== null ? currentUvIndex : (first.uvIndex ?? null),
         wind: currentWind !== null ? currentWind : (first.wind ?? null),
         windGust: currentGust !== null ? currentGust : (first.windGust ?? null),
       },
       ...slice.slice(1),
     ];
-  }, [hourly, currentIsDay, currentWind, currentGust]);
+  }, [
+    hourly,
+    currentIsDay,
+    currentTemp,
+    currentHumidity,
+    currentRainChance,
+    currentUvIndex,
+    currentWind,
+    currentGust,
+  ]);
 
   // Always start scrolled cleanly at "Now" on mount and when switching between tabs
   useEffect(() => {
@@ -674,23 +700,37 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
       </div>
 
       {mode === "spray" && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
-          <span className="inline-flex items-center gap-1">
-            <span className="size-2 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
-            {copy.legendGood}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="size-2 rounded-full bg-amber-500 dark:bg-amber-400" />
-            {copy.legendCaution}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="size-2 rounded-full bg-rose-500 dark:bg-rose-400" />
-            {copy.legendAvoid}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="size-2 rounded-full bg-slate-400/75 dark:bg-slate-500" />
-            {copy.legendNight}
-          </span>
+        <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground dark:text-[#9AA8A0]">
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
+              {copy.legendGood}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-amber-500 dark:bg-amber-400" />
+              {copy.legendCaution}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-rose-500 dark:bg-rose-400" />
+              {copy.legendAvoid}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-slate-400/75 dark:bg-slate-500" />
+              {copy.legendNight}
+            </span>
+          </div>
+          {nextSafeWindowLabel && (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/20 bg-emerald-500/[0.08] px-2.5 py-0.5 text-[11px] font-semibold text-[#15803D] dark:border-emerald-400/25 dark:bg-emerald-500/12 dark:text-[#34D399]">
+              <span className="size-1.5 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
+              <span>
+                {lang === "mr"
+                  ? `पुढील सुरक्षित वेळ: ${nextSafeWindowLabel}`
+                  : lang === "hi"
+                    ? `अगला सुरक्षित समय: ${nextSafeWindowLabel}`
+                    : `Next safe window: ${nextSafeWindowLabel}`}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -754,7 +794,13 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
                     </span>
                     <span className="mt-1 whitespace-nowrap text-[10px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
                       {isNightHour
-                        ? copy.legendNight
+                        ? isNow
+                          ? lang === "mr"
+                            ? "रात्र · थांबा"
+                            : lang === "hi"
+                              ? "रात · रुकें"
+                              : "Night · Wait"
+                          : copy.legendNight
                         : h.windGust != null
                           ? `${copy.gustShort} ${h.windGust}`
                           : `${h.temperature}°`}
@@ -777,10 +823,12 @@ const HourlyTimelineCard = memo(function HourlyTimelineCard({
 
 const ForecastListCard = memo(function ForecastListCard({
   days,
+  heroHighLow,
   currentIsDay,
   lang,
 }: {
   days: WeatherDay[];
+  heroHighLow: { high: number | null; low: number | null };
   currentIsDay: boolean | null;
   lang: Lang;
 }) {
@@ -788,9 +836,23 @@ const ForecastListCard = memo(function ForecastListCard({
   const [showExtended, setShowExtended] = useState(false);
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
 
+  // Sync Today's row H/L strictly to the exact same source used by the Hero card
+  const normalizedDays = useMemo(() => {
+    if (days.length === 0) return days;
+    const first = days[0]!;
+    return [
+      {
+        ...first,
+        max: heroHighLow.high,
+        min: heroHighLow.low,
+      },
+      ...days.slice(1),
+    ];
+  }, [days, heroHighLow.high, heroHighLow.low]);
+
   const visibleDays = useMemo(
-    () => (showExtended ? days.slice(0, 14) : days.slice(0, 7)),
-    [days, showExtended],
+    () => (showExtended ? normalizedDays.slice(0, 14) : normalizedDays.slice(0, 7)),
+    [normalizedDays, showExtended],
   );
 
   const { weekMin, weekSpan } = useMemo(() => {
@@ -1192,9 +1254,9 @@ export function WeatherPage() {
 
   return (
     <Screen className="bg-background dark:bg-[#0B0F0D]">
-      {/* Floating Rounded Pill Header with Obvious Tappable Location Pill (`Yeola ▾`) */}
-      <div className="sticky top-0 z-30 -mx-1 mb-3 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.25rem)]">
-        <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 px-2 py-1.5 shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:border-white/[0.10] dark:bg-[#141A17] dark:shadow-none">
+      {/* Floating Rounded Pill Header inside Opaque Surface Shield (zero text bleed on scroll!) */}
+      <div className="sticky top-0 z-30 -mx-3.5 mb-3 border-b border-border/45 bg-[#F4F7F5]/95 px-3.5 pb-2 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.35rem)] backdrop-blur-md dark:border-white/[0.07] dark:bg-black/95 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+        <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-full border border-slate-200/90 bg-white px-2 py-1.5 shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:border-white/[0.10] dark:bg-[#141A17] dark:shadow-none">
           <button
             type="button"
             onClick={handleBack}
@@ -1342,6 +1404,8 @@ const WeatherContent = memo(function WeatherContent({
 
   const cur = data.current;
   const today = data.days[0];
+  const heroHighLow = useMemo(() => getHeroHighLow(data), [data]);
+  const nextSafeSprayWindow = useMemo(() => findNextOptimalSprayWindow(data, lang), [data, lang]);
   const isNight = cur.isDay === false;
 
   const gustClass = classifyWindSpeed(cur.windGust ?? cur.wind, lang);
@@ -1451,12 +1515,8 @@ const WeatherContent = memo(function WeatherContent({
               }`}
             >
               {cur.apparent !== null ? `${copy.feelsLike} ${cur.apparent}°` : ""}
-              {today?.max !== null && today?.max !== undefined
-                ? ` · ${copy.highShort} ${today.max}°`
-                : ""}
-              {today?.min !== null && today?.min !== undefined
-                ? ` · ${copy.lowShort} ${today.min}°`
-                : ""}
+              {heroHighLow.high !== null ? ` · ${copy.highShort} ${heroHighLow.high}°` : ""}
+              {heroHighLow.low !== null ? ` · ${copy.lowShort} ${heroHighLow.low}°` : ""}
             </p>
           </div>
 
@@ -1559,17 +1619,27 @@ const WeatherContent = memo(function WeatherContent({
       {/* 2. "Today's Work" 3-Tile Strip (Spray · Watering · Harvest — zero contradictory labels!) */}
       <TodaysWorkStrip tiles={readinessTiles} lang={lang} />
 
-      {/* 3. Next 24h Hourly Timeline (Starts at Now; Now strictly uses current.isDay!) */}
+      {/* 3. Next 24h Hourly Timeline (Starts at Now; Now strictly synced with current live data!) */}
       <HourlyTimelineCard
         hourly={data.hourly}
         currentIsDay={cur.isDay}
+        currentTemp={cur.temperature}
+        currentHumidity={cur.humidity}
+        currentRainChance={cur.rainChance}
+        currentUvIndex={cur.uvIndex}
         currentWind={cur.wind}
         currentGust={cur.windGust}
+        nextSafeWindowLabel={nextSafeSprayWindow?.label ?? null}
         lang={lang}
       />
 
-      {/* 4. Interactive 14-Day Forecast Card */}
-      <ForecastListCard days={data.days} currentIsDay={cur.isDay} lang={lang} />
+      {/* 4. Interactive 14-Day Forecast Card (Today H/L strictly matches Hero!) */}
+      <ForecastListCard
+        days={data.days}
+        heroHighLow={heroHighLow}
+        currentIsDay={cur.isDay}
+        lang={lang}
+      />
 
       {/* 5. Single-Purpose Crop Tip with 1-Tap Crop Switcher (`Onion ▾`) */}
       <CropTipCard

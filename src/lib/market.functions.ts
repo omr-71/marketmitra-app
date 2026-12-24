@@ -102,8 +102,9 @@ export type PricePoint = { date: string; min: number; max: number; modal: number
  */
 export const fetchPriceHistory = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => historySchema.parse(data))
-  .handler(async ({ data }): Promise<{ points: PricePoint[] }> => {
+  .handler(async ({ data }): Promise<{ points: PricePoint[]; districtPoints: PricePoint[] }> => {
     const byDate = new Map<string, PricePoint>();
+    const districtBuckets = new Map<string, { mins: number[]; maxs: number[]; modals: number[] }>();
 
     // Query stored official history & live AGMARKNET history in parallel and merge
     // (live official rows take precedence per date; stored rows backfill any missing days).
@@ -124,9 +125,10 @@ export const fetchPriceHistory = createServerFn({ method: "POST" })
           .limit(240);
         if (error) console.error("price history read failed", error.message);
         const districtRows = filterDistrictRecords(rows ?? [], data.district);
-        return districtRows.filter(
+        const marketRows = districtRows.filter(
           (row) => typeof row.market === "string" && normalizeMarketName(row.market) === targetKey,
         );
+        return { marketRows, districtRows };
       })(),
       (async () => {
         const { fetchAgmarknetHistory } = await import("./market-providers.server");
@@ -135,7 +137,16 @@ export const fetchPriceHistory = createServerFn({ method: "POST" })
     ]);
 
     if (dbSettled.status === "fulfilled") {
-      for (const row of dbSettled.value) {
+      for (const row of dbSettled.value.districtRows) {
+        const modal = Number(row.modal_price);
+        if (!row.arrival_date || !Number.isFinite(modal) || modal <= 0) continue;
+        const bucket = districtBuckets.get(row.arrival_date) ?? { mins: [], maxs: [], modals: [] };
+        bucket.modals.push(modal);
+        bucket.mins.push(Number(row.min_price) || modal);
+        bucket.maxs.push(Number(row.max_price) || modal);
+        districtBuckets.set(row.arrival_date, bucket);
+      }
+      for (const row of dbSettled.value.marketRows) {
         const modal = Number(row.modal_price);
         if (!row.arrival_date || !Number.isFinite(modal) || modal <= 0) continue;
         if (!byDate.has(row.arrival_date)) {
@@ -158,10 +169,27 @@ export const fetchPriceHistory = createServerFn({ method: "POST" })
           max: record.maxPrice,
           modal: record.modalPrice,
         });
+        const bucket = districtBuckets.get(record.date) ?? { mins: [], maxs: [], modals: [] };
+        bucket.modals.push(record.modalPrice);
+        bucket.mins.push(record.minPrice || record.modalPrice);
+        bucket.maxs.push(record.maxPrice || record.modalPrice);
+        districtBuckets.set(record.date, bucket);
       }
     } else {
       console.error("price history fetch failed", liveSettled.reason);
     }
 
-    return { points: [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)) };
+    const districtPoints: PricePoint[] = [...districtBuckets.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([date, b]) => ({
+        date,
+        min: Math.round(b.mins.reduce((s, v) => s + v, 0) / b.mins.length),
+        max: Math.round(b.maxs.reduce((s, v) => s + v, 0) / b.maxs.length),
+        modal: Math.round(b.modals.reduce((s, v) => s + v, 0) / b.modals.length),
+      }));
+
+    return {
+      points: [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
+      districtPoints,
+    };
   });

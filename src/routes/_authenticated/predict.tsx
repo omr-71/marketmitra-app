@@ -342,15 +342,25 @@ function PredictPage() {
 
   const officialLatestRecord = liveMarketRecord ?? cachedMarketRecord;
   const points = historyQuery.data?.points ?? [];
+  const districtPoints = historyQuery.data?.districtPoints ?? [];
   const latestPrice =
     officialLatestRecord?.modalPrice ??
     (predictionQuery.data?.ok ? predictionQuery.data.currentPrice : null);
 
   // Shared 21-day official history window (synced 1:1 with Market Detail bar chart)
-  const historyWindow = useMemo(
+  const mandiHistoryWindow = useMemo(
     () => buildRecentPriceHistoryWindow(points, officialLatestRecord, 21),
     [points, officialLatestRecord],
   );
+  const districtHistoryWindow = useMemo(
+    () => buildRecentPriceHistoryWindow(districtPoints, null, 21),
+    [districtPoints],
+  );
+
+  // Transparently fall back to district trend when a single mandi has < 2 days recorded
+  const usingDistrictFallback =
+    mandiHistoryWindow.points.length < 2 && districtHistoryWindow.points.length >= 2;
+  const historyWindow = usingDistrictFallback ? districtHistoryWindow : mandiHistoryWindow;
   const recent21DayPoints = historyWindow.points;
 
   const chart = useMemo(
@@ -366,6 +376,13 @@ function PredictPage() {
   const avg21 = historyWindow.avgModal;
   const high21 = historyWindow.highModal;
   const trendHeading = useMemo(() => {
+    if (usingDistrictFallback) {
+      return lang === "mr"
+        ? `${localizedDistrict} जिल्हा कल (${historyWindow.spanDays} दिवस)`
+        : lang === "hi"
+          ? `${localizedDistrict} ज़िला रुझान (${historyWindow.spanDays} दिन)`
+          : `${localizedDistrict} district trend (${historyWindow.spanDays} days)`;
+    }
     if (recent21DayPoints.length < 2) return copy.trendTitle[lang];
     const span = historyWindow.spanDays;
     const count = recent21DayPoints.length;
@@ -373,7 +390,13 @@ function PredictPage() {
     if (lang === "mr") return `${span} दिवसांचा भाव कल (${count} नोंदी)`;
     if (lang === "hi") return `${span} दिन का भाव रुझान (${count} रिकॉर्ड)`;
     return `${span}-day price trend (${count} reports)`;
-  }, [recent21DayPoints.length, historyWindow.spanDays, lang]);
+  }, [
+    usingDistrictFallback,
+    localizedDistrict,
+    recent21DayPoints.length,
+    historyWindow.spanDays,
+    lang,
+  ]);
 
   const prediction = predictionQuery.data?.ok ? predictionQuery.data : null;
 
@@ -677,9 +700,20 @@ function PredictPage() {
           ===================================================== */}
           <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="font-display text-base font-bold tracking-tight text-foreground sm:text-lg">
-                {trendHeading}
-              </h3>
+              <div>
+                <h3 className="font-display text-base font-bold tracking-tight text-foreground sm:text-lg">
+                  {trendHeading}
+                </h3>
+                {usingDistrictFallback && (
+                  <p className="mt-0.5 font-sans text-[11.5px] font-medium text-emerald-700 dark:text-[#34D399]">
+                    {lang === "mr"
+                      ? `${localizedDistrict} जिल्हा कल दाखवत आहे — ${localizedMarket} साठी ${mandiHistoryWindow.points.length} दिवसाची नोंद आहे`
+                      : lang === "hi"
+                        ? `${localizedDistrict} ज़िला रुझान दिखाया जा रहा है — ${localizedMarket} के लिए ${mandiHistoryWindow.points.length} दिन का रिकॉर्ड है`
+                        : `Showing ${localizedDistrict} district trend — ${mandiHistoryWindow.points.length} day${mandiHistoryWindow.points.length === 1 ? "" : "s"} recorded for ${localizedMarket}`}
+                  </p>
+                )}
+              </div>
               {!historyQuery.isPending && avg21 != null && high21 != null && (
                 <p className="font-sans text-xs font-medium text-muted-foreground tabular-nums">
                   {t("avgShort")} {inr(avg21)} · {t("highShort")} {inr(high21)}
@@ -694,7 +728,15 @@ function PredictPage() {
                 <div className="mt-3 rounded-2xl border border-dashed border-border/70 p-6 text-center text-xs text-muted-foreground">
                   <BarChart3 className="mx-auto mb-2 size-7 text-muted-foreground/60" />
                   <p className="font-medium text-foreground">{t("historyBuildingTitle")}</p>
-                  <p className="mt-1">{noRecentMarketPricesMessage(localizedDistrict, lang)}</p>
+                  <p className="mt-1">
+                    {latestPrice != null
+                      ? lang === "mr"
+                        ? `${localizedMarket} साठी ${Math.max(1, mandiHistoryWindow.points.length)} दिवसाची नोंद आहे (${inr(latestPrice)}/क्विंटल). पुढील लिलावानंतर आलेख दिसेल.`
+                        : lang === "hi"
+                          ? `${localizedMarket} के लिए ${Math.max(1, mandiHistoryWindow.points.length)} दिन का रिकॉर्ड है (${inr(latestPrice)}/क्विंटल)। अगली नीलामी के बाद ग्राफ़ दिखेगा।`
+                          : `${Math.max(1, mandiHistoryWindow.points.length)} day recorded for ${localizedMarket} (${inr(latestPrice)}/quintal). Multi-day trend builds as more auctions report.`
+                      : noRecentMarketPricesMessage(localizedDistrict, lang)}
+                  </p>
                 </div>
               ) : (
                 <Suspense fallback={<ChartSkeleton variant="area" />}>

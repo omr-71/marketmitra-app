@@ -61,8 +61,9 @@ export const MitraLinkSprayBanner = memo(function MitraLinkSprayBanner({
       ? evaluateHourSprayStatus({
           ...firstHour,
           isDay: data.current.isDay !== null ? data.current.isDay : firstHour.isDay,
-          wind: data.current.wind !== null ? data.current.wind : firstHour.wind,
-          windGust: data.current.windGust !== null ? data.current.windGust : firstHour.windGust,
+          wind: data.current.wind !== null ? data.current.wind : (firstHour.wind ?? null),
+          windGust:
+            data.current.windGust !== null ? data.current.windGust : (firstHour.windGust ?? null),
         })
       : null;
 

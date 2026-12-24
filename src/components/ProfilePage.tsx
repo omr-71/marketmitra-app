@@ -474,7 +474,7 @@ export function ProfilePage() {
               </span>
             </div>
 
-            <div className="mt-3.5 grid grid-cols-3 gap-2 sm:grid-cols-4">
+            <div className="mt-3.5 flex flex-wrap gap-2">
               {crops.map((c) => {
                 const active = saved.includes(c.id);
                 return (
@@ -483,14 +483,14 @@ export function ProfilePage() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => toggleCrop(c.id)}
-                    className={`press flex w-full min-w-0 items-center gap-1.5 rounded-xl border px-2 py-2 text-left font-sans transition-all ${
+                    className={`press inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-left font-sans transition-all ${
                       active
                         ? "border-emerald-500/55 bg-emerald-500/10 text-emerald-800 shadow-2xs dark:border-[1.5px] dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
                         : "border-border/70 bg-background/80 text-foreground hover:border-emerald-500/30 hover:bg-muted/50 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
                     }`}
                   >
                     <span className="shrink-0 text-sm leading-none">{c.emoji}</span>
-                    <span className="min-w-0 truncate text-xs font-medium leading-tight">
+                    <span className="whitespace-nowrap text-xs font-medium leading-tight">
                       {c.name[lang]}
                     </span>
                   </button>

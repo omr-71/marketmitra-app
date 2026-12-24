@@ -3,36 +3,21 @@ import { Check, Sprout, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { Lang } from "@/lib/crops";
+import {
+  readStoredFarmMemory as readSharedFarmMemory,
+  writeStoredFarmMemory as writeSharedFarmMemory,
+  type FarmMemory,
+} from "@/lib/farm-memory";
 import { useReducedMotion } from "@/lib/motion";
 
-export type MitraFarmMemory = {
-  crop: string;
-  district: string;
-  quintals: number;
-  acres: number | null;
-};
-
-const FARM_MEMORY_STORAGE_KEY = "mm-mitra-farm-memory:v1";
+export type MitraFarmMemory = FarmMemory;
 
 export function readStoredFarmMemory(): Partial<MitraFarmMemory> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(FARM_MEMORY_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<MitraFarmMemory>;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
+  return readSharedFarmMemory();
 }
 
 export function writeStoredFarmMemory(memory: MitraFarmMemory) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(FARM_MEMORY_STORAGE_KEY, JSON.stringify(memory));
-  } catch {
-    // Ignore storage limits
-  }
+  writeSharedFarmMemory(memory);
 }
 
 export function MitraFarmMemoryPill({

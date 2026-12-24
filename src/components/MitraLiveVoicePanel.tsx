@@ -680,11 +680,11 @@ export function MitraLiveVoicePanel({
       if (!cleaned) return;
       setDraft("");
       setQuickOpen(false);
-      if (isActive) {
+      if (isActive && !isSwitchingVoice) {
         await sendTextTurn(cleaned);
       }
     },
-    [isActive, sendTextTurn],
+    [isActive, isSwitchingVoice, sendTextTurn],
   );
 
   const c = COPY[lang];
@@ -851,7 +851,7 @@ export function MitraLiveVoicePanel({
     </div>
   ) : (
     /* MODE B: MAIN CALL MODE — Pure #FFFFFF / #000000 canvas, audio-reactive orb + wave */
-    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col justify-between overflow-hidden bg-[#FFFFFF] text-slate-950 dark:bg-[#000000] dark:text-white">
+    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col justify-between overflow-x-clip overflow-y-hidden bg-[#FFFFFF] text-slate-950 dark:bg-[#000000] dark:text-white">
       {/* Top-Right Voice Settings Trigger & Popover */}
       <div
         ref={settingsMenuRef}
@@ -1136,10 +1136,10 @@ export function MitraLiveVoicePanel({
         </div>
       </div>
 
-      {/* 5. Bottom Anchored Stage: Dual-Tone Silk Ribbons Flanking Compact Emerald Orb + Glass Composer Pill */}
-      <div className="relative z-10 flex shrink-0 flex-col items-center px-3.5 pt-1 pb-[max(1rem,calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+0.65rem))] md:px-6 md:pb-6">
-        {/* Glowing Botanical Emerald Orb Stage (clean floating sphere, zero stark side lines) */}
-        <div className="relative mb-3 flex h-[164px] w-full max-w-[740px] items-center justify-center md:h-[172px]">
+      {/* 5. Bottom Anchored Stage: Floating Emerald Orb + Glass Composer Pill (overflow-visible for outer rings!) */}
+      <div className="relative z-10 flex shrink-0 flex-col items-center overflow-visible px-3.5 pt-2 pb-[max(1rem,calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+0.65rem))] md:px-6 md:pb-6">
+        {/* Glowing Botanical Emerald Orb Stage (generous vertical clearance so pulse rings never clip) */}
+        <div className="relative mb-5 flex h-[180px] w-full max-w-[740px] items-center justify-center overflow-visible md:h-[192px]">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute size-48 rounded-full bg-emerald-500/[0.11] blur-3xl dark:bg-emerald-400/[0.12]"
@@ -1231,7 +1231,7 @@ export function MitraLiveVoicePanel({
               type="text"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              disabled={!isActive}
+              disabled={!isActive && !isSwitchingVoice}
               placeholder={c.typePlaceholder}
               className="h-full min-w-0 flex-1 border-0 bg-transparent px-1 text-[15px] text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:ring-0 disabled:opacity-45 dark:text-white dark:placeholder:text-neutral-500"
             />

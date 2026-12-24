@@ -92,7 +92,7 @@ type TranscriptBuffer = {
 const IDLE_TIMEOUT_MS = 90_000;
 const AUTO_START_DEDUPE_MS = 450;
 const SLOW_CONNECT_MS = 5_000;
-const SWITCH_TEARDOWN_COOLDOWN_MS = 900;
+const SWITCH_TEARDOWN_COOLDOWN_MS = 450;
 const RETRY_COOLDOWN_429_SECONDS = 3;
 const PRIVACY_ACK_STORAGE_KEY = "mm-mitra-live-privacy-ack:v1";
 const VOICE_PREFS_STORAGE_KEY = "mm-mitra-live-prefs:v1";
@@ -1281,9 +1281,20 @@ export function useMitraLive() {
       syncCaptionsFromBuffers();
 
       try {
+        // Strictly preserve explicit locked language (e.g. मराठी / हिंदी) on typed English turns
+        const lockedLang = voicePrefsRef.current.language;
+        const wireText =
+          lockedLang === "mr-IN"
+            ? `[Reply strictly in natural Marathi (मराठी)] ${trimmed}`
+            : lockedLang === "hi-IN"
+              ? `[Reply strictly in natural Hindi (हिंदी)] ${trimmed}`
+              : lockedLang === "en-IN"
+                ? `[Reply strictly in natural Indian English] ${trimmed}`
+                : trimmed;
+
         await activeSession.send({
           event_type: "input",
-          content: [{ type: "text", text: trimmed }],
+          content: [{ type: "text", text: wireText }],
         });
         return true;
       } catch {

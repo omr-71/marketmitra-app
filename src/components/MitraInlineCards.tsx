@@ -13,16 +13,25 @@ import {
   Droplets,
   ExternalLink,
   Globe2,
+  Loader2,
   Scale,
   ShieldCheck,
   SlidersHorizontal,
   Sprout,
   Wind,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Lang } from "@/lib/crops";
+import { writeStoredFarmMemory } from "@/lib/farm-memory";
+import {
+  DEFAULT_DIESEL_PRICE_PER_LITRE,
+  DEFAULT_MARKET_FEE_PERCENT,
+  autoSelectVehicleForLoad,
+  calculateMarketNet,
+  computeTripCount,
+} from "@/lib/market-math";
 import { useReducedMotion } from "@/lib/motion";
 import type { WebResearchResponse } from "@/lib/mitra-research.server";
 import type {
@@ -32,7 +41,7 @@ import type {
   MitraTrend7d,
   MitraWeatherResult,
 } from "@/lib/mitra-tools.server";
-import { estimateFuelTransport } from "@/lib/transport";
+import { getTransportVehicle } from "@/lib/transport";
 
 type OkMarketData = Extract<MitraMarketResult, { ok: true }>;
 type OkWeatherData = Extract<MitraWeatherResult, { ok: true }>;
@@ -472,6 +481,16 @@ function MitraNetSliderCard({
   const [quintals, setQuintals] = useState(initialQuintals);
   const [unitMode, setUnitMode] = useState<"q" | "kg" | "pack">("q");
 
+  useEffect(() => {
+    setQuintals(initialQuintals);
+  }, [initialQuintals]);
+
+  const activeVehicleId = autoSelectVehicleForLoad(quintals);
+  const activeVehicle = getTransportVehicle(activeVehicleId);
+  const activeTrips = computeTripCount(quintals, activeVehicleId);
+  const vehicleBadgeLabel =
+    activeTrips > 1 ? `${activeVehicle.shortLabel} ×${activeTrips}` : activeVehicle.shortLabel;
+
   const useCrate = isCrateCrop(market.summary.commodity);
   const packKg = useCrate ? 20 : 50;
   const packLabel = useCrate ? "20kg crate" : "50kg bag";
@@ -487,24 +506,23 @@ function MitraNetSliderCard({
 
   const ranked = useMemo(() => {
     const computed = market.rows.slice(0, 6).map((row: MitraMarketRow) => {
-      const gross = Math.round(row.modal * quintals);
-      let transportCost: number | null = null;
-      if (row.km !== null) {
-        try {
-          transportCost = Math.round(
-            estimateFuelTransport({
-              distanceKm: row.km,
-              quintals,
-              vehicleId: "pickup",
-              fuelPricePerLitre: 91.5,
-            }).totalCost,
-          );
-        } catch {
-          transportCost = row.fuel20q !== null ? Math.round((row.fuel20q / 20) * quintals) : null;
-        }
-      }
-      const net = transportCost !== null ? Math.max(0, gross - transportCost) : gross;
-      return { row, gross, transportCost, net };
+      const calc = calculateMarketNet({
+        modalPrice: row.modal,
+        quintals,
+        distanceKm: row.km,
+        vehicleId: activeVehicleId,
+        trips: activeTrips,
+        fuelPricePerLitre: DEFAULT_DIESEL_PRICE_PER_LITRE,
+        feePercent: DEFAULT_MARKET_FEE_PERCENT,
+      });
+      return {
+        row,
+        gross: calc.grossValue,
+        marketFee: calc.marketFee,
+        feePercent: calc.feePercent,
+        transportCost: row.km !== null ? calc.transportCost : null,
+        net: calc.netInHand,
+      };
     });
 
     // Keep reliable (non-outlier) markets first so an unverified outlier never claims #1 Net blindly
@@ -515,12 +533,13 @@ function MitraNetSliderCard({
       return b.net - a.net;
     });
     return computed.slice(0, 3);
-  }, [market.rows, quintals]);
+  }, [market.rows, quintals, activeVehicleId, activeTrips]);
 
   if (ranked.length < 2) return null;
 
   const leader = ranked[0]!;
   const runnerUp = ranked[1]!;
+  // Exact integer delta derived strictly from the displayed rounded net values
   const edgeDelta =
     !leader.row.outlierWarning && !runnerUp.row.outlierWarning ? leader.net - runnerUp.net : 0;
 
@@ -537,16 +556,21 @@ function MitraNetSliderCard({
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="size-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" />
           <div>
-            <p className="text-[12.5px] font-semibold tracking-tight text-neutral-950 dark:text-white">
-              {lang === "mr"
-                ? "निव्वळ नफा कॅल्क्युलेटर"
-                : lang === "hi"
-                  ? "शुद्ध लाभ कैलकुलेटर"
-                  : "Net in Hand Calculator"}
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-[12.5px] font-semibold tracking-tight text-neutral-950 dark:text-white">
+                {lang === "mr"
+                  ? "निव्वळ नफा कॅल्क्युलेटर"
+                  : lang === "hi"
+                    ? "शुद्ध लाभ कैलकुलेटर"
+                    : "Net in Hand Calculator"}
+              </p>
+              <span className="inline-flex items-center rounded-full border border-emerald-600/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300">
+                {vehicleBadgeLabel}
+              </span>
+            </div>
             <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF]">
               {market.summary.commodity}
-              {market.distanceOrigin ? ` · from ${market.distanceOrigin}` : ""}
+              {market.distanceOrigin ? ` · from ${market.distanceOrigin}` : ""} · 2% fee incl.
             </p>
           </div>
         </div>
@@ -593,7 +617,11 @@ function MitraNetSliderCard({
           max={100}
           step={5}
           value={quintals}
-          onChange={(e) => setQuintals(Number(e.target.value))}
+          onChange={(e) => {
+            const nextQ = Number(e.target.value);
+            setQuintals(nextQ);
+            writeStoredFarmMemory({ quintals: nextQ });
+          }}
           aria-label="Quantity in quintals"
           className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-black/[0.08] accent-emerald-600 dark:bg-white/[0.12] dark:accent-emerald-400"
         />
@@ -651,13 +679,18 @@ function MitraNetSliderCard({
                   <p className="text-[14px] font-bold tabular-nums text-[#111827] dark:text-white">
                     {formatInr(item.net)}
                   </p>
-                  <p className="text-[10.5px] tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
-                    {item.transportCost !== null
-                      ? `-${formatInr(item.transportCost)} fuel`
-                      : "Gross est."}
+                  <p className="text-[10px] tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
+                    -{formatInr(item.marketFee)} fee
+                    {item.transportCost !== null ? ` · -${formatInr(item.transportCost)} fuel` : ""}
                   </p>
                 </div>
               </div>
+              <p className="mt-1 border-t border-black/[0.04] pt-1 text-[10px] tabular-nums text-[#6B7280] dark:border-white/[0.05] dark:text-[#9CA3AF]">
+                {formatInr(item.gross)} − {formatInr(item.marketFee)} ({item.feePercent}% fee)
+                {item.transportCost !== null
+                  ? ` − ${formatInr(item.transportCost)} (${vehicleBadgeLabel})`
+                  : ""}
+              </p>
             </div>
           );
         })}
@@ -812,9 +845,14 @@ function MitraPriceAlertCard({
               type="button"
               disabled={saving}
               onClick={() => void handleSave()}
-              className="press rounded-full bg-[#14532D] px-3 py-1.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-emerald-400 dark:text-black"
+              className="press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#14532D] px-3 py-1.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-60 dark:bg-emerald-400 dark:text-black"
             >
-              {saving ? "..." : lang === "mr" ? "सेव्ह करा" : lang === "hi" ? "सेट करें" : "Save"}
+              {saving ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Check className="size-3" strokeWidth={2.5} />
+              )}
+              <span>{lang === "mr" ? "सेव्ह" : lang === "hi" ? "सेव" : "Save"}</span>
             </button>
           </div>
         )}

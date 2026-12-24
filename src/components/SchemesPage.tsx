@@ -23,12 +23,7 @@ import {
 } from "lucide-react";
 
 import { Screen, TopBar } from "@/components/app-shell";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { track } from "@/lib/analytics";
 import type { Lang } from "@/lib/crops";
 import { useLang } from "@/lib/i18n";
@@ -41,7 +36,6 @@ import {
   extractSchemeShortMetric,
   formatCompactCardTitle,
   formatCompactSyncLabel,
-  formatSchemeCount,
   getStateNameByCode,
   isHelplineEntry,
   isRecentlyAddedScheme,
@@ -55,7 +49,6 @@ import {
   useSavedSchemes,
   useUnreadSchemeUpdates,
 } from "@/lib/schemes-client";
-
 
 type ScopeMode = "all" | "central" | "state";
 type CategoryFilter = "all" | "saved" | SchemeCategoryId;
@@ -249,9 +242,7 @@ const CompactSchemeCard = memo(function CompactSchemeCard({
   const displayTitle = formatCompactCardTitle(scheme, lang);
   const shortMetric = extractSchemeShortMetric(scheme, lang);
   const originLabel =
-    scheme.level === "central"
-      ? copy.centralMeta
-      : getStateNameByCode(scheme.stateCode, lang);
+    scheme.level === "central" ? copy.centralMeta : getStateNameByCode(scheme.stateCode, lang);
   const plainLine = scheme.summary[lang] || scheme.benefitHeadline[lang];
   const emphasize = isNew || Boolean(highlighted);
 
@@ -360,10 +351,7 @@ export function SchemesPage() {
   const lastSyncedAt = schemesQuery.data?.lastSyncedAt ?? null;
 
   // Exclude helpline-only entries from the scheme catalog (rendered as sleek 1-line call strip at bottom)
-  const catalogSchemes = useMemo(
-    () => rawSchemes.filter((s) => !isHelplineEntry(s)),
-    [rawSchemes],
-  );
+  const catalogSchemes = useMemo(() => rawSchemes.filter((s) => !isHelplineEntry(s)), [rawSchemes]);
 
   const { savedSlugs, isSaved, toggleSaved } = useSavedSchemes();
   const { hasUnread, markSeen } = useUnreadSchemeUpdates(catalogSchemes);
@@ -395,7 +383,10 @@ export function SchemesPage() {
       if (category !== "all" && category !== "saved" && scheme.category !== category) return false;
 
       if (scope === "central" && scheme.level !== "central") return false;
-      if (scope === "state" && !(scheme.level === "state" && scheme.stateCode === selectedStateCode)) {
+      if (
+        scope === "state" &&
+        !(scheme.level === "state" && scheme.stateCode === selectedStateCode)
+      ) {
         return false;
       }
 
@@ -429,7 +420,7 @@ export function SchemesPage() {
 
     for (const s of matched) {
       const isOutOfStateStub =
-        isStubStateScheme(s) && (!showStubsInline && s.stateCode !== selectedStateCode);
+        isStubStateScheme(s) && !showStubsInline && s.stateCode !== selectedStateCode;
       if (isOutOfStateStub) {
         stubs.push(s);
       } else {
@@ -453,10 +444,24 @@ export function SchemesPage() {
       return score;
     };
 
-    primary.sort((a, b) => scoreScheme(b) - scoreScheme(a));
+    // Deterministic tie-breaker so bookmarking/unbookmarking NEVER reorders cards
+    primary.sort((a, b) => {
+      const diff = scoreScheme(b) - scoreScheme(a);
+      if (diff !== 0) return diff;
+      return a.slug.localeCompare(b.slug);
+    });
 
     return { primarySchemes: primary, stubSchemes: stubs };
-  }, [catalogSchemes, category, lang, query, savedSlugs, scope, selectedStateCode]);
+  }, [
+    catalogSchemes,
+    category,
+    lang,
+    query,
+    scope,
+    selectedStateCode,
+    // Only re-filter when viewing Saved tab so bookmarking on other tabs keeps card order rock-solid
+    category === "saved" ? savedSlugs : null,
+  ]);
 
   const totalFilteredCount = primarySchemes.length + stubSchemes.length;
   const visiblePrimary = useMemo(
@@ -613,76 +618,88 @@ export function SchemesPage() {
             </button>
           </div>
 
-          {/* Single-Line Horizontal Scrollable Category Chip Strip (Zero vertical wall!) */}
-          <div
-            data-no-tab-swipe
-            className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setCategory("all");
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
-                category === "all"
-                  ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
-                  : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-              }`}
-              style={{ WebkitTapHighlightColor: "transparent" }}
+          {/* Single-Line Horizontal Scrollable Category Chip Strip with subtle right-edge fade */}
+          <div className="relative -mx-4">
+            <div
+              data-no-tab-swipe
+              className="flex items-center gap-1.5 overflow-x-auto px-4 pr-10 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
-              {copy.allCat}
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategory("all");
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
+                  category === "all"
+                    ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
+                    : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
+                }`}
+                style={{ WebkitTapHighlightColor: "transparent" }}
+              >
+                {copy.allCat}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setCategory("saved");
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
-                category === "saved"
-                  ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
-                  : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-              }`}
-              style={{ WebkitTapHighlightColor: "transparent" }}
-            >
-              <Bookmark className={`size-3 ${category === "saved" ? "fill-current" : ""}`} />
-              <span>
-                {savedSlugs.length > 0 ? `${copy.savedCat} · ${savedSlugs.length}` : copy.savedCat}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategory("saved");
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
+                  category === "saved"
+                    ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
+                    : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
+                }`}
+                style={{ WebkitTapHighlightColor: "transparent" }}
+              >
+                <Bookmark className={`size-3 ${category === "saved" ? "fill-current" : ""}`} />
+                <span>
+                  {savedSlugs.length > 0
+                    ? `${copy.savedCat} · ${savedSlugs.length}`
+                    : copy.savedCat}
+                </span>
+              </button>
 
-            {SCHEME_CATEGORIES.map((cat) => {
-              const active = category === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => {
-                    setCategory(cat.id);
-                    setVisibleCount(PAGE_SIZE);
-                  }}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
-                    active
-                      ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
-                      : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-                  }`}
-                  style={{ WebkitTapHighlightColor: "transparent" }}
-                >
-                  <CategoryIcon id={cat.id} className="size-3.5" />
-                  <span>{cat.label[lang]}</span>
-                </button>
-              );
-            })}
+              {SCHEME_CATEGORIES.map((cat) => {
+                const active = category === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setCategory(cat.id);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
+                      active
+                        ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
+                        : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
+                    }`}
+                    style={{ WebkitTapHighlightColor: "transparent" }}
+                  >
+                    <CategoryIcon id={cat.id} className="size-3.5" />
+                    <span>{cat.label[lang]}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 right-0 bottom-0 w-9 bg-gradient-to-l from-background via-background/80 to-transparent dark:from-[#0B0F0D] dark:via-[#0B0F0D]/80"
+            />
           </div>
         </div>
 
-        {/* Quiet inline filter count bar ONLY when a filter/search is active */}
+        {/* Filter count bar showing accurate "X of Y schemes" when filtered */}
         {hasActiveFilter && (
           <div className="flex items-center justify-between px-0.5 text-[12px]">
             <span className="font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-              {formatSchemeCount(totalFilteredCount, lang)}
+              {lang === "mr"
+                ? `${catalogSchemes.length} पैकी ${totalFilteredCount} योजना`
+                : lang === "hi"
+                  ? `${catalogSchemes.length} में से ${totalFilteredCount} योजनाएँ`
+                  : `${totalFilteredCount} of ${catalogSchemes.length} schemes`}
             </span>
             <button
               type="button"

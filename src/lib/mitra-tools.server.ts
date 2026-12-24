@@ -5,8 +5,14 @@
  */
 
 import { locateMarket, locateMarketSync, lookupDistrictCoords } from "./market-geo";
+import {
+  DEFAULT_DIESEL_PRICE_PER_LITRE,
+  DEFAULT_MARKET_FEE_PERCENT,
+  calculateMarketNet,
+  normalizeRouteDistanceKm,
+} from "./market-math";
 import { normalizeIndianPlaceName } from "./place-normalize";
-import { estimateFuelTransport, roadDistanceKm } from "./transport";
+import { roadDistanceKm } from "./transport";
 
 export type MitraMarketRow = {
   market: string;
@@ -483,17 +489,19 @@ export async function readMandiPrices(input: {
                 distanceOrigin !== null &&
                 distanceOrigin.length > 0 &&
                 marketIdentityKey(marketClean) === marketIdentityKey(distanceOrigin);
-              km = sameTown
+              const rawKm = sameTown
                 ? Math.max(1, Math.min(8, Math.round(roadDistanceKm(origin, coords))))
-                : Math.max(1, Math.round(roadDistanceKm(origin, coords)));
-              const transport = estimateFuelTransport({
-                distanceKm: km,
+                : roadDistanceKm(origin, coords);
+              km = normalizeRouteDistanceKm(rawKm);
+              const calc = calculateMarketNet({
+                modalPrice: effectiveRate,
                 quintals: 20,
-                vehicleId: "pickup",
-                fuelPricePerLitre: 91.5,
+                distanceKm: km,
+                fuelPricePerLitre: DEFAULT_DIESEL_PRICE_PER_LITRE,
+                feePercent: DEFAULT_MARKET_FEE_PERCENT,
               });
-              fuel20q = Math.round(transport.totalCost);
-              net20q = Math.max(0, Math.round(effectiveRate * 20) - fuel20q);
+              fuel20q = calc.transportCost;
+              net20q = calc.netInHand;
             }
           } catch {
             km = null;

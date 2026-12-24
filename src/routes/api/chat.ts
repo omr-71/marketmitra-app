@@ -1,6 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { convertToModelMessages, streamText, tool, stepCountIs, type UIMessage } from "ai";
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  streamText,
+  tool,
+  stepCountIs,
+  type UIMessage,
+} from "ai";
 import { createGroq } from "@ai-sdk/groq";
+import { createOpenAI } from "@ai-sdk/openai";
 import { z } from "zod";
 
 import { isFounderQuery, lookupFounderProfile } from "@/lib/founder-profile.server";
@@ -189,9 +198,171 @@ function isPureCasualGreeting(text: string): boolean {
   ) {
     return false;
   }
-  return /^(?:hi+|hey+|hello+|hlo+|yo+|sup|what'?s\s*up|wassup|namaste|namaskar|ram\s*ram|good\s*(?:morning|afternoon|evening|night)|how\s*(?:are\s*you|r\s*u)|kaise\s*ho|kasa\s*ahes|kase\s*ahat|thank(?:s|\s*you)|ok(?:ay)?|cool|nice|haha+|lol|नमस्कार|नमस्ते|राम\s*राम|कसे\s*आहात|कसा\s*आहेस|कैसे\s*हो)[!.,?\s😊🙏👋]*$/iu.test(
+  return /^(?:hi+|hey+|hello+|hlo+|helo+|yo+|sup|what'?s\s*up|wassup|namaste|namaskar|ram\s*ram|good\s*(?:morning|afternoon|evening|night)|how\s*(?:are\s*you|r\s*u)|kaise\s*ho|kasa\s*ahes|kase\s*ahat|thank(?:s|\s*you)|dhanyawad|shukriya|bye+|ok(?:ay)?|cool|nice|haha+|lol|नमस्कार|नमस्ते|राम\s*राम|कसे\s*आहात|कसा\s*आहेस|कैसे\s*हो|धन्यवाद|बाय)[!.,?\s😊🙏👋]*$/iu.test(
     cleaned,
   );
+}
+
+/**
+ * 0ms zero-LLM fast path for pure greetings, thanks, bye, and short acknowledgements.
+ * Consumes zero API tokens and can never throw a rate-limit / service-hiccup error.
+ */
+function buildInstantCasualReply(text: string, lang: string): string {
+  const t = text.trim().toLowerCase();
+  const hasDevanagari = /[\u0900-\u097F]/.test(t);
+  const pick = (options: readonly string[]) =>
+    options[Math.floor(Date.now() / 1000 + t.length) % options.length] ?? options[0]!;
+
+  if (/thank|dhanyawad|shukriya|धन्यवाद/i.test(t)) {
+    if (lang === "mr" || /धन्यवाद/.test(t)) {
+      return pick(["स्वागत आहे!", "अरे काही नाही!", "नेहमीच तयार आहे!"]);
+    }
+    if (lang === "hi" || /shukriya|dhanyawad/i.test(t)) {
+      return pick(["अरे कोई बात नहीं!", "आपका स्वागत है!", "हमेशा हाज़िर हूँ!"]);
+    }
+    return pick(["Anytime!", "You're welcome!", "Glad to help!"]);
+  }
+
+  if (/bye/i.test(t) || /बाय/.test(t)) {
+    if (lang === "mr") return pick(["भेटूया मग!", "बाय, काळजी घ्या!"]);
+    if (lang === "hi") return pick(["फिर मिलते हैं!", "बाय, ख्याल रखिएगा!"]);
+    return pick(["See you around!", "Catch you later!"]);
+  }
+
+  if (/^(?:ok(?:ay)?|cool|nice|haha+|lol)\b/i.test(t)) {
+    if (lang === "mr") return pick(["मस्त!", "बरोबर आहे!"]);
+    if (lang === "hi") return pick(["बढ़िया!", "सही है!"]);
+    return pick(["Sounds good!", "Got it!", "Haha nice!"]);
+  }
+
+  if (/good\s*morning/i.test(t)) {
+    if (lang === "mr") return pick(["सुप्रभात! कसा चाललाय दिवस?", "सुप्रभात!"]);
+    if (lang === "hi") return pick(["सुप्रभात! कैसा चल रहा है दिन?", "सुप्रभात!"]);
+    return pick([
+      "Good morning! Hope your day's off to a great start.",
+      "Morning! What's on your mind?",
+    ]);
+  }
+  if (/good\s*afternoon/i.test(t)) {
+    if (lang === "mr") return pick(["नमस्कार! कसा चाललाय दिवस?"]);
+    if (lang === "hi") return pick(["नमस्ते! कैसा चल रहा है दिन?"]);
+    return pick(["Good afternoon! What's up?", "Hey, good afternoon!"]);
+  }
+  if (/good\s*evening/i.test(t)) {
+    if (lang === "mr") return pick(["नमस्कार! आजचा दिवस कसा गेला?"]);
+    if (lang === "hi") return pick(["नमस्ते! आज का दिन कैसा रहा?"]);
+    return pick(["Good evening! How's your day going?", "Evening! What's up?"]);
+  }
+  if (/good\s*night/i.test(t)) {
+    if (lang === "mr") return pick(["शुभ रात्री!", "शुभ रात्री, छान झोप घ्या!"]);
+    if (lang === "hi") return pick(["शुभ रात्रि!", "गुड नाइट, बढ़िया आराम कीजिए!"]);
+    return pick(["Good night! Sleep well.", "Night! Catch you tomorrow."]);
+  }
+
+  if (
+    /how\s*(?:are\s*you|r\s*u)|kaise\s*ho|kasa\s*ahes|kase\s*ahat|कसे\s*आहात|कसा\s*आहेस|कैसे\s*हो/i.test(
+      t,
+    )
+  ) {
+    if (lang === "mr" || /कसे|कसा|kasa|kase/i.test(t)) {
+      return pick(["मी मस्त आहे! तुम्ही कसे आहात?", "एकदम छान! तुमचं कसं चाललंय?"]);
+    }
+    if (lang === "hi" || /कैसे|kaise/i.test(t)) {
+      return pick(["मैं बिल्कुल बढ़िया हूँ! आप कैसे हैं?", "एकदम मस्त! आपका क्या हाल है?"]);
+    }
+    return pick(["Doing great, thanks! How are you doing?", "All good here! What's up with you?"]);
+  }
+
+  if (lang === "mr" || (hasDevanagari && /नमस्कार/.test(t))) {
+    return pick(["नमस्कार! बोला, काय चाललंय?", "हॅलो! बोला कसं काय?"]);
+  }
+  if (lang === "hi" || /namaste|namaskar|ram\s*ram|नमस्ते|राम\s*राम/i.test(t)) {
+    return pick(["नमस्ते! बोलो, क्या चल रहा है?", "हेलो! कैसे हो?"]);
+  }
+  return pick([
+    "Hey! What's up?",
+    "Hi there! How's it going?",
+    "Hey! Good to see you — what's on your mind?",
+  ]);
+}
+
+function createInstantTextStreamResponse(
+  replyText: string,
+  originalMessages: UIMessage[],
+): Response {
+  const messageId = `instant-${crypto.randomUUID()}`;
+  const textPartId = `text-${crypto.randomUUID()}`;
+  const stream = createUIMessageStream({
+    originalMessages,
+    execute: ({ writer }) => {
+      writer.write({ type: "start", messageId });
+      writer.write({ type: "text-start", id: textPartId });
+      writer.write({ type: "text-delta", id: textPartId, delta: replyText });
+      writer.write({ type: "text-end", id: textPartId });
+      writer.write({ type: "finish", finishReason: "stop" });
+    },
+  });
+  return createUIMessageStreamResponse({ stream });
+}
+
+type FallbackModelCandidate = {
+  label: string;
+  model: Parameters<typeof streamText>[0]["model"];
+  providerOptions?: Parameters<typeof streamText>[0]["providerOptions"];
+};
+
+function buildModelCandidates(usesVisionModel: boolean): FallbackModelCandidate[] {
+  const candidates: FallbackModelCandidate[] = [];
+  const groqKey = process.env["GROQ_API_KEY"]?.trim();
+  const openrouterKey = process.env["OPENROUTER_API_KEY"]?.trim();
+  const geminiKey = process.env["GEMINI_API_KEY"]?.trim();
+
+  if (groqKey) {
+    const groq = createGroq({ apiKey: groqKey });
+    if (usesVisionModel) {
+      candidates.push({
+        label: "groq:qwen/qwen3.8-27b",
+        model: groq("qwen/qwen3.8-27b"),
+        providerOptions: {
+          groq: { reasoningFormat: "parsed", reasoningEffort: "low", parallelToolCalls: true },
+        },
+      });
+    } else {
+      candidates.push({
+        label: "groq:openai/gpt-oss-120b",
+        model: groq("openai/gpt-oss-120b"),
+        providerOptions: {
+          groq: { reasoningEffort: "low", parallelToolCalls: true },
+        },
+      });
+    }
+  }
+
+  // Distinct provider fallback: OpenRouter (only if configured in env)
+  if (openrouterKey) {
+    const openrouter = createOpenAI({
+      baseURL: "https://openrouter.ai/api/v1",
+      apiKey: openrouterKey,
+    });
+    candidates.push({
+      label: "openrouter:gemini-flash",
+      model: openrouter("google/gemini-2.5-flash"),
+    });
+  }
+
+  // Distinct provider fallback: Google Gemini OpenAI-compatible endpoint (only if configured in env)
+  if (geminiKey) {
+    const gemini = createOpenAI({
+      baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
+      apiKey: geminiKey,
+    });
+    candidates.push({
+      label: "gemini:gemini-2.5-flash",
+      model: gemini("gemini-2.5-flash"),
+    });
+  }
+
+  return candidates;
 }
 
 function indiaDate(value: string | number | Date) {
@@ -295,14 +466,47 @@ export const Route = createFileRoute("/api/chat")({
             );
           }
 
-          const apiKey = process.env["GROQ_API_KEY"];
-          if (!apiKey) {
+          const lang = typeof body.lang === "string" ? body.lang : "en";
+          const allMessages = body.messages as UIMessage[];
+          const userMessages =
+            allMessages.length > MAX_HISTORY_MESSAGES
+              ? allMessages.slice(-MAX_HISTORY_MESSAGES)
+              : allMessages;
+          const latestUserMessage = [...userMessages]
+            .reverse()
+            .find((message) => message.role === "user");
+          const latestUserText =
+            latestUserMessage?.parts
+              .filter((part) => part.type === "text")
+              .map((part) => part.text)
+              .join(" ") ?? "";
+          const attachedImage = validateAttachedImage(body.attachedImage);
+
+          // 0ms zero-LLM fast path for pure greetings / thanks / acknowledgements (NEVER hits provider or fails!)
+          if (
+            !attachedImage &&
+            !isBrandAttributionQuery(latestUserText) &&
+            !isFounderQuery(latestUserText) &&
+            isPureCasualGreeting(latestUserText)
+          ) {
+            return createInstantTextStreamResponse(
+              buildInstantCasualReply(latestUserText, lang),
+              allMessages,
+            );
+          }
+
+          const hasAnyProvider = Boolean(
+            process.env["GROQ_API_KEY"]?.trim() ||
+            process.env["OPENROUTER_API_KEY"]?.trim() ||
+            process.env["GEMINI_API_KEY"]?.trim(),
+          );
+          if (!hasAnyProvider) {
             console.error("mitra_ai_config_error", { requestId, code: "not_configured" });
             const { logApplicationError } = await import("@/lib/error-logging.server");
             await logApplicationError({
               service: "mitra_ai",
               requestId,
-              provider: "Groq",
+              provider: "LLM",
               errorType: "not_configured",
               message: "Mitra AI provider is not configured.",
             });
@@ -312,7 +516,6 @@ export const Route = createFileRoute("/api/chat")({
             );
           }
 
-          const lang = typeof body.lang === "string" ? body.lang : "en";
           const savedCrops = resolveSavedCropCommodities(body.savedCrops);
           const activeScreen =
             typeof body.activeScreen === "string" && body.activeScreen.trim().length > 0
@@ -338,23 +541,6 @@ export const Route = createFileRoute("/api/chat")({
             : null;
           const fallbackLocationLabel =
             location?.place || location?.district || location?.state || "your location";
-
-          const allMessages = body.messages as UIMessage[];
-          const userMessages =
-            allMessages.length > MAX_HISTORY_MESSAGES
-              ? allMessages.slice(-MAX_HISTORY_MESSAGES)
-              : allMessages;
-
-          const latestUserMessage = [...userMessages]
-            .reverse()
-            .find((message) => message.role === "user");
-          const latestUserText =
-            latestUserMessage?.parts
-              .filter((part) => part.type === "text")
-              .map((part) => part.text)
-              .join(" ") ?? "";
-
-          const attachedImage = validateAttachedImage(body.attachedImage);
 
           const wantsSavedPhoto =
             !attachedImage &&
@@ -463,7 +649,6 @@ export const Route = createFileRoute("/api/chat")({
             }
           }
 
-          const groq = createGroq({ apiKey });
           const modelMessages = await convertToModelMessages(userMessages);
 
           if (attachedImage) {
@@ -808,96 +993,69 @@ export const Route = createFileRoute("/api/chat")({
               : {}),
           };
 
-          const fastCasualTurn =
-            !usesVisionModel &&
-            !includeBrandIdentity &&
-            !includeFounderLookup &&
-            isPureCasualGreeting(latestUserText);
+          const modelCandidates = buildModelCandidates(usesVisionModel);
+          const primaryCandidate = modelCandidates[0]!;
+          const systemPrompt = `${buildSystemPrompt(
+            lang,
+            location,
+            { savedCrops, activeScreen, todayIst, farmMemory },
+            { latestUserText, priorBrandTurns },
+            includeBrandIdentity,
+            includeFounderLookup,
+          )}${
+            wantsSavedPhoto && savedPhotoUnavailable
+              ? "\nNote: Requested saved photo could not be opened; explain honestly and use text records only where available."
+              : ""
+          }`;
 
-          if (fastCasualTurn) {
-            const langName = LANG_NAME[lang] ?? "English";
-            const fastResult = streamText({
-              model: groq("llama-3.1-8b-instant"),
-              system: [
-                "You are Mitra, a sharp, warm, friendly companion inside MarketMitra.",
-                `Reply in ${langName} (or match the user's exact language: English, Marathi, Hindi, or Hinglish).`,
-                "Respond naturally in 1 brief, warm human sentence matching their vibe.",
-                "NEVER add unsolicited farming/crop/market follow-ups like 'How's the farm today?' or 'How can I help with your crops?'.",
-              ].join("\n"),
-              messages: modelMessages,
-              abortSignal: request.signal,
-              onError: ({ error }) => {
-                const classified = classifyProviderError(error);
-                console.error("mitra_stream_error", {
-                  requestId,
-                  code: classified.code,
-                  status: classified.status,
-                  model: "llama-3.1-8b-instant",
-                  message: error instanceof Error ? error.message.slice(0, 240) : "unknown",
-                });
-              },
-            });
+          // Run primary provider and gracefully fall back to distinct configured env providers on pre-stream failure
+          let lastError: unknown = null;
+          for (const candidate of modelCandidates) {
+            try {
+              const result = streamText({
+                model: candidate.model,
+                system: systemPrompt,
+                messages: modelMessages,
+                stopWhen: stepCountIs(8),
+                abortSignal: request.signal,
+                tools: baseTools,
+                onError: ({ error }) => {
+                  const classified = classifyProviderError(error);
+                  console.error("mitra_stream_error", {
+                    requestId,
+                    code: classified.code,
+                    status: classified.status,
+                    model: candidate.label,
+                    message: error instanceof Error ? error.message.slice(0, 240) : "unknown",
+                  });
+                },
+                ...(candidate.providerOptions
+                  ? { providerOptions: candidate.providerOptions }
+                  : {}),
+              });
 
-            return fastResult.toUIMessageStreamResponse({
-              originalMessages: allMessages,
-              sendReasoning: false,
-              onError: (error) => {
-                const classified = classifyProviderError(error);
-                return classified.message;
-              },
-            });
+              return result.toUIMessageStreamResponse({
+                originalMessages: allMessages,
+                sendReasoning: false,
+                onError: (error) => {
+                  const classified = classifyProviderError(error);
+                  return classified.message;
+                },
+              });
+            } catch (err) {
+              lastError = err;
+              console.warn("mitra_provider_fallback", {
+                requestId,
+                failed: candidate.label,
+                hasMore: candidate !== modelCandidates[modelCandidates.length - 1],
+              });
+            }
           }
 
-          const result = streamText({
-            model: groq(usesVisionModel ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b"),
-            system: `${buildSystemPrompt(
-              lang,
-              location,
-              { savedCrops, activeScreen, todayIst, farmMemory },
-              { latestUserText, priorBrandTurns },
-              includeBrandIdentity,
-              includeFounderLookup,
-            )}${
-              wantsSavedPhoto && savedPhotoUnavailable
-                ? "\nNote: Requested saved photo could not be opened; explain honestly and use text records only where available."
-                : ""
-            }`,
-            messages: modelMessages,
-            stopWhen: stepCountIs(8),
-            abortSignal: request.signal,
-            tools: baseTools,
-            onError: ({ error }) => {
-              const classified = classifyProviderError(error);
-              console.error("mitra_stream_error", {
-                requestId,
-                code: classified.code,
-                status: classified.status,
-                model: usesVisionModel ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b",
-                message: error instanceof Error ? error.message.slice(0, 240) : "unknown",
-              });
-            },
-            providerOptions: {
-              groq: usesVisionModel
-                ? {
-                    reasoningFormat: "parsed",
-                    reasoningEffort: "low",
-                    parallelToolCalls: true,
-                  }
-                : {
-                    reasoningEffort: "low",
-                    parallelToolCalls: true,
-                  },
-            },
-          });
-
-          return result.toUIMessageStreamResponse({
-            originalMessages: allMessages,
-            sendReasoning: false,
-            onError: (error) => {
-              const classified = classifyProviderError(error);
-              return classified.message;
-            },
-          });
+          throw (
+            lastError ??
+            new Error(`All configured providers failed (started with ${primaryCandidate.label})`)
+          );
         } catch (error) {
           const classified = classifyProviderError(error);
           console.error("mitra_request_error", {

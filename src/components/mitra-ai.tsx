@@ -1234,6 +1234,16 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const [storedFarmMemory, setStoredFarmMemory] = useState<Partial<MitraFarmMemory>>(() =>
     readStoredFarmMemory(),
   );
+
+  // Keep My Farm load/crop/district synced in real time when changed in Compare Markets / Detail / Mitra slider
+  useEffect(() => {
+    const sync = (ev: Event) => {
+      const detail = (ev as CustomEvent<Partial<MitraFarmMemory>>).detail;
+      setStoredFarmMemory(detail && typeof detail === "object" ? detail : readStoredFarmMemory());
+    };
+    window.addEventListener("mm:farm-memory-updated", sync);
+    return () => window.removeEventListener("mm:farm-memory-updated", sync);
+  }, []);
   const [greetingIndex, setGreetingIndex] = useState<number>(0);
 
   const copyResetTimerRef = useRef<number | null>(null);
@@ -3520,7 +3530,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                           onClick={handleStopStreaming}
                                           aria-label="Stop response"
                                           title="Stop response"
-                                          className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                          className="press grid size-9 place-items-center rounded-full border border-emerald-700/25 bg-emerald-700/12 text-[#14532D] transition-[background-color,transform] duration-150 hover:bg-emerald-700/20 active:scale-[0.94] dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-[#34D399] dark:hover:bg-emerald-400/25"
                                         >
                                           <Square className="size-3.5 fill-current" />
                                         </button>
@@ -4272,7 +4282,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                           onClick={handleStopStreaming}
                                           aria-label="Stop response"
                                           title="Stop response"
-                                          className="press grid size-9 place-items-center rounded-full bg-[#111827] text-white transition-[background-color,transform] duration-150 hover:bg-black active:scale-[0.94] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                                          className="press grid size-9 place-items-center rounded-full border border-emerald-700/25 bg-emerald-700/12 text-[#14532D] transition-[background-color,transform] duration-150 hover:bg-emerald-700/20 active:scale-[0.94] dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-[#34D399] dark:hover:bg-emerald-400/25"
                                         >
                                           <Square className="size-3.5 fill-current" />
                                         </button>

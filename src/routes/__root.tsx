@@ -55,7 +55,7 @@ const LazySystemNotices = lazy(() =>
   })),
 );
 
-const APK_EARLY_DETECT_SCRIPT = `(function(){try{try{var savedTheme=window.localStorage.getItem("mm.theme");if(savedTheme){document.documentElement.setAttribute("data-theme",savedTheme);if(savedTheme==="midnight"){document.documentElement.classList.add("dark");document.documentElement.style.backgroundColor="#0B0F0D";}}}catch(e){}var isApk=Boolean(window.MarketMitraAndroidNotifications||window.MarketMitraAndroidSurface||window.MarketMitraAndroidAuth||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1));if(isApk){document.documentElement.setAttribute("data-apk","true");}var search=window.location.search||"";var hash=window.location.hash||"";if(!isApk){var params=new URLSearchParams(search);var oauthStart=params.get("apk_oauth_start");if(oauthStart){try{var target=new URL(oauthStart);if(target.protocol==="https:"&&target.hostname.endsWith(".supabase.co")&&target.pathname.indexOf("/auth/v1/authorize")===0){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.setItem("mm_apk_oauth_pending",String(Date.now()));}catch(e){}document.cookie="mm_apk_oauth_pending=1; Path=/; Max-Age=300; SameSite=Lax; Secure";window.location.replace(target.toString());return;}}catch(e){}}var hasPending=false;try{var ts=Number(window.sessionStorage.getItem("mm_apk_oauth_pending")||"0");if(ts&&Date.now()-ts<600000){hasPending=true;}}catch(e){}if(!hasPending&&document.cookie&&document.cookie.indexOf("mm_apk_oauth_pending=1")!==-1){hasPending=true;}var hasAuthPayload=hash.indexOf("access_token=")!==-1||search.indexOf("code=")!==-1||hash.indexOf("error=")!==-1||search.indexOf("error=")!==-1;if(hasPending&&hasAuthPayload){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.removeItem("mm_apk_oauth_pending");}catch(e){}document.cookie="mm_apk_oauth_pending=; Path=/; Max-Age=0; SameSite=Lax; Secure";var deepLink="marketmitra://auth-callback"+search+hash;window.__mmApkOAuthReturnUrl=deepLink;window.location.replace(deepLink);return;}}var path=(window.location.pathname||"/").replace(/\\/+$/,"")||"/";var isDarkPath=path==="/"||path==="/reset-password"||path.indexOf("/reset-password/")===0;if(isDarkPath){document.documentElement.setAttribute("data-auth-surface","dark");}else{document.documentElement.removeAttribute("data-auth-surface");}if(window.MarketMitraAndroidSurface&&typeof window.MarketMitraAndroidSurface.setSurface==="function"){window.MarketMitraAndroidSurface.setSurface(isDarkPath?"auth":"app");}}catch(e){}})();`;
+const APK_EARLY_DETECT_SCRIPT = `(function(){try{try{var savedTheme=window.localStorage.getItem("mm.theme");var prefersDark=!savedTheme&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var isDarkTheme=savedTheme==="midnight"||prefersDark;if(savedTheme){document.documentElement.setAttribute("data-theme",savedTheme);}if(isDarkTheme){document.documentElement.classList.add("dark");document.documentElement.style.backgroundColor="#000000";}else{document.documentElement.style.backgroundColor="#FFFFFF";}}catch(e){}var isApk=Boolean(window.MarketMitraAndroidNotifications||window.MarketMitraAndroidSurface||window.MarketMitraAndroidAuth||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1));if(isApk){document.documentElement.setAttribute("data-apk","true");}var search=window.location.search||"";var hash=window.location.hash||"";if(!isApk){var params=new URLSearchParams(search);var oauthStart=params.get("apk_oauth_start");if(oauthStart){try{var target=new URL(oauthStart);if(target.protocol==="https:"&&target.hostname.endsWith(".supabase.co")&&target.pathname.indexOf("/auth/v1/authorize")===0){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.setItem("mm_apk_oauth_pending",String(Date.now()));}catch(e){}document.cookie="mm_apk_oauth_pending=1; Path=/; Max-Age=300; SameSite=Lax; Secure";window.location.replace(target.toString());return;}}catch(e){}}var hasPending=false;try{var ts=Number(window.sessionStorage.getItem("mm_apk_oauth_pending")||"0");if(ts&&Date.now()-ts<600000){hasPending=true;}}catch(e){}if(!hasPending&&document.cookie&&document.cookie.indexOf("mm_apk_oauth_pending=1")!==-1){hasPending=true;}var hasAuthPayload=hash.indexOf("access_token=")!==-1||search.indexOf("code=")!==-1||hash.indexOf("error=")!==-1||search.indexOf("error=")!==-1;if(hasPending&&hasAuthPayload){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.removeItem("mm_apk_oauth_pending");}catch(e){}document.cookie="mm_apk_oauth_pending=; Path=/; Max-Age=0; SameSite=Lax; Secure";var deepLink="marketmitra://auth-callback"+search+hash;window.__mmApkOAuthReturnUrl=deepLink;window.location.replace(deepLink);return;}}var path=(window.location.pathname||"/").replace(/\\/+$/,"")||"/";var isDarkPath=path==="/"||path==="/reset-password"||path.indexOf("/reset-password/")===0;if(isDarkPath){document.documentElement.setAttribute("data-auth-surface","dark");}else{document.documentElement.removeAttribute("data-auth-surface");}if(window.MarketMitraAndroidSurface&&typeof window.MarketMitraAndroidSurface.setSurface==="function"){window.MarketMitraAndroidSurface.setSurface(isDarkPath?"auth":"app");}}catch(e){}})();`;
 
 const BOOT_SPLASH_CSS = `
 :root {
@@ -73,16 +73,16 @@ html, body {
 }
 html.dark,
 html.dark body {
-  background-color: #0b0f0d;
+  background-color: #000000;
   color: #f2f5f3;
 }
 html[data-auth-surface="dark"],
 html[data-auth-surface="dark"] body {
-  background-color: #0a0a0b !important;
+  background-color: #000000 !important;
 }
 html.dark #mm-launch-splash,
 html.dark .mm-launch-splash-surface {
-  background: #0b0f0d;
+  background: #000000;
   color: #f2f5f3;
 }
 html.dark .mm-boot-veil {
@@ -741,14 +741,28 @@ function RootComponent() {
     return undefined;
   }, [pathname]);
 
+  const [isOffline, setIsOffline] = useState(false);
+
   // Automatically refresh active queries once connectivity returns after being offline.
   useEffect(() => {
+    const syncNetwork = () => {
+      setIsOffline(typeof navigator !== "undefined" && navigator.onLine === false);
+    };
     const handleOnline = () => {
+      setIsOffline(false);
       void queryClient.refetchQueries({ type: "active" });
     };
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
 
+    syncNetwork();
     window.addEventListener("online", handleOnline);
-    return () => window.removeEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
   }, [queryClient]);
 
   useEffect(() => {
@@ -857,6 +871,14 @@ function RootComponent() {
               <LangProvider>
                 <SettingsProvider>
                   <GlobalMaintenanceGate>
+                    {isOffline && (
+                      <div
+                        role="status"
+                        className="fixed inset-x-0 top-0 z-[95] flex items-center justify-center bg-amber-600/95 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-sm"
+                      >
+                        You’re offline — showing saved data. Auto-retrying when connected.
+                      </div>
+                    )}
                     {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
                     <Outlet />
                     <Suspense fallback={null}>

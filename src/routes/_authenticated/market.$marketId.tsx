@@ -10,22 +10,33 @@ import { ChartSkeleton, Shimmer } from "@/components/skeletons";
 import { useLang } from "@/lib/i18n";
 import { crops, findCrop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
+import { useSyncedFarmMemory } from "@/lib/farm-memory";
 import { noRecentMarketPricesMessage } from "@/lib/market-district";
 import { locateMarket, locateMarketSync } from "@/lib/market-geo";
+import {
+  DEFAULT_DIESEL_PRICE_PER_LITRE,
+  DEFAULT_MARKET_FEE_PERCENT,
+  DEFAULT_PETROL_PRICE_PER_LITRE,
+  autoSelectVehicleForLoad,
+  calculateMarketNet,
+  normalizeRouteDistanceKm,
+} from "@/lib/market-math";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
   buildRecentPriceHistoryWindow,
+  clientMarketKey,
   findCachedDistrictMarketRecord,
+  latestRollingPerMarket,
   marketPricesQuery,
   pickMarketDetailRecord,
   readCachedFuelRates,
   readCachedRoadRoute,
+  scopedMarketPricesQuery,
   writeCachedFuelRates,
   writeCachedRoadRoutes,
 } from "@/lib/market-queries";
 import {
   TRANSPORT_VEHICLES,
-  estimateFuelTransport,
   getTransportVehicle,
   roadDistanceKm,
   type Coords,
@@ -56,12 +67,7 @@ import {
 
 function WhatsAppIcon({ className = "size-4" }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      className={className}
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
       <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L0 24l6.335-1.662c1.746.953 3.71 1.456 5.711 1.457h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
     </svg>
   );
@@ -79,9 +85,7 @@ const editFuelFeeLabels: Record<Lang, string> = {
   hi: "ईंधन / शुल्क बदलें",
 };
 
-const MarketHistoryBarChart = lazy(
-  () => import("@/components/charts/market-history-bar-chart"),
-);
+const MarketHistoryBarChart = lazy(() => import("@/components/charts/market-history-bar-chart"));
 
 const searchSchema = z.object({
   crop: z.string().catch("onion"),
@@ -157,19 +161,32 @@ function MarketDetailPage() {
   const loadRoadRoutes = useServerFn(getRoadRoutes);
   const loadFuelRates = useServerFn(getLiveFuelRates);
 
-  const [batchQty, setBatchQty] = useState(searchQty ?? 20);
-  const [vehicleId, setVehicleId] = useState<VehicleTypeId>("pickup");
+  const {
+    quintals: syncedQuintals,
+    memory: farmMem,
+    updateMemory: updateFarmMemory,
+  } = useSyncedFarmMemory();
+  const [batchQty, setBatchQty] = useState(searchQty ?? syncedQuintals);
+  const [vehicleId, setVehicleId] = useState<VehicleTypeId>(
+    () =>
+      (farmMem.vehicleId as VehicleTypeId | undefined) ??
+      autoSelectVehicleForLoad(searchQty ?? syncedQuintals),
+  );
   const [mileageKmL, setMileageKmL] = useState<number>(
-    () => getTransportVehicle("pickup").defaultMileageKmL,
+    () => getTransportVehicle(vehicleId).defaultMileageKmL,
   );
   const [customFuelPrice, setCustomFuelPrice] = useState<number | null>(null);
-  const [commission, setCommission] = useState(searchCommission ?? 2);
+  const [commission, setCommission] = useState(searchCommission ?? DEFAULT_MARKET_FEE_PERCENT);
   const [showEditFuelFee, setShowEditFuelFee] = useState(false);
   const [resolvedMarketCoords, setResolvedMarketCoords] = useState<Coords | null>(null);
 
   useEffect(() => {
-    if (searchQty != null) setBatchQty(searchQty);
-  }, [searchQty]);
+    if (searchQty != null) {
+      setBatchQty(searchQty);
+    } else {
+      setBatchQty(syncedQuintals);
+    }
+  }, [searchQty, syncedQuintals]);
 
   useEffect(() => {
     if (searchCommission != null) setCommission(searchCommission);
@@ -180,11 +197,18 @@ function MarketDetailPage() {
     setMileageKmL(getTransportVehicle(vehicleId).defaultMileageKmL);
   }, [vehicleId]);
 
+  const handleSetBatchQty = (nextQty: number) => {
+    const clamped = Math.max(1, Math.min(500, Math.round(nextQty)));
+    setBatchQty(clamped);
+    updateFarmMemory({ quintals: clamped });
+  };
+
   const handleSelectVehicle = (nextId: VehicleTypeId) => {
     const nextVehicle = getTransportVehicle(nextId);
     setVehicleId(nextId);
     setMileageKmL(nextVehicle.defaultMileageKmL);
     setCustomFuelPrice(null);
+    updateFarmMemory({ vehicleId: nextId });
   };
 
   const activeVehicle = useMemo(() => getTransportVehicle(vehicleId), [vehicleId]);
@@ -216,8 +240,8 @@ function MarketDetailPage() {
   const fuelReady = Boolean(fuelQuery.data) || !fuelQuery.isPending;
   const baseFuelPrice =
     activeVehicle.fuelType === "petrol"
-      ? (fuelQuery.data?.petrol ?? 105)
-      : (fuelQuery.data?.diesel ?? 91.5);
+      ? (fuelQuery.data?.petrol ?? DEFAULT_PETROL_PRICE_PER_LITRE)
+      : (fuelQuery.data?.diesel ?? DEFAULT_DIESEL_PRICE_PER_LITRE);
   const effectiveFuelPrice = customFuelPrice ?? baseFuelPrice;
   const effectiveMileage = mileageKmL;
 
@@ -257,10 +281,7 @@ function MarketDetailPage() {
 
   const marketCoords = syncMarketCoords ?? resolvedMarketCoords;
 
-  const cachedRoute = useMemo(
-    () => readCachedRoadRoute(origin, marketId),
-    [origin, marketId],
-  );
+  const cachedRoute = useMemo(() => readCachedRoadRoute(origin, marketId), [origin, marketId]);
 
   const routeSignature =
     origin && marketCoords
@@ -357,44 +378,113 @@ function MarketDetailPage() {
     [recentHistoryPoints, lang],
   );
 
+  // Unified single-source-of-truth math: matches Compare Markets & Mitra AI down to ₹0!
   const exactRoute = cachedRoute ?? roadRouteQuery.data?.routes?.[0] ?? null;
   const transportPending = Boolean(
     origin &&
-      marketCoords &&
-      ((!exactRoute && roadRouteQuery.isPending) || (!fuelReady && customFuelPrice === null)),
+    marketCoords &&
+    ((!exactRoute && roadRouteQuery.isPending && !syncMarketCoords) ||
+      (!fuelReady && customFuelPrice === null)),
   );
   const fallbackKm = origin && marketCoords ? roadDistanceKm(origin, marketCoords) : null;
-  const roadKm = exactRoute?.distanceKm ?? fallbackKm;
+  const rawRoadKm = exactRoute?.distanceKm ?? fallbackKm;
+  const roadKm = normalizeRouteDistanceKm(rawRoadKm);
 
-  const transport = useMemo(
+  const netResult = useMemo(
     () =>
-      roadKm != null
-        ? estimateFuelTransport({
-            distanceKm: roadKm,
-            quintals: batchQty,
-            vehicleId,
-            fuelPricePerLitre: effectiveFuelPrice,
-            mileageKmPerLitre: effectiveMileage,
-            durationMin: exactRoute?.durationMin ?? null,
-            isExactRoute: Boolean(exactRoute?.exact),
-          })
-        : null,
+      calculateMarketNet({
+        modalPrice: activeRecord?.modalPrice ?? 0,
+        quintals: batchQty,
+        distanceKm: roadKm,
+        vehicleId,
+        trips: 1,
+        fuelPricePerLitre: effectiveFuelPrice,
+        mileageKmPerLitre: effectiveMileage,
+        feePercent: commission,
+        durationMin: exactRoute?.durationMin ?? null,
+        isExactRoute: Boolean(exactRoute?.exact),
+      }),
     [
-      roadKm,
+      activeRecord?.modalPrice,
       batchQty,
+      roadKm,
       vehicleId,
       effectiveFuelPrice,
       effectiveMileage,
+      commission,
       exactRoute?.durationMin,
       exactRoute?.exact,
     ],
   );
 
-  const grossValue = activeRecord ? activeRecord.modalPrice * batchQty : 0;
-  const transportDeduction = transport?.totalCost ?? 0;
-  const commissionCost = Math.round((grossValue * commission) / 100);
-  const netProfit = grossValue - transportDeduction - commissionCost;
-  const netPerQuintal = batchQty > 0 ? Math.round(netProfit / batchQty) : 0;
+  const transport = netResult.transport;
+  const grossValue = netResult.grossValue;
+  const transportDeduction = netResult.transportCost;
+  const commissionCost = netResult.marketFee;
+  const netProfit = netResult.netInHand;
+  const netPerQuintal = netResult.netPerQuintal;
+
+  // Smart next-best action: compare net vs nearest local mandi in the cached scoped pool
+  const localComparisonHint = useMemo(() => {
+    if (!activeRecord || !origin) return null;
+    const cachedScoped = queryClient.getQueryData(
+      scopedMarketPricesQuery({
+        commodity: crop.commodity,
+        state: effectiveState,
+        district: effectiveDistrict,
+      }).queryKey,
+    );
+    if (!cachedScoped?.records?.length) return null;
+    const others = latestRollingPerMarket(cachedScoped.records).filter(
+      (r) => clientMarketKey(r.market) !== clientMarketKey(activeRecord.market),
+    );
+    if (others.length === 0) return null;
+    const withDist = others
+      .map((rec) => {
+        const c = locateMarketSync(rec.market, rec.district, rec.state);
+        if (!c) return null;
+        const dKm = normalizeRouteDistanceKm(roadDistanceKm(origin, c));
+        if (dKm == null) return null;
+        const calc = calculateMarketNet({
+          modalPrice: rec.modalPrice,
+          quintals: batchQty,
+          distanceKm: dKm,
+          vehicleId,
+          trips: 1,
+          fuelPricePerLitre: effectiveFuelPrice,
+          mileageKmPerLitre: effectiveMileage,
+          feePercent: commission,
+        });
+        return { rec, dKm, net: calc.netInHand };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    if (withDist.length === 0) return null;
+    withDist.sort((a, b) => a.dKm - b.dKm);
+    const nearest = withDist[0]!;
+    const delta = netProfit - nearest.net;
+    if (delta <= 100) return null;
+    const nearestName = localizeMarketName(nearest.rec.market, lang);
+    return lang === "mr"
+      ? `${localizedMarket} मध्ये ${nearestName} पेक्षा ${inr(delta)} जास्त निव्वळ कमाई (इंधन व फी वजा)`
+      : lang === "hi"
+        ? `${localizedMarket} में ${nearestName} से ${inr(delta)} ज़्यादा शुद्ध कमाई (ईंधन व शुल्क बाद)`
+        : `${localizedMarket} earns +${inr(delta)} more than ${nearestName} local after fuel & fee`;
+  }, [
+    activeRecord,
+    origin,
+    queryClient,
+    crop.commodity,
+    effectiveState,
+    effectiveDistrict,
+    batchQty,
+    vehicleId,
+    effectiveFuelPrice,
+    effectiveMileage,
+    commission,
+    netProfit,
+    localizedMarket,
+    lang,
+  ]);
 
   // 24h price change: render badge ONLY once real trend data is available (no empty placeholder pill)
   const trend = useMemo(() => {
@@ -433,8 +523,7 @@ function MarketDetailPage() {
         ? window.location.href
         : `${SITE_URL}/market/${encodeURIComponent(marketId)}?crop=${encodeURIComponent(crop.id)}`;
 
-    let trendDescription =
-      lang === "mr" ? "स्थिर" : lang === "hi" ? "स्थिर" : "Stable";
+    let trendDescription = lang === "mr" ? "स्थिर" : lang === "hi" ? "स्थिर" : "Stable";
     if (trend?.direction === "up") {
       trendDescription = `${formatSignedInr(trend.diff)} ↗ ${lang === "mr" ? "भाव वाढला" : lang === "hi" ? "भाव बढ़ा" : "Up"}`;
     } else if (trend?.direction === "down") {
@@ -680,7 +769,7 @@ function MarketDetailPage() {
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setBatchQty((q) => Math.max(1, q - 5))}
+                        onClick={() => handleSetBatchQty(batchQty - 5)}
                         className="press grid size-8 place-items-center rounded-xl border border-border/70 bg-background text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
                         aria-label="Decrease quantity"
                       >
@@ -694,7 +783,7 @@ function MarketDetailPage() {
                         onChange={(e) => {
                           const val = Number(e.target.value);
                           if (Number.isFinite(val)) {
-                            setBatchQty(Math.max(1, Math.min(500, Math.round(val))));
+                            handleSetBatchQty(val);
                           }
                         }}
                         aria-label={`${t("batchLabel")} in ${crop.unit}`}
@@ -702,7 +791,7 @@ function MarketDetailPage() {
                       />
                       <button
                         type="button"
-                        onClick={() => setBatchQty((q) => Math.min(500, q + 5))}
+                        onClick={() => handleSetBatchQty(batchQty + 5)}
                         className="press grid size-8 place-items-center rounded-xl border border-border/70 bg-background text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
                         aria-label="Increase quantity"
                       >
@@ -785,6 +874,14 @@ function MarketDetailPage() {
                       </dd>
                     </div>
                   </dl>
+
+                  {/* Smart Next-Best Action Hint */}
+                  {localComparisonHint && (
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2 text-xs font-medium text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-200">
+                      <TrendingUp className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span>{localComparisonHint}</span>
+                    </div>
+                  )}
 
                   {/* Tiny Edit Fuel / Fee Toggle + 3 Side-by-Side Number Inputs */}
                   <div className="border-t border-border/50 pt-3">
