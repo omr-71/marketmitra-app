@@ -50,7 +50,7 @@ import {
   vibrateLight,
   type AttachedChatImage,
 } from "@/components/MitraChatControls";
-import { MitraAILogo } from "@/components/MitraBrandMark";
+import { MitraBrandMark } from "@/components/MitraBrandMark";
 import {
   MitraFarmMemoryPill,
   readStoredFarmMemory,
@@ -2985,7 +2985,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             hideOrb ? "pointer-events-none scale-90 opacity-0" : "opacity-100",
           ].join(" ")}
         >
-          <LeafInsightMark size={26} />
+          <MitraBrandMark size={26} />
         </button>
       )}
 
@@ -3061,7 +3061,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                     )}
                   </button>
                 )}
-                <LeafInsightMark size={16} className="shrink-0" />
+                <MitraBrandMark size={22} className="shrink-0" />
                 <p className="mm-mitra-wordmark truncate pr-1 text-[14.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
                   {copy.title[lang]}
                 </p>
@@ -3140,7 +3140,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                           <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 flex-col items-center justify-center pt-16 pb-8">
                             <div className="flex w-full flex-col items-center">
                               <div className="flex flex-col items-center text-center">
-                                <MitraAILogo size={48} className="mb-4" />
+                                <MitraBrandMark size={52} className="mb-4" />
                                 <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] sm:max-w-md sm:text-[28px]">
                                   {activeGreetingPrompt}
                                 </h2>
@@ -3810,7 +3810,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                       )}
                     </button>
                   )}
-                  <LeafInsightMark size={17} className="shrink-0" />
+                  <MitraBrandMark size={26} className="shrink-0" />
                   <p className="mm-mitra-wordmark truncate pr-0.5 text-[15px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#F2F5F3]">
                     {copy.title[lang]}
                   </p>
@@ -3895,7 +3895,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 transition={{ duration: 0.22, ease: "easeOut" }}
                                 className="flex flex-col items-center text-center"
                               >
-                                <MitraAILogo size={48} className="mb-4" />
+                                <MitraBrandMark size={52} className="mb-4" />
                                 <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] md:max-w-md md:text-[28px]">
                                   {activeGreetingPrompt}
                                 </h2>

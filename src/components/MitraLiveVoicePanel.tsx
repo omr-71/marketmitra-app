@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { MitraAILogo } from "@/components/MitraBrandMark";
+import { MitraBrandMark } from "@/components/MitraBrandMark";
 import { MitraLiveOrb } from "@/components/MitraLiveOrb";
 import {
   MITRA_LIVE_VOICES,
@@ -971,7 +971,7 @@ export function MitraLiveVoicePanel({
     <div className="relative flex h-full min-h-0 w-full flex-1 flex-col justify-between overflow-x-clip overflow-y-hidden bg-[#FFFFFF] text-[#111827] dark:bg-[#0A0B0B] dark:text-[#F3F4F6]">
       {/* Clean Centered Brand Header */}
       <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.75rem)] z-20 flex items-center justify-center gap-2">
-        <MitraAILogo size={24} />
+        <MitraBrandMark size={26} />
         <p className="text-[15px] font-bold tracking-[-0.015em] text-[#111827] dark:text-[#F3F4F6]">
           {lang === "mr" ? "मित्रा व्हॉइस" : lang === "hi" ? "मित्रा वॉइस" : "Mitra Voice"}
         </p>

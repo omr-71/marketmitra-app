@@ -42,7 +42,7 @@ import { SideNav, BottomNav, useShell } from "@/components/app-shell";
 import { MARKETMITRA_LOGO_SRC } from "@/components/brand";
 import { CropStudioIcon } from "@/components/CropStudioIcon";
 import { openMitraAI, preloadMitraAI } from "@/components/mitra-ai-launcher";
-import { MitraAILogo } from "@/components/MitraBrandMark";
+import { MitraBrandMark } from "@/components/MitraBrandMark";
 import { supabase } from "@/integrations/supabase/client";
 import { shouldShowMobileChromeApkBanner } from "@/lib/android-app-download-policy";
 import { getCacheBustedDownloadUrl, useAndroidRelease } from "@/lib/android-release";
@@ -130,20 +130,12 @@ function getMitraPlaceholders(lang: Lang, cropName: string, qty: number): readon
   const safeCrop = cropName?.trim() || (lang === "mr" ? "पीक" : lang === "hi" ? "फसल" : "crop");
   const safeQty = Number.isFinite(qty) && qty > 0 ? Math.round(qty) : 20;
   if (lang === "mr") {
-    return [
-      `${safeQty}q ${safeCrop} बद्दल विचारा...`,
-      "फवारणीची वेळ तपासा...",
-      "PM-KISAN स्थिती...",
-    ];
+    return [`उत्तम ${safeQty}q ${safeCrop} बाजार?`, "फवारणी वेळ?", "PM-KISAN स्थिती?"];
   }
   if (lang === "hi") {
-    return [
-      `${safeQty}q ${safeCrop} के बारे में पूछें...`,
-      "छिड़काव का समय जांचें...",
-      "PM-KISAN स्थिति...",
-    ];
+    return [`बेस्ट ${safeQty}q ${safeCrop} मंडी?`, "स्प्रे समय?", "PM-KISAN स्थिति?"];
   }
-  return [`Ask about ${safeQty}q ${safeCrop}...`, "Check spray window...", "PM-KISAN status..."];
+  return [`Best ${safeQty}q ${safeCrop} mandi?`, "Spray window today?", "PM-KISAN status?"];
 }
 
 type ChartRange = "7D" | "1M";
@@ -676,13 +668,15 @@ export function HomePage() {
   }, []);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const heroSentinelRef = useRef<HTMLDivElement | null>(null);
   const [chartRange, setChartRange] = useState<ChartRange>("7D");
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [liveVoiceOpen, setLiveVoiceOpen] = useState(false);
   const [cropsSheetOpen, setCropsSheetOpen] = useState(false);
   const [payoutSheetOpen, setPayoutSheetOpen] = useState(false);
-  const [isScrolledCompact, setIsScrolledCompact] = useState(false);
+  const [showTicker, setShowTicker] = useState(false);
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
+  const [micRippleKey, setMicRippleKey] = useState(0);
 
   // Mobile Android Chrome ONLY APK install banner (in-memory dismiss ONLY)
   const androidRelease = useAndroidRelease();
@@ -693,16 +687,18 @@ export function HomePage() {
     setShowChromeApkBanner(shouldShowMobileChromeApkBanner());
   }, []);
 
+  // Vertical rolling prompt every 3.6s — pauses automatically when tab hidden or reduced-motion
   useEffect(() => {
     if (
-      typeof window !== "undefined" &&
+      typeof window === "undefined" ||
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
     ) {
       return;
     }
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       setPlaceholderIdx((prev) => (prev + 1) % 3);
-    }, 4200);
+    }, 3600);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -754,35 +750,25 @@ export function HomePage() {
     setScrubIndex(null);
   }, [activeCrop.id, chartRange]);
 
-  // Sticky compact scroll header watcher (tracks real .mm-tab-panel scroll container OR window)
+  // Zero-JS-on-scroll header flip via single 1px IntersectionObserver sentinel beneath Hero rate
   useEffect(() => {
-    const rootEl = rootRef.current;
-    const scrollParent = rootEl?.closest(".mm-tab-panel") as HTMLElement | null;
-    const target: HTMLElement | Window = scrollParent ?? window;
-
-    let rafId = 0;
-    const checkScroll = () => {
-      const y = scrollParent ? scrollParent.scrollTop : window.scrollY;
-      setIsScrolledCompact((prev) => {
-        if (y >= 72) return true;
-        if (y < 48) return false;
-        return prev;
-      });
-    };
-    const onScroll = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
-        checkScroll();
-      });
-    };
-
-    checkScroll();
-    target.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      target.removeEventListener("scroll", onScroll);
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
+    const sentinel = heroSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === "undefined") return;
+    const scrollParent = rootRef.current?.closest(".mm-tab-panel") as HTMLElement | null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setShowTicker(!entry.isIntersecting && entry.boundingClientRect.top < 120);
+      },
+      {
+        root: scrollParent ?? null,
+        rootMargin: "-68px 0px 0px 0px",
+        threshold: 0,
+      },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
   }, []);
 
   // Background route & crop prefetch after /home paints
@@ -850,7 +836,7 @@ export function HomePage() {
       userLon: location?.longitude ?? null,
     }),
     enabled: Boolean(currentState && currentDistrict),
-    staleTime: 3 * 60 * 1000,
+    staleTime: 5 * 60 * 1000,
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
   });
@@ -1245,6 +1231,7 @@ export function HomePage() {
 
   const handleOpenLiveVoice = useCallback(() => {
     hapticTap();
+    setMicRippleKey((k) => k + 1);
     syncActiveFarmContext();
     setLiveVoiceOpen(true);
   }, [syncActiveFarmContext]);
@@ -1302,67 +1289,79 @@ export function HomePage() {
       }}
       className={`mm-home-scope relative min-h-[100dvh] w-full ${isIndic ? "lang-indic" : ""}`}
     >
-      {/* Top fade scrim so scrolled cards never bleed harshly above the pill */}
-      <div
-        aria-hidden="true"
-        className="top-scrim fixed inset-x-0 top-0 z-20 h-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+62px)]"
-      />
-
-      {/* ===== FLOATING GLASS PILL HEADER (Greeting ↔ Live Crop Ticker) ===== */}
-      <header
-        className={`${enterClass("d1")} fixed inset-x-3 top-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+10px)] z-30 mx-auto max-w-[488px]`}
-      >
+      {/* Top fade scrim pinned via sticky wrapper so scrolled content never bleeds above pill */}
+      <header className="sticky top-0 z-40 mx-auto w-full max-w-[488px] px-3 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+10px)]">
         <div className="glass-pill flex h-[56px] items-center justify-between gap-2 rounded-full pl-2 pr-2">
-          <div className="relative flex h-9 min-w-0 flex-1 items-center overflow-hidden">
-            {/* Layer A: Default Greeting */}
-            <div
-              className="absolute inset-0 flex items-center gap-2.5 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          {/* Leading logo icon flips cleanly alongside the vertical slot track */}
+          <div className="relative size-9 shrink-0 overflow-hidden rounded-xl">
+            <span
+              className="absolute inset-0 grid place-items-center bg-white/95 dark:bg-white/[0.08]"
               style={{
-                opacity: isScrolledCompact && best ? 0 : 1,
-                transform:
-                  isScrolledCompact && best ? "translate3d(0,-10px,0)" : "translate3d(0,0,0)",
-                pointerEvents: isScrolledCompact && best ? "none" : "auto",
+                opacity: showTicker && best ? 0 : 1,
+                transform: showTicker && best ? "translate3d(0,-110%,0)" : "translate3d(0,0%,0)",
+                transition: "transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease",
               }}
             >
-              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/95 shadow-[0_2px_8px_-2px_rgba(5,150,105,0.28)] dark:bg-white/[0.08]">
-                <img
-                  src={MARKETMITRA_LOGO_SRC}
-                  alt="MarketMitra"
-                  width={36}
-                  height={36}
-                  loading="eager"
-                  decoding="sync"
-                  className="size-9 scale-[1.16] object-contain"
-                />
-              </span>
-              <p className="truncate text-[16px] font-bold leading-none tracking-[-0.02em] text-[var(--ink)]">
-                {greetingPrefix}, {firstName}
-              </p>
-            </div>
-
-            {/* Layer B: Slim Live Crop Ticker on Scroll */}
+              <img
+                src={MARKETMITRA_LOGO_SRC}
+                alt="MarketMitra"
+                width={36}
+                height={36}
+                loading="eager"
+                decoding="sync"
+                className="size-9 scale-[1.16] object-contain"
+              />
+            </span>
             {best && (
-              <div
-                className="absolute inset-0 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              <span
+                className="mm-well absolute inset-0 grid place-items-center rounded-full"
                 style={{
-                  opacity: isScrolledCompact ? 1 : 0,
-                  transform: isScrolledCompact ? "translate3d(0,0,0)" : "translate3d(0,10px,0)",
-                  pointerEvents: isScrolledCompact ? "auto" : "none",
+                  opacity: showTicker ? 1 : 0,
+                  transform: showTicker ? "translate3d(0,0%,0)" : "translate3d(0,110%,0)",
+                  transition: "transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease",
                 }}
               >
-                <span className="mm-well grid size-8 shrink-0 place-items-center rounded-full">
-                  <CropStudioIcon id={activeCrop.id} emoji={activeCrop.emoji} className="size-5" />
-                </span>
-                <p className="tabular-nums truncate text-[13.5px] font-bold leading-none text-[var(--ink)]">
-                  <span>{activeCrop.name[lang]}</span>
+                <CropStudioIcon id={activeCrop.id} emoji={activeCrop.emoji} className="size-5" />
+              </span>
+            )}
+          </div>
+
+          {/* Strict clipped 22px vertical slot track — physically impossible to overlap or vanish */}
+          <div className="relative h-[22px] min-w-0 flex-1 overflow-hidden">
+            <p
+              className="absolute inset-0 flex items-center truncate text-[16px] font-bold leading-none tracking-[-0.02em] text-[var(--ink)]"
+              style={{
+                opacity: showTicker && best ? 0 : 1,
+                transform: showTicker && best ? "translate3d(0,-110%,0)" : "translate3d(0,0%,0)",
+                transition: "transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease",
+                pointerEvents: showTicker && best ? "none" : "auto",
+              }}
+            >
+              <span className="truncate">
+                {greetingPrefix}, {firstName}
+              </span>
+            </p>
+
+            {best && (
+              <p
+                className="tabular-nums absolute inset-0 flex items-center truncate text-[13.5px] font-bold leading-none text-[var(--ink)]"
+                style={{
+                  opacity: showTicker ? 1 : 0,
+                  transform: showTicker ? "translate3d(0,0%,0)" : "translate3d(0,110%,0)",
+                  transition: "transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease",
+                  pointerEvents: showTicker ? "auto" : "none",
+                }}
+              >
+                <span className="truncate">
+                  {activeCrop.name[lang]}
                   <span className="mm-muted mx-1.5">·</span>
                   <span className="mm-accent">{inr(best.modalPrice)}/q</span>
                   <span className="mm-muted mx-1.5">·</span>
                   <span className="mm-muted font-semibold">
                     {compactMandiLabel(best.market, lang)}
                   </span>
-                </p>
-              </div>
+                </span>
+              </p>
             )}
           </div>
 
@@ -1408,7 +1407,7 @@ export function HomePage() {
 
       {/* ===== SCROLLABLE MAIN CONTENT (STRICT TOP-TO-BOTTOM ORDER) ===== */}
       <main
-        className="mx-auto w-full max-w-lg space-y-3 px-3.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+78px)] pb-[calc(124px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))]"
+        className="mx-auto w-full max-w-lg space-y-3 px-3.5 pt-3 pb-[calc(148px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))]"
         style={
           pullPx > 0
             ? { transform: `translate3d(0, ${pullPx * 0.35}px, 0)`, transition: "none" }
@@ -1656,6 +1655,9 @@ export function HomePage() {
                 )}
               </div>
 
+              {/* 1px IntersectionObserver sentinel — flips header ticker cleanly with zero onScroll JS */}
+              <div ref={heroSentinelRef} aria-hidden="true" className="h-px w-full" />
+
               {/* Scrubbable Monotone Spline Chart (`h-[88px]`) */}
               <div className="mt-3">
                 <ScrubbableTrendChart
@@ -1733,7 +1735,12 @@ export function HomePage() {
               {/* Single Compact Bottom Link */}
               <Link
                 to="/markets"
-                search={{ crop: activeCrop.id, qty: syncedQty }}
+                search={{
+                  crop: activeCrop.id,
+                  qty: syncedQty,
+                  ...(currentDistrict ? { district: currentDistrict } : {}),
+                  ...(currentState ? { state: currentState } : {}),
+                }}
                 onClick={hapticTap}
                 className="mm-hairline-t tap mt-2.5 flex items-center justify-between pt-2.5 text-[12.5px] font-bold text-[var(--ink)]"
               >
@@ -1774,7 +1781,7 @@ export function HomePage() {
             {/* Row 1 — Brand Identity Header */}
             <div className="relative z-10 mb-3.5 flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                <MitraAILogo size={42} />
+                <MitraBrandMark size={40} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h2 className="shrink-0 text-[17px] font-extrabold leading-tight tracking-[-0.02em] text-[#F4F7F5]">
@@ -1818,7 +1825,10 @@ export function HomePage() {
                   strokeWidth={2}
                   aria-hidden="true"
                 />
-                <span className="min-w-0 flex-1 truncate whitespace-nowrap text-[13.5px] font-medium">
+                <span
+                  key={placeholderIdx}
+                  className="mm-prompt-roll min-w-0 flex-1 truncate whitespace-nowrap text-[13.5px] font-medium"
+                >
                   {currentPlaceholder}
                 </span>
               </button>
@@ -1827,9 +1837,16 @@ export function HomePage() {
                 type="button"
                 onClick={handleOpenLiveVoice}
                 aria-label={copy.startVoiceAria}
-                className="mm-mitra-emerald-mic tap grid size-9 shrink-0 place-items-center rounded-full active:scale-[0.92]"
+                className="mm-mitra-emerald-mic tap relative grid size-9 shrink-0 place-items-center rounded-full"
               >
-                <Mic className="size-[17px]" strokeWidth={2.2} aria-hidden="true" />
+                {micRippleKey > 0 && (
+                  <span
+                    key={micRippleKey}
+                    aria-hidden="true"
+                    className="mm-mic-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[#34D399]"
+                  />
+                )}
+                <Mic className="relative z-10 size-[17px]" strokeWidth={2.2} aria-hidden="true" />
               </button>
             </div>
 
@@ -1911,8 +1928,8 @@ export function HomePage() {
           </section>
         )}
 
-        {/* ===== 5. WEATHER | GOVT SCHEMES 2-COLUMN BENTO (CLEAN END OF /home) ===== */}
-        <section className={`grid grid-cols-2 gap-3 ${enterClass("d3")}`}>
+        {/* ===== 5. WEATHER | GOVT SCHEMES 2-COLUMN BENTO (ALWAYS opacity: 1, CLEAR OF DOCK) ===== */}
+        <section className="grid grid-cols-2 items-stretch gap-3" style={{ opacity: 1 }}>
           <WeatherBentoCard
             weather={weather}
             hiLo={weatherHiLo}
@@ -1931,9 +1948,6 @@ export function HomePage() {
           />
         </section>
       </main>
-
-      {/* Tight bottom-only fade scrim behind floating bottom nav dock (never covers cards mid-screen) */}
-      <div aria-hidden="true" className="nav-scrim lg:hidden" />
 
       {/* In-Place "Your Crops" Multi-Select Bottom Sheet */}
       {typeof document !== "undefined" &&
@@ -2846,9 +2860,10 @@ const WeatherBentoCard = memo(function WeatherBentoCard({
     <Link
       to="/weather"
       onClick={hapticTap}
-      className="weather-stage tap relative flex min-h-[164px] flex-col justify-between overflow-hidden rounded-[24px] p-3.5"
+      className="weather-stage tap relative flex min-h-[164px] flex-col justify-between overflow-hidden rounded-[22px] p-3.5"
+      style={{ opacity: 1 }}
     >
-      {/* Top Row */}
+      {/* Top Row — crisp aligned icon, zero background haze */}
       <div className="relative z-10 flex items-center justify-between gap-2">
         <span
           className="whitespace-nowrap text-[12.5px] font-semibold leading-tight"
@@ -2856,22 +2871,12 @@ const WeatherBentoCard = memo(function WeatherBentoCard({
         >
           {title}
         </span>
-        <span
+        <WeatherIcon
+          className="size-6 shrink-0"
+          strokeWidth={1.8}
+          style={{ color: "var(--weather-muted)" }}
           aria-hidden="true"
-          className="grid size-7 shrink-0 place-items-center rounded-lg"
-          style={{
-            background: isNight
-              ? "rgba(148,163,184,0.14)"
-              : isRainy
-                ? "rgba(14,165,233,0.12)"
-                : isClear
-                  ? "rgba(245,158,11,0.14)"
-                  : "rgba(100,116,139,0.12)",
-            color: isNight ? "#64748B" : isRainy ? "#0284C7" : isClear ? "#D97706" : "#475569",
-          }}
-        >
-          <WeatherIcon className="size-4" strokeWidth={1.9} />
-        </span>
+        />
       </div>
 
       {/* Middle Stack (Razor-sharp high-contrast ink) */}
@@ -2883,21 +2888,24 @@ const WeatherBentoCard = memo(function WeatherBentoCard({
             <div className="mm-well h-3 w-24 animate-pulse rounded" />
           </div>
         ) : !weather ? (
-          <p className="text-[28px] font-bold leading-none" style={{ color: "var(--weather-ink)" }}>
+          <p
+            className="text-[28px] font-extrabold leading-none"
+            style={{ color: "var(--weather-ink)" }}
+          >
             —
           </p>
         ) : (
           <>
             <div className="flex items-baseline gap-1.5">
               <span
-                className="tabular-nums text-[28px] font-bold leading-none tracking-[-0.03em]"
+                className="tabular-nums text-[28px] font-extrabold leading-none tracking-[-0.03em]"
                 style={{ color: "var(--weather-ink)" }}
               >
                 {Math.round(weather.current.temperature)}°
               </span>
               <span
-                className="truncate text-[12px] font-medium"
-                style={{ color: "var(--weather-muted)" }}
+                className="truncate text-[12px] font-semibold"
+                style={{ color: "var(--weather-ink)", opacity: 0.78 }}
               >
                 {conditionLabel(weather.current.code, lang)}
               </span>
@@ -2943,7 +2951,7 @@ const WeatherBentoCard = memo(function WeatherBentoCard({
 });
 
 /* =========================================================
-   TAILORED SIBLING — GOVT SCHEMES CARD
+   TAILORED SIBLING — GOVT SCHEMES CARD (EXPLICIT INLINE STYLES)
 ========================================================= */
 
 const SchemesBentoCard = memo(function SchemesBentoCard({
@@ -2960,39 +2968,100 @@ const SchemesBentoCard = memo(function SchemesBentoCard({
     <Link
       to="/schemes"
       onClick={hapticTap}
-      className="schemes-stage tap flex min-h-[164px] flex-col justify-between rounded-[24px] p-3.5"
+      className="schemes-stage tap flex min-h-[164px] flex-col justify-between rounded-[22px] p-3.5"
+      style={{ opacity: 1 }}
     >
-      {/* Top Centered 3-Card Fanned Emerald GOVT Benefit Deck */}
-      <div className="relative mb-1 flex h-[66px] w-full items-center justify-center">
-        <span
+      {/* Top Centered 3-Card Fanned Emerald GOVT Benefit Deck (explicit inline styles) */}
+      <div
+        style={{
+          position: "relative",
+          height: 60,
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          marginBottom: 4,
+          flexShrink: 0,
+          overflow: "visible",
+        }}
+      >
+        <div
           aria-hidden="true"
-          className="deck-card deck-back-1 absolute h-[46px] w-[78px] rounded-[12px]"
+          className="deck-card deck-back-1"
           style={{
+            position: "absolute",
+            width: 76,
+            height: 44,
+            borderRadius: 11,
             background: "linear-gradient(135deg, #064E3B 0%, #022C22 100%)",
-            border: "1px solid rgba(52, 211, 153, 0.22)",
-          }}
-        />
-        <span
-          aria-hidden="true"
-          className="deck-card deck-back-2 absolute h-[46px] w-[78px] rounded-[12px]"
-          style={{
-            background: "linear-gradient(135deg, #047857 0%, #065F46 100%)",
-            border: "1px solid rgba(110, 231, 183, 0.26)",
+            border: "1px solid rgba(52, 211, 153, 0.35)",
+            transform: "translate(-12px, 4px) rotate(-9deg)",
+            opacity: 1,
           }}
         />
         <div
-          className="deck-card deck-front relative z-10 flex h-[50px] w-[88px] flex-col justify-between rounded-[12px] px-2.5 py-1.5"
+          aria-hidden="true"
+          className="deck-card deck-back-2"
           style={{
-            background: "linear-gradient(140deg, #34D399 0%, #059669 66%, #065F46 100%)",
-            border: "1px solid rgba(255, 255, 255, 0.32)",
-            boxShadow: "0 8px 18px -6px rgba(5, 150, 105, 0.48)",
+            position: "absolute",
+            width: 76,
+            height: 44,
+            borderRadius: 11,
+            background: "linear-gradient(135deg, #047857 0%, #065F46 100%)",
+            border: "1px solid rgba(110, 231, 183, 0.40)",
+            transform: "translate(12px, 4px) rotate(8deg)",
+            opacity: 1,
+          }}
+        />
+        <div
+          className="deck-card deck-front"
+          style={{
+            position: "relative",
+            zIndex: 2,
+            width: 88,
+            height: 50,
+            borderRadius: 12,
+            padding: "6px 8px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            background: "linear-gradient(140deg, #34D399 0%, #059669 65%, #047857 100%)",
+            border: "1px solid rgba(255, 255, 255, 0.42)",
+            boxShadow: "0 8px 18px -6px rgba(5, 150, 105, 0.52)",
+            opacity: 1,
           }}
         >
-          <div className="flex items-center justify-between">
-            <span className="h-1 w-4 rounded-full bg-white/65" aria-hidden="true" />
-            <span className="text-[8px] font-extrabold tracking-wide text-[#022C22]/80">GOVT</span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span
+              aria-hidden="true"
+              style={{
+                width: 16,
+                height: 4,
+                borderRadius: 999,
+                background: "rgba(255, 255, 255, 0.75)",
+              }}
+            />
+            <span
+              style={{
+                fontSize: 8,
+                fontWeight: 800,
+                color: "#022C22",
+                letterSpacing: "0.04em",
+              }}
+            >
+              GOVT
+            </span>
           </div>
-          <p className="tabular-nums text-[10px] font-extrabold leading-none text-[#022C22]">
+          <p
+            style={{
+              fontSize: 10.5,
+              fontWeight: 800,
+              color: "#022C22",
+              lineHeight: 1,
+              fontVariantNumeric: "tabular-nums",
+              margin: 0,
+            }}
+          >
             ₹6,000/yr
           </p>
         </div>

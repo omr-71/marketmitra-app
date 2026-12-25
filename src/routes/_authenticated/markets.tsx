@@ -296,10 +296,27 @@ function MarketsPage() {
   const isInitialLoading = priceQuery.isPending && !result;
 
   // Deduplicated rolling 14-day verified APMC records across India (never synthetic benchmarks)
-  const allNationalRecords = useMemo<PriceRecord[]>(
-    () => (result?.records?.length ? latestRollingPerMarket(result.records) : []),
-    [result],
-  );
+  // Extra display-level dedup removes identical market + localized variety + date + modalPrice rows
+  // (e.g. duplicate "Nashik · Pole · ₹1,650" entries caused by raw whitespace/spelling aliases).
+  const allNationalRecords = useMemo<PriceRecord[]>(() => {
+    if (!result?.records?.length) return [];
+    const rolling = latestRollingPerMarket(result.records);
+    const seenDisplay = new Set<string>();
+    const out: PriceRecord[] = [];
+    for (const r of rolling) {
+      const mKey = localizeMarketName(r.market, "en")
+        .replace(/\b(APMC|Market Committee|Agricultural Produce Market Committee)\b/gi, "")
+        .replace(/[^a-z0-9]+/gi, " ")
+        .trim()
+        .toLowerCase();
+      const vKey = r.variety ? localizeVariety(r.variety, "en").trim().toLowerCase() : "";
+      const sig = `${mKey}|${vKey}|${r.date}|${Math.round(r.modalPrice)}`;
+      if (seenDisplay.has(sig)) continue;
+      seenDisplay.add(sig);
+      out.push(r);
+    }
+    return out;
+  }, [result]);
 
   /* Resolve user origin (live GPS or district centroid fallback for accurate Nearby sorting). */
   const origin = useMemo<Coords | null>(
@@ -506,8 +523,16 @@ function MarketsPage() {
       visible.map((record) => {
         const cachedExactRoute = cachedRoutesByMarket[record.market];
         const coordMatch = syncCoordMeta[record.market];
-        const isExactRoute = Boolean(cachedExactRoute?.exact && coordMatch?.precision === "exact");
         const fallbackKm = origin && coordMatch ? roadDistanceKm(origin, coordMatch.coords) : null;
+        // Same sanity guard as /home: reject stale/corrupt road-route cache entries (e.g. "2 km" for a 60 km town).
+        const isExactRoute = Boolean(
+          cachedExactRoute?.exact &&
+          coordMatch?.precision === "exact" &&
+          Number.isFinite(cachedExactRoute.distanceKm) &&
+          (fallbackKm === null ||
+            fallbackKm <= 10 ||
+            cachedExactRoute.distanceKm >= fallbackKm * 0.35),
+        );
         const rawKm = isExactRoute ? cachedExactRoute!.distanceKm : fallbackKm;
         const roundedKm = normalizeRouteDistanceKm(rawKm);
 
@@ -563,7 +588,11 @@ function MarketsPage() {
     (inputRows: MarketRow[]) => {
       const list = [...inputRows];
       if (sortBy === "profit") {
-        return list.sort((a, b) => b.net - a.net);
+        return list.sort((a, b) => {
+          const netDiff = b.net - a.net;
+          if (netDiff !== 0) return netDiff;
+          return b.record.modalPrice - a.record.modalPrice;
+        });
       }
       if (sortBy === "price") {
         return list.sort((a, b) => b.record.modalPrice - a.record.modalPrice);
