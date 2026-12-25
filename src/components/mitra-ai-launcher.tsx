@@ -17,6 +17,23 @@ const DeferredMitraAI = lazy(() =>
 
 export const OPEN_MITRA_AI_EVENT = "marketmitra:open-mitra-ai";
 
+let pendingMitraPrompt: string | null = null;
+let pendingMitraOpenHistory = false;
+
+/** Reads and clears any quick-ask prompt queued while Mitra AI was lazy-mounting. */
+export function consumePendingMitraPrompt(): string | null {
+  const value = pendingMitraPrompt;
+  pendingMitraPrompt = null;
+  return value;
+}
+
+/** Reads and clears any queued request to open the chat history sidebar. */
+export function consumePendingMitraHistory(): boolean {
+  const value = pendingMitraOpenHistory;
+  pendingMitraOpenHistory = false;
+  return value;
+}
+
 /** Preload the Mitra AI chunk on pointerDown / idle so mobile launch feels instantaneous. */
 export function preloadMitraAI() {
   if (typeof window === "undefined") return;
@@ -26,10 +43,19 @@ export function preloadMitraAI() {
 }
 
 /** Programmatically launch the existing Mitra AI chat experience from in-page triggers. */
-export function openMitraAI() {
+export function openMitraAI(prompt?: string, options?: { openHistory?: boolean }) {
   if (typeof window === "undefined") return;
+  if (prompt && prompt.trim()) {
+    pendingMitraPrompt = prompt.trim();
+  }
+  pendingMitraOpenHistory = Boolean(options?.openHistory);
   preloadMitraAI();
-  window.dispatchEvent(new CustomEvent(OPEN_MITRA_AI_EVENT));
+  const detail: { prompt?: string; openHistory?: boolean } = {};
+  if (prompt?.trim()) detail.prompt = prompt.trim();
+  if (options?.openHistory) detail.openHistory = true;
+  window.dispatchEvent(
+    new CustomEvent(OPEN_MITRA_AI_EVENT, Object.keys(detail).length ? { detail } : undefined),
+  );
 }
 
 const ORB_STORAGE_KEY = "market-mitra-mitra-orb-v2";
@@ -52,8 +78,14 @@ function clampOrbPosition(position: Position, hasBottomNav = true): Position {
   const bottomClearance = hasBottomNav && !isDesktop ? 96 : 24;
 
   return {
-    x: Math.min(Math.max(position.x, sideMargin), Math.max(sideMargin, window.innerWidth - size - sideMargin)),
-    y: Math.min(Math.max(position.y, topClearance), Math.max(topClearance, window.innerHeight - size - bottomClearance)),
+    x: Math.min(
+      Math.max(position.x, sideMargin),
+      Math.max(sideMargin, window.innerWidth - size - sideMargin),
+    ),
+    y: Math.min(
+      Math.max(position.y, topClearance),
+      Math.max(topClearance, window.innerHeight - size - bottomClearance),
+    ),
   };
 }
 
@@ -193,9 +225,7 @@ export function MitraAILauncher() {
 
   useEffect(() => {
     const saved = readOrbPosition();
-    setPosition(
-      clampOrbPosition(saved ?? defaultOrbPosition(hasBottomNav), hasBottomNav),
-    );
+    setPosition(clampOrbPosition(saved ?? defaultOrbPosition(hasBottomNav), hasBottomNav));
   }, [isDesktop, hasBottomNav]);
 
   useEffect(() => {
@@ -203,10 +233,7 @@ export function MitraAILauncher() {
     if (!viewport) return;
 
     const update = () => {
-      const inset = Math.max(
-        0,
-        window.innerHeight - viewport.height - viewport.offsetTop,
-      );
+      const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
       const next = inset > 80 ? Math.round(inset) : 0;
       setKeyboardInset((current) => (current === next ? current : next));
     };
@@ -259,12 +286,8 @@ export function MitraAILauncher() {
               data-no-tab-swipe="true"
               className="fixed inset-0 z-[70] flex flex-col bg-white text-[#111827] dark:bg-[#0B0F0D] dark:text-[#F2F5F3] md:inset-auto md:bottom-6 md:right-6 md:h-[min(640px,82vh)] md:w-[400px] md:overflow-hidden md:rounded-3xl md:border md:border-[#EAECEB] md:shadow-2xl dark:md:border-white/[0.08] dark:md:shadow-none"
             >
-              <div className="flex items-center gap-3 border-b border-[#EAECEB] px-4 py-3.5 pt-[calc(0.875rem+var(--mm-safe-top,env(safe-area-inset-top,0px)))] dark:border-white/[0.08] md:pt-3.5">
-                <MitraAiLogo size="sm" active={true} pulse={false} />
-                <div className="min-w-0 flex-1">
-                  <p className="font-display text-sm font-bold leading-tight">Mitra AI</p>
-                  <div className="mt-1 h-2.5 w-24 rounded-full bg-[#ECEFED] dark:bg-[#1C2420]" />
-                </div>
+              <div className="flex items-center justify-center border-b border-[#EAECEB] px-4 py-3.5 pt-[calc(0.875rem+var(--mm-safe-top,env(safe-area-inset-top,0px)))] dark:border-white/[0.08] md:pt-3.5">
+                <p className="font-display text-sm font-bold leading-tight">Mitra AI</p>
               </div>
 
               <div className="flex flex-1 flex-col justify-end gap-3 p-4">
@@ -316,9 +339,7 @@ export function MitraAILauncher() {
         const dx = event.clientX - drag.startX;
         const dy = event.clientY - drag.startY;
         if (Math.abs(dx) > 5 || Math.abs(dy) > 5) drag.moved = true;
-        setPosition(
-          clampOrbPosition({ x: drag.originX + dx, y: drag.originY + dy }, hasBottomNav),
-        );
+        setPosition(clampOrbPosition({ x: drag.originX + dx, y: drag.originY + dy }, hasBottomNav));
       }}
       onPointerUp={(event) => {
         const drag = dragRef.current;

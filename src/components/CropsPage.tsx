@@ -10,6 +10,7 @@ import { isPagerTabActive } from "@/hooks/useTabSwipeNavigation";
 import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops, type Lang } from "@/lib/crops";
+import { useSyncedFarmMemory } from "@/lib/farm-memory";
 import { useLocationContext } from "@/lib/location";
 import { marketDistrictMatches } from "@/lib/market-district";
 import { istToday } from "@/lib/market-freshness";
@@ -70,7 +71,7 @@ function vibrateTick() {
   }
 }
 
-const cachedCropState = { selected: "onion", qty: 20 };
+const cachedCropState = { selected: "onion" };
 
 export function CropsPage() {
   const { t, lang } = useLang();
@@ -78,8 +79,8 @@ export function CropsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { location } = useLocationContext();
+  const { quintals: qty, updateMemory: updateFarmMemory } = useSyncedFarmMemory();
   const [selected, setSelectedState] = useState(() => cachedCropState.selected);
-  const [qty, setQtyState] = useState(() => cachedCropState.qty);
   const [category, setCategory] = useState<CropCategory>("all");
 
   const setSelected = (val: string) => {
@@ -88,11 +89,8 @@ export function CropsPage() {
   };
 
   const setQty = (val: number | ((prev: number) => number)) => {
-    setQtyState((prev) => {
-      const next = typeof val === "function" ? val(prev) : val;
-      cachedCropState.qty = next;
-      return next;
-    });
+    const next = typeof val === "function" ? val(qty) : val;
+    updateFarmMemory({ quintals: next });
   };
 
   const crop = crops.find((c) => c.id === selected) ?? crops[0]!;

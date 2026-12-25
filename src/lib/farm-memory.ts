@@ -19,6 +19,7 @@ export type FarmMemory = {
   quintals: number;
   acres: number | null;
   vehicleId?: VehicleTypeId | null;
+  pinnedCrops?: string[];
 };
 
 export const FARM_MEMORY_STORAGE_KEY = "mm-mitra-farm-memory:v1";

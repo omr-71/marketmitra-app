@@ -439,7 +439,16 @@ function lookupBuiltInCoordsWithMeta(market: string, district: string): MarketCo
   }
 
   // Check individual tokens (including hyphen/slash sub-yards like "Yeola-Andarsul", "Sindi (Selu)", "Warora-Shegaon")
+  // Prefer specific town/sub-yard tokens over a trailing district name tag like "Lasalgaon (Vinchur) Nashik".
   const tokens = cleaned.split(/[\s\-/]+/).filter(Boolean);
+  const distKey = district.trim().toLowerCase();
+  for (let i = tokens.length - 1; i >= 0; i -= 1) {
+    const token = tokens[i]!;
+    if (token === distKey) continue;
+    if (KNOWN_MANDI_COORDS[token]) {
+      return { coords: KNOWN_MANDI_COORDS[token]!, precision: "exact" };
+    }
+  }
   for (let i = tokens.length - 1; i >= 0; i -= 1) {
     const token = tokens[i]!;
     if (KNOWN_MANDI_COORDS[token]) {
@@ -447,7 +456,6 @@ function lookupBuiltInCoordsWithMeta(market: string, district: string): MarketCo
     }
   }
 
-  const distKey = district.trim().toLowerCase();
   if (KNOWN_MANDI_COORDS[distKey]) {
     return { coords: KNOWN_MANDI_COORDS[distKey]!, precision: "centroid" };
   }
@@ -467,24 +475,26 @@ export function locateMarketSyncWithMeta(
   district: string,
   state: string,
 ): MarketCoordMatch | null {
+  // Prefer verified built-in exact mandi coordinates before localStorage cache so a stale
+  // geocoder hit (e.g. resolving a sub-yard to Nashik city centroid) can never cause "2 km".
+  const builtIn = lookupBuiltInCoordsWithMeta(market, district);
+  if (builtIn?.precision === "exact") {
+    return builtIn;
+  }
   const key = `${market}|${district}|${state}`.toLowerCase();
   const cache = readCache();
   const cached = cache[key];
   if (cached && cached !== MISS) {
     return { coords: { latitude: cached.lat, longitude: cached.lon }, precision: "exact" };
   }
-  return lookupBuiltInCoordsWithMeta(market, district);
+  return builtIn;
 }
 
 /**
  * Synchronous 0ms coordinate lookup from localStorage cache or built-in mandi coordinates.
  * Enables immediate Haversine road-distance & freight rendering with zero network wait.
  */
-export function locateMarketSync(
-  market: string,
-  district: string,
-  state: string,
-): Coords | null {
+export function locateMarketSync(market: string, district: string, state: string): Coords | null {
   return locateMarketSyncWithMeta(market, district, state)?.coords ?? null;
 }
 

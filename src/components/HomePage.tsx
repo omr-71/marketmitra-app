@@ -1,110 +1,482 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { memo, useCallback, useEffect, useId, useMemo, useState, type ComponentType } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type TouchEvent as ReactTouchEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import {
+  ArrowRight,
+  Bell,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Cloud,
+  CloudRain,
+  Droplets,
+  Landmark,
+  MapPin,
+  Mic,
+  Moon,
+  Plus,
+  RefreshCw,
+  Search,
+  Smartphone,
+  Sun,
+  TrendingUp,
+  X,
+} from "lucide-react";
 
-import { Screen } from "@/components/app-shell";
-import { LocationCard } from "@/components/location-card";
-import { UnavailableState } from "@/components/market-meta";
-import { Reveal } from "@/components/reveal";
-import { AnimatedNumber } from "@/components/motion/animated-number";
-import { RowSkeleton, Shimmer } from "@/components/skeletons";
-import { Button } from "@/components/ui/button";
-import { AndroidAppDownload } from "@/components/android-app-download";
-import { LogoMark } from "@/components/brand";
+import { SideNav, BottomNav, useShell } from "@/components/app-shell";
+import { MARKETMITRA_LOGO_SRC } from "@/components/brand";
+import { CropStudioIcon } from "@/components/CropStudioIcon";
 import { openMitraAI, preloadMitraAI } from "@/components/mitra-ai-launcher";
-import { MitraAiLogo } from "@/components/mitra-ai-logo";
-
-import { useLang, type DictKey } from "@/lib/i18n";
-import { useFeature } from "@/lib/features";
-import { useSyncedFarmMemory } from "@/lib/farm-memory";
-import { useSession } from "@/lib/session";
-import { useLocationContext, type FarmLocation } from "@/lib/location";
+import { MitraAILogo } from "@/components/MitraBrandMark";
+import { supabase } from "@/integrations/supabase/client";
+import { shouldShowMobileChromeApkBanner } from "@/lib/android-app-download-policy";
+import { getCacheBustedDownloadUrl, useAndroidRelease } from "@/lib/android-release";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
-import { marketDistrictMatches } from "@/lib/market-district";
-import { marketRecordAgeDays } from "@/lib/market-freshness";
 import {
-  buildRecentPriceHistoryWindow,
-  latestPerMarket,
-  latestRollingPerMarket,
-  marketPricesQuery,
-  prefetchCommonCrops,
-  scopedMarketPricesQuery,
-} from "@/lib/market-queries";
-import { fetchPriceHistory, type PricePoint } from "@/lib/market.functions";
-import { readSwrCache, writeSwrCache } from "@/lib/swr-cache";
-import { weatherQueryOptions } from "@/lib/weather-fetch";
-import type { WeatherResult } from "@/lib/weather.functions";
-import type { PriceRecord } from "@/lib/market-types";
-import { computeNicePriceYAxis, formatIstDateTime, inr, useIstNow } from "@/lib/format";
-import {
-  bestFarmingWindow,
+  computeFarmReadiness,
   conditionLabel,
-  shortConditionLabel,
-  todayInsight,
-  uvLabel,
+  findNextOptimalSprayWindow,
+  getHeroHighLow,
+  type ReadinessTone,
 } from "@/lib/farm-insights";
+import { useSyncedFarmMemory } from "@/lib/farm-memory";
+import { featureKeyForPath, MaintenanceNotice, useFeature } from "@/lib/features";
+import { inr } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
+import { useLocationContext } from "@/lib/location";
+import { marketDistrictMatches } from "@/lib/market-district";
+import { istToday, marketRecordAgeDays } from "@/lib/market-freshness";
+import {
+  locateMarketSyncWithMeta,
+  lookupDistrictCoords,
+  type MarketCoordMatch,
+} from "@/lib/market-geo";
 import {
   formatShortChartDate,
   localizeDistrict,
-  localizeLocationLine,
   localizeMarketName,
-  localizeUnit,
   localizeVariety,
+  localizeVehicle,
 } from "@/lib/market-locale";
-
 import {
-  ArrowRight,
-  CheckCircle2,
-  ChevronRight,
-  CloudRain,
-  CloudSun,
-  Droplets,
-  Landmark,
-  Lightbulb,
-  MapPin,
-  Navigation,
-  RefreshCw,
-  Sun,
-  TrendingUp,
-  Wind,
-} from "lucide-react";
+  DEFAULT_DIESEL_PRICE_PER_LITRE,
+  DEFAULT_MARKET_FEE_PERCENT,
+  autoSelectVehicleForLoad,
+  calculateMarketNet,
+  normalizeRouteDistanceKm,
+} from "@/lib/market-math";
+import {
+  latestRollingPerMarket,
+  prefetchCommonCrops,
+  readCachedFuelRates,
+  readCachedRoadRoute,
+  scopedMarketPricesQuery,
+  type CachedRoadRoute,
+} from "@/lib/market-queries";
+import type { AggregateResult, PriceRecord } from "@/lib/market-types";
+import { fetchPriceHistory, type PricePoint } from "@/lib/market.functions";
+import { useSession } from "@/lib/session";
+import { readSwrCache, writeSwrCache } from "@/lib/swr-cache";
+import { roadDistanceKm, type Coords } from "@/lib/transport";
+import { weatherQueryOptions } from "@/lib/weather-fetch";
+import type { WeatherResult } from "@/lib/weather.functions";
+
+const LazyMitraLiveVoicePanel = lazy(() =>
+  import("@/components/MitraLiveVoicePanel").then((mod) => ({
+    default: mod.MitraLiveVoicePanel,
+  })),
+);
 
 /* =========================================================
-   HOME PAGE
+   CONSTANTS & HELPERS
 ========================================================= */
 
-const HOME_PRICES_SWR_TTL_MS = 24 * 60 * 60 * 1000;
-const HOME_WEATHER_SWR_TTL_MS = 6 * 60 * 60 * 1000;
 const HOME_TREND_SWR_TTL_MS = 12 * 60 * 60 * 1000;
-const HOME_DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
+const FRESH_WINDOW_DAYS = 3;
+const HERO_QTY_PRESETS = [10, 20, 40] as const;
+const MAX_PINNED_CROPS = 6;
+const PTR_MAX_PX = 76;
+const PTR_TRIGGER_PX = 48;
 
-function useIsDesktopViewport(): boolean {
-  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
-    typeof window !== "undefined" ? window.matchMedia(HOME_DESKTOP_MEDIA_QUERY).matches : false,
-  );
+// Play entrance stagger ONLY once per app session so returning from /weather or /markets
+// paints at opacity: 1 immediately with zero faded flash.
+let hasHomeMountedOnce = false;
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mql = window.matchMedia(HOME_DESKTOP_MEDIA_QUERY);
-    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
-    setIsDesktop(mql.matches);
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", onChange);
-      return () => mql.removeEventListener("change", onChange);
-    }
-    mql.addListener(onChange);
-    return () => mql.removeListener(onChange);
-  }, []);
+// In-memory ONLY (NOT localStorage / sessionStorage):
+// Dismissing with × keeps the APK banner hidden across tab switches during this load,
+// and resets automatically on a full page refresh or fresh revisit.
+let apkBannerDismissedThisLoad = false;
 
-  return isDesktop;
+/**
+ * Single typed helper for rotating Mitra AI command-bar placeholders across EN / HI / MR.
+ * Eliminates any `copy.mitraPlaceholders is not a function` runtime mismatch.
+ */
+function getMitraPlaceholders(lang: Lang, cropName: string, qty: number): readonly string[] {
+  const safeCrop = cropName?.trim() || (lang === "mr" ? "पीक" : lang === "hi" ? "फसल" : "crop");
+  const safeQty = Number.isFinite(qty) && qty > 0 ? Math.round(qty) : 20;
+  if (lang === "mr") {
+    return [
+      `${safeQty}q ${safeCrop} बद्दल विचारा...`,
+      "फवारणीची वेळ तपासा...",
+      "PM-KISAN स्थिती...",
+    ];
+  }
+  if (lang === "hi") {
+    return [
+      `${safeQty}q ${safeCrop} के बारे में पूछें...`,
+      "छिड़काव का समय जांचें...",
+      "PM-KISAN स्थिति...",
+    ];
+  }
+  return [`Ask about ${safeQty}q ${safeCrop}...`, "Check spray window...", "PM-KISAN status..."];
 }
 
-function homePricesCacheKey(
-  state: string | undefined,
-  district: string | undefined,
-  commodity: string,
-): string {
-  return `mm-home-prices:v1:${(state ?? "").toLowerCase()}:${(district ?? "").toLowerCase()}:${commodity.toLowerCase()}`;
+type ChartRange = "7D" | "1M";
+type ActiveWeather = Extract<WeatherResult, { ok: true }>;
+
+type HomeCopy = {
+  morning: string;
+  afternoon: string;
+  evening: string;
+  farmerFallback: string;
+  alertsAria: string;
+  selectDistrict: string;
+  pickDistrictHint: string;
+  noMarketData: string;
+  trendBuilding: string;
+  singlePointNote: string;
+  vs7dAvg: string;
+  vs30dAvg: string;
+  netInHand: string;
+  compareAllMarkets: string;
+  perQuintalShort: string;
+  weatherTitle: string;
+  windShort: string;
+  sprayLabel: string;
+  nextPrefix: string;
+  waitNight: string;
+  schemesTitle: string;
+  schemesPrimary: string;
+  schemesSubtitle: string;
+  schemesCta: string;
+  mitraTitle: string;
+  mitraLangBadge: string;
+  mitraLiveHelp: string;
+  mitraSubtitle: string;
+  mitraPlaceholder: string;
+  mitraStarterChips: (
+    crop: string,
+    qty: number,
+  ) => readonly { icon: "trend" | "spray" | "doc"; label: string; prompt: string }[];
+  startVoiceAria: string;
+  closeVoiceAria: string;
+  addCropAria: string;
+  sheetTitle: string;
+  sheetPinned: (count: number, max: number) => string;
+  sheetSearch: string;
+  sheetDone: string;
+  sheetChangeLocation: string;
+  sheetMinOneNote: string;
+  sheetMaxNote: (max: number) => string;
+  sheetNoMatch: string;
+  payoutTitle: string;
+  payoutGross: string;
+  payoutFee: (pct: number) => string;
+  payoutTransport: (vehicle: string, kmLabel: string) => string;
+  payoutNet: string;
+  payoutRunnerUps: string;
+  payoutOpenMarket: string;
+  briefingToday: string;
+  briefingPeaks: (crop: string, mandi: string, net: string) => string;
+  briefingSpraySafeNow: string;
+  briefingSprayNext: (window: string) => string;
+  briefingSprayWait: (status: string) => string;
+  voiceButtonLabel: string;
+  sparseDataNote: (count: number) => string;
+  apkTitle: string;
+  apkSubtitle: (version?: string) => string;
+  apkInstall: string;
+  apkDismissAria: string;
+};
+
+const HOME_COPY: Record<Lang, HomeCopy> = {
+  en: {
+    morning: "Good morning",
+    afternoon: "Good afternoon",
+    evening: "Good evening",
+    farmerFallback: "Farmer",
+    alertsAria: "Price alerts & notifications",
+    selectDistrict: "Select district",
+    pickDistrictHint: "Set your district to view nearby APMC rates",
+    noMarketData: "No verified mandi prices yet",
+    trendBuilding: "Trend builds as mandi prices arrive",
+    singlePointNote: "Latest verified quote",
+    vs7dAvg: "vs 7d avg",
+    vs30dAvg: "vs 30d avg",
+    netInHand: "Net in hand",
+    compareAllMarkets: "Compare all markets",
+    perQuintalShort: "/q",
+    weatherTitle: "Weather",
+    windShort: "Wind",
+    sprayLabel: "Spray",
+    nextPrefix: "Next",
+    waitNight: "Wait · Night",
+    schemesTitle: "Govt Schemes",
+    schemesPrimary: "Subsidies & Aid",
+    schemesSubtitle: "PM-KISAN, KCC & more",
+    schemesCta: "Check benefits",
+    mitraTitle: "Mitra AI",
+    mitraLangBadge: "MR · HI · EN",
+    mitraLiveHelp: "Live help",
+    mitraSubtitle: "Rates, spray & schemes",
+    mitraPlaceholder: "Ask Mitra AI...",
+    mitraStarterChips: (crop, qty) => [
+      {
+        icon: "trend",
+        label: `Best mandi · ${qty}q ${crop}`,
+        prompt: `Which nearby APMC mandi gives the highest net in hand for ${qty}q ${crop} today?`,
+      },
+      {
+        icon: "spray",
+        label: "Spray time today",
+        prompt: `When is the safest spray window for ${crop} today based on wind and rain?`,
+      },
+      {
+        icon: "doc",
+        label: "PM-KISAN checklist",
+        prompt: "Show the required documents checklist for PM-KISAN.",
+      },
+    ],
+    startVoiceAria: "Start Mitra Live Voice",
+    closeVoiceAria: "Close live voice",
+    addCropAria: "Add and pin crops",
+    sheetTitle: "Your crops",
+    sheetPinned: (count, max) => `${count} / ${max} pinned`,
+    sheetSearch: "Find crop...",
+    sheetDone: "Done",
+    sheetChangeLocation: "Change village / location",
+    sheetMinOneNote: "Keep at least 1 crop pinned",
+    sheetMaxNote: (max) => `Up to ${max} crops can be pinned`,
+    sheetNoMatch: "No matching crops",
+    payoutTitle: "Net payout breakdown",
+    payoutGross: "Gross sale value",
+    payoutFee: (pct) => `Market fee (${pct}%)`,
+    payoutTransport: (vehicle, kmLabel) => `${vehicle}${kmLabel ? ` · ${kmLabel}` : ""}`,
+    payoutNet: "Estimated net in hand",
+    payoutRunnerUps: "Next best mandis",
+    payoutOpenMarket: "Open market details",
+    briefingToday: "Today:",
+    briefingPeaks: (crop, mandi, net) => `${crop} peaks at ${mandi} (${net} net)`,
+    briefingSpraySafeNow: "spray safe now",
+    briefingSprayNext: (window) => `spray next ${window}`,
+    briefingSprayWait: (status) => `spray: ${status}`,
+    voiceButtonLabel: "Voice",
+    sparseDataNote: (count) => `Recent ${count} records`,
+    apkTitle: "Get MarketMitra App",
+    apkSubtitle: (version) => (version ? `Android APK · v${version}` : "Android APK"),
+    apkInstall: "Install",
+    apkDismissAria: "Dismiss install banner",
+  },
+  hi: {
+    morning: "सुप्रभात",
+    afternoon: "नमस्ते",
+    evening: "शुभ संध्या",
+    farmerFallback: "किसान मित्र",
+    alertsAria: "भाव अलर्ट और सूचनाएँ",
+    selectDistrict: "ज़िला चुनें",
+    pickDistrictHint: "पास के मंडी भाव देखने के लिए ज़िला चुनें",
+    noMarketData: "अभी सत्यापित मंडी भाव उपलब्ध नहीं",
+    trendBuilding: "मंडी भाव आते ही रुझान दिखेगा",
+    singlePointNote: "नवीनतम सत्यापित भाव",
+    vs7dAvg: "7 दिन औसत से",
+    vs30dAvg: "30 दिन औसत से",
+    netInHand: "हाथ में शुद्ध",
+    compareAllMarkets: "सभी मंडियाँ तुलना करें",
+    perQuintalShort: "/q",
+    weatherTitle: "मौसम",
+    windShort: "हवा",
+    sprayLabel: "छिड़काव",
+    nextPrefix: "अगला",
+    waitNight: "रुकें · रात",
+    schemesTitle: "सरकारी योजनाएं",
+    schemesPrimary: "सब्सिडी व मदद",
+    schemesSubtitle: "PM-KISAN, KCC व अन्य",
+    schemesCta: "लाभ देखें",
+    mitraTitle: "मित्रा AI",
+    mitraLangBadge: "MR · HI · EN",
+    mitraLiveHelp: "लाइव मदद",
+    mitraSubtitle: "भाव, छिड़काव और योजनाएँ",
+    mitraPlaceholder: "मित्रा AI से पूछें...",
+    mitraStarterChips: (crop, qty) => [
+      {
+        icon: "trend",
+        label: `मंडी भाव · ${qty}q ${crop}`,
+        prompt: `आज ${qty}q ${crop} बेचने पर किस मंडी में हाथ में सबसे ज़्यादा शुद्ध कमाई मिलेगी?`,
+      },
+      {
+        icon: "spray",
+        label: "आज छिड़काव समय",
+        prompt: `हवा और बारिश के हिसाब से आज ${crop} पर छिड़काव का सुरक्षित समय कब है?`,
+      },
+      {
+        icon: "doc",
+        label: "PM-KISAN कागज़ात",
+        prompt: "PM-KISAN के लिए ज़रूरी कागज़ात की सूची दिखाएं।",
+      },
+    ],
+    startVoiceAria: "मित्रा लाइव वॉइस शुरू करें",
+    closeVoiceAria: "लाइव वॉइस बंद करें",
+    addCropAria: "फसलें जोड़ें और पिन करें",
+    sheetTitle: "आपकी फसलें",
+    sheetPinned: (count, max) => `${count} / ${max} पिन की गईं`,
+    sheetSearch: "फसल खोजें...",
+    sheetDone: "हो गया",
+    sheetChangeLocation: "गाँव / स्थान बदलें",
+    sheetMinOneNote: "कम से कम 1 फसल पिन रखें",
+    sheetMaxNote: (max) => `अधिकतम ${max} फसलें पिन हो सकती हैं`,
+    sheetNoMatch: "कोई फसल नहीं मिली",
+    payoutTitle: "शुद्ध कमाई का हिसाब",
+    payoutGross: "कुल बिक्री मूल्य",
+    payoutFee: (pct) => `मंडी शुल्क (${pct}%)`,
+    payoutTransport: (vehicle, kmLabel) => `${vehicle}${kmLabel ? ` · ${kmLabel}` : ""}`,
+    payoutNet: "अनुमानित शुद्ध कमाई",
+    payoutRunnerUps: "अगली बेहतरीन मंडियाँ",
+    payoutOpenMarket: "मंडी विवरण खोलें",
+    briefingToday: "आज:",
+    briefingPeaks: (crop, mandi, net) => `${crop} सबसे ऊपर ${mandi} (${net} शुद्ध)`,
+    briefingSpraySafeNow: "अभी छिड़काव सुरक्षित",
+    briefingSprayNext: (window) => `छिड़काव अगला ${window}`,
+    briefingSprayWait: (status) => `छिड़काव: ${status}`,
+    voiceButtonLabel: "वॉइस",
+    sparseDataNote: (count) => `हाल के ${count} रिकॉर्ड`,
+    apkTitle: "MarketMitra ऐप लें",
+    apkSubtitle: (version) => (version ? `Android APK · v${version}` : "Android APK"),
+    apkInstall: "इंस्टॉल",
+    apkDismissAria: "इंस्टॉल बैनर बंद करें",
+  },
+  mr: {
+    morning: "शुभ सकाळ",
+    afternoon: "नमस्कार",
+    evening: "शुभ संध्याकाळ",
+    farmerFallback: "शेतकरी मित्र",
+    alertsAria: "भाव अलर्ट आणि सूचना",
+    selectDistrict: "जिल्हा निवडा",
+    pickDistrictHint: "जवळचे बाजारभाव पाहण्यासाठी जिल्हा निवडा",
+    noMarketData: "अद्याप सत्यापित बाजारभाव उपलब्ध नाहीत",
+    trendBuilding: "बाजारभाव येताच कल दिसेल",
+    singlePointNote: "ताजा सत्यापित भाव",
+    vs7dAvg: "7 दिवसांच्या सरासरीपेक्षा",
+    vs30dAvg: "30 दिवसांच्या सरासरीपेक्षा",
+    netInHand: "हातात निव्वळ",
+    compareAllMarkets: "सर्व बाजार तुलना करा",
+    perQuintalShort: "/q",
+    weatherTitle: "हवामान",
+    windShort: "वारा",
+    sprayLabel: "फवारणी",
+    nextPrefix: "पुढील",
+    waitNight: "थांबा · रात्र",
+    schemesTitle: "शासकीय योजना",
+    schemesPrimary: "अनुदान व मदत",
+    schemesSubtitle: "PM-KISAN, KCC व इतर",
+    schemesCta: "लाभ पाहा",
+    mitraTitle: "मित्रा AI",
+    mitraLangBadge: "MR · HI · EN",
+    mitraLiveHelp: "लाइव्ह मदत",
+    mitraSubtitle: "भाव, फवारणी आणि योजना",
+    mitraPlaceholder: "मित्रा AI ला विचारा...",
+    mitraStarterChips: (crop, qty) => [
+      {
+        icon: "trend",
+        label: `उत्तम बाजार · ${qty}q ${crop}`,
+        prompt: `आज ${qty}q ${crop} साठी कोणत्या बाजारात हातात सर्वाधिक निव्वळ रक्कम मिळेल?`,
+      },
+      {
+        icon: "spray",
+        label: "आज फवारणी वेळ",
+        prompt: `वारा आणि पावसानुसार आज ${crop} वर फवारणीसाठी सुरक्षित वेळ कोणती?`,
+      },
+      {
+        icon: "doc",
+        label: "PM-KISAN यादी",
+        prompt: "PM-KISAN साठी लागणाऱ्या कागदपत्रांची यादी दाखवा.",
+      },
+    ],
+    startVoiceAria: "मित्रा लाइव्ह व्हॉइस सुरू करा",
+    closeVoiceAria: "लाइव्ह व्हॉइस बंद करा",
+    addCropAria: "पिके जोडा आणि पिन करा",
+    sheetTitle: "तुमची पिके",
+    sheetPinned: (count, max) => `${count} / ${max} पिन केलेली`,
+    sheetSearch: "पीक शोधा...",
+    sheetDone: "पूर्ण झाले",
+    sheetChangeLocation: "गाव / ठिकाण बदला",
+    sheetMinOneNote: "किमान 1 पीक पिन ठेवा",
+    sheetMaxNote: (max) => `कमाल ${max} पिके पिन करता येतात`,
+    sheetNoMatch: "कोणतेही पीक सापडले नाही",
+    payoutTitle: "निव्वळ रकमेचा तपशील",
+    payoutGross: "एकूण विक्री मूल्य",
+    payoutFee: (pct) => `बाजार शुल्क (${pct}%)`,
+    payoutTransport: (vehicle, kmLabel) => `${vehicle}${kmLabel ? ` · ${kmLabel}` : ""}`,
+    payoutNet: "अंदाजित निव्वळ रक्कम",
+    payoutRunnerUps: "पुढील उत्तम बाजार",
+    payoutOpenMarket: "बाजार तपशील पहा",
+    briefingToday: "आज:",
+    briefingPeaks: (crop, mandi, net) => `${crop} अव्वल ${mandi} (${net} निव्वळ)`,
+    briefingSpraySafeNow: "आत्ता फवारणी सुरक्षित",
+    briefingSprayNext: (window) => `फवारणी पुढील ${window}`,
+    briefingSprayWait: (status) => `फवारणी: ${status}`,
+    voiceButtonLabel: "व्हॉइस",
+    sparseDataNote: (count) => `ताज्या ${count} नोंदी`,
+    apkTitle: "MarketMitra ॲप घ्या",
+    apkSubtitle: (version) => (version ? `Android APK · v${version}` : "Android APK"),
+    apkInstall: "डाऊनलोड",
+    apkDismissAria: "डाऊनलोड बॅनर बंद करा",
+  },
+};
+
+function hapticTap() {
+  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+    try {
+      navigator.vibrate(6);
+    } catch {
+      // Ignore blocked vibration calls
+    }
+  }
+}
+
+function getIstHour24(): number {
+  try {
+    const part = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Kolkata",
+      hour: "numeric",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date())
+      .find((p) => p.type === "hour")?.value;
+    const h = Number(part);
+    return Number.isFinite(h) ? h % 24 : 9;
+  } catch {
+    return new Date().getHours();
+  }
+}
+
+function isFreshAuctionDate(isoDate: string): boolean {
+  const age = marketRecordAgeDays(isoDate);
+  return age !== null && age >= 0 && age <= FRESH_WINDOW_DAYS;
 }
 
 function homeTrendCacheKey(
@@ -116,1033 +488,28 @@ function homeTrendCacheKey(
   return `mm-home-trend:v1:${(state ?? "").toLowerCase()}:${(district ?? "").toLowerCase()}:${commodity.toLowerCase()}:${(market ?? "").toLowerCase()}`;
 }
 
-function homeWeatherCacheKey(
-  lat: number | null | undefined,
-  lon: number | null | undefined,
-): string {
-  const latKey = lat != null ? lat.toFixed(2) : "none";
-  const lonKey = lon != null ? lon.toFixed(2) : "none";
-  return `mm-home-weather:v1:${latKey}:${lonKey}`;
+function compactMandiLabel(raw: string, lang: Lang): string {
+  const localized = localizeMarketName(raw, lang) || raw;
+  return localized
+    .replace(/\b(APMC|Market Committee|Agricultural Produce Market Committee|बाजार समिती)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-export function HomePage() {
-  const { t, lang } = useLang();
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const { profile, loading: profileLoading } = useSession();
-  const { location } = useLocationContext();
-  const { quintals: syncedQty } = useSyncedFarmMemory();
-  const isDesktop = useIsDesktopViewport();
-
-  // Lightly prefetch top tab routes after /home paints so switching bottom tabs feels instant.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const timer = window.setTimeout(() => {
-      void router.preloadRoute({ to: "/markets" }).catch(() => undefined);
-      void router.preloadRoute({ to: "/weather" }).catch(() => undefined);
-    }, 1800);
-    return () => window.clearTimeout(timer);
-  }, [router]);
-
-  const savedIds = useMemo(
-    () => (profile?.saved_crops?.length ? profile.saved_crops : ["onion"]),
-    [profile?.saved_crops],
+function matchCropIdByName(name: string | undefined): string | null {
+  if (!name?.trim()) return null;
+  const clean = name.trim().toLowerCase();
+  const hit = crops.find(
+    (c) =>
+      c.id === clean ||
+      c.name.en.toLowerCase() === clean ||
+      c.name.mr.toLowerCase() === clean ||
+      c.name.hi.toLowerCase() === clean ||
+      c.commodity.toLowerCase() === clean,
   );
-  const primary = findCrop(savedIds[0]!) ?? crops[0]!;
-
-  // Defer multi-crop pre-warming until well after cold startup so Home gets 100% bandwidth first.
-  useEffect(() => {
-    if (!location?.state || !location?.district) return;
-    let cancelPrefetch: (() => void) | undefined;
-    const savedCommodities = savedIds
-      .map((id) => findCrop(id)?.commodity)
-      .filter((c): c is string => Boolean(c));
-    const timer = window.setTimeout(() => {
-      cancelPrefetch = prefetchCommonCrops(queryClient, {
-        state: location.state,
-        district: location.district,
-        extraCommodities: [primary.commodity, ...savedCommodities],
-      });
-    }, 2500);
-    return () => {
-      window.clearTimeout(timer);
-      cancelPrefetch?.();
-    };
-  }, [queryClient, location?.state, location?.district, primary.commodity, savedIds]);
-
-  const priceQuery = useQuery({
-    ...marketPricesQuery({
-      commodity: primary.commodity,
-      ...(location?.state ? { state: location.state } : {}),
-      ...(location?.district ? { district: location.district } : {}),
-    }),
-    staleTime: 2 * 60 * 1000,
-    refetchOnMount: true,
-    refetchOnWindowFocus: false,
-  });
-
-  // Also prefetch the exact scoped markets query used by Compare Markets so /home hero & tab switch match 1:1
-  const scopedQuery = useQuery({
-    ...scopedMarketPricesQuery({
-      commodity: primary.commodity,
-      ...(location?.state ? { state: location.state } : {}),
-      ...(location?.district ? { district: location.district } : {}),
-      userLat: location?.latitude ?? null,
-      userLon: location?.longitude ?? null,
-    }),
-    enabled: Boolean(location?.state && location?.district),
-    refetchOnWindowFocus: false,
-  });
-
-  const weatherQuery = useQuery({
-    ...weatherQueryOptions(location?.latitude, location?.longitude),
-    refetchOnWindowFocus: false,
-  });
-
-  const pricesSwrKey = homePricesCacheKey(location?.state, location?.district, primary.commodity);
-  const weatherSwrKey = homeWeatherCacheKey(location?.latitude, location?.longitude);
-
-  // Instant SWR hydration from localStorage (<300ms on repeat open) while live queries refresh silently
-  const cachedRecords = useMemo(() => {
-    const entry = readSwrCache<PriceRecord[]>(pricesSwrKey, HOME_PRICES_SWR_TTL_MS);
-    return entry?.data?.length ? entry.data : null;
-  }, [pricesSwrKey]);
-
-  const cachedWeather = useMemo(() => {
-    const entry = readSwrCache<ActiveWeather>(weatherSwrKey, HOME_WEATHER_SWR_TTL_MS);
-    return entry?.data ?? null;
-  }, [weatherSwrKey]);
-
-  const rawRecords = priceQuery.data?.records;
-  const liveLatestRecords = useMemo(() => {
-    // Prefer fresh (<= 3d) district rows from the shared scoped query so /home & Compare Markets
-    // show the exact same verified winner (e.g. Sinnar-Nandur Shingote ₹1,800 instead of stale Satana ₹1,675).
-    const scopedRaw = scopedQuery.data?.records;
-    if (scopedRaw?.length && location?.district) {
-      const districtScoped = latestRollingPerMarket(scopedRaw).filter((r) =>
-        marketDistrictMatches(r.district, location.district),
-      );
-      if (districtScoped.length > 0) {
-        const fresh = districtScoped.filter((r) => {
-          const age = marketRecordAgeDays(r.date);
-          return age !== null && age >= 0 && age <= 3;
-        });
-        const pool = fresh.length > 0 ? fresh : districtScoped;
-        return [...pool].sort((a, b) => b.modalPrice - a.modalPrice);
-      }
-    }
-    if (!rawRecords?.length) return null;
-    const current = latestPerMarket(rawRecords);
-    if (current.length > 0) return current;
-    const rolling = latestRollingPerMarket(rawRecords);
-    return rolling.length > 0 ? rolling : null;
-  }, [scopedQuery.data?.records, location?.district, rawRecords]);
-
-  // Persist last validated real records to localStorage for instant next launch
-  useEffect(() => {
-    if (liveLatestRecords?.length) {
-      writeSwrCache(pricesSwrKey, liveLatestRecords);
-    }
-  }, [pricesSwrKey, liveLatestRecords]);
-
-  // Persist last successful weather payload to localStorage for instant next launch
-  useEffect(() => {
-    if (weatherQuery.data?.ok) {
-      writeSwrCache(weatherSwrKey, weatherQuery.data);
-    }
-  }, [weatherSwrKey, weatherQuery.data]);
-
-  const records = useMemo(() => {
-    if (liveLatestRecords?.length) return liveLatestRecords;
-    if (cachedRecords?.length) {
-      const current = latestPerMarket(cachedRecords);
-      return current.length > 0 ? current : latestRollingPerMarket(cachedRecords);
-    }
-    return [];
-  }, [liveLatestRecords, cachedRecords]);
-  const best = records[0];
-  const weather = weatherQuery.data?.ok ? weatherQuery.data : cachedWeather;
-
-  // Cached recent historical trend for the district's lead mandi (shared query key with Market Detail & Forecast)
-  const trendState = best?.state ?? location?.state ?? "";
-  const trendDistrict = best?.district ?? location?.district ?? "";
-  const trendMarket = best?.market ?? "";
-  const trendSwrKey = homeTrendCacheKey(trendState, trendDistrict, primary.commodity, trendMarket);
-
-  const cachedTrendPoints = useMemo(() => {
-    if (!trendMarket) return null;
-    const entry = readSwrCache<PricePoint[]>(trendSwrKey, HOME_TREND_SWR_TTL_MS);
-    return entry?.data?.length ? entry.data : null;
-  }, [trendSwrKey, trendMarket]);
-
-  const trendHistoryQuery = useQuery({
-    queryKey: ["history", primary.commodity, trendState, trendDistrict, trendMarket],
-    queryFn: () =>
-      fetchPriceHistory({
-        data: {
-          commodity: primary.commodity,
-          state: trendState,
-          district: trendDistrict,
-          market: trendMarket,
-        },
-      }),
-    enabled: Boolean(trendState && trendDistrict && trendMarket),
-    staleTime: 15 * 60 * 1000,
-    gcTime: 30 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
-
-  useEffect(() => {
-    const pts = trendHistoryQuery.data?.points;
-    if (trendMarket && pts?.length) {
-      writeSwrCache(trendSwrKey, pts);
-    }
-  }, [trendSwrKey, trendMarket, trendHistoryQuery.data?.points]);
-
-  const trendWindow = useMemo(() => {
-    const sourcePoints = trendHistoryQuery.data?.points?.length
-      ? trendHistoryQuery.data.points
-      : (cachedTrendPoints ?? []);
-    return buildRecentPriceHistoryWindow(sourcePoints, best, 21);
-  }, [trendHistoryQuery.data?.points, cachedTrendPoints, best]);
-
-  const trendPending =
-    (priceQuery.isPending && records.length === 0) ||
-    (Boolean(trendMarket) && trendHistoryQuery.isPending && trendWindow.points.length === 0);
-
-  const farmingWindow = useMemo(
-    () => (isDesktop && weather ? bestFarmingWindow(weather, lang) : null),
-    [isDesktop, weather, lang],
-  );
-  const weatherInsight = useMemo(
-    () => (isDesktop && weather ? todayInsight(weather, lang) : null),
-    [isDesktop, weather, lang],
-  );
-
-  const refetchWeather = weatherQuery.refetch;
-  const onRetryWeather = useCallback(() => {
-    void refetchWeather();
-  }, [refetchWeather]);
-
-  const refetchPrices = priceQuery.refetch;
-  const onRetryPrices = useCallback(() => {
-    void refetchPrices();
-  }, [refetchPrices]);
-
-  const WeatherIcon = weather
-    ? weather.current.code !== null && weather.current.code <= 1
-      ? Sun
-      : weather.current.code !== null && weather.current.code >= 51
-        ? CloudRain
-        : CloudSun
-    : CloudSun;
-
-  const localizedLocation = location
-    ? localizeLocationLine(
-        {
-          place: location.place || location.city || location.district,
-          district: location.district,
-          state: location.state,
-        },
-        lang,
-      )
-    : null;
-  const locationLabel = localizedLocation?.primary || t("locationNeeded");
-  const firstName = profile?.full_name?.trim().split(/\s+/)[0] || "";
-  const mitraFeature = useFeature("mitra_ai");
-  const showMitraEntry = mitraFeature?.enabled !== false;
-
-  // Idle-preload Mitra AI chunk on mobile so tapping the 3D Mitra card opens with zero lag.
-  useEffect(() => {
-    if (typeof window === "undefined" || !showMitraEntry) return;
-    if (window.innerWidth >= 768) return;
-    const timer = window.setTimeout(() => preloadMitraAI(), 900);
-    return () => window.clearTimeout(timer);
-  }, [showMitraEntry]);
-
-  return (
-    <Screen>
-      {/* Mobile safe-area top shield so scrolled content never bleeds behind the status bar */}
-      <div
-        aria-hidden="true"
-        className="sticky top-0 z-30 -mx-3.5 h-[var(--mm-safe-top,env(safe-area-inset-top,0px))] bg-[#f9fafb] dark:bg-[#0B0F0D] sm:-mx-6 lg:hidden"
-      />
-      <main className="pb-12 pt-2 md:pt-4">
-        {/* =====================================================
-            HEADER / WELCOME
-        ===================================================== */}
-        <Reveal>
-          <header className="mb-3 flex items-center justify-between gap-3 border-b border-border/60 pb-3 md:mb-5 md:flex-wrap md:items-end md:pb-4">
-            <div className="min-w-0 flex-1">
-              {profileLoading && !profile?.full_name ? (
-                <div className="space-y-1.5">
-                  <Shimmer className="h-7 w-44 max-w-full rounded-lg sm:h-8 sm:w-60" />
-                  <Shimmer className="h-3.5 w-36 rounded-md md:hidden" />
-                </div>
-              ) : (
-                <>
-                  <h1 className="break-words font-display text-[22px] font-black leading-tight tracking-tight text-foreground md:text-2xl md:leading-snug">
-                    <span className="md:hidden">
-                      {firstName
-                        ? `${t("welcomeNamePrefix")} ${firstName}`
-                        : t("marketMitraOverview")}
-                    </span>
-                    <span className="hidden md:inline">
-                      {profile?.full_name
-                        ? `${t("welcomeNamePrefix")} ${profile.full_name}`
-                        : t("marketMitraOverview")}
-                    </span>
-                  </h1>
-                  <p className="mt-1 text-xs font-medium text-muted-foreground md:hidden">
-                    {t("mobileHomeSubtitle")}
-                  </p>
-                </>
-              )}
-            </div>
-
-            {/* Mobile-only (< 768px) compact tactile 3D MarketMitra (MM) brand badge */}
-            <Link
-              to="/about"
-              aria-label={t("aboutMarketMitra")}
-              className="press relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-emerald-950/12 bg-gradient-to-b from-white to-[#edf4ef] p-1.5 shadow-[0_6px_14px_-5px_rgba(16,56,38,0.22),0_2px_5px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.98)] transition-transform duration-150 active:scale-95 dark:border-white/10 dark:from-[#1C2420] dark:to-[#141A17] dark:shadow-none md:hidden"
-            >
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-1.5 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-white/25"
-              />
-              <LogoMark priority className="size-full" />
-            </Link>
-
-            {isDesktop && (
-              <div className="hidden max-w-full flex-wrap items-center gap-2 font-sans text-xs font-medium text-muted-foreground md:flex">
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/80 bg-card px-2.5 py-1 font-sans text-[11px] font-medium tracking-tight text-foreground shadow-xs">
-                  <MapPin className="size-3 shrink-0 text-primary" />
-                  <span className="max-w-[200px] truncate sm:max-w-xs">{locationLabel}</span>
-                </span>
-                <span className="hidden text-border sm:inline">|</span>
-                <span className="shrink-0 whitespace-nowrap font-sans text-[11px] font-medium tracking-tight tabular-nums">
-                  <LiveClock />
-                </span>
-              </div>
-            )}
-          </header>
-        </Reveal>
-
-        <AndroidAppDownload className="mb-3.5" />
-
-        {/* =====================================================
-            MOBILE HOME HIERARCHY (< 768px ONLY)
-            1. Best Market Rate Hero Card
-            2. Ask Mitra 3D Entry Card
-            3. Weather & Schemes Quick-Access Cards
-            4. Smooth Price Trend Area Graph Card
-            5. Today's Crop Prices List
-        ===================================================== */}
-        {!isDesktop && (
-          <div className="space-y-3.5 md:hidden">
-            {/* 1. TODAY'S BEST MARKET RATE (FIRST HERO CARD) */}
-            <Reveal delay={20}>
-              <MobileBestMarketRateCard
-                primary={primary}
-                lang={lang}
-                location={location}
-                pricePending={priceQuery.isPending && records.length === 0}
-                priceError={priceQuery.isError && records.length === 0}
-                onRetryPrice={onRetryPrices}
-                best={best}
-                qty={syncedQty}
-                t={t}
-              />
-            </Reveal>
-
-            {/* 2. TACTILE 3D ASK MITRA CARD (DIRECTLY BELOW HERO RATE CARD) */}
-            {showMitraEntry && (
-              <Reveal delay={50}>
-                <MobileMitraEntryCard t={t} />
-              </Reveal>
-            )}
-
-            {/* 3. WEATHER & SCHEMES QUICK-ACCESS CARDS (DIRECTLY BELOW ASK MITRA AI) */}
-            <Reveal delay={80}>
-              <MobileQuickAccessRow
-                temperature={weather ? weather.current.temperature : null}
-                weatherCode={weather ? weather.current.code : null}
-                lang={lang}
-                t={t}
-              />
-            </Reveal>
-
-            {/* 4. SMOOTH PRICE TREND CARD (hides cleanly when < 2 historical dates exist) */}
-            {location?.district &&
-              !priceQuery.isError &&
-              (trendPending || trendWindow.points.length >= 2) && (
-                <Reveal delay={100}>
-                  <MobilePriceTrendCard
-                    primary={primary}
-                    lang={lang}
-                    district={trendDistrict || location.district}
-                    state={trendState || location.state}
-                    market={trendMarket}
-                    points={trendWindow.points}
-                    spanDays={trendWindow.spanDays}
-                    loading={trendPending}
-                  />
-                </Reveal>
-              )}
-
-            {/* 5. TODAY'S CROP PRICES */}
-            <Reveal delay={120}>
-              <MarketActivity
-                records={records}
-                primary={primary}
-                lang={lang}
-                pricePending={priceQuery.isPending && records.length === 0}
-                location={location}
-                t={t}
-              />
-            </Reveal>
-          </div>
-        )}
-
-        {/* =====================================================
-            DESKTOP / LAPTOP HOME LAYOUT (md: AND UP — UNTOUCHED)
-        ===================================================== */}
-        {isDesktop && (
-          <div className="hidden space-y-7 md:block">
-            {/* ===================================================
-                TOP SECTION: WEATHER SUMMARY + LOCATION SELECTOR
-            =================================================== */}
-            <section className="grid gap-5 lg:grid-cols-12 lg:items-start">
-              <div className="lg:col-span-7 xl:col-span-8">
-                <Reveal delay={40}>
-                  <WeatherSummaryCard
-                    weather={weather}
-                    weatherIcon={WeatherIcon}
-                    farmingWindow={farmingWindow}
-                    weatherPending={weatherQuery.isPending && !weather}
-                    weatherLinkLabel={t("weather")}
-                    insight={weatherInsight}
-                    locationLabel={locationLabel}
-                    hasLocation={Boolean(location?.latitude != null && location?.longitude != null)}
-                    onRetry={onRetryWeather}
-                    lang={lang}
-                    t={t}
-                  />
-                </Reveal>
-              </div>
-
-              <div className="lg:col-span-5 xl:col-span-4">
-                <Reveal delay={80}>
-                  <LocationCard className="h-full" />
-                </Reveal>
-              </div>
-            </section>
-
-            {/* ===================================================
-                MARKET INTELLIGENCE (PRIMARY METRIC CENTERPIECE)
-            =================================================== */}
-            <Reveal delay={120}>
-              <MarketIntelligenceCard
-                primary={primary}
-                lang={lang}
-                location={location}
-                pricePending={priceQuery.isPending && records.length === 0}
-                priceError={priceQuery.isError && records.length === 0}
-                onRetryPrice={onRetryPrices}
-                best={best}
-                qty={syncedQty}
-                trendPoints={trendWindow.points}
-                trendSpanDays={trendWindow.spanDays}
-                trendPending={trendPending}
-                t={t}
-              />
-            </Reveal>
-
-            {/* ===================================================
-                BOTTOM ROW: TODAY'S CROP PRICES
-            =================================================== */}
-            <Reveal delay={160}>
-              <MarketActivity
-                records={records}
-                primary={primary}
-                lang={lang}
-                pricePending={priceQuery.isPending && records.length === 0}
-                location={location}
-                t={t}
-              />
-            </Reveal>
-
-            {/* Fallback weather error state */}
-            {!weather &&
-              location?.latitude != null &&
-              weatherQuery.data &&
-              !weatherQuery.data.ok && (
-                <Reveal delay={220}>
-                  <div className="flex items-center justify-between rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs">
-                    <div className="flex items-center gap-2 text-destructive">
-                      <CloudSun className="size-4 shrink-0" />
-                      <span className="font-semibold">{t("weatherUnreachable")}</span>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 text-xs font-bold"
-                      onClick={onRetryWeather}
-                    >
-                      <RefreshCw className="mr-1 size-3" />
-                      {t("retry")}
-                    </Button>
-                  </div>
-                </Reveal>
-              )}
-          </div>
-        )}
-      </main>
-    </Screen>
-  );
+  return hit?.id ?? null;
 }
 
-const LiveClock = memo(function LiveClock() {
-  const { timeLabel } = useIstNow();
-  return <>{timeLabel} IST</>;
-});
-
-/* =========================================================
-   RESTRAINED, STATIC FOREST-GREEN WEATHER SUMMARY CARD
-========================================================= */
-
-type ActiveWeather = Extract<WeatherResult, { ok: true }>;
-
-const WeatherSummaryCard = memo(function WeatherSummaryCard({
-  weather,
-  weatherIcon: WeatherIcon,
-  farmingWindow,
-  weatherPending,
-  weatherLinkLabel,
-  insight,
-  locationLabel,
-  hasLocation,
-  onRetry,
-  lang,
-  t,
-}: {
-  weather: ActiveWeather | null;
-  weatherIcon: ComponentType<{ className?: string; strokeWidth?: number }>;
-  farmingWindow: ReturnType<typeof bestFarmingWindow> | null;
-  weatherPending: boolean;
-  weatherLinkLabel: string;
-  insight: string | null;
-  locationLabel: string;
-  hasLocation: boolean;
-  onRetry: () => void;
-  lang: Lang;
-  t: (key: DictKey) => string;
-}) {
-  if (weatherPending) {
-    return (
-      <div
-        className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs sm:p-6"
-        role="status"
-        aria-busy="true"
-      >
-        <span className="sr-only">Loading local weather</span>
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-2.5">
-            <Shimmer className="h-3.5 w-32 rounded-md" />
-            <Shimmer className="h-12 w-28 rounded-xl" />
-            <Shimmer className="h-3 w-44 rounded-md" />
-          </div>
-          <Shimmer className="size-12 shrink-0 rounded-xl sm:size-14" />
-        </div>
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Shimmer className="h-14 rounded-xl" />
-          <Shimmer className="h-14 rounded-xl" />
-          <Shimmer className="h-14 rounded-xl" />
-          <Shimmer className="h-14 rounded-xl" />
-        </div>
-        <div className="mt-4 flex items-center justify-between border-t border-border/50 pt-3">
-          <Shimmer className="h-3.5 w-36 rounded-md" />
-          <Shimmer className="h-3.5 w-16 rounded-md" />
-        </div>
-      </div>
-    );
-  }
-
-  if (!hasLocation) {
-    return (
-      <div className="flex flex-col justify-between rounded-2xl border border-border/80 bg-[#103826] p-5 text-white shadow-[0_10px_28px_-6px_rgba(16,56,38,0.35)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_16px_36px_-8px_rgba(16,56,38,0.45)] sm:p-6">
-        <div>
-          <div className="flex items-center gap-2 text-emerald-200">
-            <CloudSun className="size-4" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">{t("weather")}</span>
-          </div>
-          <p className="mt-3 text-base font-extrabold sm:text-lg">{t("weatherUnavailableTitle")}</p>
-          <p className="mt-1 text-xs text-emerald-100/80">{t("weatherUnavailableBody")}</p>
-        </div>
-        <div className="mt-5 border-t border-white/10 pt-3">
-          <Link
-            to="/weather"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-200 transition-colors hover:text-white"
-          >
-            {weatherLinkLabel} <ArrowRight className="size-3.5" />
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  if (!weather) {
-    return (
-      <div className="flex flex-col justify-between rounded-2xl border border-border/80 bg-[#103826] p-5 text-white shadow-[0_10px_28px_-6px_rgba(16,56,38,0.35)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_16px_36px_-8px_rgba(16,56,38,0.45)] sm:p-6">
-        <div>
-          <div className="flex items-center gap-2 text-emerald-200">
-            <CloudSun className="size-4" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">{t("weather")}</span>
-          </div>
-          <p className="mt-3 text-sm font-extrabold sm:text-base">{t("unableLoadWeather")}</p>
-          <p className="mt-1 text-xs text-emerald-100/80">
-            {lang === "mr"
-              ? `${locationLabel} साठी हवामान माहिती मिळाली नाही. कृपया पुन्हा प्रयत्न करा.`
-              : lang === "hi"
-                ? `${locationLabel} के लिए मौसम जानकारी नहीं मिल सकी। कृपया फिर कोशिश करें।`
-                : `We could not fetch data for ${locationLabel}. Please retry.`}
-          </p>
-        </div>
-        <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={onRetry}
-            className="h-8 gap-1.5 text-xs font-bold"
-          >
-            <RefreshCw className="size-3" />
-            {t("retry")}
-          </Button>
-          <Link
-            to="/weather"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-200 transition-colors hover:text-white"
-          >
-            {weatherLinkLabel} <ArrowRight className="size-3.5" />
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative overflow-hidden rounded-2xl border border-[#174831] bg-[#0e3322] p-4 text-white shadow-[0_4px_6px_-1px_rgba(0,0,0,0.1),0_2px_4px_-1px_rgba(0,0,0,0.06)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.12),0_4px_6px_-2px_rgba(0,0,0,0.06)] md:p-6">
-      {/* Top row: Condition, Time, Location */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
-              {t("weather")}
-            </span>
-            <span className="text-emerald-500">·</span>
-            <span className="truncate text-[10px] font-bold text-emerald-100/80">
-              {locationLabel}
-            </span>
-          </div>
-
-          <div className="mt-2.5 flex items-baseline gap-3">
-            <div className="font-display text-4xl font-black tracking-tight sm:text-5xl">
-              <AnimatedNumber value={weather.current.temperature} suffix="°C" />
-            </div>
-            <div>
-              <p className="text-xs font-extrabold sm:text-sm">
-                {conditionLabel(weather.current.code, lang)}
-              </p>
-              {weather.current.apparent !== null && (
-                <p className="text-[10px] font-semibold text-emerald-200/75">
-                  {t("feelsLike")} {weather.current.apparent}°C
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-white/10 text-emerald-200 sm:size-14 transition-transform duration-200 hover:scale-105">
-          <WeatherIcon className="size-6 sm:size-7" strokeWidth={1.75} />
-        </div>
-      </div>
-
-      {/* Insight */}
-      {insight && (
-        <p className="mt-3 text-xs font-medium leading-relaxed text-emerald-100/90 sm:text-[13px]">
-          {insight}
-        </p>
-      )}
-
-      {/* Weather Metrics Grid */}
-      <div className="mt-3 grid grid-cols-2 gap-2 md:mt-4 sm:grid-cols-4">
-        <div className="rounded-xl border border-white/10 bg-white/5 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10 md:p-2.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
-            <Droplets className="size-3.5" />
-            <span>{t("humidity")}</span>
-          </div>
-          <p className="mt-1 text-xs font-black sm:text-sm">
-            {weather.current.humidity === null ? "—" : `${weather.current.humidity}%`}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-white/10 bg-white/5 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10 md:p-2.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
-            <Wind className="size-3.5" />
-            <span>{t("wind")}</span>
-          </div>
-          <p className="mt-1 text-xs font-black sm:text-sm">
-            {weather.current.wind === null ? "—" : `${weather.current.wind} km/h`}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-white/10 bg-white/5 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10 md:p-2.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
-            <CloudRain className="size-3.5" />
-            <span>{t("rainChance")}</span>
-          </div>
-          <p className="mt-1 text-xs font-black sm:text-sm">
-            {weather.current.rainChance === null ? "—" : `${weather.current.rainChance}%`}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-white/10 bg-white/5 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/10 md:p-2.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
-            <Sun className="size-3.5" />
-            <span>{t("uvIndex")}</span>
-          </div>
-          <p className="mt-1 text-xs font-black sm:text-sm">
-            {uvLabel(weather.current.uvIndex, lang)}
-          </p>
-        </div>
-      </div>
-
-      <p className="mt-2 text-[10px] font-medium text-emerald-100/65">
-        {weather.source === "MET Norway"
-          ? `MET Norway forecast for ${formatIstDateTime(weather.observedAt)} IST`
-          : `${weather.source} · Updated ${formatIstDateTime(weather.updatedAt)} IST`}
-      </p>
-
-      {/* Bottom bar: Farming window & full link */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 md:mt-4 md:gap-2.5 md:pt-3">
-        {farmingWindow ? (
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-200">
-            <Lightbulb className="size-3.5 shrink-0 text-amber-300" />
-            <span>
-              {t("fieldWindow")}: {farmingWindow.window}
-            </span>
-          </div>
-        ) : (
-          <span />
-        )}
-
-        <Link
-          to="/weather"
-          className="inline-flex items-center gap-1 text-xs font-bold text-emerald-200 transition-colors hover:text-white"
-        >
-          {weatherLinkLabel}
-          <ArrowRight className="size-3.5" />
-        </Link>
-      </div>
-    </div>
-  );
-});
-
-/* =========================================================
-   MARKET INTELLIGENCE (PRIMARY METRIC CENTERPIECE)
-========================================================= */
-
-const MarketIntelligenceCard = memo(function MarketIntelligenceCard({
-  primary,
-  lang,
-  location,
-  pricePending,
-  priceError,
-  onRetryPrice,
-  best,
-  qty = 20,
-  trendPoints = [],
-  trendSpanDays = 0,
-  trendPending = false,
-  t,
-}: {
-  primary: Crop;
-  lang: Lang;
-  location: FarmLocation | null;
-  pricePending: boolean;
-  priceError: boolean;
-  onRetryPrice: () => void;
-  best: PriceRecord | undefined;
-  qty?: number;
-  trendPoints?: PricePoint[];
-  trendSpanDays?: number;
-  trendPending?: boolean;
-  t: (key: DictKey) => string;
-}) {
-  return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-transform duration-200 md:hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:p-6 lg:p-7">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 pb-3 md:gap-3 md:pb-4">
-        <div className="min-w-0">
-          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            {t("todaysBestMandiRate")}
-          </p>
-          <div className="mt-1 flex items-center gap-2.5">
-            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-lg">
-              {primary.emoji}
-            </span>
-            <h2 className="font-display text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-              {primary.name[lang]}
-            </h2>
-            {best?.variety && (
-              <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 font-sans text-[11px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
-                {localizeVariety(best.variety, lang)}
-              </span>
-            )}
-            <span className="hidden rounded-full border border-border bg-muted/60 px-2.5 py-0.5 font-sans text-[11px] font-medium tracking-tight text-muted-foreground sm:inline-block">
-              {primary.commodity}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-sans text-[11px] font-medium tracking-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-            <CheckCircle2 className="size-3" />
-            {t("validatedApmcData")}
-          </span>
-        </div>
-      </div>
-
-      {/* Main Content Area */}
-      {!location?.district ? (
-        <div className="py-8 text-center sm:py-10">
-          <MapPin className="mx-auto size-8 text-muted-foreground/60" />
-          <h3 className="mt-2 text-sm font-extrabold text-foreground">{t("selectYourDistrict")}</h3>
-          <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-            {t("selectDistrictPrompt")}
-          </p>
-        </div>
-      ) : pricePending ? (
-        <div className="grid gap-6 pt-5 lg:grid-cols-12 lg:gap-8" role="status" aria-busy="true">
-          <span className="sr-only">Loading official market prices</span>
-          <div className="space-y-4 lg:col-span-5 lg:border-r lg:border-border/70 lg:pr-8">
-            <Shimmer className="h-3 w-28 rounded-md" />
-            <Shimmer className="h-12 w-44 rounded-xl" />
-            <Shimmer className="h-4 w-52 rounded-md" />
-            <Shimmer className="h-2.5 w-full rounded-full" />
-            <div className="grid grid-cols-3 gap-2">
-              <Shimmer className="h-14 rounded-xl" />
-              <Shimmer className="h-14 rounded-xl" />
-              <Shimmer className="h-14 rounded-xl" />
-            </div>
-            <Shimmer className="h-11 w-full rounded-xl" />
-          </div>
-          <div className="space-y-4 lg:col-span-7">
-            <div className="flex items-center justify-between gap-2">
-              <div className="space-y-1.5">
-                <Shimmer className="h-4 w-36 rounded-md" />
-                <Shimmer className="h-3 w-52 rounded-md" />
-              </div>
-              <Shimmer className="h-5 w-20 rounded-md" />
-            </div>
-            <Shimmer className="h-36 w-full rounded-xl sm:h-40" />
-            <div className="grid grid-cols-3 gap-2.5">
-              <Shimmer className="h-16 rounded-xl" />
-              <Shimmer className="h-16 rounded-xl" />
-              <Shimmer className="h-16 rounded-xl" />
-            </div>
-          </div>
-        </div>
-      ) : priceError ? (
-        <div className="py-6">
-          <UnavailableState onRetry={onRetryPrice} />
-        </div>
-      ) : best ? (
-        <div className="grid gap-4 pt-3.5 md:gap-6 md:pt-5 lg:grid-cols-12 lg:gap-8">
-          {/* Primary Price Side (Left) */}
-          <div className="lg:col-span-5 lg:border-r lg:border-border/70 lg:pr-8">
-            <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
-              {t("highestModalRate")}
-            </p>
-
-            <div className="mt-1.5 flex items-baseline gap-2 md:mt-2">
-              <span className="font-display text-3xl font-black tabular-nums tracking-tight text-foreground dark:text-[#34D399] sm:text-5xl">
-                {inr(best.modalPrice)}
-              </span>
-              <span className="text-xs font-bold text-muted-foreground">{t("perQuintal")}</span>
-            </div>
-
-            {/* Mandi & Location */}
-            <div className="mt-2 flex items-start gap-1.5 text-xs font-extrabold text-foreground md:mt-3">
-              <Navigation className="mt-0.5 size-3.5 shrink-0 text-primary" />
-              <span className="min-w-0 break-words leading-snug">
-                {localizeMarketName(best.market, lang)} ({localizeDistrict(best.district, lang)})
-              </span>
-            </div>
-
-            {/* Price Range Indicator */}
-            <div className="mt-4 md:mt-6">
-              <PriceRange min={best.minPrice} modal={best.modalPrice} max={best.maxPrice} />
-            </div>
-
-            {/* Min / Modal / Max Numbers */}
-            <div className="mt-3.5 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-center shadow-xs md:mt-5 md:p-3">
-              <div className="min-w-0 px-1">
-                <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-                  {t("minPrice")}
-                </p>
-                <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-foreground sm:text-sm">
-                  {inr(best.minPrice)}
-                </p>
-              </div>
-              <div className="min-w-0 border-x border-border/70 px-1">
-                <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-primary">
-                  {t("modalPrice")}
-                </p>
-                <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-primary sm:text-sm">
-                  {inr(best.modalPrice)}
-                </p>
-              </div>
-              <div className="min-w-0 px-1">
-                <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-                  {t("maxPrice")}
-                </p>
-                <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-foreground sm:text-sm">
-                  {inr(best.maxPrice)}
-                </p>
-              </div>
-            </div>
-
-            {/* Primary Action Button */}
-            <Link
-              to="/markets"
-              search={{
-                crop: primary.id,
-                qty,
-              }}
-              className="press mt-3.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-[transform,opacity] duration-150 ease-out hover:-translate-y-0.5 hover:opacity-95 active:scale-[0.985] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 md:mt-5 md:h-11"
-            >
-              <span>{t("compareAllMarkets")}</span>
-              <ArrowRight className="size-3.5" />
-            </Link>
-          </div>
-
-          {/* Price Trend Side (Right — smooth historical area graph, zero duplicate mandi bars) */}
-          <div className="min-w-0 lg:col-span-7">
-            {trendPending ? (
-              <div className="space-y-3" role="status" aria-busy="true">
-                <div className="flex items-center justify-between">
-                  <Shimmer className="h-5 w-28 rounded-lg" />
-                  <Shimmer className="h-4 w-20 rounded-md" />
-                </div>
-                <Shimmer className="h-[156px] w-full rounded-xl" />
-                <div className="grid grid-cols-3 gap-2">
-                  <Shimmer className="h-10 rounded-lg" />
-                  <Shimmer className="h-10 rounded-lg" />
-                  <Shimmer className="h-10 rounded-lg" />
-                </div>
-              </div>
-            ) : trendPoints.length >= 2 ? (
-              <>
-                <div className="flex items-start justify-between gap-2">
-                  <Link
-                    to="/predict"
-                    search={{
-                      crop: primary.id,
-                      ...(best?.market ? { market: best.market } : {}),
-                      ...(best?.state || location.state
-                        ? { state: best?.state ?? location.state }
-                        : {}),
-                      ...(best?.district || location.district
-                        ? { district: best?.district ?? location.district }
-                        : {}),
-                    }}
-                    className="min-w-0 flex-1"
-                  >
-                    <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground">
-                      {lang === "mr" ? "भाव कल" : lang === "hi" ? "भाव रुझान" : "Price Trend"}
-                    </h3>
-                    <p className="mt-0.5 truncate font-sans text-xs font-normal leading-snug text-muted-foreground">
-                      {localizeDistrict(best?.district ?? location.district, lang)} ·{" "}
-                      {lang === "mr"
-                        ? `${trendSpanDays} दिवस`
-                        : lang === "hi"
-                          ? `${trendSpanDays} दिन`
-                          : `${trendSpanDays} days`}
-                    </p>
-                  </Link>
-
-                  <Link
-                    to="/predict"
-                    search={{
-                      crop: primary.id,
-                      ...(best?.market ? { market: best.market } : {}),
-                      ...(best?.state || location.state
-                        ? { state: best?.state ?? location.state }
-                        : {}),
-                      ...(best?.district || location.district
-                        ? { district: best?.district ?? location.district }
-                        : {}),
-                    }}
-                    className="group inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold text-[#15803D] transition-opacity hover:opacity-80 dark:text-[#34D399]"
-                  >
-                    <span>{lang === "mr" ? "अंदाज" : lang === "hi" ? "रुझान" : "Forecast"}</span>
-                    <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                  </Link>
-                </div>
-
-                <div className="mt-3 min-w-0 md:mt-4">
-                  <PriceTrendGraph points={trendPoints} lang={lang} />
-                </div>
-              </>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <div className="py-6">
-          <UnavailableState onRetry={onRetryPrice} />
-        </div>
-      )}
-    </section>
-  );
-});
-
-/* =========================================================
-   STATIC, HIGH-PRECISION PRICE RANGE BAR
-========================================================= */
-
-const PriceRange = memo(function PriceRange({
-  min,
-  modal,
-  max,
-}: {
-  min: number;
-  modal: number;
-  max: number;
-}) {
-  const range = Math.max(max - min, 1);
-  const position = Math.min(100, Math.max(0, ((modal - min) / range) * 100));
-
-  return (
-    <div className="relative h-2 w-full rounded-full bg-muted shadow-inner">
-      <div
-        className="absolute inset-y-0 left-0 rounded-full bg-primary"
-        style={{ width: `${position}%` }}
-      />
-      <div
-        className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-primary shadow-xs"
-        style={{ left: `${position}%` }}
-      />
-    </div>
-  );
-});
-
-/* =========================================================
-   SMOOTH EMERALD AREA TREND GRAPH (PURE SVG — ZERO LAG)
-========================================================= */
-
-/** Builds a smooth Fritsch–Carlson monotone cubic Bezier SVG path (no overshoot). */
 function buildMonotoneCurvePath(pts: Array<{ x: number; y: number }>): string {
   const n = pts.length;
   if (n === 0) return "";
@@ -1162,7 +529,7 @@ function buildMonotoneCurvePath(pts: Array<{ x: number; y: number }>): string {
     m.push(dyi / dxi);
   }
 
-  const tangents: number[] = new Array<number>(n).fill(0);
+  const tangents = new Array<number>(n).fill(0);
   tangents[0] = m[0]!;
   tangents[n - 1] = m[n - 2]!;
   for (let i = 1; i < n - 1; i++) {
@@ -1191,47 +558,1980 @@ function buildMonotoneCurvePath(pts: Array<{ x: number; y: number }>): string {
   return d;
 }
 
-const PriceTrendGraph = memo(function PriceTrendGraph({
-  points,
+type ChartWindowResult = {
+  points: PricePoint[];
+  isSparse: boolean;
+  sparseCount: number;
+};
+
+/**
+ * Slices strictly by actual calendar window (latest `calendarDays` ending at latest report date).
+ * Never blindly takes `.slice(-7)` across sparse rows that stretch 40+ days back!
+ * When fewer than 2 points exist inside the calendar window, returns up to 3 recent records
+ * flagged with `isSparse: true` so the chart discloses it honestly.
+ */
+function buildStrictLatestDatePoints(
+  points: readonly PricePoint[] | null | undefined,
+  latestRecord: PriceRecord | null | undefined,
+  calendarDays: number,
+): ChartWindowResult {
+  const byDate = new Map<string, PricePoint>();
+  for (const p of points ?? []) {
+    if (p.date && Number.isFinite(p.modal) && p.modal > 0) {
+      byDate.set(p.date, {
+        date: p.date,
+        min: Number.isFinite(p.min) && p.min > 0 ? p.min : p.modal,
+        max: Number.isFinite(p.max) && p.max > 0 ? p.max : p.modal,
+        modal: p.modal,
+      });
+    }
+  }
+
+  if (
+    latestRecord &&
+    latestRecord.providerId !== "market_benchmark" &&
+    latestRecord.providerId !== "market_fallback" &&
+    latestRecord.date &&
+    Number.isFinite(latestRecord.modalPrice) &&
+    latestRecord.modalPrice > 0
+  ) {
+    byDate.set(latestRecord.date, {
+      date: latestRecord.date,
+      min: latestRecord.minPrice,
+      max: latestRecord.maxPrice,
+      modal: latestRecord.modalPrice,
+    });
+  }
+
+  const sorted = [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  if (sorted.length === 0) {
+    return { points: [], isSparse: false, sparseCount: 0 };
+  }
+
+  const latestDateStr = sorted[sorted.length - 1]!.date;
+  const latestMs = Date.parse(`${latestDateStr.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(latestMs)) {
+    const sliced = sorted.slice(-Math.min(sorted.length, calendarDays));
+    return { points: sliced, isSparse: false, sparseCount: sliced.length };
+  }
+
+  const cutoffMs = latestMs - (calendarDays - 1) * 86_400_000;
+  const inWindow = sorted.filter((p) => {
+    const ms = Date.parse(`${p.date.slice(0, 10)}T00:00:00Z`);
+    return Number.isFinite(ms) && ms >= cutoffMs && ms <= latestMs;
+  });
+
+  if (inWindow.length >= 2) {
+    return { points: inWindow, isSparse: false, sparseCount: inWindow.length };
+  }
+
+  const fallbackRecent = sorted.slice(-Math.min(sorted.length, 3));
+  return {
+    points: fallbackRecent,
+    isSparse: fallbackRecent.length >= 2,
+    sparseCount: fallbackRecent.length,
+  };
+}
+
+type RankedMandiRow = {
+  record: PriceRecord;
+  grossValue: number;
+  marketFee: number;
+  transportCost: number;
+  netInHand: number;
+  distanceKm: number | null;
+  isExactRoute: boolean;
+  vehicleLabel: string;
+  feePercent: number;
+};
+
+/* =========================================================
+   HOME PAGE
+========================================================= */
+
+export function HomePage() {
+  const { lang } = useLang();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { hasOuterShell } = useShell();
+  const flag = useFeature(featureKeyForPath("/home"));
+  const disabledFlag = flag && !flag.enabled ? flag : null;
+  const { profile } = useSession();
+  const { location } = useLocationContext();
+  const {
+    memory: farmMemory,
+    quintals: syncedQty,
+    updateMemory: updateFarmMemory,
+  } = useSyncedFarmMemory();
+  const mitraFeature = useFeature("mitra_ai");
+  const showMitraEntry = mitraFeature?.enabled !== false;
+
+  const isIndic = lang === "hi" || lang === "mr";
+  const copy = HOME_COPY[lang];
+
+  // Play staggered entrance strictly on first mount in session (zero faded flash on back-nav)
+  const [playEnter] = useState(() => !hasHomeMountedOnce);
+  useEffect(() => {
+    hasHomeMountedOnce = true;
+  }, []);
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [chartRange, setChartRange] = useState<ChartRange>("7D");
+  const [scrubIndex, setScrubIndex] = useState<number | null>(null);
+  const [liveVoiceOpen, setLiveVoiceOpen] = useState(false);
+  const [cropsSheetOpen, setCropsSheetOpen] = useState(false);
+  const [payoutSheetOpen, setPayoutSheetOpen] = useState(false);
+  const [isScrolledCompact, setIsScrolledCompact] = useState(false);
+  const [placeholderIdx, setPlaceholderIdx] = useState(0);
+
+  // Mobile Android Chrome ONLY APK install banner (in-memory dismiss ONLY)
+  const androidRelease = useAndroidRelease();
+  const [showChromeApkBanner, setShowChromeApkBanner] = useState(false);
+  const [apkBannerDismissed, setApkBannerDismissed] = useState(() => apkBannerDismissedThisLoad);
+
+  useEffect(() => {
+    setShowChromeApkBanner(shouldShowMobileChromeApkBanner());
+  }, []);
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setPlaceholderIdx((prev) => (prev + 1) % 3);
+    }, 4200);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Pull-to-refresh state (GPU transform only)
+  const [pullPx, setPullPx] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const pullStartYRef = useRef<number | null>(null);
+  const pullActiveRef = useRef(false);
+
+  /* ----- Pinned Crops Watchlist (shared localStorage store, 1..6 crops) ----- */
+  const pinnedCropIds = useMemo(() => {
+    const stored = farmMemory.pinnedCrops;
+    const raw = stored?.length
+      ? stored
+      : profile?.saved_crops?.length
+        ? profile.saved_crops
+        : ["onion"];
+    const valid = Array.from(new Set(raw.filter((id) => Boolean(findCrop(id))))).slice(
+      0,
+      MAX_PINNED_CROPS,
+    );
+    return valid.length > 0 ? valid : ["onion"];
+  }, [farmMemory.pinnedCrops, profile?.saved_crops]);
+
+  const pinnedCrops = useMemo(
+    () => pinnedCropIds.map((id) => findCrop(id)).filter((c): c is Crop => Boolean(c)),
+    [pinnedCropIds],
+  );
+
+  // Initialize from shared farmMemory crop if it's pinned, so /home and Mitra AI start in sync
+  const [selectedCropId, setSelectedCropId] = useState<string>(() => {
+    const memId = matchCropIdByName(farmMemory.crop);
+    if (memId && pinnedCropIds.includes(memId)) return memId;
+    return pinnedCropIds[0] ?? "onion";
+  });
+
+  useEffect(() => {
+    if (!pinnedCropIds.includes(selectedCropId)) {
+      setSelectedCropId(pinnedCropIds[0] ?? "onion");
+    }
+  }, [pinnedCropIds, selectedCropId]);
+
+  const activeCrop = useMemo(
+    () => findCrop(selectedCropId) ?? pinnedCrops[0] ?? crops[0]!,
+    [selectedCropId, pinnedCrops],
+  );
+
+  useEffect(() => {
+    setScrubIndex(null);
+  }, [activeCrop.id, chartRange]);
+
+  // Sticky compact scroll header watcher (tracks real .mm-tab-panel scroll container OR window)
+  useEffect(() => {
+    const rootEl = rootRef.current;
+    const scrollParent = rootEl?.closest(".mm-tab-panel") as HTMLElement | null;
+    const target: HTMLElement | Window = scrollParent ?? window;
+
+    let rafId = 0;
+    const checkScroll = () => {
+      const y = scrollParent ? scrollParent.scrollTop : window.scrollY;
+      setIsScrolledCompact((prev) => {
+        if (y >= 72) return true;
+        if (y < 48) return false;
+        return prev;
+      });
+    };
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        checkScroll();
+      });
+    };
+
+    checkScroll();
+    target.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      target.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  // Background route & crop prefetch after /home paints
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const routeTimer = window.setTimeout(() => {
+      void router.preloadRoute({ to: "/markets" }).catch(() => undefined);
+      void router.preloadRoute({ to: "/weather" }).catch(() => undefined);
+      if (showMitraEntry) preloadMitraAI();
+    }, 1500);
+    return () => window.clearTimeout(routeTimer);
+  }, [router, showMitraEntry]);
+
+  useEffect(() => {
+    if (!location?.state || !location?.district) return;
+    let cancelPrefetch: (() => void) | undefined;
+    const pinnedCommodities = pinnedCrops.map((c) => c.commodity);
+    const timer = window.setTimeout(() => {
+      cancelPrefetch = prefetchCommonCrops(queryClient, {
+        state: location.state,
+        district: location.district,
+        extraCommodities: [activeCrop.commodity, ...pinnedCommodities],
+      });
+    }, 2000);
+    return () => {
+      window.clearTimeout(timer);
+      cancelPrefetch?.();
+    };
+  }, [queryClient, location?.state, location?.district, activeCrop.commodity, pinnedCrops]);
+
+  /* ----- Real Unread Alerts Count ----- */
+  const unreadAlertsQuery = useQuery({
+    queryKey: ["home-unread-alerts"],
+    queryFn: async (): Promise<number> => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData.session?.user) return 0;
+        const { count, error } = await supabase
+          .from("notification_history")
+          .select("id", { count: "exact", head: true })
+          .eq("is_read", false);
+        if (error) return 0;
+        return count ?? 0;
+      } catch {
+        return 0;
+      }
+    },
+    staleTime: 2 * 60 * 1000,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const unreadAlertsCount = unreadAlertsQuery.data ?? 0;
+
+  /* ----- SINGLE Unified Market Query (Exact same key & pool as /crops and Compare Markets) ----- */
+  const currentDistrict = location?.district ?? "";
+  const currentState = location?.state ?? "";
+
+  const scopedQuery = useQuery({
+    ...scopedMarketPricesQuery({
+      commodity: activeCrop.commodity,
+      ...(currentState ? { state: currentState } : {}),
+      ...(currentDistrict ? { district: currentDistrict } : {}),
+      userLat: location?.latitude ?? null,
+      userLon: location?.longitude ?? null,
+    }),
+    enabled: Boolean(currentState && currentDistrict),
+    staleTime: 3 * 60 * 1000,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+  });
+
+  const poolRecords = useMemo(() => {
+    const scopedRaw = scopedQuery.data?.records;
+    if (!scopedRaw?.length || !currentDistrict) return [];
+    const deduped = latestRollingPerMarket(scopedRaw);
+    const districtScoped = deduped.filter((r) =>
+      marketDistrictMatches(r.district, currentDistrict),
+    );
+    const pool = districtScoped.length > 0 ? districtScoped : deduped;
+    const fresh = pool.filter((r) => isFreshAuctionDate(r.date));
+    return fresh.length > 0 ? fresh : pool;
+  }, [scopedQuery.data?.records, currentDistrict]);
+
+  const pricesLoading =
+    Boolean(currentDistrict) && scopedQuery.isPending && poolRecords.length === 0;
+
+  /* ----- Exact Shared Net-in-Hand Ranking ----- */
+  const origin = useMemo<Coords | null>(() => {
+    if (location?.latitude != null && location?.longitude != null) {
+      return { latitude: location.latitude, longitude: location.longitude };
+    }
+    return currentDistrict ? lookupDistrictCoords(currentDistrict) : null;
+  }, [location?.latitude, location?.longitude, currentDistrict]);
+
+  const cachedFuel = useMemo(
+    () =>
+      currentState && currentDistrict ? readCachedFuelRates(currentState, currentDistrict) : null,
+    [currentState, currentDistrict],
+  );
+  const effectiveFuelPrice = cachedFuel?.diesel ?? DEFAULT_DIESEL_PRICE_PER_LITRE;
+
+  const rankedRows = useMemo<RankedMandiRow[]>(() => {
+    if (poolRecords.length === 0) return [];
+    const vehicleId = autoSelectVehicleForLoad(syncedQty);
+    const vehicleLabel = localizeVehicle(vehicleId, lang);
+
+    const mapped = poolRecords.map((record) => {
+      const coordMatch: MarketCoordMatch | null =
+        locateMarketSyncWithMeta(record.market, record.district, record.state) ??
+        (() => {
+          const fallback = lookupDistrictCoords(record.district);
+          return fallback ? { coords: fallback, precision: "centroid" as const } : null;
+        })();
+
+      const cachedExactRoute: CachedRoadRoute | null = origin
+        ? readCachedRoadRoute(origin, record.market)
+        : null;
+      const fallbackKm = origin && coordMatch ? roadDistanceKm(origin, coordMatch.coords) : null;
+      const cachedKmValid =
+        cachedExactRoute?.exact &&
+        coordMatch?.precision === "exact" &&
+        Number.isFinite(cachedExactRoute.distanceKm) &&
+        (fallbackKm === null ||
+          fallbackKm <= 10 ||
+          cachedExactRoute.distanceKm >= fallbackKm * 0.35);
+      const isExactRoute = Boolean(cachedKmValid);
+      const rawKm = isExactRoute ? cachedExactRoute!.distanceKm : fallbackKm;
+      const roundedKm = normalizeRouteDistanceKm(rawKm);
+
+      const netCalc = calculateMarketNet({
+        modalPrice: record.modalPrice,
+        quintals: syncedQty,
+        distanceKm: roundedKm,
+        vehicleId,
+        trips: 1,
+        fuelPricePerLitre: effectiveFuelPrice,
+        feePercent: DEFAULT_MARKET_FEE_PERCENT,
+        durationMin: isExactRoute ? (cachedExactRoute?.durationMin ?? null) : null,
+        isExactRoute,
+      });
+
+      return {
+        record,
+        grossValue: netCalc.grossValue,
+        marketFee: netCalc.marketFee,
+        transportCost: netCalc.transportCost,
+        netInHand: netCalc.netInHand,
+        distanceKm: netCalc.distanceKm,
+        isExactRoute,
+        vehicleLabel,
+        feePercent: netCalc.feePercent,
+      };
+    });
+
+    mapped.sort((a, b) => {
+      const netDiff = b.netInHand - a.netInHand;
+      if (netDiff !== 0) return netDiff;
+      return b.record.modalPrice - a.record.modalPrice;
+    });
+
+    const seenMarkets = new Set<string>();
+    const uniqueMarkets: RankedMandiRow[] = [];
+    for (const row of mapped) {
+      const key = compactMandiLabel(row.record.market, "en").toLowerCase();
+      if (seenMarkets.has(key)) continue;
+      seenMarkets.add(key);
+      uniqueMarkets.push(row);
+    }
+
+    return uniqueMarkets;
+  }, [poolRecords, syncedQty, lang, origin, effectiveFuelPrice]);
+
+  const winnerRow = rankedRows[0] ?? null;
+  const runnerUps = useMemo(() => rankedRows.slice(1, 3), [rankedRows]);
+  const best = winnerRow?.record ?? null;
+
+  /* ----- Historical Price Trend (Strictly Latest 7 / 30 Calendar-Clamped Days) ----- */
+  const trendState = best?.state ?? currentState;
+  const trendDistrict = best?.district ?? currentDistrict;
+  const trendMarket = best?.market ?? "";
+  const trendSwrKey = homeTrendCacheKey(
+    trendState,
+    trendDistrict,
+    activeCrop.commodity,
+    trendMarket,
+  );
+
+  const cachedTrendPoints = useMemo(() => {
+    if (!trendMarket) return null;
+    const entry = readSwrCache<PricePoint[]>(trendSwrKey, HOME_TREND_SWR_TTL_MS);
+    return entry?.data?.length ? entry.data : null;
+  }, [trendSwrKey, trendMarket]);
+
+  const trendHistoryQuery = useQuery({
+    queryKey: ["history", activeCrop.commodity, trendState, trendDistrict, trendMarket],
+    queryFn: () =>
+      fetchPriceHistory({
+        data: {
+          commodity: activeCrop.commodity,
+          state: trendState,
+          district: trendDistrict,
+          market: trendMarket,
+        },
+      }),
+    enabled: Boolean(trendState && trendDistrict && trendMarket),
+    staleTime: 15 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  useEffect(() => {
+    const pts = trendHistoryQuery.data?.points;
+    if (trendMarket && pts?.length) {
+      writeSwrCache(trendSwrKey, pts);
+    }
+  }, [trendSwrKey, trendMarket, trendHistoryQuery.data?.points]);
+
+  const chartWindow = useMemo(() => {
+    const sourcePoints = trendHistoryQuery.data?.points?.length
+      ? trendHistoryQuery.data.points
+      : (cachedTrendPoints ?? []);
+    const days = chartRange === "7D" ? 7 : 30;
+    return buildStrictLatestDatePoints(sourcePoints, best, days);
+  }, [trendHistoryQuery.data?.points, cachedTrendPoints, best, chartRange]);
+  const chartPoints = chartWindow.points;
+
+  const chartLoading =
+    pricesLoading ||
+    (Boolean(trendMarket) && trendHistoryQuery.isPending && chartPoints.length === 0);
+
+  const activePoint =
+    scrubIndex != null && scrubIndex >= 0 && scrubIndex < chartPoints.length
+      ? chartPoints[scrubIndex]!
+      : null;
+
+  // Strict lockstep: Hero price and sticky top pill read the exact same integer (zero overshoot!)
+  const displayedPrice = activePoint ? Math.round(activePoint.modal) : (best?.modalPrice ?? null);
+  const displayedNet = winnerRow?.netInHand ?? null;
+
+  const displayedDateLabel = activePoint
+    ? formatShortChartDate(activePoint.date, lang)
+    : best?.date
+      ? formatShortChartDate(best.date, lang)
+      : "";
+
+  const isBestOlderThanToday = best?.date ? (marketRecordAgeDays(best.date) ?? 0) > 0 : false;
+
+  const avgDelta = useMemo(() => {
+    if (chartPoints.length < 2) return null;
+    const avg = chartPoints.reduce((sum, p) => sum + p.modal, 0) / chartPoints.length;
+    if (!Number.isFinite(avg) || avg <= 0) return null;
+    const compare = activePoint ? activePoint.modal : chartPoints[chartPoints.length - 1]!.modal;
+    if (!Number.isFinite(compare)) return null;
+    const pct = ((compare - avg) / avg) * 100;
+    return {
+      pct,
+      label: chartRange === "7D" ? copy.vs7dAvg : copy.vs30dAvg,
+    };
+  }, [chartPoints, activePoint, chartRange, copy.vs7dAvg, copy.vs30dAvg]);
+
+  /* ----- Pre-seed Market Detail cache on tap/pointerDown ----- */
+  const preseedMarketDetail = useCallback(
+    (record: PriceRecord) => {
+      const detailKey = [
+        "market-prices",
+        istToday(),
+        activeCrop.commodity,
+        record.state,
+        record.district,
+        record.market,
+      ];
+      if (!queryClient.getQueryData<AggregateResult>(detailKey)) {
+        const seed: AggregateResult = {
+          records: [record],
+          todayRecords: isFreshAuctionDate(record.date) ? [record] : [],
+          yesterdayRecords: [],
+          todayAvailable: isFreshAuctionDate(record.date),
+          attempts: [],
+          providerId: record.providerId,
+          source: record.source,
+          archive: false,
+          latestDate: record.date,
+          sourceUpdatedAt: record.sourceUpdatedAt,
+          fetchedAt: record.fetchedAt,
+          freshness: {
+            level: "today",
+            label: "CACHED",
+            ageDays: marketRecordAgeDays(record.date) ?? 0,
+          },
+          corroboratedBy: [],
+          consensus: "single",
+        };
+        queryClient.setQueryData(detailKey, seed);
+      }
+      void queryClient.prefetchQuery({
+        queryKey: ["history", activeCrop.commodity, record.state, record.district, record.market],
+        queryFn: () =>
+          fetchPriceHistory({
+            data: {
+              commodity: activeCrop.commodity,
+              state: record.state,
+              district: record.district,
+              market: record.market,
+            },
+          }),
+        staleTime: 10 * 60 * 1000,
+      });
+    },
+    [queryClient, activeCrop.commodity],
+  );
+
+  /* ----- Unified Weather Query (EXACT same query & SWR cache as WeatherPage.tsx!) ----- */
+  const weatherQuery = useQuery({
+    ...weatherQueryOptions(location?.latitude, location?.longitude),
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+  });
+
+  const weather: ActiveWeather | null = weatherQuery.data?.ok ? weatherQuery.data : null;
+  const weatherLoading =
+    location?.latitude != null && location?.longitude != null && weatherQuery.isPending && !weather;
+
+  const weatherHiLo = useMemo(() => (weather ? getHeroHighLow(weather) : null), [weather]);
+  const sprayTile = useMemo(() => {
+    if (!weather) return null;
+    return computeFarmReadiness(weather, lang).find((item) => item.id === "spray") ?? null;
+  }, [weather, lang]);
+  const nextSprayWindow = useMemo(
+    () => (weather ? findNextOptimalSprayWindow(weather, lang) : null),
+    [weather, lang],
+  );
+
+  /* ----- Sync Active /home Farm Context into shared store for Mitra AI / Live Voice ----- */
+  const syncActiveFarmContext = useCallback(() => {
+    updateFarmMemory({
+      crop: activeCrop.name.en,
+      ...(currentDistrict ? { district: currentDistrict } : {}),
+      quintals: syncedQty,
+    });
+  }, [updateFarmMemory, activeCrop.name.en, currentDistrict, syncedQty]);
+
+  /* ----- Greeting, Rotating Placeholders, Starter Chips & Synced Spray Summary ----- */
+  const hour24 = getIstHour24();
+  const greetingPrefix = hour24 < 12 ? copy.morning : hour24 < 17 ? copy.afternoon : copy.evening;
+  const firstName = profile?.full_name?.trim().split(/\s+/)[0] || copy.farmerFallback;
+  const placeholders = useMemo(
+    () => getMitraPlaceholders(lang, activeCrop.name[lang], syncedQty),
+    [lang, activeCrop.name, syncedQty],
+  );
+  const currentPlaceholder = placeholders[placeholderIdx % placeholders.length] ?? placeholders[0]!;
+
+  // Single unified spray status for BOTH the Weather pill AND the Spray quick tile
+  const spraySummary = useMemo(() => {
+    if (!sprayTile || !weather) return null;
+    const isNight = weather.current.isDay === false;
+    const nextLabel = nextSprayWindow?.shortLabel ?? null;
+    if (sprayTile.tone === "emerald") {
+      return {
+        tone: sprayTile.tone,
+        pillText: `${copy.sprayLabel}: ${sprayTile.status}`,
+        briefingText: copy.briefingSpraySafeNow,
+      };
+    }
+    if (isNight) {
+      return {
+        tone: sprayTile.tone,
+        pillText: nextLabel ? `${copy.nextPrefix}: ${nextLabel}` : copy.waitNight,
+        briefingText: nextLabel ? copy.briefingSprayNext(nextLabel) : copy.waitNight,
+      };
+    }
+    return {
+      tone: sprayTile.tone,
+      pillText: nextLabel
+        ? `${copy.nextPrefix}: ${nextLabel}`
+        : `${copy.sprayLabel}: ${sprayTile.status}`,
+      briefingText: nextLabel
+        ? copy.briefingSprayNext(nextLabel)
+        : copy.briefingSprayWait(sprayTile.status),
+    };
+  }, [sprayTile, weather, nextSprayWindow?.shortLabel, copy]);
+
+  // Sliding thumb index for `10q | 20q | 40q` (clamped if user picked 60q elsewhere)
+  const qtyThumbIdx = Math.max(
+    0,
+    HERO_QTY_PRESETS.findIndex((q) => q === syncedQty),
+  );
+  const showQtyThumb = HERO_QTY_PRESETS.some((q) => q === syncedQty);
+
+  /* ----- Touch-safe Pull-to-Refresh ----- */
+  const handlePtrStart = useCallback(
+    (e: ReactTouchEvent<HTMLDivElement>) => {
+      if (isRefreshing || cropsSheetOpen || payoutSheetOpen || liveVoiceOpen) return;
+      const target = e.target as Element | null;
+      if (target?.closest("[data-no-tab-swipe='true']")) return;
+      const scrollParent = rootRef.current?.closest(".mm-tab-panel") as HTMLElement | null;
+      const y = scrollParent ? scrollParent.scrollTop : window.scrollY;
+      if (y > 0) return;
+      pullStartYRef.current = e.touches[0]?.clientY ?? null;
+      pullActiveRef.current = true;
+    },
+    [isRefreshing, cropsSheetOpen, payoutSheetOpen, liveVoiceOpen],
+  );
+
+  const handlePtrMove = useCallback((e: ReactTouchEvent<HTMLDivElement>) => {
+    if (!pullActiveRef.current || pullStartYRef.current === null) return;
+    const currentY = e.touches[0]?.clientY ?? pullStartYRef.current;
+    const delta = currentY - pullStartYRef.current;
+    if (delta <= 0) {
+      setPullPx(0);
+      return;
+    }
+    const damped = Math.min(PTR_MAX_PX, delta * 0.45);
+    setPullPx(damped);
+  }, []);
+
+  const handlePtrEnd = useCallback(async () => {
+    if (!pullActiveRef.current) return;
+    pullActiveRef.current = false;
+    pullStartYRef.current = null;
+    if (pullPx >= PTR_TRIGGER_PX) {
+      hapticTap();
+      setIsRefreshing(true);
+      setPullPx(44);
+      await Promise.allSettled([
+        scopedQuery.refetch(),
+        weatherQuery.refetch(),
+        unreadAlertsQuery.refetch(),
+      ]);
+      setIsRefreshing(false);
+    }
+    setPullPx(0);
+  }, [pullPx, scopedQuery, weatherQuery, unreadAlertsQuery]);
+
+  /* ----- Actions ----- */
+  const handleCropSelect = useCallback(
+    (cropId: string) => {
+      hapticTap();
+      setSelectedCropId(cropId);
+      const found = findCrop(cropId);
+      if (found) {
+        updateFarmMemory({ crop: found.name.en });
+      }
+    },
+    [updateFarmMemory],
+  );
+
+  const handleQtySelect = useCallback(
+    (qty: number) => {
+      hapticTap();
+      updateFarmMemory({ quintals: qty });
+    },
+    [updateFarmMemory],
+  );
+
+  const handleRangeChange = useCallback((next: ChartRange) => {
+    hapticTap();
+    setChartRange(next);
+  }, []);
+
+  const handleOpenLiveVoice = useCallback(() => {
+    hapticTap();
+    syncActiveFarmContext();
+    setLiveVoiceOpen(true);
+  }, [syncActiveFarmContext]);
+
+  const handleOpenMitraChat = useCallback(
+    (prompt?: string, options?: { openHistory?: boolean }) => {
+      hapticTap();
+      syncActiveFarmContext();
+      openMitraAI(prompt, options);
+    },
+    [syncActiveFarmContext],
+  );
+
+  const handleSavePinnedCrops = useCallback(
+    (nextIds: string[], selectId?: string) => {
+      const sameList =
+        nextIds.length === pinnedCropIds.length &&
+        nextIds.every((id, idx) => id === pinnedCropIds[idx]);
+      const nextSelected =
+        selectId && nextIds.includes(selectId)
+          ? selectId
+          : !nextIds.includes(selectedCropId)
+            ? (nextIds[0] ?? "onion")
+            : selectedCropId;
+      const patch: { pinnedCrops?: string[]; crop?: string } = {};
+      if (!sameList) patch.pinnedCrops = nextIds;
+      if (nextSelected !== selectedCropId) {
+        const found = findCrop(nextSelected);
+        if (found) patch.crop = found.name.en;
+        setSelectedCropId(nextSelected);
+      }
+      if (patch.pinnedCrops || patch.crop) {
+        updateFarmMemory(patch);
+      }
+    },
+    [updateFarmMemory, pinnedCropIds, selectedCropId],
+  );
+
+  const enterClass = (delay: "d1" | "d2" | "d3" | "d4") => (playEnter ? `enter ${delay}` : "");
+
+  const innerContent = disabledFlag ? (
+    <div className="mx-auto w-full max-w-lg px-3.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+24px)] pb-28">
+      <MaintenanceNotice flag={disabledFlag} />
+    </div>
+  ) : (
+    <div
+      ref={rootRef}
+      onTouchStart={handlePtrStart}
+      onTouchMove={handlePtrMove}
+      onTouchEnd={() => void handlePtrEnd()}
+      onTouchCancel={() => {
+        pullActiveRef.current = false;
+        pullStartYRef.current = null;
+        setPullPx(0);
+      }}
+      className={`mm-home-scope relative min-h-[100dvh] w-full ${isIndic ? "lang-indic" : ""}`}
+    >
+      {/* Top fade scrim so scrolled cards never bleed harshly above the pill */}
+      <div
+        aria-hidden="true"
+        className="top-scrim fixed inset-x-0 top-0 z-20 h-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+62px)]"
+      />
+
+      {/* ===== FLOATING GLASS PILL HEADER (Greeting ↔ Live Crop Ticker) ===== */}
+      <header
+        className={`${enterClass("d1")} fixed inset-x-3 top-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+10px)] z-30 mx-auto max-w-[488px]`}
+      >
+        <div className="glass-pill flex h-[56px] items-center justify-between gap-2 rounded-full pl-2 pr-2">
+          <div className="relative flex h-9 min-w-0 flex-1 items-center overflow-hidden">
+            {/* Layer A: Default Greeting */}
+            <div
+              className="absolute inset-0 flex items-center gap-2.5 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                opacity: isScrolledCompact && best ? 0 : 1,
+                transform:
+                  isScrolledCompact && best ? "translate3d(0,-10px,0)" : "translate3d(0,0,0)",
+                pointerEvents: isScrolledCompact && best ? "none" : "auto",
+              }}
+            >
+              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/95 shadow-[0_2px_8px_-2px_rgba(5,150,105,0.28)] dark:bg-white/[0.08]">
+                <img
+                  src={MARKETMITRA_LOGO_SRC}
+                  alt="MarketMitra"
+                  width={36}
+                  height={36}
+                  loading="eager"
+                  decoding="sync"
+                  className="size-9 scale-[1.16] object-contain"
+                />
+              </span>
+              <p className="truncate text-[16px] font-bold leading-none tracking-[-0.02em] text-[var(--ink)]">
+                {greetingPrefix}, {firstName}
+              </p>
+            </div>
+
+            {/* Layer B: Slim Live Crop Ticker on Scroll */}
+            {best && (
+              <div
+                className="absolute inset-0 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{
+                  opacity: isScrolledCompact ? 1 : 0,
+                  transform: isScrolledCompact ? "translate3d(0,0,0)" : "translate3d(0,10px,0)",
+                  pointerEvents: isScrolledCompact ? "auto" : "none",
+                }}
+              >
+                <span className="mm-well grid size-8 shrink-0 place-items-center rounded-full">
+                  <CropStudioIcon id={activeCrop.id} emoji={activeCrop.emoji} className="size-5" />
+                </span>
+                <p className="tabular-nums truncate text-[13.5px] font-bold leading-none text-[var(--ink)]">
+                  <span>{activeCrop.name[lang]}</span>
+                  <span className="mm-muted mx-1.5">·</span>
+                  <span className="mm-accent">{inr(best.modalPrice)}/q</span>
+                  <span className="mm-muted mx-1.5">·</span>
+                  <span className="mm-muted font-semibold">
+                    {compactMandiLabel(best.market, lang)}
+                  </span>
+                </p>
+              </div>
+            )}
+          </div>
+
+          <Link
+            to="/notifications"
+            aria-label={copy.alertsAria}
+            onClick={hapticTap}
+            className="mm-well tap relative grid size-10 shrink-0 place-items-center rounded-full border border-[var(--hairline)] text-[var(--ink)]"
+          >
+            <Bell className="size-[18px]" strokeWidth={2} />
+            {unreadAlertsCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute right-2.5 top-2.5 size-2 rounded-full bg-[#10b981] ring-2 ring-[var(--surface)]"
+              />
+            )}
+          </Link>
+        </div>
+      </header>
+
+      {/* Subtle GPU Pull-to-Refresh Indicator */}
+      {(pullPx > 4 || isRefreshing) && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+70px)] z-20 flex justify-center"
+          style={{
+            transform: `translate3d(0, ${Math.min(28, pullPx * 0.45)}px, 0) scale(${
+              isRefreshing ? 1 : Math.min(1, pullPx / PTR_TRIGGER_PX)
+            })`,
+            opacity: isRefreshing ? 1 : Math.min(1, pullPx / 32),
+          }}
+        >
+          <span className="mm-accent grid size-8 place-items-center rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] shadow-sm">
+            <RefreshCw
+              className={`size-4 ${isRefreshing ? "animate-spin" : ""}`}
+              style={
+                isRefreshing ? undefined : { transform: `rotate(${Math.round(pullPx * 4)}deg)` }
+              }
+            />
+          </span>
+        </div>
+      )}
+
+      {/* ===== SCROLLABLE MAIN CONTENT (STRICT TOP-TO-BOTTOM ORDER) ===== */}
+      <main
+        className="mx-auto w-full max-w-lg space-y-3 px-3.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+78px)] pb-[calc(124px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))]"
+        style={
+          pullPx > 0
+            ? { transform: `translate3d(0, ${pullPx * 0.35}px, 0)`, transition: "none" }
+            : {
+                transform: "translate3d(0,0,0)",
+                transition: "transform 220ms cubic-bezier(0.22,1,0.36,1)",
+              }
+        }
+      >
+        {/* ===== 2. MOBILE ANDROID CHROME-ONLY COMPACT APK INSTALL BANNER ===== */}
+        <AnimatePresence initial={false}>
+          {showChromeApkBanner && !apkBannerDismissed && (
+            <motion.div
+              key="mm-home-apk-banner"
+              initial={{ opacity: 0, y: -6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.97 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="mm-apk-banner flex items-center gap-2.5 rounded-[18px] px-3 py-2.5"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#059669] text-white">
+                <Smartphone className="size-4.5" strokeWidth={2.1} aria-hidden="true" />
+              </span>
+
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-bold leading-tight text-[var(--ink)]">
+                  {copy.apkTitle}
+                </p>
+                <p className="mm-muted mt-0.5 truncate text-[11px] font-medium leading-tight">
+                  {copy.apkSubtitle(androidRelease?.versionName)}
+                </p>
+              </div>
+
+              <a
+                href={
+                  androidRelease?.available
+                    ? getCacheBustedDownloadUrl(androidRelease)
+                    : "/downloads/MarketMitra.apk"
+                }
+                download="MarketMitra.apk"
+                onClick={hapticTap}
+                className="mm-btn-primary tap inline-flex h-8 shrink-0 items-center justify-center rounded-full px-3 text-[11.5px] font-bold whitespace-nowrap"
+              >
+                {copy.apkInstall}
+              </a>
+
+              <button
+                type="button"
+                aria-label={copy.apkDismissAria}
+                onClick={() => {
+                  hapticTap();
+                  apkBannerDismissedThisLoad = true;
+                  setApkBannerDismissed(true);
+                }}
+                className="mm-apk-close tap grid size-7 shrink-0 place-items-center rounded-full"
+              >
+                <X className="size-3.5" strokeWidth={2.4} aria-hidden="true" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* ===== 3. HERO MARKET STAGE ===== */}
+        <section className={`hero-stage ${enterClass("d1")} rounded-[28px] p-4`}>
+          {/* Top Row: Pinned Crops (`mm-well` track) + Sliding `7D | 1M` */}
+          <div className="flex items-center justify-between gap-2.5">
+            <div
+              data-no-tab-swipe="true"
+              className="no-scrollbar scroll-fade-r mm-well flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-full border border-[var(--hairline)] p-1 pr-3"
+            >
+              {pinnedCrops.map((crop) => {
+                const active = crop.id === activeCrop.id;
+                return (
+                  <button
+                    key={crop.id}
+                    type="button"
+                    onClick={() => handleCropSelect(crop.id)}
+                    className={`tap inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-full pl-1.5 pr-2.5 text-[12px] font-semibold transition-colors ${
+                      active ? "mm-h-card mm-accent" : "mm-muted"
+                    }`}
+                  >
+                    <CropStudioIcon
+                      id={crop.id}
+                      emoji={crop.emoji}
+                      eager
+                      className="size-[19px] shrink-0"
+                    />
+                    <span className="whitespace-nowrap">{crop.name[lang]}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                aria-label={copy.addCropAria}
+                onClick={() => {
+                  hapticTap();
+                  setCropsSheetOpen(true);
+                }}
+                className="tap grid size-7 shrink-0 place-items-center rounded-full bg-[var(--surface-elevated)] text-[var(--ink)] shadow-xs"
+              >
+                <Plus className="size-3.5" strokeWidth={2.4} />
+              </button>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Chart range"
+              className="seg-track w-[76px] shrink-0 grid-cols-2"
+            >
+              <span
+                aria-hidden="true"
+                className="seg-thumb"
+                style={{
+                  width: "calc(50% - 3px)",
+                  transform: chartRange === "1M" ? "translateX(100%)" : "translateX(0%)",
+                }}
+              />
+              {(["7D", "1M"] as const).map((r) => {
+                const active = chartRange === r;
+                return (
+                  <button
+                    key={r}
+                    role="tab"
+                    type="button"
+                    aria-selected={active}
+                    onClick={() => handleRangeChange(r)}
+                    className={`relative z-10 h-[25px] rounded-full text-[11px] font-bold transition-colors ${
+                      active ? "mm-accent" : "mm-muted"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Hero Content */}
+          {!currentDistrict ? (
+            <div className="py-6 text-center">
+              <MapPin className="mm-muted mx-auto size-6" />
+              <p className="mt-2 text-[14px] font-semibold text-[var(--ink)]">
+                {copy.selectDistrict}
+              </p>
+              <p className="mm-muted mx-auto mt-1 max-w-[240px] text-[12px]">
+                {copy.pickDistrictHint}
+              </p>
+              <Link
+                to="/profile"
+                className="mm-btn-primary tap mt-3 inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-bold"
+              >
+                <span>{copy.selectDistrict}</span>
+                <ArrowRight className="size-3.5" />
+              </Link>
+            </div>
+          ) : pricesLoading ? (
+            <div className="mt-3 space-y-2.5" role="status" aria-busy="true">
+              <div className="flex items-end justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="mm-well h-9 w-32 animate-pulse rounded-xl" />
+                  <div className="mm-well h-5 w-40 animate-pulse rounded-full" />
+                </div>
+                <div className="mm-well h-6 w-24 animate-pulse rounded-full" />
+              </div>
+              <div className="mm-well h-[88px] w-full animate-pulse rounded-2xl" />
+              <div className="mm-well h-11 w-full animate-pulse rounded-2xl" />
+            </div>
+          ) : !best || !winnerRow ? (
+            <div className="py-6 text-center">
+              <p className="text-[14px] font-semibold text-[var(--ink)]">{copy.noMarketData}</p>
+              <Link
+                to="/markets"
+                search={{ crop: activeCrop.id, qty: syncedQty }}
+                className="mm-accent tap mt-2.5 inline-flex items-center gap-1 text-[13px] font-semibold"
+              >
+                <span>{copy.compareAllMarkets}</span>
+                <ArrowRight className="size-3.5" />
+              </Link>
+            </div>
+          ) : (
+            <>
+              {/* Hero Price + Mandi/Variety Pill + Inline Trend Delta */}
+              <div className="mt-3.5 flex items-start justify-between gap-2.5">
+                <Link
+                  to="/market/$marketId"
+                  params={{ marketId: best.market }}
+                  search={{
+                    crop: activeCrop.id,
+                    state: best.state,
+                    district: best.district,
+                    ...(best.variety ? { variety: best.variety } : {}),
+                    qty: syncedQty,
+                  }}
+                  onPointerDown={() => preseedMarketDetail(best)}
+                  onTouchStart={() => preseedMarketDetail(best)}
+                  className="tap min-w-0 flex-1"
+                >
+                  <div className="flex items-baseline gap-1">
+                    <span className="tabular-nums text-[38px] font-extrabold leading-none tracking-[-0.035em] text-[var(--ink)]">
+                      {displayedPrice !== null ? inr(displayedPrice) : "—"}
+                    </span>
+                    <span className="mm-muted text-[13px] font-semibold">
+                      {copy.perQuintalShort}
+                    </span>
+                  </div>
+                  <div className="mt-2 inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--well)] px-2.5 py-0.5 text-[11.5px] font-semibold">
+                    <span className="truncate text-[var(--ink)]">
+                      {compactMandiLabel(best.market, lang)}
+                    </span>
+                    {best.variety && (
+                      <span className="mm-muted shrink-0">
+                        · {localizeVariety(best.variety, lang)}
+                      </span>
+                    )}
+                    {activePoint ? (
+                      <span className="mm-muted shrink-0">· {displayedDateLabel}</span>
+                    ) : (
+                      isBestOlderThanToday &&
+                      displayedDateLabel && (
+                        <span className="mm-muted shrink-0">· {displayedDateLabel}</span>
+                      )
+                    )}
+                  </div>
+                </Link>
+
+                {avgDelta && (
+                  <span
+                    className="tabular-nums inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold leading-none"
+                    style={
+                      avgDelta.pct >= 0
+                        ? {
+                            background: "var(--emerald-soft)",
+                            color: "var(--emerald-ink)",
+                          }
+                        : {
+                            background: "var(--rose-soft)",
+                            color: "var(--rose-ink)",
+                          }
+                    }
+                  >
+                    {avgDelta.pct > 0 ? "+" : avgDelta.pct < 0 ? "−" : ""}
+                    {Math.abs(avgDelta.pct).toFixed(1)}% {avgDelta.label}
+                  </span>
+                )}
+              </div>
+
+              {/* Scrubbable Monotone Spline Chart (`h-[88px]`) */}
+              <div className="mt-3">
+                <ScrubbableTrendChart
+                  points={chartPoints}
+                  range={chartRange}
+                  loading={chartLoading && chartPoints.length === 0}
+                  scrubIndex={scrubIndex}
+                  onScrub={setScrubIndex}
+                  isNegative={Boolean(avgDelta && avgDelta.pct < 0)}
+                  lang={lang}
+                  emptyText={copy.trendBuilding}
+                  singlePointText={copy.singlePointNote}
+                  sparseNote={
+                    chartWindow.isSparse ? copy.sparseDataNote(chartWindow.sparseCount) : null
+                  }
+                />
+              </div>
+
+              {/* Compact Net-in-Hand Strip: Sliding `10q | 20q | 40q` + Clickable Payout Breakdown */}
+              <div className="mm-hairline-t mt-3 flex items-center justify-between gap-2 pt-3">
+                <div
+                  role="radiogroup"
+                  aria-label="Quantity"
+                  className="seg-track w-[142px] shrink-0 grid-cols-3"
+                >
+                  {showQtyThumb && (
+                    <span
+                      aria-hidden="true"
+                      className="seg-thumb"
+                      style={{
+                        width: "calc(33.333% - 2px)",
+                        transform: `translateX(${qtyThumbIdx * 100}%)`,
+                      }}
+                    />
+                  )}
+                  {HERO_QTY_PRESETS.map((q) => {
+                    const active = syncedQty === q;
+                    return (
+                      <button
+                        key={q}
+                        role="radio"
+                        type="button"
+                        aria-checked={active}
+                        onClick={() => handleQtySelect(q)}
+                        className={`tabular-nums relative z-10 h-[28px] rounded-full text-[11.5px] font-bold transition-colors ${
+                          active ? "mm-accent" : "mm-muted"
+                        }`}
+                      >
+                        {q}q
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setPayoutSheetOpen(true);
+                  }}
+                  className="tap min-w-0 shrink-0 text-right"
+                >
+                  <p className="mm-accent tabular-nums text-[16px] font-extrabold leading-tight tracking-[-0.02em]">
+                    {displayedNet !== null ? inr(displayedNet) : "—"}
+                  </p>
+                  <p className="mm-muted inline-flex items-center justify-end gap-0.5 text-[11px] font-semibold leading-tight">
+                    <span>
+                      {copy.netInHand} · {winnerRow.vehicleLabel}
+                    </span>
+                    <ChevronRight className="size-3 shrink-0" strokeWidth={2.3} />
+                  </p>
+                </button>
+              </div>
+
+              {/* Single Compact Bottom Link */}
+              <Link
+                to="/markets"
+                search={{ crop: activeCrop.id, qty: syncedQty }}
+                onClick={hapticTap}
+                className="mm-hairline-t tap mt-2.5 flex items-center justify-between pt-2.5 text-[12.5px] font-bold text-[var(--ink)]"
+              >
+                <span>{copy.compareAllMarkets}</span>
+                <ArrowRight className="mm-muted size-4" strokeWidth={2} />
+              </Link>
+            </>
+          )}
+        </section>
+
+        {/* ===== 4. DEEP BOTANICAL-EMERALD MITRA AI FLAGSHIP STAGE ===== */}
+        {showMitraEntry && (
+          <section className={`mm-mitra-stage ${enterClass("d2")}`}>
+            {/* Whisper-subtle architectural hairline arc (top-right, zero blur halo) */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 180 180"
+              className="pointer-events-none absolute -top-12 -right-12 z-0 size-[170px]"
+            >
+              <circle
+                cx="90"
+                cy="90"
+                r="72"
+                fill="none"
+                stroke="rgba(52, 211, 153, 0.10)"
+                strokeWidth="1"
+              />
+              <circle
+                cx="90"
+                cy="90"
+                r="52"
+                fill="none"
+                stroke="rgba(52, 211, 153, 0.08)"
+                strokeWidth="1"
+              />
+            </svg>
+
+            {/* Row 1 — Brand Identity Header */}
+            <div className="relative z-10 mb-3.5 flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <MitraAILogo size={42} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="shrink-0 text-[17px] font-extrabold leading-tight tracking-[-0.02em] text-[#F4F7F5]">
+                      {copy.mitraTitle}
+                    </h2>
+                    <span className="mm-mitra-lang-badge shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[9.5px] font-semibold tracking-wide">
+                      MR · HI · EN
+                    </span>
+                  </div>
+                  <p className="mm-mitra-subtitle mt-0.5 truncate text-[11.5px] font-medium">
+                    {copy.mitraSubtitle}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                aria-label={
+                  lang === "mr" ? "चॅट इतिहास" : lang === "hi" ? "चैट इतिहास" : "Chat history"
+                }
+                onPointerDown={preloadMitraAI}
+                onTouchStart={preloadMitraAI}
+                onClick={() => handleOpenMitraChat(undefined, { openHistory: true })}
+                className="mm-mitra-frosted-hist tap grid size-9 shrink-0 place-items-center rounded-full active:scale-[0.94]"
+              >
+                <Clock className="size-4" strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Row 2 — Crisp Frosted Ask Bar + Vibrant Emerald Mic */}
+            <div className="mm-mitra-ask-bar relative z-10 flex h-[50px] items-center gap-2.5 rounded-full pl-4 pr-1.5">
+              <button
+                type="button"
+                onPointerDown={preloadMitraAI}
+                onTouchStart={preloadMitraAI}
+                onClick={() => handleOpenMitraChat()}
+                className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left"
+              >
+                <Search
+                  className="size-4 shrink-0 text-[#6EE7B7]"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate whitespace-nowrap text-[13.5px] font-medium">
+                  {currentPlaceholder}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenLiveVoice}
+                aria-label={copy.startVoiceAria}
+                className="mm-mitra-emerald-mic tap grid size-9 shrink-0 place-items-center rounded-full active:scale-[0.92]"
+              >
+                <Mic className="size-[17px]" strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Row 3 — 3 Equal-Width Unclipped Chips (PM-KISAN never cuts off!) */}
+            <div className="relative z-10 mt-2.5 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onPointerDown={preloadMitraAI}
+                onTouchStart={preloadMitraAI}
+                onClick={() =>
+                  handleOpenMitraChat(
+                    lang === "mr"
+                      ? `आज ${syncedQty}q ${activeCrop.name[lang]} साठी सर्वोत्तम बाजार परतावा कोणता?`
+                      : lang === "hi"
+                        ? `आज ${syncedQty}q ${activeCrop.name[lang]} के लिए सबसे अच्छा मंडी भुगतान क्या है?`
+                        : `Best mandi payout for ${syncedQty}q ${activeCrop.name.en} today?`,
+                  )
+                }
+                className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
+              >
+                <TrendingUp
+                  className="size-3 shrink-0 text-[#6EE7B7]"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                <span className="truncate">
+                  {lang === "mr" ? "सर्वोत्तम दर" : lang === "hi" ? "बेस्ट मंडी" : "Best mandi"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={preloadMitraAI}
+                onTouchStart={preloadMitraAI}
+                onClick={() =>
+                  handleOpenMitraChat(
+                    lang === "mr"
+                      ? `आत्ता ${activeCrop.name[lang]} वर फवारणी करणे सुरक्षित आहे का?`
+                      : lang === "hi"
+                        ? `क्या अभी ${activeCrop.name[lang]} पर छिड़काव करना सुरक्षित है?`
+                        : `Is it safe to spray ${activeCrop.name.en} right now?`,
+                  )
+                }
+                className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
+              >
+                <Droplets
+                  className="size-3 shrink-0 text-[#6EE7B7]"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                <span className="truncate">
+                  {lang === "mr" ? "फवारणी?" : lang === "hi" ? "स्प्रे समय" : "Spray now"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={preloadMitraAI}
+                onTouchStart={preloadMitraAI}
+                onClick={() =>
+                  handleOpenMitraChat(
+                    lang === "mr"
+                      ? `${activeCrop.name[lang]} शेतकऱ्यांसाठी PM-KISAN पात्रता आणि कागदपत्रे सांगा.`
+                      : lang === "hi"
+                        ? `${activeCrop.name[lang]} किसानों के लिए PM-KISAN पात्रता और कागज़ात बताएं।`
+                        : `PM-KISAN eligibility and checklist for ${activeCrop.name.en} farmers.`,
+                  )
+                }
+                className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
+              >
+                <Landmark
+                  className="size-3 shrink-0 text-[#6EE7B7]"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                <span className="truncate">PM-KISAN</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* ===== 5. WEATHER | GOVT SCHEMES 2-COLUMN BENTO (CLEAN END OF /home) ===== */}
+        <section className={`grid grid-cols-2 gap-3 ${enterClass("d3")}`}>
+          <WeatherBentoCard
+            weather={weather}
+            hiLo={weatherHiLo}
+            spraySummary={spraySummary}
+            loading={weatherLoading}
+            lang={lang}
+            title={copy.weatherTitle}
+            windShort={copy.windShort}
+          />
+
+          <SchemesBentoCard
+            title={copy.schemesTitle}
+            primary={copy.schemesPrimary}
+            subtitle={copy.schemesSubtitle}
+            cta={copy.schemesCta}
+          />
+        </section>
+      </main>
+
+      {/* Tight bottom-only fade scrim behind floating bottom nav dock (never covers cards mid-screen) */}
+      <div aria-hidden="true" className="nav-scrim lg:hidden" />
+
+      {/* In-Place "Your Crops" Multi-Select Bottom Sheet */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <YourCropsBottomSheet
+            open={cropsSheetOpen}
+            onClose={() => setCropsSheetOpen(false)}
+            pinnedIds={pinnedCropIds}
+            onSave={handleSavePinnedCrops}
+            lang={lang}
+            copy={copy}
+          />,
+          document.body,
+        )}
+
+      {/* Net Payout Breakdown Bottom Sheet */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <NetPayoutBreakdownSheet
+            open={payoutSheetOpen}
+            onClose={() => setPayoutSheetOpen(false)}
+            winner={winnerRow}
+            runnerUps={runnerUps}
+            activeCrop={activeCrop}
+            qty={syncedQty}
+            lang={lang}
+            copy={copy}
+            onPreseed={preseedMarketDetail}
+          />,
+          document.body,
+        )}
+
+      {/* Smooth Animated Mitra Live Voice Overlay via Portal */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {liveVoiceOpen && (
+              <motion.div
+                key="mm-home-live-voice"
+                role="dialog"
+                aria-modal="true"
+                aria-label={copy.startVoiceAria}
+                data-no-tab-swipe="true"
+                initial={{ opacity: 0, y: 22, scale: 0.97 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  scale: 1,
+                  transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+                }}
+                exit={{
+                  opacity: 0,
+                  y: 22,
+                  scale: 0.97,
+                  transition: { duration: 0.19, ease: [0.22, 1, 0.36, 1] },
+                }}
+                className="fixed inset-0 z-[90] flex flex-col bg-[#FFFFFF] will-change-[transform,opacity] dark:bg-[#0A0B0B]"
+              >
+                <div className="pointer-events-none absolute left-3 top-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.625rem)] z-[95]">
+                  <button
+                    type="button"
+                    onClick={() => setLiveVoiceOpen(false)}
+                    aria-label={copy.closeVoiceAria}
+                    className="pointer-events-auto grid size-10 place-items-center rounded-full border border-black/[0.08] bg-[#F3F4F6] text-[#111827] transition-transform duration-150 active:scale-95 dark:border-white/[0.12] dark:bg-[#141616] dark:text-[#F3F4F6]"
+                  >
+                    <ChevronLeft className="size-5" />
+                  </button>
+                </div>
+                <Suspense
+                  fallback={
+                    <div className="flex flex-1 items-center justify-center bg-[#FFFFFF] dark:bg-[#0A0B0B]" />
+                  }
+                >
+                  <LazyMitraLiveVoicePanel
+                    mode="call"
+                    onExit={() => setLiveVoiceOpen(false)}
+                    onNavigateClose={() => setLiveVoiceOpen(false)}
+                  />
+                </Suspense>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
+    </div>
+  );
+
+  if (hasOuterShell) {
+    return innerContent;
+  }
+
+  return (
+    <div className="min-h-screen overflow-x-clip">
+      <SideNav />
+      <div className="min-w-0 flex-1 lg:pl-[18rem]">{innerContent}</div>
+      <BottomNav />
+    </div>
+  );
+}
+
+/* =========================================================
+   NET PAYOUT BREAKDOWN BOTTOM SHEET (Exact market-math.ts)
+========================================================= */
+
+const NetPayoutBreakdownSheet = memo(function NetPayoutBreakdownSheet({
+  open,
+  onClose,
+  winner,
+  runnerUps,
+  activeCrop,
+  qty,
   lang,
+  copy,
+  onPreseed,
+}: {
+  open: boolean;
+  onClose: () => void;
+  winner: RankedMandiRow | null;
+  runnerUps: RankedMandiRow[];
+  activeCrop: Crop;
+  qty: number;
+  lang: Lang;
+  copy: HomeCopy;
+  onPreseed: (record: PriceRecord) => void;
+}) {
+  const kmLabel =
+    winner && winner.distanceKm !== null
+      ? `${winner.isExactRoute ? "" : "~"}${winner.distanceKm} km`
+      : "";
+
+  return (
+    <AnimatePresence>
+      {open && winner && (
+        <div
+          className="fixed inset-0 z-[90] flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label={copy.payoutTitle}
+          data-no-tab-swipe="true"
+        >
+          <motion.button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="absolute inset-0 bg-black/45"
+          />
+
+          <motion.div
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 mx-auto w-full max-w-lg rounded-t-[28px] border-t border-black/[0.08] bg-white px-4 pt-3 pb-[calc(1rem+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] shadow-[0_-18px_48px_-16px_rgba(0,0,0,0.28)] will-change-transform dark:border-white/[0.1] dark:bg-[#0E1311]"
+          >
+            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-black/15 dark:bg-white/20" />
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-[17px] font-extrabold tracking-[-0.02em] text-[#0B120E] dark:text-[#F4F7F5]">
+                  {copy.payoutTitle}
+                </h2>
+                <p className="mt-0.5 truncate text-[12px] font-medium text-[#506258] dark:text-[#93A69B]">
+                  {compactMandiLabel(winner.record.market, lang)} · {qty}q {activeCrop.name[lang]} ·{" "}
+                  {inr(winner.record.modalPrice)}/q
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-[#EBF0ED] text-[#0B120E] dark:bg-[#161D1A] dark:text-[#F4F7F5]"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="mt-3.5 space-y-2 rounded-2xl bg-[#F2F5F3] p-3.5 text-[13px] tabular-nums dark:bg-[#161D1A]">
+              <div className="flex items-center justify-between">
+                <span className="text-[#506258] dark:text-[#93A69B]">{copy.payoutGross}</span>
+                <span className="font-semibold text-[#0B120E] dark:text-[#F4F7F5]">
+                  {inr(winner.grossValue)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#506258] dark:text-[#93A69B]">
+                  {copy.payoutFee(winner.feePercent)}
+                </span>
+                <span className="font-semibold text-[#BE123C] dark:text-[#FDA4AF]">
+                  −{inr(winner.marketFee)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#506258] dark:text-[#93A69B]">
+                  {copy.payoutTransport(winner.vehicleLabel, kmLabel)}
+                </span>
+                <span className="font-semibold text-[#BE123C] dark:text-[#FDA4AF]">
+                  {winner.transportCost > 0 ? `−${inr(winner.transportCost)}` : inr(0)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-black/[0.08] pt-2 dark:border-white/[0.08]">
+                <span className="font-bold text-[#0B120E] dark:text-[#F4F7F5]">
+                  {copy.payoutNet}
+                </span>
+                <span className="text-[17px] font-extrabold text-[#059669] dark:text-[#10B981]">
+                  {inr(winner.netInHand)}
+                </span>
+              </div>
+            </div>
+
+            {runnerUps.length > 0 && (
+              <div className="mt-3.5">
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[#506258] dark:text-[#93A69B]">
+                  {copy.payoutRunnerUps}
+                </p>
+                <div className="divide-y divide-black/[0.06] rounded-2xl border border-black/[0.06] dark:divide-white/[0.08] dark:border-white/[0.08]">
+                  {runnerUps.map((row) => {
+                    const diff = row.netInHand - winner.netInHand;
+                    return (
+                      <Link
+                        key={`${row.record.market}-${row.record.date}`}
+                        to="/market/$marketId"
+                        params={{ marketId: row.record.market }}
+                        search={{
+                          crop: activeCrop.id,
+                          state: row.record.state,
+                          district: row.record.district,
+                          ...(row.record.variety ? { variety: row.record.variety } : {}),
+                          qty,
+                        }}
+                        onPointerDown={() => onPreseed(row.record)}
+                        onClick={onClose}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-bold text-[#0B120E] dark:text-[#F4F7F5]">
+                            {compactMandiLabel(row.record.market, lang)}
+                          </p>
+                          <p className="truncate text-[11px] font-medium tabular-nums text-[#506258] dark:text-[#93A69B]">
+                            {row.distanceKm !== null
+                              ? `${row.isExactRoute ? "" : "~"}${row.distanceKm} km`
+                              : localizeDistrict(row.record.district, lang)}
+                            {" · "}
+                            {inr(row.record.modalPrice)}/q
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <p className="text-[13px] font-bold text-[#0B120E] dark:text-[#F4F7F5]">
+                            {inr(row.netInHand)}
+                          </p>
+                          <p className="text-[11px] font-semibold text-[#BE123C] dark:text-[#FDA4AF]">
+                            {diff === 0 ? "—" : `${diff < 0 ? "−" : "+"}${inr(Math.abs(diff))}`}
+                          </p>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <Link
+              to="/market/$marketId"
+              params={{ marketId: winner.record.market }}
+              search={{
+                crop: activeCrop.id,
+                state: winner.record.state,
+                district: winner.record.district,
+                ...(winner.record.variety ? { variety: winner.record.variety } : {}),
+                qty,
+              }}
+              onPointerDown={() => onPreseed(winner.record)}
+              onClick={onClose}
+              className="mt-3.5 flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[#059669] text-[13.5px] font-bold text-white transition-transform active:scale-[0.98] dark:bg-[#10B981] dark:text-[#03150E]"
+            >
+              <span>{copy.payoutOpenMarket}</span>
+              <ArrowRight className="size-4" />
+            </Link>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+});
+
+/* =========================================================
+   IN-PLACE "YOUR CROPS" MULTI-SELECT BOTTOM SHEET
+========================================================= */
+
+const YourCropsBottomSheet = memo(function YourCropsBottomSheet({
+  open,
+  onClose,
+  pinnedIds,
+  onSave,
+  lang,
+  copy,
+}: {
+  open: boolean;
+  onClose: () => void;
+  pinnedIds: string[];
+  onSave: (nextIds: string[], selectId?: string) => void;
+  lang: Lang;
+  copy: HomeCopy;
+}) {
+  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState<string[]>(pinnedIds);
+  const [notice, setNotice] = useState<string | null>(null);
+  const lastAddedRef = useRef<string | undefined>(undefined);
+  const dragStartYRef = useRef<number | null>(null);
+  const [dragOffset, setDragOffset] = useState(0);
+
+  useEffect(() => {
+    if (open) {
+      setDraft(pinnedIds);
+      setSearch("");
+      setNotice(null);
+      setDragOffset(0);
+      lastAddedRef.current = undefined;
+    }
+  }, [open, pinnedIds]);
+
+  const filteredCrops = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return crops;
+    return crops.filter(
+      (c) =>
+        c.name.en.toLowerCase().includes(q) ||
+        c.name.mr.toLowerCase().includes(q) ||
+        c.name.hi.toLowerCase().includes(q) ||
+        c.commodity.toLowerCase().includes(q),
+    );
+  }, [search]);
+
+  const toggleCrop = useCallback(
+    (cropId: string) => {
+      hapticTap();
+      setNotice(null);
+      setDraft((prev) => {
+        if (prev.includes(cropId)) {
+          if (prev.length <= 1) {
+            setNotice(copy.sheetMinOneNote);
+            return prev;
+          }
+          return prev.filter((id) => id !== cropId);
+        }
+        if (prev.length >= MAX_PINNED_CROPS) {
+          setNotice(copy.sheetMaxNote(MAX_PINNED_CROPS));
+          return prev;
+        }
+        lastAddedRef.current = cropId;
+        return [...prev, cropId];
+      });
+    },
+    [copy],
+  );
+
+  const handleDone = useCallback(() => {
+    hapticTap();
+    onSave(draft, lastAddedRef.current);
+    onClose();
+  }, [draft, onSave, onClose]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <div
+          className="fixed inset-0 z-[90] flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label={copy.sheetTitle}
+          data-no-tab-swipe="true"
+        >
+          <motion.button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="absolute inset-0 bg-black/45"
+          />
+
+          <motion.div
+            initial={{ y: "100%" }}
+            animate={{ y: dragOffset }}
+            exit={{ y: "100%" }}
+            transition={{
+              duration: dragOffset > 0 ? 0 : 0.26,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="relative z-10 mx-auto flex max-h-[82dvh] w-full max-w-lg flex-col rounded-t-[28px] border-t border-black/[0.08] bg-white shadow-[0_-18px_48px_-16px_rgba(0,0,0,0.28)] will-change-transform dark:border-white/[0.1] dark:bg-[#0E1311]"
+          >
+            <div
+              onTouchStart={(e) => {
+                dragStartYRef.current = e.touches[0]?.clientY ?? null;
+              }}
+              onTouchMove={(e) => {
+                if (dragStartYRef.current === null) return;
+                const d = (e.touches[0]?.clientY ?? dragStartYRef.current) - dragStartYRef.current;
+                setDragOffset(d > 0 ? d : 0);
+              }}
+              onTouchEnd={() => {
+                if (dragOffset > 80) {
+                  onClose();
+                } else {
+                  setDragOffset(0);
+                }
+                dragStartYRef.current = null;
+              }}
+              className="flex cursor-grab flex-col items-center pt-2.5 pb-1"
+            >
+              <span className="h-1 w-10 rounded-full bg-black/15 dark:bg-white/20" />
+            </div>
+
+            <div className="flex items-center justify-between px-4 pb-3 pt-1">
+              <div>
+                <h2 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#0B120E] dark:text-[#F4F7F5]">
+                  {copy.sheetTitle}
+                </h2>
+                <p className="text-[12px] font-medium text-[#506258] dark:text-[#93A69B]">
+                  {notice ?? copy.sheetPinned(draft.length, MAX_PINNED_CROPS)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="grid size-9 place-items-center rounded-full bg-[#EBF0ED] text-[#0B120E] transition-transform active:scale-95 dark:bg-[#161D1A] dark:text-[#F4F7F5]"
+              >
+                <X className="size-4.5" />
+              </button>
+            </div>
+
+            <div className="px-4 pb-3">
+              <div className="flex h-10 items-center gap-2 rounded-full border border-black/[0.06] bg-[#F2F5F3] px-3.5 dark:border-white/[0.08] dark:bg-[#161D1A]">
+                <Search className="size-4 shrink-0 text-[#506258] dark:text-[#93A69B]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={copy.sheetSearch}
+                  className="w-full bg-transparent text-[13.5px] font-medium text-[#0B120E] placeholder:text-[#506258] focus:outline-none dark:text-[#F4F7F5] dark:placeholder:text-[#93A69B]"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label="Clear search"
+                    className="text-[#506258] dark:text-[#93A69B]"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+              {filteredCrops.length === 0 ? (
+                <p className="py-10 text-center text-[13px] font-medium text-[#506258] dark:text-[#93A69B]">
+                  {copy.sheetNoMatch}
+                </p>
+              ) : (
+                <div className="grid grid-cols-3 gap-2.5">
+                  {filteredCrops.map((crop) => {
+                    const isPinned = draft.includes(crop.id);
+                    return (
+                      <button
+                        key={crop.id}
+                        type="button"
+                        aria-pressed={isPinned}
+                        onClick={() => toggleCrop(crop.id)}
+                        className={`relative flex flex-col items-center rounded-[18px] border px-2 py-2.5 transition-[transform,background-color,box-shadow] duration-150 active:scale-[0.96] ${
+                          isPinned
+                            ? "border-transparent bg-[#ECFDF5] ring-[1.5px] ring-[#059669] dark:bg-[#0B261B] dark:ring-[#10B981]"
+                            : "border-black/[0.06] bg-[#F8FAF9] dark:border-white/[0.08] dark:bg-[#171E1B]"
+                        }`}
+                      >
+                        {isPinned && (
+                          <span className="absolute right-1.5 top-1.5 grid size-4.5 place-items-center rounded-full bg-[#059669] text-white dark:bg-[#10B981] dark:text-[#03150E]">
+                            <Check className="size-2.5" strokeWidth={3.2} />
+                          </span>
+                        )}
+                        <span className="grid size-[44px] place-items-center rounded-full bg-white dark:bg-[#1F2924]">
+                          <CropStudioIcon id={crop.id} emoji={crop.emoji} className="size-9" />
+                        </span>
+                        <span className="mt-1.5 w-full truncate text-center text-[12px] font-semibold text-[#0B120E] dark:text-[#F4F7F5]">
+                          {crop.name[lang]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-black/[0.06] px-4 pt-3 pb-[calc(1rem+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] dark:border-white/[0.08]">
+              <button
+                type="button"
+                onClick={handleDone}
+                className="flex h-11 w-full items-center justify-center rounded-full bg-[#059669] text-[14px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(5,150,105,0.6)] transition-transform active:scale-[0.98] dark:bg-[#10B981] dark:text-[#03150E]"
+              >
+                {copy.sheetDone}
+              </button>
+              <Link
+                to="/crops"
+                onClick={onClose}
+                className="mt-2.5 flex items-center justify-center gap-1 text-[12.5px] font-semibold text-[#506258] dark:text-[#93A69B]"
+              >
+                <span>{copy.sheetChangeLocation}</span>
+                <ArrowRight className="size-3.5" />
+              </Link>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+});
+
+/* =========================================================
+   SCRUBBABLE MONOTONE SPLINE CHART (`h-[88px]`, ZERO NaN)
+========================================================= */
+
+const ScrubbableTrendChart = memo(function ScrubbableTrendChart({
+  points,
+  range,
+  loading,
+  scrubIndex,
+  onScrub,
+  isNegative,
+  lang,
+  emptyText,
+  singlePointText,
+  sparseNote,
 }: {
   points: PricePoint[];
+  range: ChartRange;
+  loading: boolean;
+  scrubIndex: number | null;
+  onScrub: (idx: number | null) => void;
+  isNegative: boolean;
   lang: Lang;
+  emptyText: string;
+  singlePointText: string;
+  sparseNote?: string | null;
 }) {
+  const strokeVar = isNegative ? "var(--rose)" : "var(--accent)";
+  const glowVar = isNegative ? "var(--rose-glow)" : "var(--accent-glow)";
   const rawGradId = useId();
-  const gradientId = `mm-home-trend-${rawGradId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const gradId = `mm-h-cg-${rawGradId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
 
-  const model = useMemo(() => {
+  const chartModel = useMemo(() => {
     const clean = points.filter((p) => Boolean(p.date) && Number.isFinite(p.modal) && p.modal > 0);
-    if (clean.length < 2) return null;
+    if (clean.length === 0) return { kind: "empty" as const };
 
-    const width = 340;
-    const height = 136;
-    const padLeft = 48;
-    const padRight = 10;
-    const padTop = 12;
-    const padBottom = 10;
-    const plotW = width - padLeft - padRight;
+    const width = 320;
+    const height = 88;
+    const padX = 10;
+    const padTop = 10;
+    const padBottom = 18;
+    const plotW = width - padX * 2;
     const plotH = height - padTop - padBottom;
+    const baseY = padTop + plotH;
 
-    const values = clean.map((p) => Math.round(p.modal));
-    const low = Math.min(...values);
-    const high = Math.max(...values);
-    const avg = Math.round(values.reduce((s, v) => s + v, 0) / values.length);
-    const { yMin, yMid, yMax } = computeNicePriceYAxis(low, high);
-    const ySpan = Math.max(yMax - yMin, 100);
+    if (clean.length === 1) {
+      const only = clean[0]!;
+      return {
+        kind: "single" as const,
+        width,
+        height,
+        padX,
+        midY: padTop + plotH / 2,
+        point: {
+          x: width / 2,
+          y: padTop + plotH / 2,
+          label: formatShortChartDate(only.date, lang),
+          price: Math.round(only.modal),
+        },
+      };
+    }
 
-    const timestamps = clean.map((p) => Date.parse(`${p.date}T00:00:00Z`));
-    const minTs = timestamps[0]!;
-    const maxTs = timestamps[timestamps.length - 1]!;
-    const tsSpan = Math.max(maxTs - minTs, 1);
+    const vals = clean.map((p) => p.modal);
+    const minVal = Math.min(...vals);
+    const maxVal = Math.max(...vals);
+    const isFlat = minVal === maxVal;
+    const spanY = isFlat ? 1 : maxVal - minVal;
 
     const coords = clean.map((p, i) => {
-      const ratioX =
-        maxTs > minTs ? (timestamps[i]! - minTs) / tsSpan : i / Math.max(clean.length - 1, 1);
-      const x = padLeft + ratioX * plotW;
-      const y = padTop + plotH - ((Math.round(p.modal) - yMin) / ySpan) * plotH;
+      const x = padX + (i / (clean.length - 1)) * plotW;
+      const y = isFlat
+        ? padTop + plotH / 2
+        : padTop + plotH - ((p.modal - minVal) / spanY) * (plotH - 8) - 4;
       return {
         x,
         y,
@@ -1242,844 +2542,488 @@ const PriceTrendGraph = memo(function PriceTrendGraph({
     });
 
     const linePath = buildMonotoneCurvePath(coords);
-    const baseY = padTop + plotH;
     const first = coords[0]!;
     const last = coords[coords.length - 1]!;
     const areaPath = `${linePath} L ${last.x.toFixed(1)} ${baseY.toFixed(1)} L ${first.x.toFixed(1)} ${baseY.toFixed(1)} Z`;
 
-    // Pick 2–3 non-overlapping X-axis date labels (first, temporal middle if >=3, latest)
-    let midLabel: string | null = null;
-    if (coords.length >= 3) {
-      const targetTs = (minTs + maxTs) / 2;
-      let bestMidIdx = 1;
-      let bestDist = Infinity;
-      for (let i = 1; i < coords.length - 1; i++) {
-        const dist = Math.abs(timestamps[i]! - targetTs);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestMidIdx = i;
-        }
-      }
-      midLabel = coords[bestMidIdx]!.label;
-    }
-
-    // Zero-layout-read SVG hit bands for tap/hover inspection
-    const hitBands = coords.map((pt, i) => {
-      const leftBound = i === 0 ? padLeft : (coords[i - 1]!.x + pt.x) / 2;
-      const rightBound = i === coords.length - 1 ? width - padRight : (pt.x + coords[i + 1]!.x) / 2;
-      return {
-        x: leftBound,
-        w: Math.max(rightBound - leftBound, 8),
-      };
-    });
-
     return {
+      kind: "series" as const,
       width,
       height,
-      padLeft,
-      padRight,
+      padX,
       padTop,
       baseY,
-      yTicks: [
-        { value: yMax, y: padTop },
-        { value: yMid, y: padTop + plotH / 2 },
-        { value: yMin, y: baseY },
-      ],
       coords,
       linePath,
       areaPath,
-      hitBands,
       firstLabel: first.label,
-      midLabel,
+      midLabel: "",
       lastLabel: last.label,
-      low,
-      avg,
-      high,
     };
   }, [points, lang]);
 
-  if (!model) return null;
+  const resolveScrubIndex = useCallback(
+    (clientX: number) => {
+      if (chartModel.kind !== "series" || !containerRef.current) return null;
+      const rect = containerRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return null;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      return Math.round(ratio * (chartModel.coords.length - 1));
+    },
+    [chartModel],
+  );
 
-  const activePoint =
-    activeIdx != null && activeIdx >= 0 && activeIdx < model.coords.length
-      ? model.coords[activeIdx]!
-      : null;
+  const handlePointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (chartModel.kind !== "series") return;
+      draggingRef.current = true;
+      const idx = resolveScrubIndex(e.clientX);
+      if (idx !== null) onScrub(idx);
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore capture failure
+      }
+    },
+    [chartModel.kind, resolveScrubIndex, onScrub],
+  );
 
-  const lowLabel = lang === "mr" ? "कमी" : lang === "hi" ? "कम" : "Low";
-  const avgLabel = lang === "mr" ? "सरासरी" : lang === "hi" ? "औसत" : "Average";
-  const highLabel = lang === "mr" ? "जास्त" : lang === "hi" ? "ज्यादा" : "High";
+  const handlePointerMove = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (!draggingRef.current && e.pointerType !== "mouse") return;
+      if (chartModel.kind !== "series") return;
+      const idx = resolveScrubIndex(e.clientX);
+      if (idx !== null) onScrub(idx);
+    },
+    [chartModel.kind, resolveScrubIndex, onScrub],
+  );
+
+  const handlePointerEnd = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      draggingRef.current = false;
+      onScrub(null);
+      try {
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore release failure
+      }
+    },
+    [onScrub],
+  );
+
+  if (loading) {
+    return <div className="mm-well h-[88px] w-full animate-pulse rounded-2xl" />;
+  }
+
+  if (chartModel.kind === "empty") {
+    return (
+      <div className="flex h-[88px] w-full items-center justify-center rounded-2xl border border-dashed border-[var(--hairline-strong)] px-4 text-center">
+        <p className="mm-muted text-[12px] font-medium">{emptyText}</p>
+      </div>
+    );
+  }
+
+  if (chartModel.kind === "single") {
+    return (
+      <div className="relative h-[88px] w-full">
+        <svg
+          viewBox={`0 0 ${chartModel.width} ${chartModel.height}`}
+          className="h-full w-full"
+          aria-hidden="true"
+        >
+          <line
+            x1={chartModel.padX}
+            x2={chartModel.width - chartModel.padX}
+            y1={chartModel.midY}
+            y2={chartModel.midY}
+            stroke="var(--accent)"
+            strokeOpacity={0.3}
+            strokeDasharray="4 4"
+            strokeWidth={1.5}
+          />
+          <circle
+            cx={chartModel.point.x}
+            cy={chartModel.point.y}
+            r={8}
+            fill="var(--accent-glow)"
+            fillOpacity={0.22}
+          />
+          <circle
+            cx={chartModel.point.x}
+            cy={chartModel.point.y}
+            r={4.2}
+            fill="var(--accent)"
+            stroke="var(--surface)"
+            strokeWidth={2}
+          />
+        </svg>
+        <p className="mm-muted pointer-events-none absolute inset-x-0 bottom-0 text-center text-[10px] font-medium">
+          {singlePointText} · {chartModel.point.label} · {inr(chartModel.point.price)}
+        </p>
+      </div>
+    );
+  }
+
+  const lastPt = chartModel.coords[chartModel.coords.length - 1]!;
+  const isScrubbing =
+    scrubIndex !== null && scrubIndex >= 0 && scrubIndex < chartModel.coords.length;
+  const activePt = isScrubbing ? chartModel.coords[scrubIndex]! : lastPt;
+  const lineKey = `${range}-${points.length}-${chartModel.firstLabel}-${chartModel.lastLabel}`;
+  const activePctX = (activePt.x / chartModel.width) * 100;
 
   return (
-    <div className="min-w-0 max-w-full">
-      {/* Subtle fixed-height interactive readout slot (no jumping, no floating pill inside graph) */}
-      <div className="mb-1 flex h-5 items-center justify-end">
-        {activePoint && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2.5 py-0.5 font-sans text-[11px] font-semibold tabular-nums text-foreground dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]">
-            <span className="text-muted-foreground dark:text-[#9AA8A0]">{activePoint.label}</span>
-            <span aria-hidden="true" className="text-muted-foreground/60">
-              ·
-            </span>
-            <span className="text-[#15803D] dark:text-[#34D399]">{inr(activePoint.price)}</span>
-          </span>
-        )}
-      </div>
+    <div
+      ref={containerRef}
+      data-no-tab-swipe="true"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onPointerLeave={handlePointerEnd}
+      style={{ touchAction: "pan-y" }}
+      className="relative h-[88px] w-full cursor-crosshair select-none"
+      role="img"
+      aria-label={`${range} price trend chart`}
+    >
+      <svg
+        key={lineKey}
+        viewBox={`0 0 ${chartModel.width} ${chartModel.height}`}
+        className="block h-full w-full"
+        preserveAspectRatio="none"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={glowVar} stopOpacity={0.24} />
+            <stop offset="100%" stopColor={glowVar} stopOpacity={0} />
+          </linearGradient>
+        </defs>
 
-      {/* Pure Vector Smooth Emerald Area Graph (explicit fixed height — zero resize/layout thrash) */}
-      <div className="h-[136px] w-full">
-        <svg
-          viewBox={`0 0 ${model.width} ${model.height}`}
-          className="block h-full w-full select-none text-[#15803D] dark:text-[#10B981]"
-          role="img"
-          aria-label={
-            lang === "mr" ? "भाव कल आलेख" : lang === "hi" ? "भाव रुझान ग्राफ़" : "Price trend chart"
-          }
-          onPointerLeave={() => setActiveIdx(null)}
-        >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="currentColor" stopOpacity={0.22} />
-              <stop offset="100%" stopColor="currentColor" stopOpacity={0.01} />
-            </linearGradient>
-          </defs>
+        <line
+          x1={chartModel.padX}
+          x2={chartModel.width - chartModel.padX}
+          y1={chartModel.baseY}
+          y2={chartModel.baseY}
+          stroke="var(--hairline)"
+          strokeWidth={1}
+        />
 
-          {/* Minimal 3-tick Y-axis with ultra-subtle horizontal hairlines */}
-          {model.yTicks.map((tick, tickIdx) => (
-            <g key={`${tick.value}-${tickIdx}`}>
-              <line
-                x1={model.padLeft}
-                x2={model.width - model.padRight}
-                y1={tick.y}
-                y2={tick.y}
-                stroke="var(--color-border)"
-                strokeOpacity={0.55}
-                strokeDasharray="3 3"
-                strokeWidth={1}
-              />
-              <text
-                x={model.padLeft - 6}
-                y={tick.y + 3.5}
-                textAnchor="end"
-                fill="var(--color-muted-foreground)"
-                fontSize={10}
-                fontWeight={500}
-                style={{
-                  fontFamily: "var(--font-sans, sans-serif)",
-                  fontVariantNumeric: "tabular-nums",
-                }}
-              >
-                {inr(tick.value)}
-              </text>
-            </g>
-          ))}
+        <path d={chartModel.areaPath} fill={`url(#${gradId})`} />
 
-          {/* Soft emerald vertical fade fill */}
-          <path d={model.areaPath} fill={`url(#${gradientId})`} />
+        <path
+          d={chartModel.linePath}
+          pathLength={1}
+          strokeDasharray={1}
+          strokeDashoffset={1}
+          fill="none"
+          stroke={strokeVar}
+          strokeWidth={2.2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="chart-stroke"
+        />
 
-          {/* Crisp smooth emerald stroke */}
-          <path
-            d={model.linePath}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2.2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        {isScrubbing && (
+          <line
+            x1={activePt.x}
+            x2={activePt.x}
+            y1={chartModel.padTop - 4}
+            y2={chartModel.baseY}
+            stroke={strokeVar}
+            strokeOpacity={0.55}
+            strokeDasharray="3 3"
+            strokeWidth={1.25}
           />
+        )}
+      </svg>
 
-          {/* Active or latest subtle indicator dot */}
-          {activePoint ? (
-            <g>
-              <line
-                x1={activePoint.x}
-                x2={activePoint.x}
-                y1={model.padTop}
-                y2={model.baseY}
-                stroke="currentColor"
-                strokeOpacity={0.28}
-                strokeDasharray="2 3"
-                strokeWidth={1}
-              />
-              <circle
-                cx={activePoint.x}
-                cy={activePoint.y}
-                r={4.5}
-                fill="currentColor"
-                stroke="var(--color-card)"
-                strokeWidth={2}
-              />
-            </g>
-          ) : (
-            <circle
-              cx={model.coords[model.coords.length - 1]!.x}
-              cy={model.coords[model.coords.length - 1]!.y}
-              r={3.5}
-              fill="currentColor"
-              stroke="var(--color-card)"
-              strokeWidth={1.75}
-            />
-          )}
+      {/* Honest subtle badge when fewer than 2 points exist inside calendar window */}
+      {sparseNote && !isScrubbing && (
+        <span
+          aria-hidden="true"
+          className="mm-muted pointer-events-none absolute left-1/2 -top-1 -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--hairline)] bg-[var(--well)] px-2 py-0.5 text-[9.5px] font-semibold"
+        >
+          {sparseNote}
+        </span>
+      )}
 
-          {/* Zero-layout-read hit strips for instant tap/hover tooltip */}
-          {model.hitBands.map((band, idx) => (
-            <rect
-              key={`${model.coords[idx]!.date}-${idx}`}
-              x={band.x}
-              y={0}
-              width={band.w}
-              height={model.height}
-              fill="transparent"
-              className="cursor-pointer"
-              onPointerEnter={() => setActiveIdx(idx)}
-              onClick={() => setActiveIdx((prev) => (prev === idx ? null : idx))}
-            />
-          ))}
-        </svg>
-      </div>
+      {/* Floating scrub tooltip */}
+      {isScrubbing && (
+        <span
+          aria-hidden="true"
+          className="tabular-nums pointer-events-none absolute -top-2 z-10 whitespace-nowrap rounded-full border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--ink)] shadow-sm"
+          style={{
+            left: `${Math.min(84, Math.max(16, activePctX))}%`,
+            transform: "translateX(-50%)",
+          }}
+        >
+          {activePt.label} · {inr(activePt.price)}
+        </span>
+      )}
 
-      {/* Clean 2–3 Date X-Axis Labels aligned to plot area */}
-      <div className="mt-1 flex h-4 items-center justify-between pl-[44px] pr-1 font-sans text-[10.5px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-        <span>{model.firstLabel}</span>
-        {model.midLabel && <span>{model.midLabel}</span>}
-        <span>{model.lastLabel}</span>
-      </div>
+      {/* Circular HTML dot (no SVG oval distortion) */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+        style={{
+          left: `${activePctX}%`,
+          top: `${(activePt.y / chartModel.height) * 100}%`,
+        }}
+      >
+        <span
+          className={`absolute inset-0 rounded-full ${
+            isScrubbing ? "scale-[2.3] opacity-30" : "live-dot opacity-45"
+          }`}
+          style={{ background: glowVar }}
+        />
+        <span
+          className="relative block size-[9px] rounded-full ring-2 ring-[var(--surface)]"
+          style={{ background: strokeVar }}
+        />
+      </span>
 
-      {/* Single Clean 3-Column Summary Row (Low | Average | High) */}
-      <div className="mt-3 grid grid-cols-3 gap-1.5 border-t border-border/70 pt-2.5 text-center dark:border-white/[0.08]">
-        <div className="min-w-0 px-0.5">
-          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground dark:text-[#9AA8A0]">
-            {lowLabel}
-          </p>
-          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-            {inr(model.low)}
-          </p>
-        </div>
-        <div className="min-w-0 border-x border-border/70 px-1 dark:border-white/[0.08]">
-          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground dark:text-[#9AA8A0]">
-            {avgLabel}
-          </p>
-          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-foreground dark:text-[#F2F5F3]">
-            {inr(model.avg)}
-          </p>
-        </div>
-        <div className="min-w-0 px-0.5">
-          <p className="font-sans text-[11px] font-medium leading-tight text-muted-foreground dark:text-[#9AA8A0]">
-            {highLabel}
-          </p>
-          <p className="mt-0.5 font-display text-sm font-bold tabular-nums text-[#15803D] dark:text-[#34D399]">
-            {inr(model.high)}
-          </p>
-        </div>
+      <div className="mm-muted pointer-events-none absolute inset-x-2 bottom-0 flex items-center justify-between text-[10px] font-semibold">
+        <span className="tabular-nums">{chartModel.firstLabel}</span>
+        {chartModel.midLabel && <span className="tabular-nums">{chartModel.midLabel}</span>}
+        <span className="tabular-nums">{chartModel.lastLabel}</span>
       </div>
     </div>
   );
 });
 
 /* =========================================================
-   TODAY'S CROP PRICES (MARKET ACTIVITY — CLEAN 2-LINE LIST)
+   MODULE 2 LEFT — LIVING WEATHER & SPRAY CARD
 ========================================================= */
 
-const MarketActivityRow = memo(function MarketActivityRow({
-  record,
-  isHighest,
-  showCropIcon,
-  showDistrict,
-  primary,
+function sprayToneStyle(tone: ReadinessTone) {
+  if (tone === "emerald") {
+    return { background: "var(--emerald-soft)", color: "var(--emerald-ink)" };
+  }
+  if (tone === "red") {
+    return { background: "var(--rose-soft)", color: "var(--rose-ink)" };
+  }
+  return { background: "var(--amber-soft)", color: "var(--amber-ink)" };
+}
+
+const WeatherBentoCard = memo(function WeatherBentoCard({
+  weather,
+  hiLo,
+  spraySummary,
+  loading,
   lang,
-  onPrefetch,
+  title,
+  windShort,
 }: {
-  record: PriceRecord;
-  isHighest: boolean;
-  showCropIcon: boolean;
-  showDistrict: boolean;
-  primary: Crop;
+  weather: ActiveWeather | null;
+  hiLo: { high: number | null; low: number | null } | null;
+  spraySummary: { tone: ReadinessTone; pillText: string; briefingText: string } | null;
+  loading: boolean;
   lang: Lang;
-  onPrefetch: (record: PriceRecord) => void;
+  title: string;
+  windShort: string;
 }) {
-  const marketDisplay = localizeMarketName(record.market, lang) || record.market;
-  const varietyDisplay = record.variety ? localizeVariety(record.variety, lang) : "";
-  const districtDisplay = showDistrict ? localizeDistrict(record.district, lang) : "";
-  const highestBadge = lang === "mr" ? "सर्वाधिक" : lang === "hi" ? "अधिकतम" : "Highest";
-  const singleRateText = lang === "mr" ? "समान दर" : lang === "hi" ? "एक ही दर" : "Single rate";
+  const code = weather?.current.code ?? null;
+  const isNight = weather?.current.isDay === false;
+  const isRainy = code !== null && code >= 51;
+  const isClear = code !== null && code <= 1;
 
-  const hasRange =
-    Number.isFinite(record.minPrice) &&
-    Number.isFinite(record.maxPrice) &&
-    record.minPrice > 0 &&
-    record.maxPrice > 0;
-  const rangeLabel = hasRange
-    ? Math.round(record.minPrice) === Math.round(record.maxPrice)
-      ? singleRateText
-      : `${inr(record.minPrice)}–${inr(record.maxPrice)}`
-    : null;
+  const WeatherIcon = isRainy ? CloudRain : isNight ? Moon : isClear ? Sun : Cloud;
+  const dotColor =
+    spraySummary?.tone === "emerald"
+      ? "#059669"
+      : spraySummary?.tone === "red"
+        ? "#BE123C"
+        : "#D97706";
 
-  const subParts: string[] = [];
-  if (varietyDisplay) subParts.push(varietyDisplay);
-  if (districtDisplay) subParts.push(districtDisplay);
+  const windHumParts: string[] = [];
+  if (weather?.current.wind != null && Number.isFinite(weather.current.wind)) {
+    windHumParts.push(`${windShort} ${Math.round(weather.current.wind)} km/h`);
+  }
+  if (weather?.current.humidity != null && Number.isFinite(weather.current.humidity)) {
+    windHumParts.push(`${Math.round(weather.current.humidity)}%`);
+  }
 
   return (
     <Link
-      to="/market/$marketId"
-      onPointerDown={() => onPrefetch(record)}
-      onMouseEnter={() => onPrefetch(record)}
-      params={{
-        marketId: record.market,
-      }}
-      search={{
-        crop: primary.id,
-        state: record.state,
-        district: record.district,
-        ...(record.variety ? { variety: record.variety } : {}),
-      }}
-      className="group flex items-center justify-between gap-2 py-3 transition-transform duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 active:bg-muted/40 sm:px-1.5 sm:hover:bg-muted/35"
+      to="/weather"
+      onClick={hapticTap}
+      className="weather-stage tap relative flex min-h-[164px] flex-col justify-between overflow-hidden rounded-[24px] p-3.5"
     >
-      <div
-        className={`flex min-w-0 flex-1 items-center gap-2.5 pr-3 ${
-          isHighest ? "border-l-[3px] border-[#15803D] pl-2.5 dark:border-[#10B981]" : ""
-        }`}
-      >
-        {showCropIcon && (
+      {/* Top Row */}
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <span
+          className="whitespace-nowrap text-[12.5px] font-semibold leading-tight"
+          style={{ color: "var(--weather-muted)" }}
+        >
+          {title}
+        </span>
+        <span
+          aria-hidden="true"
+          className="grid size-7 shrink-0 place-items-center rounded-lg"
+          style={{
+            background: isNight
+              ? "rgba(148,163,184,0.14)"
+              : isRainy
+                ? "rgba(14,165,233,0.12)"
+                : isClear
+                  ? "rgba(245,158,11,0.14)"
+                  : "rgba(100,116,139,0.12)",
+            color: isNight ? "#64748B" : isRainy ? "#0284C7" : isClear ? "#D97706" : "#475569",
+          }}
+        >
+          <WeatherIcon className="size-4" strokeWidth={1.9} />
+        </span>
+      </div>
+
+      {/* Middle Stack (Razor-sharp high-contrast ink) */}
+      <div className="relative z-10 my-2">
+        {loading ? (
+          <div className="space-y-1.5">
+            <div className="mm-well h-7 w-14 animate-pulse rounded-lg" />
+            <div className="mm-well h-3 w-20 animate-pulse rounded" />
+            <div className="mm-well h-3 w-24 animate-pulse rounded" />
+          </div>
+        ) : !weather ? (
+          <p className="text-[28px] font-bold leading-none" style={{ color: "var(--weather-ink)" }}>
+            —
+          </p>
+        ) : (
+          <>
+            <div className="flex items-baseline gap-1.5">
+              <span
+                className="tabular-nums text-[28px] font-bold leading-none tracking-[-0.03em]"
+                style={{ color: "var(--weather-ink)" }}
+              >
+                {Math.round(weather.current.temperature)}°
+              </span>
+              <span
+                className="truncate text-[12px] font-medium"
+                style={{ color: "var(--weather-muted)" }}
+              >
+                {conditionLabel(weather.current.code, lang)}
+              </span>
+            </div>
+
+            {hiLo && hiLo.high !== null && hiLo.low !== null && (
+              <p
+                className="tabular-nums mt-1 text-[11px] font-medium"
+                style={{ color: "var(--weather-muted)" }}
+              >
+                H {hiLo.high}° · L {hiLo.low}°
+              </p>
+            )}
+
+            {windHumParts.length > 0 && (
+              <p
+                className="tabular-nums mt-0.5 truncate text-[11px] font-medium"
+                style={{ color: "var(--weather-muted)" }}
+              >
+                {windHumParts.join(" · ")}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Bottom Anchor Pill (Matches Schemes baseline identically) */}
+      {spraySummary && (
+        <span
+          className="relative z-10 inline-flex h-[24px] max-w-full items-center gap-1.5 self-start whitespace-nowrap rounded-full px-2.5 text-[10.5px] font-semibold leading-none"
+          style={sprayToneStyle(spraySummary.tone)}
+        >
           <span
             aria-hidden="true"
-            className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/60 text-sm dark:bg-[#1C2420]"
-          >
-            {primary.emoji}
-          </span>
-        )}
-
-        <div className="min-w-0 flex-1">
-          <p className="whitespace-normal break-words font-sans text-[15px] font-semibold leading-snug tracking-tight text-foreground dark:text-[#F2F5F3]">
-            {marketDisplay}
-          </p>
-
-          {(subParts.length > 0 || isHighest) && (
-            <p className="mt-0.5 truncate font-sans text-[12px] leading-snug text-muted-foreground dark:text-[#9AA8A0]">
-              {subParts.join(" · ")}
-              {isHighest && (
-                <>
-                  {subParts.length > 0 ? " · " : ""}
-                  <span className="font-semibold text-[#15803D] dark:text-[#34D399]">
-                    {highestBadge}
-                  </span>
-                </>
-              )}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1">
-        <div className="text-right">
-          <p
-            className={`font-sans text-[15px] font-bold leading-snug tracking-tight tabular-nums sm:text-[16px] ${
-              isHighest
-                ? "text-[#15803D] dark:text-[#34D399]"
-                : "text-foreground dark:text-[#F2F5F3]"
-            }`}
-          >
-            {inr(record.modalPrice)}
-          </p>
-          {rangeLabel && (
-            <p className="mt-0.5 font-sans text-[11px] font-normal leading-snug text-muted-foreground tabular-nums dark:text-[#9AA8A0]">
-              {rangeLabel}
-            </p>
-          )}
-        </div>
-
-        <ChevronRight
-          className="ml-0.5 size-4 shrink-0 text-muted-foreground/55 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary dark:text-[#9AA8A0]/60"
-          aria-hidden="true"
-        />
-      </div>
+            className="size-1.5 shrink-0 rounded-full"
+            style={{ background: dotColor }}
+          />
+          <span className="truncate">{spraySummary.pillText}</span>
+        </span>
+      )}
     </Link>
   );
 });
 
-const MarketActivity = memo(function MarketActivity({
-  records,
-  primary,
-  lang,
-  pricePending,
-  location,
-  t,
-}: {
-  records: PriceRecord[];
-  primary: Crop;
-  lang: Lang;
-  pricePending: boolean;
-  location: FarmLocation | null;
-  t: (key: DictKey) => string;
-}) {
-  const queryClient = useQueryClient();
-  const prefetchHistory = useCallback(
-    (record: PriceRecord) => {
-      void queryClient.prefetchQuery({
-        queryKey: ["history", primary.commodity, record.state, record.district, record.market],
-        queryFn: () =>
-          fetchPriceHistory({
-            data: {
-              commodity: primary.commodity,
-              state: record.state,
-              district: record.district,
-              market: record.market,
-            },
-          }),
-        staleTime: 10 * 60 * 1000,
-      });
-    },
-    [queryClient, primary.commodity],
-  );
-
-  const { topRows, singleCrop, singleDistrict } = useMemo(() => {
-    const valid = records.filter(
-      (r) => Boolean(r.market?.trim()) && Number.isFinite(r.modalPrice) && r.modalPrice > 0,
-    );
-    const sliced = valid.slice(0, 6);
-    const commodities = new Set(
-      sliced.map((r) => (r.commodity || primary.commodity).trim().toLowerCase()),
-    );
-    const districts = new Set(
-      sliced.map((r) => (r.district || "").trim().toLowerCase()).filter(Boolean),
-    );
-    return {
-      topRows: sliced,
-      singleCrop: commodities.size <= 1,
-      singleDistrict:
-        districts.size === 1 ? (sliced.find((r) => r.district?.trim())?.district ?? null) : null,
-    };
-  }, [records, primary.commodity]);
-
-  const unitLabel = localizeUnit(primary.unit, lang);
-  const perUnitText =
-    lang === "mr" || lang === "hi" ? `₹ प्रति ${unitLabel}` : `₹ per ${unitLabel}`;
-
-  const headerMeta = useMemo(() => {
-    const parts: string[] = [];
-    if (singleCrop) parts.push(primary.name[lang]);
-    if (singleDistrict) parts.push(localizeDistrict(singleDistrict, lang));
-    parts.push(perUnitText);
-    return parts.join(" · ");
-  }, [singleCrop, singleDistrict, primary.name, lang, perUnitText]);
-
-  return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_2px_4px_-1px_rgba(0,0,0,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:p-6">
-      <div className="flex items-start justify-between gap-3 border-b border-border/70 pb-3 dark:border-white/[0.08] md:pb-3.5">
-        <div className="min-w-0 flex-1">
-          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground dark:text-[#9AA8A0]">
-            {t("apmcMarketActivity")}
-          </p>
-          <h2 className="mt-0.5 font-display text-base font-bold tracking-tight text-foreground dark:text-[#F2F5F3] sm:text-lg">
-            {t("todayPrices")}
-          </h2>
-          {topRows.length > 0 && (
-            <p className="mt-0.5 truncate font-sans text-xs font-normal text-muted-foreground dark:text-[#9AA8A0]">
-              {headerMeta}
-            </p>
-          )}
-        </div>
-
-        <Link
-          to="/markets"
-          search={{ crop: primary.id, qty: 20 }}
-          className="group mt-0.5 inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold tracking-tight text-[#15803D] transition-colors hover:opacity-80 dark:text-[#34D399]"
-        >
-          {t("viewAll")}
-          <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-        </Link>
-      </div>
-
-      {pricePending && location?.district && topRows.length === 0 ? (
-        <div className="mt-4">
-          <RowSkeleton rows={3} />
-        </div>
-      ) : topRows.length === 0 ? (
-        <div className="py-6 text-center text-xs font-semibold text-muted-foreground">
-          {t("noPrices")}
-        </div>
-      ) : (
-        <div className="mt-1 divide-y divide-border/70 dark:divide-white/[0.08]">
-          {topRows.map((record, index) => (
-            <MarketActivityRow
-              key={`${record.market}-${record.variety || "std"}-${record.date}-${index}`}
-              record={record}
-              isHighest={index === 0}
-              showCropIcon={!singleCrop}
-              showDistrict={!singleDistrict}
-              primary={primary}
-              lang={lang}
-              onPrefetch={prefetchHistory}
-            />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-});
-
 /* =========================================================
-   MOBILE-ONLY (< 768px) HERO MARKET RATE, PULSE & 3D MITRA CARDS
+   TAILORED SIBLING — GOVT SCHEMES CARD
 ========================================================= */
 
-const MobileBestMarketRateCard = memo(function MobileBestMarketRateCard({
-  primary,
-  lang,
-  location,
-  pricePending,
-  priceError,
-  onRetryPrice,
-  best,
-  qty = 20,
-  t,
+const SchemesBentoCard = memo(function SchemesBentoCard({
+  title,
+  subtitle,
+  cta,
 }: {
-  primary: Crop;
-  lang: Lang;
-  location: FarmLocation | null;
-  pricePending: boolean;
-  priceError: boolean;
-  onRetryPrice: () => void;
-  best: PriceRecord | undefined;
-  qty?: number;
-  t: (key: DictKey) => string;
-}) {
-  const formattedMarketName = best
-    ? (() => {
-        const marketLabel = localizeMarketName(best.market, lang).trim();
-        const districtLabel = localizeDistrict(best.district, lang).trim();
-        const normMarket = marketLabel.toLowerCase().replace(/\s+/g, " ");
-        const normDistrict = districtLabel.toLowerCase().replace(/\s+/g, " ");
-        if (!districtLabel || normMarket === normDistrict || normMarket.includes(normDistrict)) {
-          return marketLabel;
-        }
-        return `${marketLabel} (${districtLabel})`;
-      })()
-    : "";
-
-  return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
-        <div className="min-w-0">
-          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            {t("todaysBestMarketRate")}
-          </p>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-lg">
-              {primary.emoji}
-            </span>
-            <h2 className="truncate font-display text-xl font-extrabold tracking-tight text-foreground">
-              {primary.name[lang]}
-            </h2>
-          </div>
-        </div>
-
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-sans text-[11px] font-medium tracking-tight text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-          <CheckCircle2 className="size-3" />
-          {t("validatedApmcData")}
-        </span>
-      </div>
-
-      {/* Main Content */}
-      {!location?.district ? (
-        <div className="py-6 text-center">
-          <MapPin className="mx-auto size-7 text-muted-foreground/60" />
-          <h3 className="mt-2 text-sm font-extrabold text-foreground">{t("selectYourDistrict")}</h3>
-          <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
-            {t("selectDistrictPromptMobile")}
-          </p>
-        </div>
-      ) : pricePending ? (
-        <div className="space-y-3.5 pt-3.5" role="status" aria-busy="true">
-          <span className="sr-only">Loading official market prices</span>
-          <Shimmer className="h-3 w-28 rounded-md" />
-          <Shimmer className="h-10 w-40 rounded-xl" />
-          <Shimmer className="h-3.5 w-48 rounded-md" />
-          <Shimmer className="h-2.5 w-full rounded-full" />
-          <div className="grid grid-cols-3 gap-2">
-            <Shimmer className="h-12 rounded-xl" />
-            <Shimmer className="h-12 rounded-xl" />
-            <Shimmer className="h-12 rounded-xl" />
-          </div>
-          <Shimmer className="h-10 w-full rounded-xl" />
-        </div>
-      ) : priceError ? (
-        <div className="py-5">
-          <UnavailableState onRetry={onRetryPrice} />
-        </div>
-      ) : best ? (
-        <div className="pt-3.5">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
-            {t("highestModalRate")}
-          </p>
-
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-display text-[32px] font-black tabular-nums leading-none tracking-tight text-foreground dark:text-[#34D399]">
-              {inr(best.modalPrice)}
-            </span>
-            <span className="text-xs font-bold text-muted-foreground">{t("perQuintal")}</span>
-          </div>
-
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-foreground">
-            <Navigation className="size-3.5 shrink-0 text-primary" />
-            <span className="min-w-0 break-words leading-snug">{formattedMarketName}</span>
-            {best.variety && (
-              <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 font-sans text-[10.5px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
-                {localizeVariety(best.variety, lang)}
-              </span>
-            )}
-          </div>
-
-          <div className="mt-3.5">
-            <PriceRange min={best.minPrice} modal={best.modalPrice} max={best.maxPrice} />
-          </div>
-
-          <div className="mt-3 grid grid-cols-3 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-center shadow-xs dark:border-white/[0.08] dark:bg-[#1C2420] dark:shadow-none">
-            <div className="min-w-0 px-1">
-              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-                {t("minPrice")}
-              </p>
-              <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-foreground">
-                {inr(best.minPrice)}
-              </p>
-            </div>
-            <div className="min-w-0 border-x border-border/70 px-1">
-              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-primary dark:text-[#34D399]">
-                {t("modalPrice")}
-              </p>
-              <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-primary dark:text-[#34D399]">
-                {inr(best.modalPrice)}
-              </p>
-            </div>
-            <div className="min-w-0 px-1">
-              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-                {t("maxPrice")}
-              </p>
-              <p className="mt-0.5 font-display text-xs font-bold tracking-tight tabular-nums text-foreground">
-                {inr(best.maxPrice)}
-              </p>
-            </div>
-          </div>
-
-          <Link
-            to="/markets"
-            search={{
-              crop: primary.id,
-              qty,
-            }}
-            className="press mt-3.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary text-xs font-extrabold text-primary-foreground shadow-xs transition-all duration-150 active:scale-[0.985]"
-          >
-            <span>{t("compareAllMarkets")}</span>
-            <ArrowRight className="size-3.5" />
-          </Link>
-        </div>
-      ) : (
-        <div className="py-5">
-          <UnavailableState onRetry={onRetryPrice} />
-        </div>
-      )}
-    </section>
-  );
-});
-
-const MobileQuickAccessRow = memo(function MobileQuickAccessRow({
-  temperature,
-  weatherCode,
-  lang,
-  t,
-}: {
-  temperature: number | null;
-  weatherCode: number | null;
-  lang: Lang;
-  t: (key: DictKey) => string;
-}) {
-  const WeatherIcon =
-    temperature !== null
-      ? weatherCode !== null && weatherCode <= 1
-        ? Sun
-        : weatherCode !== null && weatherCode >= 51
-          ? CloudRain
-          : CloudSun
-      : CloudSun;
-
-  return (
-    <section aria-label="Quick access" className="grid grid-cols-2 gap-2.5">
-      <Link
-        to="/weather"
-        className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-transform duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
-      >
-        <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-sky/20 bg-sky/10 text-sky">
-          <WeatherIcon className="size-4" strokeWidth={2} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-1">
-            <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
-              {t("weather")}
-            </p>
-            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" />
-          </div>
-          <p className="mt-0.5 text-[11px] font-semibold leading-snug text-muted-foreground">
-            {temperature !== null
-              ? `${temperature}°C · ${shortConditionLabel(weatherCode, lang)}`
-              : t("forecastShort")}
-          </p>
-        </div>
-      </Link>
-
-      <Link
-        to="/schemes"
-        className="press group flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.06),0_2px_4px_-1px_rgba(0,0,0,0.04)] transition-transform duration-150 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none"
-      >
-        <span className="grid size-8.5 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-          <Landmark className="size-4" strokeWidth={2} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-1">
-            <p className="font-display text-[13.5px] font-extrabold leading-tight text-foreground">
-              {t("schemes")}
-            </p>
-            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" />
-          </div>
-          <p className="mt-0.5 text-[11px] font-semibold leading-tight text-muted-foreground">
-            {t("farmerBenefits")}
-          </p>
-        </div>
-      </Link>
-    </section>
-  );
-});
-
-const MobilePriceTrendCard = memo(function MobilePriceTrendCard({
-  primary,
-  lang,
-  district,
-  state,
-  market,
-  points,
-  spanDays,
-  loading,
-}: {
-  primary: Crop;
-  lang: Lang;
-  district: string;
-  state: string | undefined;
-  market: string;
-  points: PricePoint[];
-  spanDays: number;
-  loading: boolean;
-}) {
-  const predictSearch = useMemo(
-    () => ({
-      crop: primary.id,
-      ...(market ? { market } : {}),
-      ...(state ? { state } : {}),
-      ...(district ? { district } : {}),
-    }),
-    [primary.id, market, state, district],
-  );
-
-  if (!loading && points.length < 2) return null;
-
-  const title = lang === "mr" ? "भाव कल" : lang === "hi" ? "भाव रुझान" : "Price Trend";
-  const forecastLabel = lang === "mr" ? "अंदाज" : lang === "hi" ? "रुझान" : "Forecast";
-  const subtitle = `${localizeDistrict(district, lang)} · ${
-    lang === "mr" ? `${spanDays} दिवस` : lang === "hi" ? `${spanDays} दिन` : `${spanDays} days`
-  }`;
-
-  return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
-      {loading ? (
-        <div className="space-y-3" role="status" aria-busy="true">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-1.5">
-              <Shimmer className="h-4.5 w-24 rounded-md" />
-              <Shimmer className="h-3.5 w-32 rounded-md" />
-            </div>
-            <Shimmer className="h-4 w-16 rounded-md" />
-          </div>
-          <Shimmer className="h-[180px] w-full rounded-xl" />
-          <div className="grid grid-cols-3 gap-2 pt-1">
-            <Shimmer className="h-10 rounded-lg" />
-            <Shimmer className="h-10 rounded-lg" />
-            <Shimmer className="h-10 rounded-lg" />
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="flex items-start justify-between gap-2 border-b border-border/70 pb-3 dark:border-white/[0.08]">
-            <Link
-              to="/predict"
-              search={predictSearch}
-              className="min-w-0 flex-1 transition-[transform,opacity] duration-150 ease-out active:scale-[0.985] active:opacity-85 motion-reduce:transition-none motion-reduce:active:scale-100"
-            >
-              <h3 className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-foreground dark:text-[#F2F5F3]">
-                {title}
-              </h3>
-              <p className="mt-0.5 truncate font-sans text-xs font-normal leading-snug text-muted-foreground dark:text-[#9AA8A0]">
-                {subtitle}
-              </p>
-            </Link>
-
-            <Link
-              to="/predict"
-              search={predictSearch}
-              className="group mt-0.5 inline-flex shrink-0 items-center gap-1 font-sans text-xs font-semibold text-[#15803D] transition-[transform,opacity] duration-150 ease-out hover:opacity-80 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 dark:text-[#34D399]"
-            >
-              <span>{forecastLabel}</span>
-              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
-            </Link>
-          </div>
-
-          <div className="mt-2 min-w-0">
-            <PriceTrendGraph points={points} lang={lang} />
-          </div>
-        </>
-      )}
-    </section>
-  );
-});
-
-const MobileMitraEntryCard = memo(function MobileMitraEntryCard({
-  t,
-}: {
-  t: (key: DictKey) => string;
+  title: string;
+  primary: string;
+  subtitle: string;
+  cta: string;
 }) {
   return (
-    <button
-      type="button"
-      onPointerDown={preloadMitraAI}
-      onTouchStart={preloadMitraAI}
-      onClick={openMitraAI}
-      className="group relative block w-full overflow-hidden rounded-2xl border border-emerald-950/12 bg-gradient-to-b from-white via-[#f7faf8] to-[#edf4ef] p-3.5 text-left shadow-[0_12px_28px_-10px_rgba(16,56,38,0.16),0_4px_10px_-4px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.96)] transition-[transform,opacity] duration-150 ease-out active:scale-[0.985] active:opacity-95 motion-reduce:transition-none motion-reduce:active:scale-100 dark:border-white/[0.08] dark:from-[#141A17] dark:via-[#141A17] dark:to-[#10261B] dark:shadow-none"
+    <Link
+      to="/schemes"
+      onClick={hapticTap}
+      className="schemes-stage tap flex min-h-[164px] flex-col justify-between rounded-[24px] p-3.5"
     >
-      {/* Subtle top specular rim highlight */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent dark:via-emerald-400/20"
-      />
-
-      <div className="flex items-center gap-3">
-        {/* Original Mitra AI 4-point sparkle emblem inside crisp circular badge */}
-        <MitraAiLogo
-          size="md"
-          pulse={false}
-          withOrb={true}
+      {/* Top Centered 3-Card Fanned Emerald GOVT Benefit Deck */}
+      <div className="relative mb-1 flex h-[66px] w-full items-center justify-center">
+        <span
           aria-hidden="true"
-          className="shrink-0 transition-transform duration-200 group-active:scale-95"
+          className="deck-card deck-back-1 absolute h-[46px] w-[78px] rounded-[12px]"
+          style={{
+            background: "linear-gradient(135deg, #064E3B 0%, #022C22 100%)",
+            border: "1px solid rgba(52, 211, 153, 0.22)",
+          }}
         />
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-[15px] font-black leading-tight tracking-tight text-[#0f2e1f] dark:text-[#F2F5F3]">
-              {t("askMitraTitle")}
-            </h3>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#103826] px-3 py-1 text-[11px] font-bold text-white shadow-[0_6px_14px_-4px_rgba(16,56,38,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] transition-transform duration-150 group-hover:translate-x-0.5 dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none">
-              <span>{t("openMitraCta")}</span>
-              <ArrowRight className="size-3" strokeWidth={2.5} />
-            </span>
+        <span
+          aria-hidden="true"
+          className="deck-card deck-back-2 absolute h-[46px] w-[78px] rounded-[12px]"
+          style={{
+            background: "linear-gradient(135deg, #047857 0%, #065F46 100%)",
+            border: "1px solid rgba(110, 231, 183, 0.26)",
+          }}
+        />
+        <div
+          className="deck-card deck-front relative z-10 flex h-[50px] w-[88px] flex-col justify-between rounded-[12px] px-2.5 py-1.5"
+          style={{
+            background: "linear-gradient(140deg, #34D399 0%, #059669 66%, #065F46 100%)",
+            border: "1px solid rgba(255, 255, 255, 0.32)",
+            boxShadow: "0 8px 18px -6px rgba(5, 150, 105, 0.48)",
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="h-1 w-4 rounded-full bg-white/65" aria-hidden="true" />
+            <span className="text-[8px] font-extrabold tracking-wide text-[#022C22]/80">GOVT</span>
           </div>
-
-          <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-600 dark:text-[#9AA8A0]">
-            {t("askMitraSubtitle")}
+          <p className="tabular-nums text-[10px] font-extrabold leading-none text-[#022C22]">
+            ₹6,000/yr
           </p>
         </div>
       </div>
-    </button>
+
+      {/* Bottom Text Zone */}
+      <div className="min-w-0">
+        <p
+          className="text-[15px] font-bold leading-snug tracking-[-0.015em]"
+          style={{ color: "var(--weather-ink)" }}
+        >
+          {title}
+        </p>
+        <p
+          className="mt-0.5 truncate text-[11px] font-medium"
+          style={{ color: "var(--weather-muted)" }}
+        >
+          {subtitle}
+        </p>
+      </div>
+
+      {/* Bottom Anchor Pill (Locks horizontally with Weather's Spray pill) */}
+      <span
+        className="mt-2 inline-flex h-[24px] max-w-full items-center gap-1 self-start whitespace-nowrap rounded-full px-2.5 text-[10.5px] font-semibold leading-none"
+        style={{ background: "var(--emerald-soft)", color: "var(--emerald-ink)" }}
+      >
+        <span>{cta}</span>
+        <ArrowRight className="size-3 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+      </span>
+    </Link>
   );
 });
+
+export default HomePage;

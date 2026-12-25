@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { Download, Smartphone, X } from "lucide-react";
 
 import { getCacheBustedDownloadUrl, useAndroidRelease } from "@/lib/android-release";
-import { shouldShowAndroidAppDownload } from "@/lib/android-app-download-policy";
+import {
+  isAndroidWebViewUA,
+  shouldShowAndroidAppDownload,
+} from "@/lib/android-app-download-policy";
 import { isCapacitorNative } from "@/lib/capacitor-bridge";
 
 type NativeAndroidWindow = Window & { MarketMitraAndroidNotifications?: object };
@@ -45,6 +48,7 @@ export function AndroidAppDownload({
             isCapacitorNative(),
           referrer: document.referrer,
           isStandalone: isRunningInstalledApp(),
+          isWebView: isAndroidWebViewUA(window.navigator.userAgent || ""),
         }),
       );
     };

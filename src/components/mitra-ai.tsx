@@ -10,6 +10,7 @@ import {
   AudioLines,
   Check,
   ChevronLeft,
+  Droplets,
   GripHorizontal,
   MessageSquare,
   Mic,
@@ -21,7 +22,9 @@ import {
   RefreshCw,
   Search,
   Square,
+  Store,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 import {
@@ -47,6 +50,7 @@ import {
   vibrateLight,
   type AttachedChatImage,
 } from "@/components/MitraChatControls";
+import { MitraAILogo } from "@/components/MitraBrandMark";
 import {
   MitraFarmMemoryPill,
   readStoredFarmMemory,
@@ -85,6 +89,8 @@ import {
   titleThread,
   type ChatSessionMeta,
 } from "@/lib/chat-history";
+import { CropStudioIcon } from "@/components/CropStudioIcon";
+import { consumePendingMitraPrompt } from "@/components/mitra-ai-launcher";
 import { findCrop, type Lang } from "@/lib/crops";
 import { useReducedMotion } from "@/lib/motion";
 import { normalizeIndianPlaceName } from "@/lib/place-normalize";
@@ -557,21 +563,32 @@ function buildDynamicSuggestions({
   const area = place ? sanitizeSuggestionText(place) : "";
   const state = stateName ? sanitizeSuggestionText(stateName) : "";
 
-  // 1. Contextual follow-up from recent crop diagnosis
-  if (diagnosisCrop && diagnosisCondition) {
+  // 1. Contextual follow-up from recent crop diagnosis ONLY when it matches the active farm crop
+  // (avoids showing stale Onion diagnosis prompts when My Farm is set to Grape, etc.).
+  const diagMatchesActiveCrop =
+    !diagnosisCrop ||
+    !cropName ||
+    diagnosisCrop.trim().toLowerCase() === cropName.trim().toLowerCase() ||
+    (() => {
+      const diagFound = findCrop(diagnosisCrop.trim().toLowerCase());
+      const activeFound = findCrop(cropName.trim().toLowerCase());
+      return Boolean(diagFound && activeFound && diagFound.id === activeFound.id);
+    })();
+
+  if (diagnosisCrop && diagnosisCondition && diagMatchesActiveCrop) {
     if (lang === "mr") {
       push(
-        `${diagnosisCrop} वरील ${diagnosisCondition} साठी फवारणी वेळ`,
+        `${diagnosisCondition} फवारणी वेळ`,
         `${diagnosisCrop} पिकावरील ${diagnosisCondition} साठी पुढील उपचार, फवारणीची योग्य वेळ आणि प्रतिबंधात्मक उपाय सांगा`,
       );
     } else if (lang === "hi") {
       push(
-        `${diagnosisCrop} में ${diagnosisCondition} के लिए छिड़काव का समय`,
+        `${diagnosisCondition} छिड़काव समय`,
         `${diagnosisCrop} फसल में ${diagnosisCondition} के लिए अगला उपचार, सही छिड़काव समय और रोकथाम के उपाय बताएं`,
       );
     } else {
       push(
-        `Spray timing for ${diagnosisCondition} on ${diagnosisCrop}`,
+        `${diagnosisCondition} spray timing`,
         `What are the recommended next steps, spray window, and prevention measures for ${diagnosisCondition} on my ${diagnosisCrop} crop?`,
       );
     }
@@ -595,7 +612,7 @@ function buildDynamicSuggestions({
       );
     } else {
       push(
-        area ? `Good spray window in ${area} today?` : "Good spray window today?",
+        area ? `Spray window in ${area}?` : "Spray window today?",
         area
           ? `Based on today's weather in ${area}, when is the safest window for spraying and irrigation?`
           : "Based on today's weather forecast, when is the safest window for spraying and irrigation?",
@@ -696,7 +713,7 @@ function buildDynamicSuggestions({
         : `Based on today's ${cropName} market rates, should I sell today or hold?`,
     );
     push(
-      area ? `Good spray window in ${area} today?` : "Good spray window today?",
+      area ? `Spray window in ${area}?` : "Spray window today?",
       area
         ? `What is today's weather forecast, rain chance, and safest spraying window in ${area}?`
         : "What is today's weather and spraying forecast for my farm?",
@@ -1895,6 +1912,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
    * ---------------------------------------------------------
    */
 
+  const closeTimerRef = useRef<number | null>(null);
+  const queuedPromptRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!open) {
       setPanelReady(false);
@@ -1910,39 +1930,120 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
-  const openMitra = useCallback(() => {
-    if (!isDesktop) {
-      setOpen(true);
+  const openMitra = useCallback(
+    (incomingPrompt?: string) => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      if (incomingPrompt && incomingPrompt.trim()) {
+        // Start a crisp fresh view immediately so stale threads never flash behind a quick-ask chip.
+        queuedPromptRef.current = incomingPrompt.trim();
+        activeRequestIdRef.current += 1;
+        isSendingRef.current = false;
+        clearError();
+        void stopChat();
+        speech.stop();
+        setLiveVoiceMode(null);
+        setLiveInterimTurns([]);
+        setSidebarOpen(false);
+        conversationIdRef.current = null;
+        setCurrentConversationId(null);
+        savedIdsRef.current = new Set();
+        savingIdsRef.current = new Set();
+        restoredForUserIdRef.current = user?.id ?? "__fresh__";
+        if (user) {
+          writeSessionChatId(user.id, null);
+        }
+        setMessages([]);
+        setText("");
+      }
+      if (!isDesktop) {
+        setOpen(true);
+        track("mitra_ai_opened");
+        return;
+      }
+
+      if (!panelPosition) {
+        setPanelPosition(getDefaultPanelPosition());
+      }
+
       track("mitra_ai_opened");
-      return;
-    }
+      setGreetingIndex((prev) => (prev + 1) % copy.greetingPrompts.en.length);
+      setOpen(true);
+    },
+    [isDesktop, panelPosition, clearError, stopChat, speech, user, setMessages],
+  );
 
-    if (!panelPosition) {
-      setPanelPosition(getDefaultPanelPosition());
-    }
-
-    track("mitra_ai_opened");
-    setGreetingIndex((prev) => (prev + 1) % copy.greetingPrompts.en.length);
-    setOpen(true);
-  }, [isDesktop, panelPosition]);
+  // Pick up any quick-ask prompt queued while Mitra AI was lazy-mounting.
+  useEffect(() => {
+    if (!open || !panelReady) return;
+    const queued = queuedPromptRef.current ?? consumePendingMitraPrompt();
+    if (!queued) return;
+    queuedPromptRef.current = null;
+    // Guarantee clean thread even when mounted directly via Suspense fallback.
+    activeRequestIdRef.current += 1;
+    conversationIdRef.current = null;
+    setCurrentConversationId(null);
+    savedIdsRef.current = new Set();
+    savingIdsRef.current = new Set();
+    restoredForUserIdRef.current = user?.id ?? "__fresh__";
+    setMessages([]);
+    setText(queued);
+    const timer = window.setTimeout(() => {
+      if (!isSendingRef.current) {
+        isSendingRef.current = true;
+        setText("");
+        track("mitra_ai_message");
+        void Promise.resolve(sendMessage({ text: queued }))
+          .catch((cause) => {
+            console.error("Unable to send Mitra message", cause);
+          })
+          .finally(() => {
+            isSendingRef.current = false;
+          });
+      }
+    }, 90);
+    return () => window.clearTimeout(timer);
+  }, [open, panelReady, sendMessage, user?.id, setMessages]);
 
   useEffect(() => {
-    const handleExternalOpen = () => {
-      openMitra();
+    const handleExternalOpen = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ prompt?: string; openHistory?: boolean }>).detail;
+      openMitra(typeof detail?.prompt === "string" ? detail.prompt : undefined);
+      if (detail?.openHistory) {
+        setSidebarOpen(true);
+      }
     };
     window.addEventListener("marketmitra:open-mitra-ai", handleExternalOpen);
     return () => window.removeEventListener("marketmitra:open-mitra-ai", handleExternalOpen);
   }, [openMitra]);
 
   const closeMitra = useCallback(() => {
+    setPanelReady(false);
     setLiveVoiceMode(null);
     setLiveInterimTurns([]);
-    setOpen(false);
 
     if (panelPosition) {
       savePosition(PANEL_STORAGE_KEY, panelPosition);
     }
+
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setOpen(false);
+    }, 220);
   }, [panelPosition]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   const enterLiveVoice = useCallback(
     (mode: MitraLiveDisplayMode) => {
@@ -3039,11 +3140,15 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                           <div className="mx-auto flex min-h-full w-full max-w-2xl flex-1 flex-col items-center justify-center pt-16 pb-8">
                             <div className="flex w-full flex-col items-center">
                               <div className="flex flex-col items-center text-center">
-                                <LeafInsightMark size={38} className="mb-4" />
+                                <MitraAILogo size={48} className="mb-4" />
                                 <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] sm:max-w-md sm:text-[28px]">
                                   {activeGreetingPrompt}
                                 </h2>
-                                <div className="mt-3">
+                                <div className="mt-3 flex items-center gap-2">
+                                  <CropStudioIcon
+                                    id={farmMemory.crop}
+                                    className="size-6 shrink-0"
+                                  />
                                   <MitraFarmMemoryPill
                                     memory={farmMemory}
                                     lang={lang}
@@ -3164,24 +3269,53 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 </div>
                               </div>
 
-                              <ul className="mt-7 mb-4 w-full max-w-[29.5rem] divide-y divide-[#F3F4F6] dark:divide-white/[0.08]">
-                                {dynamicSuggestions.slice(0, 3).map((item) => (
-                                  <li key={item.label}>
-                                    <button
-                                      type="button"
-                                      onClick={() => send(item.prompt)}
-                                      className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out hover:bg-[#F8FAFC] active:scale-[0.99] active:bg-[#F8FAFC] dark:hover:bg-[#1C2420] dark:active:bg-[#1C2420]"
+                              <ul className="mt-6 mb-4 w-full max-w-[29.5rem] space-y-2.5">
+                                {dynamicSuggestions.slice(0, 3).map((item, idx) => {
+                                  const Icon =
+                                    idx === 0 ? Store : idx === 1 ? TrendingUp : Droplets;
+                                  const badgeCls =
+                                    idx === 0
+                                      ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                                      : idx === 1
+                                        ? "bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"
+                                        : "bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300";
+                                  return (
+                                    <motion.li
+                                      key={item.label}
+                                      initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                                      animate={{ opacity: 1, y: 0 }}
+                                      transition={{
+                                        duration: 0.24,
+                                        delay: idx * 0.04,
+                                        ease: [0.22, 1, 0.36, 1],
+                                      }}
                                     >
-                                      <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] dark:text-[#9AA8A0] dark:group-hover:text-[#F2F5F3] md:text-[13.5px]">
-                                        {item.label}
-                                      </span>
-                                      <ArrowRight
-                                        className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
-                                        strokeWidth={1.75}
-                                      />
-                                    </button>
-                                  </li>
-                                ))}
+                                      <button
+                                        type="button"
+                                        onClick={() => send(item.prompt)}
+                                        className="group flex w-full items-center gap-3 rounded-2xl border border-black/[0.06] bg-[#F7FAF8] p-3.5 text-left transition-[background-color,border-color,transform] duration-150 ease-out hover:border-emerald-600/25 hover:bg-emerald-50/45 active:scale-[0.98] dark:border-white/[0.08] dark:bg-[#141A17] dark:hover:border-emerald-400/25 dark:hover:bg-[#19211D]"
+                                      >
+                                        <span
+                                          className={`grid size-9 shrink-0 place-items-center rounded-xl ${badgeCls}`}
+                                        >
+                                          <Icon className="size-4" strokeWidth={2.1} />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block truncate text-[13.5px] font-bold leading-snug text-[#0B120E] dark:text-[#F4F7F5]">
+                                            {item.label}
+                                          </span>
+                                          <span className="mt-0.5 block truncate text-[11.5px] font-medium text-[#506258] dark:text-[#93A69B]">
+                                            {item.prompt}
+                                          </span>
+                                        </span>
+                                        <ArrowRight
+                                          className="size-3.5 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#059669] dark:text-[#93A69B]/70 dark:group-hover:text-[#34D399]"
+                                          strokeWidth={2}
+                                        />
+                                      </button>
+                                    </motion.li>
+                                  );
+                                })}
                               </ul>
                             </div>
                           </div>
@@ -3612,7 +3746,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             aria-hidden="true"
             data-no-tab-swipe="true"
             className={[
-              "fixed inset-0 z-[69] bg-slate-950/15 backdrop-blur-md transition-opacity duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-[#050807]/85",
+              "fixed inset-0 z-[69] bg-slate-950/28 transition-opacity duration-[180ms] ease-out dark:bg-black/70",
               panelReady ? "opacity-100" : "opacity-0",
             ].join(" ")}
           />
@@ -3626,13 +3760,15 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
               "fixed inset-0 z-[70]",
               "h-[100dvh]",
               "bg-white dark:bg-[#0B0F0D]",
-              "origin-bottom transform-gpu will-change-[transform,opacity]",
+              "origin-top transform-gpu will-change-[transform,opacity]",
               simplifyMotion
                 ? "transition-opacity duration-150"
-                : "transition-[opacity,transform,border-radius] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+                : panelReady
+                  ? "transition-[opacity,transform] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  : "transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.4,0,1,1)]",
               panelReady
-                ? "translate-y-0 scale-100 rounded-none opacity-100"
-                : "translate-y-4 scale-[0.968] rounded-t-[28px] opacity-0",
+                ? "translate-y-0 scale-100 opacity-100"
+                : "translate-y-7 scale-[0.94] opacity-0",
             ].join(" ")}
           >
             <div className="mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#000000]">
@@ -3647,12 +3783,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   }`}
                 />
 
-                {/* Left: floating circular glass `<` Back pill */}
+                {/* Left: crisp circular `<` Back button */}
                 <button
                   type="button"
                   onClick={isDirectCall ? exitLiveVoice : closeMitra}
                   aria-label={copy.close[lang]}
-                  className="pointer-events-auto press group grid size-10 shrink-0 place-items-center rounded-full border border-emerald-950/10 bg-white/88 text-[#14532D] shadow-[0_6px_18px_-8px_rgba(15,23,42,0.2)] backdrop-blur-xl transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-[#141A17]/88 dark:text-[#34D399] dark:shadow-none dark:hover:bg-[#1C2420]"
+                  className="pointer-events-auto press group grid size-10 shrink-0 place-items-center rounded-full border border-black/[0.08] bg-[#F2F5F3] text-[#0B120E] transition-colors hover:bg-[#E7ECE9] dark:border-white/[0.12] dark:bg-[#19201D] dark:text-[#F4F7F5] dark:hover:bg-[#222B27]"
                 >
                   <ChevronLeft className="size-5 transition-transform duration-200 group-hover:-translate-x-0.5" />
                 </button>
@@ -3759,11 +3895,15 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 transition={{ duration: 0.22, ease: "easeOut" }}
                                 className="flex flex-col items-center text-center"
                               >
-                                <LeafInsightMark size={38} className="mb-4" />
+                                <MitraAILogo size={48} className="mb-4" />
                                 <h2 className="mm-mitra-hero max-w-[20rem] text-[25px] font-semibold leading-[1.22] tracking-[-0.02em] text-[#111827] dark:text-[#F2F5F3] md:max-w-md md:text-[28px]">
                                   {activeGreetingPrompt}
                                 </h2>
-                                <div className="mt-3">
+                                <div className="mt-3 flex items-center gap-2">
+                                  <CropStudioIcon
+                                    id={farmMemory.crop}
+                                    className="size-6 shrink-0"
+                                  />
                                   <MitraFarmMemoryPill
                                     memory={farmMemory}
                                     lang={lang}
@@ -3884,25 +4024,54 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                 </div>
                               </div>
 
-                              <ul className="mt-7 mb-4 w-full max-w-[27.5rem] divide-y divide-[#F3F4F6] dark:divide-white/[0.08] md:max-w-[29.5rem]">
-                                {dynamicSuggestions.slice(0, 3).map((item) => (
-                                  <li key={item.label}>
-                                    <button
-                                      type="button"
-                                      data-app-control="true"
-                                      onClick={() => send(item.prompt)}
-                                      className="group flex w-full items-center justify-between gap-3 rounded-lg px-1.5 py-2.5 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] active:bg-[#F8FAFC] dark:active:bg-[#1C2420] md:hover:bg-[#F8FAFC] dark:md:hover:bg-[#1C2420]"
+                              <ul className="mt-6 mb-4 w-full max-w-[27.5rem] space-y-2.5 md:max-w-[29.5rem]">
+                                {dynamicSuggestions.slice(0, 3).map((item, idx) => {
+                                  const Icon =
+                                    idx === 0 ? Store : idx === 1 ? TrendingUp : Droplets;
+                                  const badgeCls =
+                                    idx === 0
+                                      ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                                      : idx === 1
+                                        ? "bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"
+                                        : "bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300";
+                                  return (
+                                    <motion.li
+                                      key={item.label}
+                                      initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                                      animate={{ opacity: 1, y: 0 }}
+                                      transition={{
+                                        duration: 0.24,
+                                        delay: idx * 0.04,
+                                        ease: [0.22, 1, 0.36, 1],
+                                      }}
                                     >
-                                      <span className="mm-mitra-control min-w-0 flex-1 line-clamp-2 text-[13px] font-normal leading-snug text-[#374151] transition-colors group-hover:text-[#14532D] dark:text-[#9AA8A0] dark:group-hover:text-[#F2F5F3] md:text-[13.5px]">
-                                        {item.label}
-                                      </span>
-                                      <ArrowRight
-                                        className="size-3 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#14532D] dark:text-[#9AA8A0]/70 dark:group-hover:text-[#34D399]"
-                                        strokeWidth={1.75}
-                                      />
-                                    </button>
-                                  </li>
-                                ))}
+                                      <button
+                                        type="button"
+                                        data-app-control="true"
+                                        onClick={() => send(item.prompt)}
+                                        className="group flex w-full items-center gap-3 rounded-2xl border border-black/[0.06] bg-[#F7FAF8] p-3.5 text-left transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.98] dark:border-white/[0.08] dark:bg-[#141A17] md:hover:border-emerald-600/25 md:hover:bg-emerald-50/45 dark:md:hover:border-emerald-400/25 dark:md:hover:bg-[#19211D]"
+                                      >
+                                        <span
+                                          className={`grid size-9 shrink-0 place-items-center rounded-xl ${badgeCls}`}
+                                        >
+                                          <Icon className="size-4" strokeWidth={2.1} />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block truncate text-[13.5px] font-bold leading-snug text-[#0B120E] dark:text-[#F4F7F5]">
+                                            {item.label}
+                                          </span>
+                                          <span className="mt-0.5 block truncate text-[11.5px] font-medium text-[#506258] dark:text-[#93A69B]">
+                                            {item.prompt}
+                                          </span>
+                                        </span>
+                                        <ArrowRight
+                                          className="size-3.5 shrink-0 text-[#9CA3AF] transition-[transform,color] duration-150 group-hover:translate-x-0.5 group-hover:text-[#059669] dark:text-[#93A69B]/70 dark:group-hover:text-[#34D399]"
+                                          strokeWidth={2}
+                                        />
+                                      </button>
+                                    </motion.li>
+                                  );
+                                })}
                               </ul>
                             </div>
                           </div>

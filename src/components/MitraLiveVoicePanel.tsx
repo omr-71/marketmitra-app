@@ -15,10 +15,12 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { MitraAILogo } from "@/components/MitraBrandMark";
 import { MitraLiveOrb } from "@/components/MitraLiveOrb";
 import {
   MITRA_LIVE_VOICES,
   useMitraLive,
+  type MitraAudioLevels,
   type MitraLiveCaption,
   type MitraLiveLanguagePref,
   type MitraLiveStatus,
@@ -517,6 +519,121 @@ function LiveResultCard({
 const MALE_VOICES = MITRA_LIVE_VOICES.filter((v) => v.gender === "male");
 const FEMALE_VOICES = MITRA_LIVE_VOICES.filter((v) => v.gender === "female");
 
+function MinimalVoiceBars({
+  status,
+  audioLevelsRef,
+  onClick,
+  ariaLabel,
+  lang,
+}: {
+  status: MitraLiveStatus;
+  audioLevelsRef: React.RefObject<MitraAudioLevels>;
+  onClick: () => void;
+  ariaLabel: string;
+  lang: Lang;
+}) {
+  const barRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const statusRef = useRef(status);
+  statusRef.current = status;
+
+  useEffect(() => {
+    let rafId = 0;
+    const weights = [0.55, 0.85, 1, 0.82, 0.52];
+    const start = performance.now();
+
+    const tick = (now: number) => {
+      const t = (now - start) / 1000;
+      const lvl = audioLevelsRef.current;
+      const amp = Math.min(1, Math.max(lvl?.mic ?? 0, lvl?.remote ?? 0) * 2.2);
+      const cur = statusRef.current;
+      const isLive = cur === "listening" || cur === "speaking";
+
+      barRefs.current.forEach((el, i) => {
+        if (!el) return;
+        const w = weights[i] ?? 0.6;
+        const breath = isLive
+          ? 0.34 + 0.16 * Math.sin(t * 3.1 + i * 0.72)
+          : 0.28 + 0.08 * Math.sin(t * 1.9 + i * 0.58);
+        const energy = isLive ? Math.min(1, breath + amp * 0.7 * w) : breath;
+        el.style.transform = `scaleY(${energy.toFixed(3)})`;
+      });
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [audioLevelsRef]);
+
+  const caption =
+    status === "speaking"
+      ? lang === "mr"
+        ? "बोलत आहे..."
+        : lang === "hi"
+          ? "बोल रहा है..."
+          : "Speaking..."
+      : status === "listening"
+        ? lang === "mr"
+          ? "ऐकत आहे..."
+          : lang === "hi"
+            ? "सुन रहा है..."
+            : "Listening..."
+        : status === "connecting"
+          ? lang === "mr"
+            ? "जोडत आहे..."
+            : lang === "hi"
+              ? "जोड़ रहा है..."
+              : "Connecting..."
+          : status === "muted"
+            ? lang === "mr"
+              ? "म्यूट"
+              : lang === "hi"
+                ? "म्यूट"
+                : "Muted"
+            : lang === "mr"
+              ? "बोलण्यासाठी टॅप करा"
+              : lang === "hi"
+                ? "बोलने के लिए टैप करें"
+                : "Tap to speak";
+
+  const isEmeraldActive = status === "listening" || status === "speaking";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel}
+      className="group flex flex-col items-center justify-center gap-5 focus-visible:outline-none"
+    >
+      <span className="relative grid size-[132px] place-items-center rounded-full border-[1.5px] border-emerald-500/32 bg-[#F4FAF7] transition-transform duration-150 group-active:scale-95 dark:border-emerald-400/32 dark:bg-[#101815]">
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute -inset-2.5 rounded-full border border-emerald-500/20 dark:border-emerald-400/20 ${
+            isEmeraldActive ? "animate-pulse" : "opacity-60"
+          }`}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2.5 rounded-full border border-emerald-500/22 dark:border-emerald-400/22"
+        />
+        <span className="flex h-12 items-center gap-[6px]">
+          {[0, 1, 2, 3, 4].map((idx) => (
+            <span
+              key={idx}
+              ref={(el) => {
+                barRefs.current[idx] = el;
+              }}
+              className="block h-full w-[5px] origin-center rounded-full bg-[#059669] will-change-transform dark:bg-[#10B981]"
+              style={{ transform: "scaleY(0.28)" }}
+            />
+          ))}
+        </span>
+      </span>
+      <span className="text-[13px] font-medium text-[#6B7280] dark:text-[#9CA3AF]">{caption}</span>
+    </button>
+  );
+}
+
 export function MitraLiveVoicePanel({
   mode = "call",
   onExit,
@@ -850,8 +967,16 @@ export function MitraLiveVoicePanel({
       </div>
     </div>
   ) : (
-    /* MODE B: MAIN CALL MODE — Pure #FFFFFF / #000000 canvas, audio-reactive orb + wave */
-    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col justify-between overflow-x-clip overflow-y-hidden bg-[#FFFFFF] text-slate-950 dark:bg-[#000000] dark:text-white">
+    /* MODE B: MAIN CALL MODE — Restrained Apple/PhonePe minimal voice UI */
+    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col justify-between overflow-x-clip overflow-y-hidden bg-[#FFFFFF] text-[#111827] dark:bg-[#0A0B0B] dark:text-[#F3F4F6]">
+      {/* Clean Centered Brand Header */}
+      <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.75rem)] z-20 flex items-center justify-center gap-2">
+        <MitraAILogo size={24} />
+        <p className="text-[15px] font-bold tracking-[-0.015em] text-[#111827] dark:text-[#F3F4F6]">
+          {lang === "mr" ? "मित्रा व्हॉइस" : lang === "hi" ? "मित्रा वॉइस" : "Mitra Voice"}
+        </p>
+      </div>
+
       {/* Top-Right Voice Settings Trigger & Popover */}
       <div
         ref={settingsMenuRef}
@@ -1044,39 +1169,26 @@ export function MitraLiveVoicePanel({
         </AnimatePresence>
       </div>
 
-      {/* 4. Upper-Mid Stage: Idle Quick-Idea Chips OR Live Data Card + Status & Captions */}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-between overflow-y-auto px-4 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+4.5rem)] pb-2 md:pt-16">
-        <div className="flex w-full flex-1 flex-col items-center justify-center">
-          {/* 3 Subtle Frosted Quick-Idea Chips before first turn (fade out smoothly once conversation or card appears) */}
-          <AnimatePresence>
-            {showIdleQuickChips && (
-              <motion.div
-                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="flex max-w-[420px] flex-wrap items-center justify-center gap-2"
-              >
-                {quickItems.map(({ icon: Icon, item }) => (
-                  <button
-                    key={item.chip}
-                    type="button"
-                    disabled={!isActive}
-                    onClick={() => {
-                      triggerHapticTap();
-                      void handleSendText(item.prompt);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/75 px-3.5 py-1.5 text-[12.5px] font-medium text-neutral-700 shadow-[0_6px_18px_-12px_rgba(0,0,0,0.16)] backdrop-blur-xl transition-all hover:border-emerald-500/30 hover:bg-emerald-50/70 hover:text-emerald-900 active:scale-[0.95] disabled:opacity-45 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-neutral-200 dark:shadow-none dark:hover:border-emerald-400/35 dark:hover:bg-emerald-500/12 dark:hover:text-emerald-100"
-                  >
-                    <Icon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>{item.chip}</span>
-                  </button>
-                ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {liveCardBlock}
+      {/* 4. Center Stage: Minimal Vertical Waveform Visualizer + Captions / Live Data Card */}
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-between overflow-y-auto px-4 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+4.75rem)] pb-2 md:pt-16">
+        <div className="flex w-full flex-1 flex-col items-center justify-center gap-6">
+          {card ? (
+            liveCardBlock
+          ) : (
+            <MinimalVoiceBars
+              status={status}
+              audioLevelsRef={audioLevelsRef}
+              onClick={() => {
+                if (status === "idle" || status === "error" || status === "limit_reached") {
+                  handleManualStart();
+                } else if (isConnected) {
+                  handleMuteToggle();
+                }
+              }}
+              ariaLabel={isMutedActive ? c.unmute : c.mute}
+              lang={lang}
+            />
+          )}
         </div>
 
         {/* Subtle 1-line inline note ONLY for slow connect (>5s), muted, or switching + Blur-to-Sharp Rolling Captions */}
@@ -1136,31 +1248,34 @@ export function MitraLiveVoicePanel({
         </div>
       </div>
 
-      {/* 5. Bottom Anchored Stage: Floating Emerald Orb + Glass Composer Pill (overflow-visible for outer rings!) */}
-      <div className="relative z-10 flex shrink-0 flex-col items-center overflow-visible px-3.5 pt-2 pb-[max(1rem,calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+0.65rem))] md:px-6 md:pb-6">
-        {/* Glowing Botanical Emerald Orb Stage (generous vertical clearance so pulse rings never clip) */}
-        <div className="relative mb-5 flex h-[180px] w-full max-w-[740px] items-center justify-center overflow-visible md:h-[192px]">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute size-48 rounded-full bg-emerald-500/[0.11] blur-3xl dark:bg-emerald-400/[0.12]"
-          />
-          <div className="relative z-10">
-            <MitraLiveOrb
-              mode="orb"
-              size="call"
-              status={status}
-              audioLevelsRef={audioLevelsRef}
-              onClick={() => {
-                if (status === "idle" || status === "error" || status === "limit_reached") {
-                  handleManualStart();
-                } else if (isConnected) {
-                  handleMuteToggle();
-                }
-              }}
-              ariaLabel={isMutedActive ? c.unmute : c.mute}
-            />
-          </div>
-        </div>
+      {/* 5. Bottom Anchored Stage: 3 Compact Chips + Glass Composer Pill */}
+      <div className="relative z-10 flex shrink-0 flex-col items-center gap-3 overflow-visible px-3.5 pt-2 pb-[max(1rem,calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+0.65rem))] md:px-6 md:pb-6">
+        <AnimatePresence>
+          {showIdleQuickChips && (
+            <motion.div
+              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="flex max-w-[680px] flex-wrap items-center justify-center gap-2"
+            >
+              {quickItems.map(({ item }) => (
+                <button
+                  key={item.chip}
+                  type="button"
+                  disabled={!isActive}
+                  onClick={() => {
+                    triggerHapticTap();
+                    void handleSendText(item.prompt);
+                  }}
+                  className="rounded-lg border border-black/[0.08] bg-white px-3 py-1.5 text-[12px] font-medium text-[#111827] transition-transform duration-150 active:scale-[0.96] disabled:opacity-45 dark:border-white/[0.10] dark:bg-[#141616] dark:text-[#F3F4F6]"
+                >
+                  {item.chip}
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Rounded Frosted-Glass Composer Pill (`dabba`) */}
         <div className="relative w-full max-w-[680px]">
@@ -1243,12 +1358,12 @@ export function MitraLiveVoicePanel({
                 onClick={handleMuteToggle}
                 aria-label={isMutedActive ? c.unmute : c.mute}
                 title={isMutedActive ? c.unmute : c.mute}
-                className={`relative grid size-9.5 place-items-center rounded-full border transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.94] disabled:opacity-45 ${
+                className={`relative grid size-9.5 place-items-center rounded-full transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.94] disabled:opacity-45 ${
                   isMutedActive
-                    ? "border-red-500/25 bg-red-500/15 text-red-600 hover:bg-red-500/22 dark:border-red-500/30 dark:bg-red-500/20 dark:text-red-400 dark:hover:bg-red-500/28"
-                    : `border-transparent bg-black/[0.06] text-neutral-800 hover:bg-black/[0.11] dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16] ${
+                    ? "border border-red-500/25 bg-red-500/15 text-red-600 hover:bg-red-500/22 dark:border-red-500/30 dark:bg-red-500/20 dark:text-red-400"
+                    : `bg-[#059669] text-white shadow-[0_4px_10px_-3px_rgba(5,150,105,0.45)] hover:bg-[#047857] dark:bg-[#10B981] dark:text-[#03150E] dark:hover:bg-[#34D399] ${
                         isLiveListeningPulse
-                          ? "ring-1 ring-emerald-500/30 dark:ring-emerald-400/30"
+                          ? "ring-2 ring-emerald-500/30 dark:ring-emerald-400/35"
                           : ""
                       }`
                 }`}
@@ -1265,9 +1380,9 @@ export function MitraLiveVoicePanel({
                 onClick={() => void handleEnd()}
                 aria-label={c.endVoice}
                 title={c.endVoice}
-                className="grid size-9.5 place-items-center rounded-full bg-zinc-900 text-white shadow-xs transition-all hover:bg-zinc-800 active:scale-[0.94] dark:bg-white dark:text-zinc-950 dark:hover:bg-neutral-200"
+                className="grid size-9.5 place-items-center rounded-full bg-[#F1F4F2] text-[#374151] transition-colors active:scale-[0.94] active:bg-rose-500/15 active:text-[#E11D48] dark:bg-[#1E2421] dark:text-[#E5E7EB] dark:active:bg-rose-500/20 dark:active:text-rose-400"
               >
-                <X className="size-[18px]" strokeWidth={2.4} />
+                <X className="size-[18px]" strokeWidth={2.2} />
               </button>
             </div>
           </form>
