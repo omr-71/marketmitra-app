@@ -154,6 +154,8 @@ type HomeCopy = {
   singlePointNote: string;
   vs7dAvg: string;
   vs30dAvg: string;
+  vsDaysAvg: (days: number) => string;
+  onlyDaysHistory: (days: number) => string;
   netInHand: string;
   compareAllMarkets: string;
   perQuintalShort: string;
@@ -220,6 +222,8 @@ const HOME_COPY: Record<Lang, HomeCopy> = {
     singlePointNote: "Latest verified quote",
     vs7dAvg: "vs 7d avg",
     vs30dAvg: "vs 30d avg",
+    vsDaysAvg: (days) => `vs ${days}d avg`,
+    onlyDaysHistory: (days) => `Only ${days}d history available`,
     netInHand: "Net in hand",
     compareAllMarkets: "Compare all markets",
     perQuintalShort: "/q",
@@ -297,6 +301,8 @@ const HOME_COPY: Record<Lang, HomeCopy> = {
     singlePointNote: "नवीनतम सत्यापित भाव",
     vs7dAvg: "7 दिन औसत से",
     vs30dAvg: "30 दिन औसत से",
+    vsDaysAvg: (days) => `${days} दिन औसत से`,
+    onlyDaysHistory: (days) => `केवल ${days} दिन का डेटा उपलब्ध`,
     netInHand: "हाथ में शुद्ध",
     compareAllMarkets: "सभी मंडियाँ तुलना करें",
     perQuintalShort: "/q",
@@ -374,6 +380,8 @@ const HOME_COPY: Record<Lang, HomeCopy> = {
     singlePointNote: "ताजा सत्यापित भाव",
     vs7dAvg: "7 दिवसांच्या सरासरीपेक्षा",
     vs30dAvg: "30 दिवसांच्या सरासरीपेक्षा",
+    vsDaysAvg: (days) => `${days} दिवसांच्या सरासरीपेक्षा`,
+    onlyDaysHistory: (days) => `फक्त ${days} दिवसांचा डेटा उपलब्ध`,
     netInHand: "हातात निव्वळ",
     compareAllMarkets: "सर्व बाजार तुलना करा",
     perQuintalShort: "/q",
@@ -477,7 +485,7 @@ function homeTrendCacheKey(
   commodity: string,
   market: string | undefined,
 ): string {
-  return `mm-home-trend:v1:${(state ?? "").toLowerCase()}:${(district ?? "").toLowerCase()}:${commodity.toLowerCase()}:${(market ?? "").toLowerCase()}`;
+  return `mm-home-trend:v2:${(state ?? "").toLowerCase()}:${(district ?? "").toLowerCase()}:${commodity.toLowerCase()}:${(market ?? "").toLowerCase()}`;
 }
 
 function compactMandiLabel(raw: string, lang: Lang): string {
@@ -675,7 +683,6 @@ export function HomePage() {
   const [cropsSheetOpen, setCropsSheetOpen] = useState(false);
   const [payoutSheetOpen, setPayoutSheetOpen] = useState(false);
   const [showTicker, setShowTicker] = useState(false);
-  const [placeholderIdx, setPlaceholderIdx] = useState(0);
   const [micRippleKey, setMicRippleKey] = useState(0);
 
   // Mobile Android Chrome ONLY APK install banner (in-memory dismiss ONLY)
@@ -685,21 +692,6 @@ export function HomePage() {
 
   useEffect(() => {
     setShowChromeApkBanner(shouldShowMobileChromeApkBanner());
-  }, []);
-
-  // Vertical rolling prompt every 3.6s — pauses automatically when tab hidden or reduced-motion
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      setPlaceholderIdx((prev) => (prev + 1) % 3);
-    }, 3600);
-    return () => window.clearInterval(timer);
   }, []);
 
   // Pull-to-refresh state (GPU transform only)
@@ -1017,6 +1009,20 @@ export function HomePage() {
 
   const isBestOlderThanToday = best?.date ? (marketRecordAgeDays(best.date) ?? 0) > 0 : false;
 
+  const chartSpanDays = useMemo(() => {
+    if (chartPoints.length < 2) return chartPoints.length;
+    const firstMs = Date.parse(`${chartPoints[0]!.date.slice(0, 10)}T00:00:00Z`);
+    const lastMs = Date.parse(
+      `${chartPoints[chartPoints.length - 1]!.date.slice(0, 10)}T00:00:00Z`,
+    );
+    if (!Number.isFinite(firstMs) || !Number.isFinite(lastMs) || lastMs < firstMs) {
+      return chartPoints.length;
+    }
+    return Math.max(1, Math.round((lastMs - firstMs) / 86_400_000) + 1);
+  }, [chartPoints]);
+
+  const isShort1MHistory = chartRange === "1M" && chartPoints.length >= 2 && chartSpanDays < 10;
+
   const avgDelta = useMemo(() => {
     if (chartPoints.length < 2) return null;
     const avg = chartPoints.reduce((sum, p) => sum + p.modal, 0) / chartPoints.length;
@@ -1024,11 +1030,19 @@ export function HomePage() {
     const compare = activePoint ? activePoint.modal : chartPoints[chartPoints.length - 1]!.modal;
     if (!Number.isFinite(compare)) return null;
     const pct = ((compare - avg) / avg) * 100;
+    const label =
+      chartRange === "7D"
+        ? chartSpanDays <= 7
+          ? copy.vs7dAvg
+          : copy.vsDaysAvg(chartSpanDays)
+        : chartSpanDays >= 20
+          ? copy.vs30dAvg
+          : copy.vsDaysAvg(chartSpanDays);
     return {
       pct,
-      label: chartRange === "7D" ? copy.vs7dAvg : copy.vs30dAvg,
+      label,
     };
-  }, [chartPoints, activePoint, chartRange, copy.vs7dAvg, copy.vs30dAvg]);
+  }, [chartPoints, activePoint, chartRange, chartSpanDays, copy]);
 
   /* ----- Pre-seed Market Detail cache on tap/pointerDown ----- */
   const preseedMarketDetail = useCallback(
@@ -1119,7 +1133,6 @@ export function HomePage() {
     () => getMitraPlaceholders(lang, activeCrop.name[lang], syncedQty),
     [lang, activeCrop.name, syncedQty],
   );
-  const currentPlaceholder = placeholders[placeholderIdx % placeholders.length] ?? placeholders[0]!;
 
   // Single unified spray status for BOTH the Weather pill AND the Spray quick tile
   const spraySummary = useMemo(() => {
@@ -1245,6 +1258,42 @@ export function HomePage() {
     [syncActiveFarmContext],
   );
 
+  const handleMitraBestMandi = useCallback(() => {
+    handleOpenMitraChat(
+      lang === "mr"
+        ? `आज ${syncedQty}q ${activeCrop.name[lang]} साठी सर्वोत्तम बाजार परतावा कोणता?`
+        : lang === "hi"
+          ? `आज ${syncedQty}q ${activeCrop.name[lang]} के लिए सबसे अच्छा मंडी भुगतान क्या है?`
+          : `Best mandi payout for ${syncedQty}q ${activeCrop.name.en} today?`,
+    );
+  }, [handleOpenMitraChat, lang, syncedQty, activeCrop.name]);
+
+  const handleMitraSprayNow = useCallback(() => {
+    handleOpenMitraChat(
+      lang === "mr"
+        ? `आत्ता ${activeCrop.name[lang]} वर फवारणी करणे सुरक्षित आहे का?`
+        : lang === "hi"
+          ? `क्या अभी ${activeCrop.name[lang]} पर छिड़काव करना सुरक्षित है?`
+          : `Is it safe to spray ${activeCrop.name.en} right now?`,
+    );
+  }, [handleOpenMitraChat, lang, activeCrop.name]);
+
+  const handleMitraPmKisan = useCallback(() => {
+    handleOpenMitraChat(
+      lang === "mr"
+        ? `${activeCrop.name[lang]} शेतकऱ्यांसाठी PM-KISAN पात्रता आणि कागदपत्रे सांगा.`
+        : lang === "hi"
+          ? `${activeCrop.name[lang]} किसानों के लिए PM-KISAN पात्रता और कागज़ात बताएं।`
+          : `PM-KISAN eligibility and checklist for ${activeCrop.name.en} farmers.`,
+    );
+  }, [handleOpenMitraChat, lang, activeCrop.name]);
+
+  const handleMitraOpenBar = useCallback(() => handleOpenMitraChat(), [handleOpenMitraChat]);
+  const handleMitraOpenHistory = useCallback(
+    () => handleOpenMitraChat(undefined, { openHistory: true }),
+    [handleOpenMitraChat],
+  );
+
   const handleSavePinnedCrops = useCallback(
     (nextIds: string[], selectId?: string) => {
       const sameList =
@@ -1326,10 +1375,10 @@ export function HomePage() {
             )}
           </div>
 
-          {/* Strict clipped 22px vertical slot track — physically impossible to overlap or vanish */}
-          <div className="relative h-[22px] min-w-0 flex-1 overflow-hidden">
+          {/* Strict clipped 30px vertical slot track — generous descender & Devanagari matra clearance */}
+          <div className="relative h-[30px] min-w-0 flex-1 overflow-hidden py-[2px]">
             <p
-              className="absolute inset-0 flex items-center truncate text-[16px] font-bold leading-none tracking-[-0.02em] text-[var(--ink)]"
+              className="absolute inset-0 flex items-center text-[16px] font-bold leading-[1.35] tracking-[-0.02em] text-[var(--ink)]"
               style={{
                 opacity: showTicker && best ? 0 : 1,
                 transform: showTicker && best ? "translate3d(0,-110%,0)" : "translate3d(0,0%,0)",
@@ -1337,14 +1386,14 @@ export function HomePage() {
                 pointerEvents: showTicker && best ? "none" : "auto",
               }}
             >
-              <span className="truncate">
+              <span className="w-full min-w-0 truncate pr-1">
                 {greetingPrefix}, {firstName}
               </span>
             </p>
 
             {best && (
               <p
-                className="tabular-nums absolute inset-0 flex items-center truncate text-[13.5px] font-bold leading-none text-[var(--ink)]"
+                className="tabular-nums absolute inset-0 flex items-center text-[13.5px] font-bold leading-[1.35] text-[var(--ink)]"
                 style={{
                   opacity: showTicker ? 1 : 0,
                   transform: showTicker ? "translate3d(0,0%,0)" : "translate3d(0,110%,0)",
@@ -1352,7 +1401,7 @@ export function HomePage() {
                   pointerEvents: showTicker ? "auto" : "none",
                 }}
               >
-                <span className="truncate">
+                <span className="w-full min-w-0 truncate pr-1">
                   {activeCrop.name[lang]}
                   <span className="mm-muted mx-1.5">·</span>
                   <span className="mm-accent">{inr(best.modalPrice)}/q</span>
@@ -1671,7 +1720,11 @@ export function HomePage() {
                   emptyText={copy.trendBuilding}
                   singlePointText={copy.singlePointNote}
                   sparseNote={
-                    chartWindow.isSparse ? copy.sparseDataNote(chartWindow.sparseCount) : null
+                    isShort1MHistory
+                      ? copy.onlyDaysHistory(chartSpanDays)
+                      : chartWindow.isSparse
+                        ? copy.sparseDataNote(chartWindow.sparseCount)
+                        : null
                   }
                 />
               </div>
@@ -1753,179 +1806,21 @@ export function HomePage() {
 
         {/* ===== 4. DEEP BOTANICAL-EMERALD MITRA AI FLAGSHIP STAGE ===== */}
         {showMitraEntry && (
-          <section className={`mm-mitra-stage ${enterClass("d2")}`}>
-            {/* Whisper-subtle architectural hairline arc (top-right, zero blur halo) */}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 180 180"
-              className="pointer-events-none absolute -top-12 -right-12 z-0 size-[170px]"
-            >
-              <circle
-                cx="90"
-                cy="90"
-                r="72"
-                fill="none"
-                stroke="rgba(52, 211, 153, 0.10)"
-                strokeWidth="1"
-              />
-              <circle
-                cx="90"
-                cy="90"
-                r="52"
-                fill="none"
-                stroke="rgba(52, 211, 153, 0.08)"
-                strokeWidth="1"
-              />
-            </svg>
-
-            {/* Row 1 — Brand Identity Header */}
-            <div className="relative z-10 mb-3.5 flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <MitraBrandMark size={40} />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 className="shrink-0 text-[17px] font-extrabold leading-tight tracking-[-0.02em] text-[#F4F7F5]">
-                      {copy.mitraTitle}
-                    </h2>
-                    <span className="mm-mitra-lang-badge shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[9.5px] font-semibold tracking-wide">
-                      MR · HI · EN
-                    </span>
-                  </div>
-                  <p className="mm-mitra-subtitle mt-0.5 truncate text-[11.5px] font-medium">
-                    {copy.mitraSubtitle}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                aria-label={
-                  lang === "mr" ? "चॅट इतिहास" : lang === "hi" ? "चैट इतिहास" : "Chat history"
-                }
-                onPointerDown={preloadMitraAI}
-                onTouchStart={preloadMitraAI}
-                onClick={() => handleOpenMitraChat(undefined, { openHistory: true })}
-                className="mm-mitra-frosted-hist tap grid size-9 shrink-0 place-items-center rounded-full active:scale-[0.94]"
-              >
-                <Clock className="size-4" strokeWidth={1.9} aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Row 2 — Crisp Frosted Ask Bar + Vibrant Emerald Mic */}
-            <div className="mm-mitra-ask-bar relative z-10 flex h-[50px] items-center gap-2.5 rounded-full pl-4 pr-1.5">
-              <button
-                type="button"
-                onPointerDown={preloadMitraAI}
-                onTouchStart={preloadMitraAI}
-                onClick={() => handleOpenMitraChat()}
-                className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left"
-              >
-                <Search
-                  className="size-4 shrink-0 text-[#6EE7B7]"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-                <span
-                  key={placeholderIdx}
-                  className="mm-prompt-roll min-w-0 flex-1 truncate whitespace-nowrap text-[13.5px] font-medium"
-                >
-                  {currentPlaceholder}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleOpenLiveVoice}
-                aria-label={copy.startVoiceAria}
-                className="mm-mitra-emerald-mic tap relative grid size-9 shrink-0 place-items-center rounded-full"
-              >
-                {micRippleKey > 0 && (
-                  <span
-                    key={micRippleKey}
-                    aria-hidden="true"
-                    className="mm-mic-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[#34D399]"
-                  />
-                )}
-                <Mic className="relative z-10 size-[17px]" strokeWidth={2.2} aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Row 3 — 3 Equal-Width Unclipped Chips (PM-KISAN never cuts off!) */}
-            <div className="relative z-10 mt-2.5 grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                onPointerDown={preloadMitraAI}
-                onTouchStart={preloadMitraAI}
-                onClick={() =>
-                  handleOpenMitraChat(
-                    lang === "mr"
-                      ? `आज ${syncedQty}q ${activeCrop.name[lang]} साठी सर्वोत्तम बाजार परतावा कोणता?`
-                      : lang === "hi"
-                        ? `आज ${syncedQty}q ${activeCrop.name[lang]} के लिए सबसे अच्छा मंडी भुगतान क्या है?`
-                        : `Best mandi payout for ${syncedQty}q ${activeCrop.name.en} today?`,
-                  )
-                }
-                className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
-              >
-                <TrendingUp
-                  className="size-3 shrink-0 text-[#6EE7B7]"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-                <span className="truncate">
-                  {lang === "mr" ? "सर्वोत्तम दर" : lang === "hi" ? "बेस्ट मंडी" : "Best mandi"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onPointerDown={preloadMitraAI}
-                onTouchStart={preloadMitraAI}
-                onClick={() =>
-                  handleOpenMitraChat(
-                    lang === "mr"
-                      ? `आत्ता ${activeCrop.name[lang]} वर फवारणी करणे सुरक्षित आहे का?`
-                      : lang === "hi"
-                        ? `क्या अभी ${activeCrop.name[lang]} पर छिड़काव करना सुरक्षित है?`
-                        : `Is it safe to spray ${activeCrop.name.en} right now?`,
-                  )
-                }
-                className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
-              >
-                <Droplets
-                  className="size-3 shrink-0 text-[#6EE7B7]"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-                <span className="truncate">
-                  {lang === "mr" ? "फवारणी?" : lang === "hi" ? "स्प्रे समय" : "Spray now"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onPointerDown={preloadMitraAI}
-                onTouchStart={preloadMitraAI}
-                onClick={() =>
-                  handleOpenMitraChat(
-                    lang === "mr"
-                      ? `${activeCrop.name[lang]} शेतकऱ्यांसाठी PM-KISAN पात्रता आणि कागदपत्रे सांगा.`
-                      : lang === "hi"
-                        ? `${activeCrop.name[lang]} किसानों के लिए PM-KISAN पात्रता और कागज़ात बताएं।`
-                        : `PM-KISAN eligibility and checklist for ${activeCrop.name.en} farmers.`,
-                  )
-                }
-                className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
-              >
-                <Landmark
-                  className="size-3 shrink-0 text-[#6EE7B7]"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-                <span className="truncate">PM-KISAN</span>
-              </button>
-            </div>
-          </section>
+          <MitraAIStage
+            enterClassName={enterClass("d2")}
+            lang={lang}
+            title={copy.mitraTitle}
+            subtitle={copy.mitraSubtitle}
+            startVoiceAria={copy.startVoiceAria}
+            placeholders={placeholders}
+            micRippleKey={micRippleKey}
+            onOpenHistory={handleMitraOpenHistory}
+            onOpenBar={handleMitraOpenBar}
+            onOpenVoice={handleOpenLiveVoice}
+            onBestMandi={handleMitraBestMandi}
+            onSprayNow={handleMitraSprayNow}
+            onPmKisan={handleMitraPmKisan}
+          />
         )}
 
         {/* ===== 5. WEATHER | GOVT SCHEMES 2-COLUMN BENTO (ALWAYS opacity: 1, CLEAR OF DOCK) ===== */}
@@ -3092,6 +2987,206 @@ const SchemesBentoCard = memo(function SchemesBentoCard({
         <ArrowRight className="size-3 shrink-0" strokeWidth={2.2} aria-hidden="true" />
       </span>
     </Link>
+  );
+});
+
+const MitraAIStage = memo(function MitraAIStage({
+  enterClassName,
+  lang,
+  title,
+  subtitle,
+  startVoiceAria,
+  placeholders,
+  micRippleKey,
+  onOpenHistory,
+  onOpenBar,
+  onOpenVoice,
+  onBestMandi,
+  onSprayNow,
+  onPmKisan,
+}: {
+  enterClassName: string;
+  lang: Lang;
+  title: string;
+  subtitle: string;
+  startVoiceAria: string;
+  placeholders: readonly string[];
+  micRippleKey: number;
+  onOpenHistory: () => void;
+  onOpenBar: () => void;
+  onOpenVoice: () => void;
+  onBestMandi: () => void;
+  onSprayNow: () => void;
+  onPmKisan: () => void;
+}) {
+  return (
+    <section className={`mm-mitra-stage ${enterClassName}`}>
+      {/* Whisper-subtle architectural hairline arc (top-right, zero blur halo) */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 180 180"
+        className="pointer-events-none absolute -top-12 -right-12 z-0 size-[170px]"
+      >
+        <circle
+          cx="90"
+          cy="90"
+          r="72"
+          fill="none"
+          stroke="rgba(52, 211, 153, 0.10)"
+          strokeWidth="1"
+        />
+        <circle
+          cx="90"
+          cy="90"
+          r="52"
+          fill="none"
+          stroke="rgba(52, 211, 153, 0.08)"
+          strokeWidth="1"
+        />
+      </svg>
+
+      {/* Row 1 — Brand Identity Header */}
+      <div className="relative z-10 mb-3.5 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <MitraBrandMark size={40} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="shrink-0 text-[17px] font-extrabold leading-tight tracking-[-0.02em] text-[#F4F7F5]">
+                {title}
+              </h2>
+              <span className="mm-mitra-lang-badge shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[9.5px] font-semibold tracking-wide">
+                MR · HI · EN
+              </span>
+            </div>
+            <p className="mm-mitra-subtitle mt-0.5 truncate text-[11.5px] font-medium">
+              {subtitle}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          aria-label={lang === "mr" ? "चॅट इतिहास" : lang === "hi" ? "चैट इतिहास" : "Chat history"}
+          onPointerDown={preloadMitraAI}
+          onTouchStart={preloadMitraAI}
+          onClick={onOpenHistory}
+          className="mm-mitra-frosted-hist tap grid size-9 shrink-0 place-items-center rounded-full active:scale-[0.94]"
+        >
+          <Clock className="size-4" strokeWidth={1.9} aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Row 2 — Crisp Frosted Ask Bar + Vibrant Emerald Mic */}
+      <div className="mm-mitra-ask-bar relative z-10 flex h-[50px] items-center gap-2.5 rounded-full pl-4 pr-1.5">
+        <button
+          type="button"
+          onPointerDown={preloadMitraAI}
+          onTouchStart={preloadMitraAI}
+          onClick={onOpenBar}
+          className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left"
+        >
+          <Search className="size-4 shrink-0 text-[#6EE7B7]" strokeWidth={2} aria-hidden="true" />
+          <MitraRotatingPrompt placeholders={placeholders} />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenVoice}
+          aria-label={startVoiceAria}
+          className="mm-mitra-emerald-mic tap relative grid size-9 shrink-0 place-items-center rounded-full"
+        >
+          {micRippleKey > 0 && (
+            <span
+              key={micRippleKey}
+              aria-hidden="true"
+              className="mm-mic-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[#34D399]"
+            />
+          )}
+          <Mic className="relative z-10 size-[17px]" strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Row 3 — 3 Equal-Width Unclipped Chips (PM-KISAN never cuts off!) */}
+      <div className="relative z-10 mt-2.5 grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          onPointerDown={preloadMitraAI}
+          onTouchStart={preloadMitraAI}
+          onClick={onBestMandi}
+          className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
+        >
+          <TrendingUp
+            className="size-3 shrink-0 text-[#6EE7B7]"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+          <span className="truncate">
+            {lang === "mr" ? "सर्वोत्तम दर" : lang === "hi" ? "बेस्ट मंडी" : "Best mandi"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onPointerDown={preloadMitraAI}
+          onTouchStart={preloadMitraAI}
+          onClick={onSprayNow}
+          className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
+        >
+          <Droplets className="size-3 shrink-0 text-[#6EE7B7]" strokeWidth={2} aria-hidden="true" />
+          <span className="truncate">
+            {lang === "mr" ? "फवारणी?" : lang === "hi" ? "स्प्रे समय" : "Spray now"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onPointerDown={preloadMitraAI}
+          onTouchStart={preloadMitraAI}
+          onClick={onPmKisan}
+          className="mm-mitra-grid-chip tap flex min-w-0 items-center justify-center gap-1"
+        >
+          <Landmark className="size-3 shrink-0 text-[#6EE7B7]" strokeWidth={2} aria-hidden="true" />
+          <span className="truncate">PM-KISAN</span>
+        </button>
+      </div>
+    </section>
+  );
+});
+
+const MitraRotatingPrompt = memo(function MitraRotatingPrompt({
+  placeholders,
+}: {
+  placeholders: readonly string[];
+}) {
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    setIdx(0);
+  }, [placeholders]);
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      placeholders.length <= 1 ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      setIdx((prev) => (prev + 1) % placeholders.length);
+    }, 3600);
+    return () => window.clearInterval(timer);
+  }, [placeholders.length]);
+
+  const text = placeholders[idx % placeholders.length] ?? placeholders[0] ?? "";
+  return (
+    <span
+      key={`${idx}-${text}`}
+      className="mm-prompt-roll min-w-0 flex-1 truncate whitespace-nowrap text-[13.5px] font-medium"
+    >
+      {text}
+    </span>
   );
 });
 

@@ -579,17 +579,17 @@ function buildDynamicSuggestions({
     if (lang === "mr") {
       push(
         `${diagnosisCondition} फवारणी वेळ`,
-        `${diagnosisCrop} पिकावरील ${diagnosisCondition} साठी पुढील उपचार, फवारणीची योग्य वेळ आणि प्रतिबंधात्मक उपाय सांगा`,
+        `${diagnosisCrop} मधील ${diagnosisCondition} साठी उपचार व फवारणी वेळ सांगा.`,
       );
     } else if (lang === "hi") {
       push(
         `${diagnosisCondition} छिड़काव समय`,
-        `${diagnosisCrop} फसल में ${diagnosisCondition} के लिए अगला उपचार, सही छिड़काव समय और रोकथाम के उपाय बताएं`,
+        `${diagnosisCrop} में ${diagnosisCondition} के उपचार और छिड़काव का समय बताएं।`,
       );
     } else {
       push(
         `${diagnosisCondition} spray timing`,
-        `What are the recommended next steps, spray window, and prevention measures for ${diagnosisCondition} on my ${diagnosisCrop} crop?`,
+        `Best spray timing and prevention for ${diagnosisCondition} on ${diagnosisCrop}.`,
       );
     }
   }
@@ -660,63 +660,63 @@ function buildDynamicSuggestions({
     }
   }
 
-  // 3. Crisp human farmer prompts grounded in saved crop & location
+  // 3. Crisp human farmer prompts grounded in saved crop & location (complete short lines — zero cut-off words!)
   if (lang === "mr") {
     push(
       area ? `${area} आजचे ${cropName} बाजारभाव` : `आजचे ${cropName} बाजारभाव`,
       area
-        ? `${area} आणि जवळच्या APMC बाजारातील आजचे ${cropName} भाव सांगा आणि विक्रीसाठी योग्य बाजार सुचवा`
-        : `जवळच्या APMC बाजारातील आजचे ${cropName} भाव सांगा`,
+        ? `${area} मधील आजचे ${cropName} बाजारभाव आणि उत्तम मंडी.`
+        : `जवळच्या बाजारातील आजचे ${cropName} भाव.`,
     );
     push(
       `${cropName} आज विकू की थोडं थांबू?`,
       area
-        ? `${area} मधील आजचे ${cropName} बाजारभाव आणि कल पाहून आज विक्री करावी की थांबावे ते सांगा`
-        : `आजचे ${cropName} बाजारभाव पाहून आज विक्री करावी की थांबावे ते सांगा`,
+        ? `${area} चे ${cropName} भाव पाहून आज विक्री करू की थांबू?`
+        : `आजचे ${cropName} भाव पाहून विक्रीचा सल्ला.`,
     );
     push(
       area ? `${area} मध्ये आज फवारणी योग्य का?` : "आज फवारणी योग्य का?",
       area
-        ? `${area} मधील आजचे हवामान, पावसाची शक्यता आणि फवारणीसाठी योग्य वेळ सांगा`
-        : "आजचे हवामान आणि फवारणीची योग्य वेळ काय आहे?",
+        ? `${area} च्या हवामानानुसार आजची सुरक्षित फवारणी वेळ.`
+        : "आजच्या हवामानानुसार फवारणीची योग्य वेळ.",
     );
   } else if (lang === "hi") {
     push(
       area ? `${area} ${cropName} के आज के भाव` : `आज के ${cropName} बाजारभाव`,
       area
-        ? `${area} और आसपास के APMC मार्केट में आज ${cropName} के भाव बताएँ और बेचने के लिए सही मार्केट सुझाएँ`
-        : `पास के APMC मार्केट में आज ${cropName} के भाव बताएँ`,
+        ? `${area} के आज के ${cropName} भाव और सबसे अच्छी मंडी।`
+        : `आसपास की मंडियों में आज के ${cropName} भाव।`,
     );
     push(
       `${cropName} आज बेचें या रुकें?`,
       area
-        ? `${area} में आज ${cropName} के बाजारभाव देखकर बताएँ कि आज बेचना ठीक है या रुकना चाहिए`
-        : `आज के ${cropName} बाजारभाव देखकर बताएँ कि आज बेचें या थोड़ा रुकें`,
+        ? `${area} के ${cropName} भाव देखकर आज बेचने की सलाह।`
+        : `आज के ${cropName} भाव पर बेचने या रुकने की सलाह।`,
     );
     push(
       area ? `${area} में आज छिड़काव सही रहेगा?` : "आज छिड़काव सही रहेगा?",
       area
-        ? `${area} में आज का मौसम, बारिश के आसार और छिड़काव का सही समय बताएँ`
-        : "आज का मौसम और छिड़काव के लिए सही समय क्या है?",
+        ? `${area} के मौसम अनुसार आज छिड़काव का सुरक्षित समय।`
+        : "आज के मौसम के अनुसार छिड़काव का सही समय।",
     );
   } else {
     push(
       area ? `${area} ${cropName} rates today` : `${cropName} market rates today`,
       area
-        ? `Check today's ${cropName} APMC market rates in and around ${area}, and tell me where I can net more.`
-        : `Check today's ${cropName} prices in nearby APMC markets.`,
+        ? `Compare today's ${cropName} APMC rates near ${area}.`
+        : `Check today's ${cropName} prices in nearby mandis.`,
     );
     push(
       `Sell ${cropName} today or hold?`,
       area
-        ? `Based on today's ${cropName} market rates around ${area} and weather risk, should I sell today or hold?`
-        : `Based on today's ${cropName} market rates, should I sell today or hold?`,
+        ? `Sell ${cropName} now or wait using ${area} rates?`
+        : `Sell ${cropName} today or hold for a better rate?`,
     );
     push(
       area ? `Spray window in ${area}?` : "Spray window today?",
       area
-        ? `What is today's weather forecast, rain chance, and safest spraying window in ${area}?`
-        : "What is today's weather and spraying forecast for my farm?",
+        ? `Best rain-free spray window in ${area} today.`
+        : "Safest spray window from today's forecast.",
     );
   }
 
@@ -3304,7 +3304,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                           <span className="block truncate text-[13.5px] font-bold leading-snug text-[#0B120E] dark:text-[#F4F7F5]">
                                             {item.label}
                                           </span>
-                                          <span className="mt-0.5 block truncate text-[11.5px] font-medium text-[#506258] dark:text-[#93A69B]">
+                                          <span className="mt-0.5 block line-clamp-2 text-[11.5px] font-medium leading-snug text-[#506258] dark:text-[#93A69B]">
                                             {item.prompt}
                                           </span>
                                         </span>
@@ -4060,7 +4060,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                           <span className="block truncate text-[13.5px] font-bold leading-snug text-[#0B120E] dark:text-[#F4F7F5]">
                                             {item.label}
                                           </span>
-                                          <span className="mt-0.5 block truncate text-[11.5px] font-medium text-[#506258] dark:text-[#93A69B]">
+                                          <span className="mt-0.5 block line-clamp-2 text-[11.5px] font-medium leading-snug text-[#506258] dark:text-[#93A69B]">
                                             {item.prompt}
                                           </span>
                                         </span>

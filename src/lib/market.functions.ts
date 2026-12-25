@@ -115,17 +115,54 @@ export const fetchPriceHistory = createServerFn({ method: "POST" })
           import("./market-adapters/normalize.server"),
         ]);
         const targetKey = normalizeMarketName(data.market);
-        const { data: rows, error } = await supabaseAdmin
-          .from("market_prices")
-          .select("market, district, arrival_date, min_price, max_price, modal_price")
-          .in("commodity", marketCommodityVariants(data.commodity))
-          .eq("state", data.state)
-          .in("district", marketDistrictVariants(data.district))
-          .order("arrival_date", { ascending: false })
-          .limit(240);
-        if (error) console.error("price history read failed", error.message);
-        const districtRows = filterDistrictRecords(rows ?? [], data.district);
-        const marketRows = districtRows.filter(
+        const marketSearchToken =
+          data.market
+            .replace(
+              /\b(apmc|market committee|agricultural produce market committee|mandi)\b/gi,
+              " ",
+            )
+            .replace(/[()[\],*%"'\\]/g, " ")
+            .trim()
+            .split(/\s+/)
+            .filter((tok) => tok.length >= 3)[0] ?? data.market.trim();
+        const escapedToken = marketSearchToken.replace(/[%_\\]/g, "\\$&");
+
+        const commodityVariants = marketCommodityVariants(data.commodity);
+        const districtVariants = marketDistrictVariants(data.district);
+
+        // Run a dedicated market-filtered query so high-volume districts (e.g. Nashik with 20+ mandis)
+        // never starve a single mandi's 30-day history down to ~7 days, while fetching district rows
+        // in parallel for district-wide averages and fallback.
+        const [marketRes, districtRes] = await Promise.all([
+          supabaseAdmin
+            .from("market_prices")
+            .select("market, district, arrival_date, min_price, max_price, modal_price")
+            .in("commodity", commodityVariants)
+            .eq("state", data.state)
+            .in("district", districtVariants)
+            .ilike("market", `%${escapedToken}%`)
+            .order("arrival_date", { ascending: false })
+            .limit(300),
+          supabaseAdmin
+            .from("market_prices")
+            .select("market, district, arrival_date, min_price, max_price, modal_price")
+            .in("commodity", commodityVariants)
+            .eq("state", data.state)
+            .in("district", districtVariants)
+            .order("arrival_date", { ascending: false })
+            .limit(600),
+        ]);
+        if (marketRes.error)
+          console.error("price history market read failed", marketRes.error.message);
+        if (districtRes.error)
+          console.error("price history district read failed", districtRes.error.message);
+
+        const districtRows = filterDistrictRecords(districtRes.data ?? [], data.district);
+        const rawMarketCandidates = [
+          ...filterDistrictRecords(marketRes.data ?? [], data.district),
+          ...districtRows,
+        ];
+        const marketRows = rawMarketCandidates.filter(
           (row) => typeof row.market === "string" && normalizeMarketName(row.market) === targetKey,
         );
         return { marketRows, districtRows };

@@ -563,9 +563,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 // Minimum display time for the animated MarketMitra boot loader inside Capacitor Android.
-const MIN_SPLASH_MS = 1200;
-const MAX_CAPACITOR_SPLASH_MS = 3200;
-const SPLASH_FADE_MS = 250;
+const MIN_SPLASH_MS = 280;
+const MAX_CAPACITOR_SPLASH_MS = 2200;
+const SPLASH_FADE_MS = 220;
 const bootSplashStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
 
 function BootSplash() {

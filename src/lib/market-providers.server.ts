@@ -900,11 +900,11 @@ export async function fetchAgmarknetHistory(filters: MarketFilters): Promise<Pri
     AGMARKNET_VARIETY,
     apiKey,
     { ...filters, commodity: firstCommodity },
-    60,
+    200,
   );
   for (const commodity of candidates.slice(1)) {
     if (result.rows.length > 0) break;
-    result = await fetchAgmarknetRows(AGMARKNET_VARIETY, apiKey, { ...filters, commodity }, 60);
+    result = await fetchAgmarknetRows(AGMARKNET_VARIETY, apiKey, { ...filters, commodity }, 200);
   }
   return normalizeRows(result.rows, {
     providerId: "agmarknet_variety",
