@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { Bell, CheckCheck, ChevronRight, Settings, Trash2 } from "lucide-react";
 import { Screen, TopBar } from "@/components/app-shell";
 import { NotificationListSkeleton } from "@/components/skeletons";
@@ -37,58 +38,108 @@ const categoryKeys: Record<NotificationItem["category"], DictKey> = {
   general: "categoryGeneral",
 };
 
+function formatAlertTitle(item: NotificationItem): string {
+  const raw = item.title.trim();
+  const isGenericGreeting = /^good\s*(morning|afternoon|evening)|^namaskar|^namaste/i.test(raw);
+  if (!isGenericGreeting && raw.length > 0) return raw;
+
+  const body = item.body || "";
+  const cropMatch =
+    /\b(Onion|Tomato|Potato|Wheat|Paddy|Cotton|Soyabean|Grapes|Banana|Chilli|Maize|Gram|Tur|Turmeric|Sugarcane|Bajra|Jowar|Groundnut)\b/i.exec(
+      `${body} ${item.url}`,
+    );
+  if (item.category === "market" && cropMatch?.[1]) {
+    const crop = cropMatch[1][0]!.toUpperCase() + cropMatch[1].slice(1).toLowerCase();
+    return `${crop} · Best Market Rate`;
+  }
+  if (item.category === "weather") return "Farm Weather & Spray Alert";
+  if (item.category === "scheme") return "Govt Scheme Update";
+  return raw || "MarketMitra Alert";
+}
+
+function dedupeNotifications(list: NotificationItem[]): NotificationItem[] {
+  const seen = new Set<string>();
+  const out: NotificationItem[] = [];
+  for (const item of list) {
+    const day = item.created_at.slice(0, 10);
+    const titleKey = formatAlertTitle(item).toLowerCase();
+    const bodyKey = item.body.trim().toLowerCase().slice(0, 72);
+    const key = `${item.category}|${day}|${titleKey}|${bodyKey}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 function NotificationsPage() {
   const { t } = useLang();
-  const [items, setItems] = useState<NotificationItem[]>([]);
+  const queryClient = useQueryClient();
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [category, setCategory] = useState("all");
-  const [loading, setLoading] = useState(true);
 
-  async function load() {
-    setLoading(true);
-    const { data: sessionData } = await supabase.auth.getSession();
-    if (!sessionData.session?.user) {
-      setItems([]);
-      setLoading(false);
-      return;
-    }
+  const notifsQuery = useQuery({
+    queryKey: ["notifications-history"],
+    queryFn: async (): Promise<NotificationItem[]> => {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session?.user) return [];
+      const { data, error } = await supabase
+        .from("notification_history")
+        .select("id,category,title,body,url,is_read,created_at")
+        .order("created_at", { ascending: false })
+        .limit(80);
+      if (error) {
+        toast.error(t("loadNotifsError"));
+        throw error;
+      }
+      return (data ?? []) as NotificationItem[];
+    },
+    staleTime: 2 * 60 * 1000,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+  });
 
-    const { data, error } = await supabase
-      .from("notification_history")
-      .select("id,category,title,body,url,is_read,created_at")
-      .order("created_at", { ascending: false });
-    if (error) toast.error(t("loadNotifsError"));
-    else setItems((data ?? []) as NotificationItem[]);
-    setLoading(false);
-  }
+  const items = useMemo(() => dedupeNotifications(notifsQuery.data ?? []), [notifsQuery.data]);
+  const loading = notifsQuery.isPending && items.length === 0;
 
-  useEffect(() => { void load(); }, []);
-
-  const visible = items.filter((item) =>
-    (filter === "all" || !item.is_read) &&
-    (category === "all" || item.category === category),
+  const visible = items.filter(
+    (item) =>
+      (filter === "all" || !item.is_read) && (category === "all" || item.category === category),
   );
 
   async function markRead(id: string) {
+    queryClient.setQueryData<NotificationItem[]>(["notifications-history"], (prev) =>
+      (prev ?? []).map((item) => (item.id === id ? { ...item, is_read: true } : item)),
+    );
     await supabase.from("notification_history").update({ is_read: true }).eq("id", id);
-    setItems((current) => current.map((item) => item.id === id ? { ...item, is_read: true } : item));
+    void queryClient.invalidateQueries({ queryKey: ["home-unread-alerts"] });
   }
 
   async function remove(id: string) {
+    queryClient.setQueryData<NotificationItem[]>(["notifications-history"], (prev) =>
+      (prev ?? []).filter((item) => item.id !== id),
+    );
     await supabase.from("notification_history").delete().eq("id", id);
-    setItems((current) => current.filter((item) => item.id !== id));
+    void queryClient.invalidateQueries({ queryKey: ["home-unread-alerts"] });
   }
 
   async function markAllRead() {
+    queryClient.setQueryData<NotificationItem[]>(["notifications-history"], (prev) =>
+      (prev ?? []).map((item) => ({ ...item, is_read: true })),
+    );
     await supabase.from("notification_history").update({ is_read: true }).eq("is_read", false);
-    setItems((current) => current.map((item) => ({ ...item, is_read: true })));
+    void queryClient.invalidateQueries({ queryKey: ["home-unread-alerts"] });
     toast.success(t("markedAllRead"));
   }
 
   async function clearAll() {
     if (!window.confirm(t("clearAllConfirm"))) return;
-    await supabase.from("notification_history").delete().neq("id", "00000000-0000-0000-0000-000000000000");
-    setItems([]);
+    queryClient.setQueryData<NotificationItem[]>(["notifications-history"], []);
+    await supabase
+      .from("notification_history")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+    void queryClient.invalidateQueries({ queryKey: ["home-unread-alerts"] });
     toast.success(t("clearedAllNotifs"));
   }
 
@@ -178,21 +229,51 @@ function NotificationsPage() {
               {t("manageAlertSettings")}
             </Link>
           </div>
-        ) : visible.map((item) => (
-          <article key={item.id} className={`card-surface flex items-start gap-3 p-3.5 md:p-4 ${item.is_read ? "" : "border-primary/30 bg-primary/[0.025]"}`}>
-            <div className="min-w-0 flex-1" onClick={() => void markRead(item.id)}>
-              <div className="flex items-center gap-2">
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">{t(categoryKeys[item.category])}</span>
-                {!item.is_read && <span className="size-2 rounded-full bg-primary" />}
+        ) : (
+          visible.map((item) => (
+            <article
+              key={item.id}
+              className={`card-surface flex items-start gap-3 p-3.5 md:p-4 ${
+                item.is_read ? "" : "border-primary/30 bg-primary/[0.025]"
+              }`}
+            >
+              <div className="min-w-0 flex-1" onClick={() => void markRead(item.id)}>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+                    {t(categoryKeys[item.category])}
+                  </span>
+                  {!item.is_read && <span className="size-2 rounded-full bg-primary" />}
+                </div>
+                <p className="mt-1.5 text-sm font-bold md:text-base">{formatAlertTitle(item)}</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground md:text-sm">
+                  {item.body}
+                </p>
+                <p className="mt-1.5 text-[10px] text-muted-foreground">
+                  {new Date(item.created_at).toLocaleString()}
+                </p>
               </div>
-              <p className="mt-1.5 text-sm font-bold md:text-base">{item.title}</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground md:text-sm">{item.body}</p>
-              <p className="mt-1.5 text-[10px] text-muted-foreground">{new Date(item.created_at).toLocaleString()}</p>
-            </div>
-            <button type="button" onClick={() => { void markRead(item.id); window.location.href = item.url; }} className="press rounded-xl border p-2" aria-label="Open notification"><ChevronRight className="size-4" /></button>
-            <button type="button" onClick={() => void remove(item.id)} className="press rounded-xl border p-2 text-destructive" aria-label="Delete notification"><Trash2 className="size-4" /></button>
-          </article>
-        ))}
+              <button
+                type="button"
+                onClick={() => {
+                  void markRead(item.id);
+                  window.location.href = item.url;
+                }}
+                className="press rounded-xl border p-2"
+                aria-label="Open notification"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void remove(item.id)}
+                className="press rounded-xl border p-2 text-destructive"
+                aria-label="Delete notification"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </article>
+          ))
+        )}
       </main>
     </Screen>
   );

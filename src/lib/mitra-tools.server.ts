@@ -23,12 +23,16 @@ export type MitraMarketRow = {
   max: number;
   perKg: number;
   km: number | null;
+  gross20q: number;
+  fee20q: number;
+  feePercent: number;
   fuel20q: number | null;
   net20q: number | null;
   date: string;
   /** "modal" = official modal/common rate; "top_fallback" = modal missing, using max/top rate. */
   rateBasis?: "modal" | "top_fallback";
   outlierWarning?: string | null;
+  longHaulWarning?: string | null;
 };
 
 export type MitraTrend7d = {
@@ -64,6 +68,10 @@ export type MitraMarketResult =
         hasModalFallback?: boolean;
       };
       rows: MitraMarketRow[];
+      statewideRows?: MitraMarketRow[];
+      excludedOutliers?: MitraMarketRow[];
+      radiusKm?: number;
+      scopeUsed?: "local" | "statewide";
       trend7d: MitraTrend7d | null;
       latestDate: string | null;
       source: string;
@@ -119,10 +127,13 @@ export type MitraWeatherResult =
       code?: "timeout" | "missing_location" | "provider_error";
     };
 
-const MARKET_TIMEOUT_MS = 8500;
-const WEATHER_TIMEOUT_MS = 6500;
-const TREND_TIMEOUT_MS = 1800;
+const MARKET_TIMEOUT_MS = 4500;
+const WEATHER_TIMEOUT_MS = 3500;
+const TREND_TIMEOUT_MS = 650;
 const MAX_MARKET_ROWS = 8;
+const LOCAL_RADIUS_KM = 120;
+const OUTLIER_HIGH_MULT = 1.75;
+const OUTLIER_LOW_MULT = 0.45;
 
 async function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -360,6 +371,7 @@ export async function readMandiPrices(input: {
   commodity: string;
   state: string;
   district?: string | null;
+  scope?: "local" | "statewide";
   latitude?: number | null;
   longitude?: number | null;
   originLabel?: string | null;
@@ -480,6 +492,9 @@ export async function readMandiPrices(input: {
             ? true
             : rawMin === 0 && rawMax > 0 && rawModal === rawMax;
         const effectiveRate = Number.isFinite(rawModal) && rawModal > 0 ? rawModal : rawMax;
+        const gross20q = Math.round(effectiveRate * 20);
+        const feePercent = DEFAULT_MARKET_FEE_PERCENT;
+        const fee20q = Math.round((gross20q * feePercent) / 100);
 
         if (origin) {
           try {
@@ -498,7 +513,7 @@ export async function readMandiPrices(input: {
                 quintals: 20,
                 distanceKm: km,
                 fuelPricePerLitre: DEFAULT_DIESEL_PRICE_PER_LITRE,
-                feePercent: DEFAULT_MARKET_FEE_PERCENT,
+                feePercent,
               });
               fuel20q = calc.transportCost;
               net20q = calc.netInHand;
@@ -522,11 +537,18 @@ export async function readMandiPrices(input: {
           max: Math.round(rawMax),
           perKg,
           km,
+          gross20q,
+          fee20q,
+          feePercent,
           fuel20q,
           net20q,
           date: record.date,
           rateBasis: isTopFallback ? "top_fallback" : "modal",
           outlierWarning: null,
+          longHaulWarning:
+            km !== null && km > 250
+              ? `Long haul (${km} km) — shrinkage, waiting queue & halt/fuel risk often erase profit on small lots.`
+              : null,
         };
       },
     );
@@ -540,52 +562,71 @@ export async function readMandiPrices(input: {
       };
     }
 
-    // Price Outlier Sanity Guard:
-    // If any market's modal price is >= 2.0x the median of the OTHER returned nearby markets
-    // (when >= 3 markets exist), flag it so the UI & LLM warn the farmer to verify grade/unit at gate.
+    // Quarantine statistical outlier rows (> 1.75x or < 0.45x peer median when >= 3 markets exist)
+    // so misreported crate/seed rates (e.g. ₹3,500/q vs ₹1,650/q belt) NEVER win #1.
+    const excludedOutliers: MitraMarketRow[] = [];
+    const cleanRows: MitraMarketRow[] = [];
     let hasOutlier = false;
     if (enriched.length >= 3) {
       for (let i = 0; i < enriched.length; i += 1) {
         const row = enriched[i]!;
         const peerModals = enriched.filter((_, idx) => idx !== i).map((r) => r.modal);
         const peerMedian = medianOf(peerModals);
-        if (peerMedian >= 100 && row.modal >= peerMedian * 2.0) {
-          row.outlierWarning = `Verify grade/rate at gate (${(row.modal / peerMedian).toFixed(1)}× nearby median ₹${Math.round(peerMedian)}/q)`;
+        if (peerMedian >= 100 && row.modal > peerMedian * OUTLIER_HIGH_MULT) {
+          row.outlierWarning = `Excluded — ${(row.modal / peerMedian).toFixed(1)}× above median ₹${Math.round(peerMedian)}/q (likely misreported unit/grade)`;
+          excludedOutliers.push(row);
           hasOutlier = true;
+        } else if (peerMedian >= 100 && row.modal < peerMedian * OUTLIER_LOW_MULT) {
+          row.outlierWarning = `Excluded — ${(row.modal / peerMedian).toFixed(2)}× below median ₹${Math.round(peerMedian)}/q (likely low-grade/stale quote)`;
+          excludedOutliers.push(row);
+          hasOutlier = true;
+        } else {
+          cleanRows.push(row);
         }
       }
+    } else {
+      cleanRows.push(...enriched);
     }
 
-    // Rank reliable (non-outlier) markets by Net in Hand (or Modal) descending; keep outliers visible but don't blindly trust them as #1 if non-outliers exist
-    enriched.sort((a, b) => {
-      const aOut = a.outlierWarning ? 1 : 0;
-      const bOut = b.outlierWarning ? 1 : 0;
-      if (aOut !== bOut) return aOut - bOut;
+    const rankingPool = cleanRows.length > 0 ? cleanRows : enriched;
+    rankingPool.sort((a, b) => {
       if (a.net20q !== null && b.net20q !== null && b.net20q !== a.net20q) {
         return b.net20q - a.net20q;
       }
       return b.modal - a.modal;
     });
 
-    const nonOutliers = enriched.filter((r) => !r.outlierWarning);
-    const statsPool = nonOutliers.length > 0 ? nonOutliers : enriched;
-    const modals = statsPool.map((r) => r.modal);
+    // Strict local-radius default (<= 120 km) so "near Nashik" NEVER silently recommends Hingna (757 km)!
+    const wantsStatewide = input.scope === "statewide";
+    const localPool = rankingPool.filter((r) => {
+      if (r.km !== null) return r.km <= LOCAL_RADIUS_KM;
+      if (normalizedDistrict) {
+        return marketIdentityKey(r.district) === marketIdentityKey(normalizedDistrict);
+      }
+      return true;
+    });
+    const usedPool = !wantsStatewide && localPool.length > 0 ? localPool : rankingPool;
+    const scopeUsed: "local" | "statewide" =
+      !wantsStatewide && localPool.length > 0 ? "local" : "statewide";
+
+    const modals = usedPool.map((r) => r.modal);
     const avgModal = Math.round(modals.reduce((sum, n) => sum + n, 0) / modals.length);
     const medianModal = Math.round(medianOf(modals));
-    const minModal = Math.min(...enriched.map((r) => r.modal));
-    const maxModal = Math.max(...enriched.map((r) => r.modal));
-    const topByModal = statsPool.reduce((best, r) => (r.modal > best.modal ? r : best));
-    const withNet = statsPool.filter((r) => r.net20q !== null);
+    const minModal = Math.min(...usedPool.map((r) => r.modal));
+    const maxModal = Math.max(...usedPool.map((r) => r.modal));
+    const topByModal = usedPool.reduce((best, r) => (r.modal > best.modal ? r : best));
+    const withNet = usedPool.filter((r) => r.net20q !== null);
     const topByNet =
       withNet.length > 0
         ? withNet.reduce((best, r) => ((r.net20q ?? 0) > (best.net20q ?? 0) ? r : best))
         : null;
 
-    const topRows = enriched.slice(0, MAX_MARKET_ROWS);
+    const topRows = usedPool.slice(0, MAX_MARKET_ROWS);
+    const statewideRows = rankingPool.slice(0, MAX_MARKET_ROWS);
     const hasModalFallback = topRows.some((r) => r.rateBasis === "top_fallback");
     const latestDate = topRows[0]?.date ?? result.latestDate ?? null;
     const staleDays = daysSinceIsoDate(latestDate);
-    const needsWebFallback = staleDays > 3 || hasOutlier;
+    const needsWebFallback = staleDays > 3;
 
     // Real 7-day trend sparkline for the leading market (strictly from real DB/provider records)
     const trendTargetMarket = topByNet?.market ?? topByModal.market;
@@ -604,7 +645,7 @@ export async function readMandiPrices(input: {
         commodity: input.commodity,
         state: input.state,
         district: normalizedDistrict,
-        totalMarkets: enriched.length,
+        totalMarkets: usedPool.length,
         shownMarkets: topRows.length,
         avgModal,
         medianModal,
@@ -618,6 +659,10 @@ export async function readMandiPrices(input: {
         hasModalFallback,
       },
       rows: topRows,
+      statewideRows,
+      excludedOutliers,
+      radiusKm: LOCAL_RADIUS_KM,
+      scopeUsed,
       trend7d,
       latestDate,
       source: result.source ?? "AGMARKNET · Government of India",

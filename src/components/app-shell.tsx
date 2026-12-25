@@ -76,7 +76,9 @@ function useActive() {
 
   return (item: Pick<NavItem, "to" | "matchPaths">) =>
     item.matchPaths.some((prefix) =>
-      prefix === "/home" ? pathname === "/home" : pathname === prefix || pathname.startsWith(prefix),
+      prefix === "/home"
+        ? pathname === "/home"
+        : pathname === prefix || pathname.startsWith(prefix),
     );
 }
 
@@ -168,7 +170,10 @@ export const SideNav = memo(function SideNav() {
         onTouchStart={() => warmRoute("/about")}
         className="press group mt-auto flex items-center gap-3 rounded-2xl border border-transparent px-3.5 py-3 text-sm font-bold text-muted-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-200/90 hover:bg-slate-50/80 hover:text-foreground hover:shadow-[0_4px_10px_-2px_rgba(0,0,0,0.08),0_2px_4px_-1px_rgba(0,0,0,0.04)]"
       >
-        <Info className="size-5 transition-transform duration-200 group-hover:scale-105" strokeWidth={1.9} />
+        <Info
+          className="size-5 transition-transform duration-200 group-hover:scale-105"
+          strokeWidth={1.9}
+        />
         {t("aboutMarketMitra")}
       </Link>
 
@@ -284,7 +289,7 @@ export function TopBar({
   };
 
   return (
-    <div className="app-topbar-wrap sticky top-0 z-30 -mx-3.5 px-3 pb-1.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.25rem)] sm:-mx-6 sm:px-5 md:px-0 md:py-0 lg:mx-0">
+    <div className="app-topbar-wrap sticky top-0 z-30 -mx-3.5 bg-[#f9fafb] px-3 pb-1.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.35rem)] dark:bg-[#0B0F0D] sm:-mx-6 sm:px-5 md:bg-transparent md:px-0 md:py-0 lg:mx-0">
       <header
         className={`app-topbar mobile-glass grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-[26px] px-2.5 py-2 md:rounded-none md:border-b md:border-border/80 md:bg-white/94 md:px-6 md:pb-3 md:pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] md:backdrop-blur-md md:backdrop-saturate-[160%] dark:md:border-white/[0.08] dark:md:bg-[#141A17]/94 lg:rounded-b-2xl lg:px-5 lg:py-5 ${className}`}
       >

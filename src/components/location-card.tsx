@@ -20,10 +20,13 @@ const CHANGE_SHORT: Record<"en" | "mr" | "hi", string> = {
 export const LocationCard = memo(function LocationCard({
   className = "",
   compact = false,
+  prefixLabel,
 }: {
   className?: string;
   /** Single-row compact horizontal pill card used on `/crops` to keep more crop rows above the fold. */
   compact?: boolean;
+  /** Optional prefix (e.g. "Near") so farmers clearly distinguish their village from the winning mandi. */
+  prefixLabel?: string;
 }) {
   const { t, lang } = useLang();
   const { location, status, error, detect, setManual } = useLocationContext();
@@ -59,7 +62,7 @@ export const LocationCard = memo(function LocationCard({
                 className="truncate text-[14.5px] font-bold leading-snug text-foreground"
                 title={primaryPlace}
               >
-                {primaryPlace}
+                {location && prefixLabel ? `${prefixLabel} ${primaryPlace}` : primaryPlace}
               </p>
               {location && (
                 <span className="shrink-0 rounded-md bg-muted/80 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-muted-foreground dark:bg-[#1C2420] dark:text-[#9AA8A0]">

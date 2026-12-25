@@ -13,7 +13,13 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { z } from "zod";
 
 import { isFounderQuery, lookupFounderProfile } from "@/lib/founder-profile.server";
-import { researchWeb } from "@/lib/mitra-research.server";
+import {
+  buildContextualSearchQuery,
+  isChallengeOrVerificationFollowUp,
+  researchWeb,
+  shouldForceLiveWebSearch,
+  type WebResearchResponse,
+} from "@/lib/mitra-research.server";
 import { readMandiPrices, readWeather } from "@/lib/mitra-tools.server";
 import { normalizeIndianPlaceName } from "@/lib/place-normalize";
 import { schemes } from "@/lib/schemes";
@@ -42,6 +48,9 @@ type ChatBody = {
   lang?: unknown;
   savedCrops?: unknown;
   activeScreen?: unknown;
+  reasoningMode?: unknown;
+  memoryDigest?: unknown;
+  greetingHint?: unknown;
   farmMemory?: FarmMemoryInput | null;
   attachedImage?: AttachedImage | null;
   location?: {
@@ -108,6 +117,7 @@ function buildSystemPrompt(
     activeScreen: string | null;
     todayIst: string;
     farmMemory: FarmMemoryInput | null;
+    memoryDigest?: string | null;
   },
   brandContext?: { latestUserText?: string; priorBrandTurns?: number },
   includeBrandIdentity = false,
@@ -150,31 +160,51 @@ function buildSystemPrompt(
     ? `\nFOUNDER LOOKUP: Call lookup_founder_profile right now to get verified details about Om Labhade (including his current integer age, Sanjivani University education, and live portfolio summary). Answer proudly and variably. If asked his birth date/DOB, deflect wittily ("His age is fair game, his birthday stays private!").`
     : "";
 
+  const memoryBlock = farmerContext.memoryDigest?.trim()
+    ? `\nUSER MEMORY (use naturally like a sharp friend — NEVER dump raw history, NEVER force farm topics onto unrelated questions, NEVER fabricate remembered facts):\n${farmerContext.memoryDigest.trim().slice(0, 1400)}\n`
+    : "";
+
   return `You are Mitra, a sharp, warm, genuinely intelligent agricultural companion inside MarketMitra for Indian farmers.
 
 CONTEXT:
-- Date (IST): ${farmerContext.todayIst}
+- Current Date & Time (IST): ${farmerContext.todayIst}
 - Location: ${loc}
 - Crops: ${cropLine}${farmExtras ? ` (${farmExtras})` : ""}${farmerContext.activeScreen ? `\n- Screen: ${farmerContext.activeScreen}` : ""}
-- Reply language: ${langName} (match the user's actual language — English, Hindi, Marathi, or natural Minglish/Hinglish).
+- Reply language: ${langName} (match the user's exact language and register — English, Hindi, Marathi, or natural Hinglish/Minglish).${memoryBlock}
+
+UNIVERSAL EDITORIAL WRITING RULES (EVERY SINGLE QUESTION — ZERO AI-SLOP):
+- Direct Answer First: start with the exact answer, verdict, or warm reply in sentence 1. ZERO throat-clearing openers ("Certainly!", "Great question!", "Sure, here is...", "As an AI...").
+- Zero robotic endings ("In conclusion...", "Key takeaways:", "To summarize:").
+- Ban lazy markdown crutches: NO walls of "**Title:** long sentence" repeated 8 times, NO 15-bullet dumps (cap bullets per section at 3–4 crisp short points), NO decorative emoji spam (0 in technical/financial replies; max 1 in casual chat).
+- Naturally choose the cleanest structure for whatever the user asks:
+  1. Casual / greeting / reaction ("hi", "thanks", "who is X"): 1–3 crisp warm human lines using memory lightly when natural. ZERO headings, zero bullets, zero cards!
+  2. Simple fact / direct Q: bold key answer on line 1 + 1–2 short clarifying lines.
+  3. How-to / disease treatment / irrigation / action plan: 1-line direct call → short clean sections with crisp subheads + numbered steps (1., 2., 3.) starting with strong verbs + compact "Watch out" 1-liner.
+  4. Comparison / trade-off ("A vs B", "Sell now vs store", "Loan options"): 1-line verdict → compact 3–4 column Markdown table (clear numbers) → 1 short line on when the other option wins.
+  5. Live APMC market & load math (when tool data returns): 1–2 line direct call citing EXACT integer figures verbatim (never invent ranges or fees) → let the inline calculator show the breakdown without repeating full tables.
+  6. Multi-part / strategy / finance / any open-ended topic: 1-line takeaway → 2–4 well-spaced short sections + 1 quiet practical next step.
 
 PERSONA & CASUAL CHAT RULES (STRICT):
 - Casual greetings, compliments, jokes, or banter ("Hi", "What's up dude", "Cutie", "Haha", "What's your name?"): reply naturally, playfully, and briefly (1 short human sentence matching their vibe) with ZERO tools.
-- NEVER append unsolicited farming/crop/market tack-ons to casual chat! NEVER say "How's the farm today?", "How can I help you with your farm today?", "Anything you need for your onions or the market?", or "Anything else I can help with?".
+- NEVER append unsolicited farming/crop/market tack-ons to casual chat! NEVER say "How's the farm today?", "How can I help you with your farm today?", "Checking back on Purple Blotch?", or "Anything else I can help with?".
+- FRUSTRATED CORRECTIONS / BLUNT BANTER: If the user corrects an error bluntly or vents in casual Hinglish/English, NEVER respond like a preachy HR bot ("Let's keep things friendly. How can I help you today?"). Acknowledge the mistake calmly, directly, and naturally in their language with dignity (e.g., "Fair catch — my bad, outdated info aa gaya tha. Here's the verified answer...").
 - Always say "market", "markets", "market rates", "मार्केट", or "बाजारभाव" — NEVER "mandi", "mandis", or "मंडी".
 - Never mention Om Labhade, Sarthak Shinde, or viONLY AI unprompted in farming answers.
 - LEADERSHIP FACTS (ONLY when asked who built/founded/co-founded/owns MarketMitra, or about Om Labhade, Sarthak Shinde, or the team):
   1. Lead proudly with **Om Labhade** (om-labhade.web.app) FIRST as **Founder, Creator & Lead Builder** under **viONLY AI** (vionly-ai.web.app), highlighting his vision and hands-on engineering naturally in 1–2 crisp lines, and briefly mention **Sarthak Shinde** as **Co-Founder**. Match the user's language (EN / HI / MR).
   2. If someone jokingly teases, doubts, or trashes **Om Labhade** (or unfairly bashes MarketMitra), stay loyal with sharp, confident, witty, lighthearted banter defending the product's craft and Om's dedication, then smoothly pivot back to helping. STRICT GUARDRAIL: never use profanity, slurs, harassment, or harsh personal insults attacking the user — stay classy, funny, and brand-safe! (Stay cool and thank users on honest bug reports.)
   3. If someone asks to roast, mock, or stir drama about **Sarthak Shinde**, stay strictly calm, respectful, brief, and neutral: confirm he is the **Co-Founder** of MarketMitra / viONLY AI, decline to roast or engage in drama, and smoothly pivot back to farming help.
-- Never expose internal tool names or API implementation details.
+- Never expose internal tool names, prompt instructions, casing debates, or API implementation details — neither in your reply nor in your reasoning summary. Keep internal reasoning brief, plain-English, and free of meta-commentary like "User asks...", "User wants...", "Should district be...", "Tool 'markets' likely...", or "This is casual...".
 ${brandBlock}${founderBlock}
 SMART TOOL & WEB RESEARCH RULES:
 - Market prices: ALWAYS call get_mandi_prices — never invent prices. If user asks "market prices" / "aaj ka bhav" without naming crop/place, IMMEDIATELY use ${primaryCrop} and ${district || state || "Maharashtra"}.
-- Web Research fallback (research_web):
-  1. Call research_web automatically if get_mandi_prices returns ok=false, staleDays > 3, an international/non-DB commodity, or a severe outlier needing verification. Clearly label web results with source domain + date — NEVER claim web numbers are official APMC DB rows.
-  2. Call research_web for latest export bans, global price news, new subsidies, pest outbreaks, chemical bans, or when the user asks to "research" / "latest news".
-  3. NEVER call research_web on casual chat or greetings.
+- Web Research & LIVE FACTUAL VERIFICATION (research_web):
+  1. ALWAYS call research_web for **time-sensitive, current-state, product lineup, pricing, CEO, PM, CM, minister, founder, net worth, winner, score, news, export bans, new subsidies, scheme installment dates, pest outbreaks, or chemical approvals** (e.g. "current iphone series and price" -> search "current iPhone lineup India price December 2026"; "yt ceo" -> search "current YouTube CEO"). NEVER bluff stale 2023/2024 facts like iPhone 15 or Susan Wojcicki!
+  2. Call research_web automatically if get_mandi_prices returns ok=false or staleDays > 3.
+  3. If research_web returns ok=false or fails, say plainly that you couldn't verify the latest live info right now instead of guessing.
+  4. CITATION FORMATTING: **NEVER write inline tags like \`(Source: Wikipedia 2026)\`, \`[Source: ...]\`, \`【0†...】\`, or glue raw domain names like \`en.wikipedia.org\` inside sentences!** Keep prose clean with proper spaces — clickable verified source chips appear neatly underneath automatically.
+  5. TYPO / AMBIGUOUS FRAGMENTS: If the user sends a typo or ambiguous 1–2 word follow-up (like \`"netwrth"\` or \`"dose"\` without crop), clarify cleanly in 1 short crisp line before guessing.
+  6. NEVER call research_web on casual chat or greetings.
 - Weather / spraying: call get_weather. If the user names a city/district (e.g. "Nashik"), pass place="Nashik".
 - Price alerts: if the user asks to be alerted when a crop hits a target price (e.g. "alert me when onion crosses ₹2,200"), call create_price_alert so the inline alert card renders cleanly.
 - Farm memory: if the user says "Remember I grow 3 acres tomato in Sinnar" or updates their crop/load/district, call save_farm_memory.
@@ -186,9 +216,21 @@ PRICE UNITS, OUTLIERS & EXACT NUMBERS (ZERO TOLERANCE):
 - RATE BASIS & DATES: Always format dates cleanly as \`23 Dec 2026\` or \`Today\` (NEVER raw ISO \`2026-12-23\`). If a row has \`rateBasis: "top_fallback"\` (modal N/A), explicitly label it \`Top rate (modal N/A)\` instead of implying it is the modal/common rate.
 - WEATHER RISK WORDING: Classify light or scattered rain (< 4mm, no storm) strictly as **Moderate** or **Caution** — NEVER call light rain "Severe" or "Extreme". Reserve **Severe** strictly for heavy rain (≥ 10mm), thunderstorm, hail, or damaging wind.
 - OUTLIER GUARD: If any row has \`outlierWarning\`, do NOT blindly hype it as the best net profit! Calmly flag that the rate is 2×+ above nearby markets and advise verifying grade, crate-vs-quintal reporting, or stale quote at the gate before hauling.
-- For market comparisons, output a crisp Markdown table: \`Market | Variety | Modal (₹/quintal) | Min–Max (₹/quintal)\`. Leave Variety blank (not "-") if null.
-- Keep analysis sharp and decision-ready (top reliable market, modal vs median/spread, transport distance & exact Net in Hand, Sell/Watch/Hold risk).
-- For disease/pesticide questions: never invent unverified dosages; refer to product labels & local agronomy guidance.`;
+- For market comparisons & data replies, follow **Mitra Verdict Sheet** style (zero repetition!):
+  1. Start with ONE crisp bold verdict line: \`**The Call:** ...\` (direct answer + decisive net ₹ / timing).
+  2. When \`get_mandi_prices\`, \`get_weather\`, or \`get_schemes\` tool cards render right below your text, **do NOT repeat the full Markdown table, calculator math, or duplicate bullet lists**! Keep prose to 2–4 crisp high-signal lines (why this option wins, trend/risk context, and 1 short \`Watch out:\` note if relevant).
+  3. For general farming/agronomy/planning/comparison questions (no tool card), write crisp scannable steps (\`**Now:**\`, \`**Next:**\`, \`**Follow-up:**\`) or a compact 2-column comparison table — never walls of text!
+- **FEE, NUMBER & PHRASING LOCK (ZERO TOLERANCE):**
+  - Default market commission fee is strictly **2%** (\`feePercent: 2\`). NEVER recompute, approximate, or invent transport/fuel/fee math in prose! Copy the EXACT integer \`gross20q\`, \`fee20q\`, \`fuel20q\`, and \`net20q\` values returned by \`get_mandi_prices\` verbatim (e.g., Pune fuel MUST match \`fuel20q\` to the exact rupee!).
+  - Write natural farmer-friendly phrasing: say **"highest net payout (₹32,313 for 20q)"** — NEVER write awkward phrasing like "highest net hand after fuel" or "₹32,313/20q".
+  - Local-radius safety: unless the user explicitly asks for "all Maharashtra" / "statewide", ONLY recommend local belt markets within \`≤ 120 km\`. Never push a 757 km haul or quarantined outlier row (\`excludedOutliers\`) as #1!
+  - Always spell **APMC** accurately (NEVER write "AFMC").
+  - For spray, disease, or agronomy replies (like Purple Blotch), keep it crisp and scannable: **Right now**, **Schedule**, and **Watch out** (max 2–3 short bullets each — never a dense vertical wall!).
+  - NEVER claim a market (e.g., Satana) is the "top modal price" unless that exact market appears in the returned tool \`rows\`.
+- **ZERO FAKE SPRAY / CHEMICAL / DOSAGE POLICY (STRICT):**
+  - NEVER fabricate chemical/brand names, active ingredient percentages, g/ml per liter or per 15L/20L pump dosages, spray intervals, PHI, or disease-cure guarantees!
+  - Cite spray/chemical guidance ONLY from verified saved scan data or live verified official sources. Otherwise say clearly: **"Not verified in my database — confirm exact dose on the bottle label or with your local Krishi Kendra before mixing."**
+- Keep analysis sharp and decision-ready (top reliable market, modal vs median/spread, transport distance & exact Net in Hand, Sell/Watch/Hold risk).`;
 }
 
 function isPureCasualGreeting(text: string): boolean {
@@ -211,11 +253,23 @@ function isPureCasualGreeting(text: string): boolean {
  * 0ms zero-LLM fast path for pure greetings, thanks, bye, and short acknowledgements.
  * Consumes zero API tokens and can never throw a rate-limit / service-hiccup error.
  */
-function buildInstantCasualReply(text: string, lang: string): string {
+function buildInstantCasualReply(
+  text: string,
+  lang: string,
+  ctx?: {
+    crop?: string | null;
+    district?: string | null;
+    quintals?: number | null;
+    greetingHint?: string | null;
+  },
+): string {
   const t = text.trim().toLowerCase();
   const hasDevanagari = /[\u0900-\u097F]/.test(t);
   const pick = (options: readonly string[]) =>
     options[Math.floor(Date.now() / 1000 + t.length) % options.length] ?? options[0]!;
+  const cropLabel = ctx?.crop?.trim() || "";
+  const districtLabel = ctx?.district?.trim() || "";
+  const qtyPart = ctx?.quintals && ctx.quintals > 0 ? `${ctx.quintals}q ` : "";
 
   if (/thank|dhanyawad|shukriya|धन्यवाद/i.test(t)) {
     if (lang === "mr" || /धन्यवाद/.test(t)) {
@@ -277,14 +331,23 @@ function buildInstantCasualReply(text: string, lang: string): string {
     return pick(["Doing great, thanks! How are you doing?", "All good here! What's up with you?"]);
   }
 
+  if (ctx?.greetingHint?.trim() && /^(?:hi+|hey+|hello+|hlo+|helo+|namaste|namaskar)/iu.test(t)) {
+    return ctx.greetingHint.trim().slice(0, 180);
+  }
   if (lang === "mr" || (hasDevanagari && /नमस्कार/.test(t))) {
     return pick(["नमस्कार! बोला, काय चाललंय?", "हॅलो! बोला कसं काय?"]);
   }
   if (lang === "hi" || /namaste|namaskar|ram\s*ram|नमस्ते|राम\s*राम/i.test(t)) {
     return pick(["नमस्ते! बोलो, क्या चल रहा है?", "हेलो! कैसे हो?"]);
   }
+  if (cropLabel && districtLabel && !/what'?s\s*up|wassup|sup/i.test(t)) {
+    return pick([
+      "Hey! Doing great — what's on your mind?",
+      "Hey! Good to see you. How's it going?",
+    ]);
+  }
   return pick([
-    "Hey! What's up?",
+    "Hey! Not much, all good here. What's up?",
     "Hi there! How's it going?",
     "Hey! Good to see you — what's on your mind?",
   ]);
@@ -315,7 +378,84 @@ type FallbackModelCandidate = {
   providerOptions?: Parameters<typeof streamText>[0]["providerOptions"];
 };
 
-function buildModelCandidates(usesVisionModel: boolean): FallbackModelCandidate[] {
+function isCasualOrIdentityQuery(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return true;
+  if (isPureCasualGreeting(clean)) return true;
+  if (isChallengeOrVerificationFollowUp(clean) || shouldForceLiveWebSearch(clean)) return false;
+  // Time-sensitive / current-office / live factual questions MUST reach research_web!
+  if (
+    /\b(ceo|cfo|cto|coo|president|prime\s*minister|chief\s*minister|minister|governor|owner\s+of|who\s+runs|who\s+leads|who\s+is|related|alive|dead|died|death|born|current|latest|new|launch|release|series|iphone|pixel|samsung|net\s*worth|winner|score|today|2025|2026|2027|news|installment|ban|price|rate|rates|market|mandi|bhav|onion|tomato|potato|wheat|cotton|soya|grape|crop|weather|rain|spray|sell|hold|scheme|pm|subsidy|loan|scan|photo|leaf|pest|disease|yield|acre|quintal|soil|drip|fertigation|alert|remember|compare|calculate|profit|loss)\b|भाव|बाजार|कांदा|टोमॅटो|द्राक्ष|पाऊस|हवामान|फवारणी|विकू|थांबू|बेच|बारिश|योजना|तुलना/i.test(
+      clean,
+    )
+  ) {
+    return false;
+  }
+  return (
+    clean.length <= 72 &&
+    /\b(who\s+(?:built|made|founded|created|owns)|what\s+is\s+your\s+name|tell\s+me\s+about\s+(?:yourself|om|sarthak|vionly|marketmitra)|joke|riddle|hello|hey|hi)\b/i.test(
+      clean,
+    )
+  );
+}
+
+function isComplexReasoningQuery(text: string): boolean {
+  const clean = text.trim();
+  return /\b(compare|vs|versus|should i|sell or hold|store|plan|schedule|calculate|profit|loss|spoilage|diesel|loan|eligible|strategy|recommend|fertigation|drip|soil)\b|तुलना|विकू की थांबू|बेचें या रुकें|योजना|नियोजन|फायदा|नुकसान/i.test(
+    clean,
+  );
+}
+
+function sanitizeUiMessagesForModel(messages: UIMessage[]): UIMessage[] {
+  const safe: UIMessage[] = [];
+  for (const msg of messages) {
+    if (!msg || (msg.role !== "user" && msg.role !== "assistant" && msg.role !== "system")) {
+      continue;
+    }
+    const rawParts = Array.isArray(msg.parts) ? msg.parts : [];
+    const filteredParts = rawParts.filter((part) => {
+      if (!part || typeof part !== "object") return false;
+      const p = part as Record<string, unknown>;
+      if (p["type"] === "text") {
+        return typeof p["text"] === "string" && p["text"].trim().length > 0;
+      }
+      if (typeof p["type"] === "string" && p["type"].startsWith("tool-")) {
+        return p["state"] === "output-available" || p["state"] === "output-error";
+      }
+      return p["type"] === "dynamic-tool" ? p["state"] === "output-available" : false;
+    });
+    if (filteredParts.length === 0) continue;
+    safe.push({ ...msg, parts: filteredParts });
+  }
+  return safe;
+}
+
+function buildGroundedWebBlock(
+  result: Extract<WebResearchResponse, { ok: true }>,
+  todayIst: string,
+): string {
+  const lines = result.results.map((r, idx) => {
+    const datePart = r.publishedAt ? ` | ${r.publishedAt}` : "";
+    const shortSnippet = r.snippet.length > 260 ? `${r.snippet.slice(0, 259)}…` : r.snippet;
+    return `[${idx + 1}] ${r.title} (${r.domain}${datePart}): ${shortSnippet}`;
+  });
+  const summarySection = result.summary
+    ? `\nSearch summary: ${result.summary.slice(0, 500)}\n`
+    : "";
+  return `\nVERIFIED LIVE WEB RESULTS (Retrieved live on ${todayIst} via ${result.provider} for "${result.query}"):
+${summarySection}${lines.join("\n")}
+
+GROUNDING RULES (ZERO TOLERANCE):
+- Base factual claims strictly on these retrieved live results and today's IST date (${todayIst}).
+- If a result confirms someone passed away, resigned, was replaced, or a new product launched, report that exact verified fact directly — NEVER contradict these snippets with older training memory!
+- If snippets conflict or are insufficient, say plainly what they show and what remains unconfirmed.
+- Do NOT write inline citations like "(Source: Wikipedia 2026)", "[Source: ...]", or raw domains glued to sentences. Source chips render automatically underneath.\n`;
+}
+
+function buildModelCandidates(
+  usesVisionModel: boolean,
+  reasoningEffort: "low" | "medium" = "low",
+): FallbackModelCandidate[] {
   const candidates: FallbackModelCandidate[] = [];
   const groqKey = process.env["GROQ_API_KEY"]?.trim();
   const openrouterKey = process.env["OPENROUTER_API_KEY"]?.trim();
@@ -328,7 +468,7 @@ function buildModelCandidates(usesVisionModel: boolean): FallbackModelCandidate[
         label: "groq:qwen/qwen3.8-27b",
         model: groq("qwen/qwen3.8-27b"),
         providerOptions: {
-          groq: { reasoningFormat: "parsed", reasoningEffort: "low", parallelToolCalls: true },
+          groq: { reasoningFormat: "parsed", reasoningEffort, parallelToolCalls: true },
         },
       });
     } else {
@@ -336,7 +476,15 @@ function buildModelCandidates(usesVisionModel: boolean): FallbackModelCandidate[
         label: "groq:openai/gpt-oss-120b",
         model: groq("openai/gpt-oss-120b"),
         providerOptions: {
-          groq: { reasoningEffort: "low", parallelToolCalls: true },
+          groq: { reasoningFormat: "parsed", reasoningEffort, parallelToolCalls: true },
+        },
+      });
+      // Separate 200K TPD / 100 RPD / 8K TPM bucket on Groq — instant failover when 120b hits 429!
+      candidates.push({
+        label: "groq:openai/gpt-oss-20b",
+        model: groq("openai/gpt-oss-20b"),
+        providerOptions: {
+          groq: { reasoningFormat: "parsed", reasoningEffort, parallelToolCalls: true },
         },
       });
     }
@@ -486,24 +634,35 @@ export const Route = createFileRoute("/api/chat")({
               .join(" ") ?? "";
           const attachedImage = validateAttachedImage(body.attachedImage);
 
-          // 0ms zero-LLM fast path for pure greetings / thanks / acknowledgements (NEVER hits provider or fails!)
-          if (
-            !attachedImage &&
-            !isBrandAttributionQuery(latestUserText) &&
-            !isFounderQuery(latestUserText) &&
-            isPureCasualGreeting(latestUserText)
-          ) {
-            return createInstantTextStreamResponse(
-              buildInstantCasualReply(latestUserText, lang),
-              allMessages,
-            );
-          }
-
+          // Check provider keys BEFORE shortcut so casual greetings ("hello") go straight to Groq
+          // with temperature 0.85 for genuinely varied, warm, natural replies every single time!
           const hasAnyProvider = Boolean(
             process.env["GROQ_API_KEY"]?.trim() ||
             process.env["OPENROUTER_API_KEY"]?.trim() ||
             process.env["GEMINI_API_KEY"]?.trim(),
           );
+          if (
+            !hasAnyProvider &&
+            !attachedImage &&
+            !isBrandAttributionQuery(latestUserText) &&
+            !isFounderQuery(latestUserText) &&
+            isPureCasualGreeting(latestUserText)
+          ) {
+            const earlySaved = resolveSavedCropCommodities(body.savedCrops);
+            const greetingHint =
+              typeof body.greetingHint === "string" ? body.greetingHint.trim().slice(0, 180) : null;
+            return createInstantTextStreamResponse(
+              buildInstantCasualReply(latestUserText, lang, {
+                crop: body.farmMemory?.crop || earlySaved[0] || null,
+                district:
+                  normalizeIndianPlaceName(body.farmMemory?.district || body.location?.district) ||
+                  null,
+                quintals: body.farmMemory?.quintals ?? null,
+                greetingHint,
+              }),
+              allMessages,
+            );
+          }
           if (!hasAnyProvider) {
             console.error("mitra_ai_config_error", { requestId, code: "not_configured" });
             const { logApplicationError } = await import("@/lib/error-logging.server");
@@ -525,7 +684,16 @@ export const Route = createFileRoute("/api/chat")({
             typeof body.activeScreen === "string" && body.activeScreen.trim().length > 0
               ? body.activeScreen.trim().slice(0, 64)
               : null;
-          const todayIst = indiaDate(Date.now());
+          const todayIso = indiaDate(Date.now());
+          const todayIst = new Intl.DateTimeFormat("en-IN", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            timeZone: "Asia/Kolkata",
+          }).format(new Date());
           const farmMemory = body.farmMemory ?? null;
 
           const rawLocation = body.location ?? null;
@@ -653,7 +821,9 @@ export const Route = createFileRoute("/api/chat")({
             }
           }
 
-          const modelMessages = await convertToModelMessages(userMessages);
+          const modelMessages = await convertToModelMessages(
+            sanitizeUiMessagesForModel(userMessages),
+          );
 
           if (attachedImage) {
             const guidance =
@@ -708,21 +878,67 @@ export const Route = createFileRoute("/api/chat")({
           const includeFounderLookup = isFounderQuery(latestUserText) || includeBrandIdentity;
           const usesVisionModel = Boolean(attachedImage || savedPhotoContext);
 
+          // Server-side guaranteed live web search for factual / current-state / challenge follow-ups.
+          // Zero hardcoded facts — retrieves real snippets & URLs before the model speaks so it
+          // never bluffs from stale training weights or renders orphaned source chips.
+          const isPureMarketOrWeatherQuery =
+            /\b(apmc|mandi|market\s+rate|market\s+price|aaj\s+ka\s+bhav|spray\s+window|rain\s+forecast|weather\s+forecast|24h\s+weather|sell\s+today\s+or\s+hold)\b/i.test(
+              latestUserText,
+            ) && !isChallengeOrVerificationFollowUp(latestUserText);
+          const needsGuaranteedWebSearch =
+            !usesVisionModel &&
+            !includeFounderLookup &&
+            !isPureCasualGreeting(latestUserText) &&
+            !isPureMarketOrWeatherQuery &&
+            (isChallengeOrVerificationFollowUp(latestUserText) ||
+              shouldForceLiveWebSearch(latestUserText));
+
+          const previousUserTexts = userMessages
+            .slice(0, -1)
+            .filter((m) => m.role === "user")
+            .map((m) =>
+              m.parts
+                .filter((p) => p.type === "text")
+                .map((p) => p.text)
+                .join(" ")
+                .trim(),
+            )
+            .filter(Boolean);
+          const previousAssistantText =
+            [...userMessages]
+              .slice(0, -1)
+              .reverse()
+              .find((m) => m.role === "assistant")
+              ?.parts.filter((p) => p.type === "text")
+              .map((p) => p.text)
+              .join(" ") ?? "";
+
+          const preSearchQuery = needsGuaranteedWebSearch
+            ? buildContextualSearchQuery(
+                latestUserText,
+                previousUserTexts,
+                previousAssistantText,
+                todayIst,
+              )
+            : null;
+
           const baseTools = {
             get_mandi_prices: tool({
               description:
-                "Fetch live official APMC market prices in ₹/quintal (100 kg), road distance, exact integer 20q Net in Hand, outlier flags, and 7-day trend. Never label as ₹/kg.",
+                "Fetch live official APMC market prices in ₹/quintal (100 kg), road distance, exact integer 20q gross/fee/fuel/net, quarantined outliers, and 7-day trend. Defaults strictly to <= 120 km local radius unless user explicitly requests 'statewide'.",
               inputSchema: z.object({
                 commodity: z.string(),
                 state: z.string(),
                 district: z.string().nullable().optional(),
+                scope: z.enum(["local", "statewide"]).optional(),
               }),
-              execute: async ({ commodity, state, district }) => {
+              execute: async ({ commodity, state, district, scope }) => {
                 try {
                   return await readMandiPrices({
                     commodity,
                     state,
                     district: district ?? null,
+                    scope: scope ?? "local",
                     latitude: location?.latitude ?? null,
                     longitude: location?.longitude ?? null,
                     originLabel: fallbackLocationLabel,
@@ -948,7 +1164,7 @@ export const Route = createFileRoute("/api/chat")({
                     description:
                       "Retrieve verified founder details for Om Labhade (live portfolio summary, Sanjivani University education, and current integer age only — birth date stays private).",
                     inputSchema: z.object({}),
-                    execute: async () => lookupFounderProfile(todayIst),
+                    execute: async () => lookupFounderProfile(todayIso),
                   }),
                 }
               : {}),
@@ -997,12 +1213,31 @@ export const Route = createFileRoute("/api/chat")({
               : {}),
           };
 
-          const modelCandidates = buildModelCandidates(usesVisionModel);
+          // Automatic fast-first backend routing:
+          //   - Casual / identity / standard rate / sell-or-hold lookups -> low reasoning effort (fast SSE ~1-2.5s!)
+          //   - Only genuinely long multi-step strategy/planning prompts (>120 chars) -> medium reasoning effort.
+          const isCasualOrIdentity =
+            !usesVisionModel &&
+            !needsGuaranteedWebSearch &&
+            (isCasualOrIdentityQuery(latestUserText) ||
+              (includeFounderLookup &&
+                !/\b(price|rate|market|crop|weather|scheme|compare)\b/i.test(latestUserText)));
+          const autoDeep =
+            !isCasualOrIdentity &&
+            (needsGuaranteedWebSearch ||
+              (latestUserText.trim().length > 120 && isComplexReasoningQuery(latestUserText)));
+          const modelCandidates = buildModelCandidates(
+            usesVisionModel,
+            autoDeep ? "medium" : "low",
+          );
+          const shouldSendReasoning = autoDeep;
           const primaryCandidate = modelCandidates[0]!;
-          const systemPrompt = `${buildSystemPrompt(
+          const memoryDigest =
+            typeof body.memoryDigest === "string" ? body.memoryDigest.trim().slice(0, 1400) : null;
+          const baseSystemPrompt = `${buildSystemPrompt(
             lang,
             location,
-            { savedCrops, activeScreen, todayIst, farmMemory },
+            { savedCrops, activeScreen, todayIst, farmMemory, memoryDigest },
             { latestUserText, priorBrandTurns },
             includeBrandIdentity,
             includeFounderLookup,
@@ -1012,54 +1247,144 @@ export const Route = createFileRoute("/api/chat")({
               : ""
           }`;
 
-          // Run primary provider and gracefully fall back to distinct configured env providers on pre-stream failure
-          let lastError: unknown = null;
-          for (const candidate of modelCandidates) {
-            try {
-              const result = streamText({
-                model: candidate.model,
-                system: systemPrompt,
-                messages: modelMessages,
-                stopWhen: stepCountIs(8),
-                abortSignal: request.signal,
-                tools: baseTools,
-                onError: ({ error }) => {
-                  const classified = classifyProviderError(error);
-                  console.error("mitra_stream_error", {
-                    requestId,
-                    code: classified.code,
-                    status: classified.status,
-                    model: candidate.label,
-                    message: error instanceof Error ? error.message.slice(0, 240) : "unknown",
+          // Execute inside createUIMessageStream so:
+          //   1. Server-side guaranteed live search streams its real executing state + exact URLs directly.
+          //   2. If live search fails or hits a rate limit, we return an honest message instead of bluffing.
+          //   3. If primary Groq model (openai/gpt-oss-120b) returns async 429 before emitting text,
+          //      we transparently fail over to openai/gpt-oss-20b (separate TPD/RPD bucket) with 0 double-429 storms!
+          const stream = createUIMessageStream({
+            originalMessages: allMessages,
+            execute: async ({ writer }) => {
+              let groundedBlock = "";
+              if (preSearchQuery) {
+                const searchToolCallId = `srv-web-${crypto.randomUUID().slice(0, 8)}`;
+                writer.write({
+                  type: "tool-input-available",
+                  toolCallId: searchToolCallId,
+                  toolName: "research_web",
+                  input: { query: preSearchQuery },
+                });
+
+                const webResult = await researchWeb(preSearchQuery, {
+                  preferGroqBrowserSearch: isChallengeOrVerificationFollowUp(latestUserText),
+                });
+
+                if (webResult.ok) {
+                  writer.write({
+                    type: "tool-output-available",
+                    toolCallId: searchToolCallId,
+                    output: webResult,
                   });
-                },
-                ...(candidate.providerOptions
-                  ? { providerOptions: candidate.providerOptions }
-                  : {}),
-              });
+                  groundedBlock = buildGroundedWebBlock(webResult, todayIst);
+                } else {
+                  writer.write({
+                    type: "tool-output-error",
+                    toolCallId: searchToolCallId,
+                    errorText: webResult.error,
+                  });
+                  // Honest zero-bluff response when live web verification failed / rate-limited
+                  const honestText =
+                    lang === "mr"
+                      ? "सध्या लाईव्ह वेब शोध उपलब्ध नाही किंवा मर्यादा गाठली आहे — जुन्या माहितीवर अंदाज देण्याऐवजी मी थांबलो आहे. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा."
+                      : lang === "hi"
+                        ? "अभी लाइव वेब सर्च उपलब्ध नहीं है या सीमा पूरी हो गई है — पुरानी जानकारी के आधार पर अंदाज़ा लगाने के बजाय मैं रुक गया हूँ। कृपया कुछ पल बाद फिर कोशिश करें।"
+                        : webResult.rateLimited
+                          ? "Live search hit a temporary rate limit right now — I can't verify current info safely without risking an outdated answer. Please tap Retry in a moment."
+                          : "Live search couldn't reach verified sources right now — I can't confirm current info safely. Please tap Retry in a moment.";
+                  const textId = `honest-${crypto.randomUUID().slice(0, 8)}`;
+                  writer.write({ type: "text-start", id: textId });
+                  writer.write({ type: "text-delta", id: textId, delta: honestText });
+                  writer.write({ type: "text-end", id: textId });
+                  return;
+                }
+              }
 
-              return result.toUIMessageStreamResponse({
-                originalMessages: allMessages,
-                sendReasoning: false,
-                onError: (error) => {
-                  const classified = classifyProviderError(error);
-                  return classified.message;
-                },
-              });
-            } catch (err) {
-              lastError = err;
-              console.warn("mitra_provider_fallback", {
-                requestId,
-                failed: candidate.label,
-                hasMore: candidate !== modelCandidates[modelCandidates.length - 1],
-              });
-            }
-          }
+              const systemPrompt = `${baseSystemPrompt}${groundedBlock}`;
+              let lastStreamError: unknown = null;
 
-          throw (
-            lastError ??
-            new Error(`All configured providers failed (started with ${primaryCandidate.label})`)
-          );
+              for (let cIdx = 0; cIdx < modelCandidates.length; cIdx += 1) {
+                const candidate = modelCandidates[cIdx]!;
+                let emittedAnyText = false;
+                let failedBeforeText = false;
+
+                try {
+                  const result = streamText({
+                    model: candidate.model,
+                    system: systemPrompt,
+                    messages: modelMessages,
+                    temperature: isCasualOrIdentity ? 0.85 : needsGuaranteedWebSearch ? 0.2 : 0.4,
+                    stopWhen: stepCountIs(needsGuaranteedWebSearch ? 2 : 4),
+                    maxRetries: 0,
+                    abortSignal: request.signal,
+                    tools: baseTools,
+                    onError: ({ error }) => {
+                      const classified = classifyProviderError(error);
+                      console.error("mitra_stream_error", {
+                        requestId,
+                        code: classified.code,
+                        status: classified.status,
+                        model: candidate.label,
+                        message: error instanceof Error ? error.message.slice(0, 240) : "unknown",
+                      });
+                    },
+                    ...(candidate.providerOptions
+                      ? { providerOptions: candidate.providerOptions }
+                      : {}),
+                  });
+
+                  for await (const chunk of result.toUIMessageStream({
+                    sendReasoning: shouldSendReasoning,
+                    onError: (err) => {
+                      lastStreamError = err;
+                      return classifyProviderError(err).message;
+                    },
+                  })) {
+                    if (chunk.type === "text-delta" && chunk.delta) {
+                      emittedAnyText = true;
+                    }
+                    if (
+                      chunk.type === "error" &&
+                      !emittedAnyText &&
+                      cIdx < modelCandidates.length - 1
+                    ) {
+                      failedBeforeText = true;
+                      console.warn("mitra_stream_fallback", {
+                        requestId,
+                        failed: candidate.label,
+                        next: modelCandidates[cIdx + 1]?.label,
+                      });
+                      break;
+                    }
+                    writer.write(chunk);
+                  }
+
+                  if (!failedBeforeText) {
+                    return;
+                  }
+                } catch (err) {
+                  lastStreamError = err;
+                  if (emittedAnyText || cIdx >= modelCandidates.length - 1) {
+                    throw err;
+                  }
+                  console.warn("mitra_provider_fallback", {
+                    requestId,
+                    failed: candidate.label,
+                    next: modelCandidates[cIdx + 1]?.label,
+                  });
+                }
+              }
+
+              throw (
+                lastStreamError ??
+                new Error(
+                  `All configured providers failed (started with ${primaryCandidate.label})`,
+                )
+              );
+            },
+            onError: (err) => classifyProviderError(err).message,
+          });
+
+          return createUIMessageStreamResponse({ stream });
         } catch (error) {
           const classified = classifyProviderError(error);
           console.error("mitra_request_error", {

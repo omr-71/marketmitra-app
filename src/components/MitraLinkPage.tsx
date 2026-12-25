@@ -104,7 +104,7 @@ const LINK_COPY = {
     mr: "ट्रॅक्टर, फवारणी किंवा वाहतूक बुक करा",
     hi: "ट्रैक्टर, स्प्रेयर या ट्रांसपोर्ट बुक करें",
   },
-  iHave: { en: "I Have", mr: "माझ्याकडे आहे", hi: "मेरे पास है" },
+  iHave: { en: "List", mr: "माझी यादी", hi: "लिस्ट करें" },
   iHaveSub: {
     en: "Rent out your machine & earn",
     mr: "तुमचे यंत्र भाड्याने द्या आणि कमवा",
@@ -1909,11 +1909,7 @@ function IncomingRequestCard({
       {isAccepted && (
         <div className="mt-3.5 space-y-2 border-t border-border/60 pt-3">
           {match.trip && (
-            <MitraLinkLiveTripCard
-              match={match}
-              currentUserId={userId}
-              onChanged={onChanged}
-            />
+            <MitraLinkLiveTripCard match={match} currentUserId={userId} onChanged={onChanged} />
           )}
 
           {requesterPhone && (
@@ -2005,13 +2001,7 @@ function IncomingRequestCard({
 
 /* --------------------- Uber-style 3-step request rail --------------------- */
 
-function RequestProgressRail({
-  step,
-  lang,
-}: {
-  step: 1 | 2 | 3;
-  lang: Lang;
-}) {
+function RequestProgressRail({ step, lang }: { step: 1 | 2 | 3; lang: Lang }) {
   const labels =
     lang === "mr"
       ? ["शोधत आहे", "जुळले", "बुक झाले"]
@@ -2207,19 +2197,13 @@ function SentRequestCard({
       </div>
 
       {/* Uber-style 3-step request progress rail */}
-      {!isDeclined && (
-        <RequestProgressRail step={isAccepted ? 3 : isPending ? 2 : 3} lang={lang} />
-      )}
+      {!isDeclined && <RequestProgressRail step={isAccepted ? 3 : isPending ? 2 : 3} lang={lang} />}
 
       {/* ONLY WHEN ACCEPTED: Live Trip & Safety Map + Owner Contact Unlocked */}
       {isAccepted && (
         <div className="mt-3.5 space-y-2.5">
           {match.trip && (
-            <MitraLinkLiveTripCard
-              match={match}
-              currentUserId={userId}
-              onChanged={onChanged}
-            />
+            <MitraLinkLiveTripCard match={match} currentUserId={userId} onChanged={onChanged} />
           )}
 
           <div className="rounded-2xl border border-primary/25 bg-primary/[0.08] p-3">
@@ -2383,9 +2367,7 @@ function OpenNeedRequestCard({
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500/65 motion-reduce:hidden" />
             <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
           </span>
-          <span>
-            {lang === "mr" ? "शोधत आहे" : lang === "hi" ? "खोज रहे हैं" : "Searching"}
-          </span>
+          <span>{lang === "mr" ? "शोधत आहे" : lang === "hi" ? "खोज रहे हैं" : "Searching"}</span>
         </span>
       </div>
 
@@ -2644,7 +2626,9 @@ function MyListingCard({
             type="button"
             disabled={busy}
             onClick={onEdit}
-            aria-label={lang === "mr" ? "संपादित करा" : lang === "hi" ? "एडिट करें" : "Edit listing"}
+            aria-label={
+              lang === "mr" ? "संपादित करा" : lang === "hi" ? "एडिट करें" : "Edit listing"
+            }
             title={lang === "mr" ? "संपादित करा" : lang === "hi" ? "एडिट करें" : "Edit"}
             className="press inline-flex h-8.5 items-center justify-center gap-1 rounded-full border border-emerald-600/20 bg-white px-2.5 font-sans text-[11.5px] font-semibold text-neutral-800 transition-colors hover:border-emerald-600/40 hover:bg-emerald-50/70 disabled:opacity-55 dark:border-emerald-400/20 dark:bg-[#18211C] dark:text-neutral-200"
           >

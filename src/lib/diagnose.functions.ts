@@ -357,24 +357,28 @@ export type DiagnosisContext = {
 export const latestDiagnosisContext = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<DiagnosisContext> => {
-    const { data } = await context.supabase
-      .from("crop_diagnoses")
-      .select("id,crop,condition,confidence,severity,what_to_do_now,prevention,created_at")
-      .eq("user_id", context.userId)
-      .eq("usable", true)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    try {
+      const { data, error } = await context.supabase
+        .from("crop_diagnoses")
+        .select("id,crop,condition,confidence,severity,what_to_do_now,prevention,created_at")
+        .eq("user_id", context.userId)
+        .eq("usable", true)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
-    if (!data) return null;
-    return {
-      id: data.id,
-      crop: data.crop,
-      condition: data.condition,
-      confidence: data.confidence,
-      severity: data.severity,
-      treatment: (data.what_to_do_now ?? []).slice(0, 4),
-      prevention: (data.prevention ?? []).slice(0, 3),
-      checkedAt: data.created_at,
-    };
+      if (error || !data) return null;
+      return {
+        id: data.id,
+        crop: data.crop,
+        condition: data.condition,
+        confidence: data.confidence,
+        severity: data.severity,
+        treatment: (data.what_to_do_now ?? []).slice(0, 4),
+        prevention: (data.prevention ?? []).slice(0, 3),
+        checkedAt: data.created_at,
+      };
+    } catch {
+      return null;
+    }
   });

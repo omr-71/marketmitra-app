@@ -9,6 +9,7 @@ import {
   Plus,
   RotateCcw,
   Share2,
+  SlidersHorizontal,
   Sprout,
   ThumbsDown,
   ThumbsUp,
@@ -22,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { buildWhatsAppShareText } from "@/components/MitraInlineCards";
 import { track } from "@/lib/analytics";
 import type { Lang } from "@/lib/crops";
+import { recordFeedback } from "@/lib/mitra-memory";
 import { useReducedMotion } from "@/lib/motion";
 
 export type AttachedChatImage = {
@@ -185,43 +187,55 @@ export function MitraReplyActionBar({
     vibrateLight(6);
     const next = feedback === vote ? null : vote;
     setFeedback(next);
+    recordFeedback(next, body);
     if (next) {
       track("mitra_feedback");
     }
   };
 
-  const regenOptions: RegenerateOption[] = [
-    {
-      id: "again",
-      label: lang === "mr" ? "पुन्हा प्रयत्न करा" : lang === "hi" ? "फिर से लिखें" : "Try again",
-    },
-    {
-      id: "shorter",
-      label: lang === "mr" ? "थोडक्यात सांगा" : lang === "hi" ? "और छोटा करें" : "Shorter",
-      prompt: "Give me a shorter, crisp 2-3 bullet version of your previous answer.",
-    },
-    {
-      id: "detail",
-      label: lang === "mr" ? "सविस्तर सांगा" : lang === "hi" ? "विस्तार से बताएं" : "More detail",
-      prompt:
-        "Give me more practical detail and step-by-step action points for your previous answer.",
-    },
-    {
-      id: "mr",
-      label: "मराठीत",
-      prompt: "Translate and explain your previous answer in simple, natural Marathi.",
-    },
-    {
-      id: "hi",
-      label: "हिंदी में",
-      prompt: "अपने पिछले जवाब को सरल, बोलचाल की हिंदी में बताएं।",
-    },
-    {
-      id: "en",
-      label: "In English",
-      prompt: "Explain your previous answer clearly in simple English.",
-    },
-  ];
+  const isShortCasual = body.trim().split(/\s+/).filter(Boolean).length < 15;
+  const regenOptions: RegenerateOption[] = isShortCasual
+    ? [
+        {
+          id: "again",
+          label:
+            lang === "mr" ? "पुन्हा प्रयत्न करा" : lang === "hi" ? "फिर से लिखें" : "Try again",
+        },
+      ]
+    : [
+        {
+          id: "again",
+          label:
+            lang === "mr" ? "पुन्हा प्रयत्न करा" : lang === "hi" ? "फिर से लिखें" : "Try again",
+        },
+        {
+          id: "shorter",
+          label: lang === "mr" ? "थोडक्यात सांगा" : lang === "hi" ? "और छोटा करें" : "Shorter",
+          prompt: "Give me a shorter, crisp 2-3 bullet version of your previous answer.",
+        },
+        {
+          id: "detail",
+          label:
+            lang === "mr" ? "सविस्तर सांगा" : lang === "hi" ? "विस्तार से बताएं" : "More detail",
+          prompt:
+            "Give me more practical detail and step-by-step action points for your previous answer.",
+        },
+        {
+          id: "mr",
+          label: "मराठीत",
+          prompt: "Translate and explain your previous answer in simple, natural Marathi.",
+        },
+        {
+          id: "hi",
+          label: "हिंदी में",
+          prompt: "अपने पिछले जवाब को सरल, बोलचाल की हिंदी में बताएं।",
+        },
+        {
+          id: "en",
+          label: "In English",
+          prompt: "Explain your previous answer clearly in simple English.",
+        },
+      ];
 
   const iconBtn =
     "press grid size-8 shrink-0 place-items-center rounded-full text-[#6B7280] transition-colors hover:bg-black/[0.05] hover:text-[#14532D] active:scale-[0.94] dark:text-[#8E9B94] dark:hover:bg-white/[0.08] dark:hover:text-[#34D399]";
@@ -373,6 +387,7 @@ export function MitraAttachMenu({
   disabled,
   cropName,
   place,
+  icon = "plus",
   onAttachImage,
   onQuickPrompt,
 }: {
@@ -380,6 +395,7 @@ export function MitraAttachMenu({
   disabled: boolean;
   cropName: string;
   place: string | null;
+  icon?: "plus" | "sliders";
   onAttachImage: (img: AttachedChatImage) => void;
   onQuickPrompt: (prompt: string) => void;
 }) {
@@ -458,10 +474,16 @@ export function MitraAttachMenu({
         className={`press grid size-8 place-items-center rounded-full transition-colors disabled:opacity-40 ${
           open
             ? "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
-            : "text-[#4B5563] hover:bg-black/[0.05] hover:text-[#111827] dark:text-[#9AA8A0] dark:hover:bg-white/[0.08] dark:hover:text-white"
+            : "text-[#4F6257] hover:bg-black/[0.05] hover:text-[#0B120E] dark:text-[#9BAEA3] dark:hover:bg-white/[0.08] dark:hover:text-white"
         }`}
       >
-        <Plus className={`size-4.5 transition-transform duration-150 ${open ? "rotate-45" : ""}`} />
+        {icon === "sliders" ? (
+          <SlidersHorizontal className="size-[16px]" strokeWidth={1.9} />
+        ) : (
+          <Plus
+            className={`size-4.5 transition-transform duration-150 ${open ? "rotate-45" : ""}`}
+          />
+        )}
       </button>
 
       <AnimatePresence>

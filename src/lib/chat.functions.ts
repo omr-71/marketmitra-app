@@ -31,7 +31,7 @@ export const generateThreadTitle = createServerFn({ method: "POST" })
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: "qwen/qwen3.8-27b",
+            model: "openai/gpt-oss-20b",
             messages: [
               {
                 role: "system",
@@ -43,8 +43,9 @@ export const generateThreadTitle = createServerFn({ method: "POST" })
                 content: data.messageText,
               },
             ],
+            reasoning_effort: "low",
             temperature: 0.25,
-            max_tokens: 28,
+            max_tokens: 80,
           }),
         });
 

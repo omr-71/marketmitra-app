@@ -577,32 +577,32 @@ export const UberNearbySnapStrip = memo(function UberNearbySnapStrip({
           </p>
 
           <div className="mx-auto mt-4 flex max-w-xs flex-col items-center gap-2.5">
-            <div className="grid w-full grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  vibrateLight(6);
-                  onOpenNeed();
-                }}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-3.5 font-sans text-[13px] font-semibold text-white shadow-[0_6px_16px_-8px_rgba(5,150,105,0.6)] transition-transform hover:bg-emerald-700 active:scale-[0.97] dark:bg-emerald-500 dark:text-neutral-950"
-              >
-                <Plus className="size-4 shrink-0" />
-                <span className="truncate">
-                  {lang === "mr"
-                    ? "विनंती पोस्ट"
-                    : lang === "hi"
-                      ? "अनुरोध पोस्ट"
-                      : "Post Request"}
-                </span>
-              </button>
+            <button
+              type="button"
+              onClick={() => {
+                vibrateLight(6);
+                onOpenNeed();
+              }}
+              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-4 font-sans text-[13px] font-semibold text-white shadow-[0_6px_16px_-8px_rgba(5,150,105,0.6)] transition-transform hover:bg-emerald-700 active:scale-[0.97] dark:bg-emerald-500 dark:text-neutral-950"
+            >
+              <Plus className="size-4 shrink-0" />
+              <span className="truncate">
+                {lang === "mr"
+                  ? "विनंती पोस्ट करा"
+                  : lang === "hi"
+                    ? "अनुरोध पोस्ट करें"
+                    : "Post Request"}
+              </span>
+            </button>
 
+            <div className="grid w-full grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => {
                   vibrateLight(6);
                   onOpenHave();
                 }}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-emerald-600/25 bg-white px-3.5 font-sans text-[13px] font-semibold text-emerald-800 transition-transform hover:border-emerald-600/45 active:scale-[0.97] dark:border-emerald-400/25 dark:bg-[#161D19] dark:text-emerald-300"
+                className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-full border border-emerald-600/25 bg-white px-3 font-sans text-[12px] font-semibold text-emerald-800 transition-transform hover:border-emerald-600/45 active:scale-[0.97] dark:border-emerald-400/25 dark:bg-[#161D19] dark:text-emerald-300"
               >
                 <span className="truncate">
                   {lang === "mr"
@@ -612,24 +612,20 @@ export const UberNearbySnapStrip = memo(function UberNearbySnapStrip({
                       : "List machine"}
                 </span>
               </button>
-            </div>
 
-            <a
-              href={whatsappInviteHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => vibrateLight(6)}
-              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-emerald-600/20 bg-white px-4 font-sans text-[12.5px] font-semibold text-emerald-800 transition-colors hover:border-emerald-600/40 hover:bg-emerald-50/60 active:scale-[0.98] dark:border-emerald-400/20 dark:bg-[#161D19] dark:text-emerald-300 dark:hover:bg-[#1B2520]"
-            >
-              <Share2 className="size-3.5 shrink-0" />
-              <span>
-                {lang === "mr"
-                  ? "गावाच्या WhatsApp ग्रुपवर विचारा"
-                  : lang === "hi"
-                    ? "गाँव के WhatsApp ग्रुप में पूछें"
-                    : "Ask Village WhatsApp Group"}
-              </span>
-            </a>
+              <a
+                href={whatsappInviteHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => vibrateLight(6)}
+                className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-full border border-emerald-600/20 bg-white px-3 font-sans text-[12px] font-semibold text-emerald-800 transition-colors hover:border-emerald-600/40 hover:bg-emerald-50/60 active:scale-[0.98] dark:border-emerald-400/20 dark:bg-[#161D19] dark:text-emerald-300 dark:hover:bg-[#1B2520]"
+              >
+                <Share2 className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  {lang === "mr" ? "WhatsApp" : lang === "hi" ? "WhatsApp" : "WhatsApp Group"}
+                </span>
+              </a>
+            </div>
 
             {myActivityCount > 0 && onViewActivity && (
               <button
@@ -1477,7 +1473,10 @@ function ListingDetailSheetBody({
   const parsedDesc = unpackSmartText(listing.description);
   const areaLabel = listing.service_area || listing.district || null;
   const availLabel = formatListingAvailability(listing.available_from, listing.available_to, lang);
-  const taskChips = useMemo(() => quickTaskChipsFor(listing.resource_type), [listing.resource_type]);
+  const taskChips = useMemo(
+    () => quickTaskChipsFor(listing.resource_type),
+    [listing.resource_type],
+  );
   const slotSuffix = formatSlotCtaSuffix(slotMode, neededDate, slotPeriod, lang);
   const isPending = listing.existingRequestStatus === "requested";
   const isAccepted =

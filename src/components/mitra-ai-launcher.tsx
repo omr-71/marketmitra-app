@@ -34,11 +34,13 @@ export function consumePendingMitraHistory(): boolean {
   return value;
 }
 
-/** Preload the Mitra AI chunk on pointerDown / idle so mobile launch feels instantaneous. */
+let preloadPromise: Promise<unknown> | null = null;
+
+/** Preload the Mitra AI chunk once on pointerDown / idle so mobile launch feels instantaneous. */
 export function preloadMitraAI() {
-  if (typeof window === "undefined") return;
-  void loadMitraAIModule().catch(() => {
-    // Ignore preload cancellations or transient network errors.
+  if (typeof window === "undefined" || preloadPromise) return;
+  preloadPromise = loadMitraAIModule().catch(() => {
+    preloadPromise = null;
   });
 }
 

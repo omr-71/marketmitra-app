@@ -7458,7 +7458,7 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
 .mm-mitra-user-msg p {
   margin: 0;
   font-weight: 500;
-  color: #111827;
+  color: inherit;
 }
 
 .mm-mitra-prose {
@@ -7471,10 +7471,27 @@ html[data-motion="reduced"] .mm-mitra-status-shimmer {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-size: 0.9375rem;
-  line-height: 1.65;
+  font-size: 0.875rem;
+  line-height: 1.58;
   letter-spacing: -0.004em;
   color: #111827;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Signature Mitra Verdict Sheet: bold top "The Call" line gets a crisp emerald accent bar */
+.mm-mitra-prose > p:first-child:has(strong:first-child) {
+  border-left: 3px solid #059669;
+  padding-left: 11px;
+  font-size: 0.96875rem;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
+  color: #0b120e;
+}
+
+html.dark .mm-mitra-prose > p:first-child:has(strong:first-child) {
+  border-left-color: #10b981;
+  color: #f4f7f5;
 }
 
 @media (min-width: 768px) {
@@ -7785,7 +7802,7 @@ html.dark[data-motion="reduced"] .mm-mitra-status-shimmer {
 
 .dark .mm-mitra-user-msg,
 .dark .mm-mitra-user-msg p {
-  color: #f2f5f3;
+  color: inherit;
 }
 
 .dark .mm-mitra-prose,
@@ -9324,10 +9341,10 @@ html.dark .mm-diagnose-scope {
   --mm-mitra-chip-bg: #ffffff;
   --mm-mitra-chip-border: rgba(5, 150, 105, 0.16);
   --mm-mitra-chip-ink: #0b120e;
-  --mm-seg-track: #e5ece8;
+  --mm-seg-track: #e3eae6;
   --mm-seg-thumb: #ffffff;
-  --mm-seg-thumb-border: rgba(11, 18, 14, 0.08);
-  --mm-seg-thumb-shadow: 0 1px 4px rgba(11, 18, 14, 0.12);
+  --mm-seg-thumb-border: rgba(11, 18, 14, 0.10);
+  --mm-seg-thumb-shadow: 0 1px 4px rgba(11, 18, 14, 0.14);
   --mm-apk-bg: #ffffff;
   --mm-apk-border: rgba(5, 150, 105, 0.20);
   --mm-apk-shadow: 0 2px 10px -4px rgba(5, 150, 105, 0.14);
@@ -9633,6 +9650,9 @@ html.dark .mm-home-scope .glass-pill {
 }
 .mm-home-scope .mm-prompt-roll {
   animation: mmPromptRoll 260ms var(--spring) both;
+  word-spacing: 0.06em;
+  letter-spacing: 0em;
+  font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
 }
 
 /* Subtle GPU ring tap ripple on Mic launch */
@@ -9660,4 +9680,391 @@ html.dark .mm-home-scope .glass-pill {
   .mm-home-scope .mm-ready-dot,
   .mm-home-scope .chart-stroke { animation: none !important; opacity: 1 !important; stroke-dashoffset: 0 !important; }
   .mm-home-scope .tap, .mm-home-scope .seg-thumb, .mm-home-scope .deck-card { transition: none !important; }
+}
+
+/* =====================================================================
+ * MarketMitra Mitra AI — Echo AI -> Emerald Obsidian & Light Porcelain
+ * Strictly scoped under .mm-mitra-scope (zero global leak!)
+ * Explicit hex/RGBA variables only (no fragile Tailwind opacity hacks)
+ * ===================================================================== */
+.mm-mitra-scope {
+  --mm-m-canvas: #ffffff;
+  --mm-m-sidebar: #f9f9f9;
+  --mm-m-surface: #ffffff;
+  --mm-m-elevated: #ffffff;
+  --mm-m-card: #f7f9f8;
+  --mm-m-card-hover: #edf3f0;
+  --mm-m-border: rgba(11, 18, 14, 0.08);
+  --mm-m-border-subtle: rgba(11, 18, 14, 0.07);
+  --mm-m-ink: #0d0d0d;
+  --mm-m-muted: #5d5d5d;
+  --mm-m-dim: #6e6e6e;
+  --mm-m-accent: #059669;
+  --mm-m-accent-bright: #059669;
+  --mm-m-accent-soft: rgba(5, 150, 105, 0.1);
+  --mm-m-accent-border: rgba(5, 150, 105, 0.28);
+  --mm-m-user-bg: #059669;
+  --mm-m-user-border: #047857;
+  --mm-m-user-ink: #ffffff;
+  --mm-m-composer-bg: #ffffff;
+  --mm-m-composer-border: rgba(11, 18, 14, 0.11);
+  --mm-m-composer-glow: 0 4px 20px -8px rgba(11, 18, 14, 0.12);
+  --mm-m-pill-surface: #f4f7f5;
+  --mm-m-pill-border: rgba(11, 18, 14, 0.08);
+  --mm-m-rail-border: rgba(11, 18, 14, 0.14);
+  --mm-m-beam-core: transparent;
+  --mm-m-beam-wash: transparent;
+  --mm-m-header-bg: rgba(255, 255, 255, 0.94);
+  --mm-m-header-pill-bg: #ffffff;
+  --mm-m-scrim: rgba(11, 18, 14, 0.28);
+  --mm-m-send-bg: linear-gradient(145deg, #10b981 0%, #059669 100%);
+  --mm-m-send-fg: #ffffff;
+  --mm-m-send-shadow: 0 6px 16px -6px rgba(5, 150, 105, 0.55);
+  --mm-m-pill-bg: rgba(5, 150, 105, 0.07);
+  --mm-m-nav-active: rgba(5, 150, 105, 0.11);
+  --mm-m-nav-hover: rgba(11, 18, 14, 0.045);
+
+  background-color: var(--mm-m-canvas);
+  color: var(--mm-m-ink);
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    "Noto Sans Devanagari",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+html.dark .mm-mitra-scope,
+.dark .mm-mitra-scope {
+  --mm-m-canvas: #0d0f0e;
+  --mm-m-sidebar: #121413;
+  --mm-m-surface: #121614;
+  --mm-m-elevated: rgba(20, 25, 22, 0.96);
+  --mm-m-card: rgba(255, 255, 255, 0.035);
+  --mm-m-card-hover: rgba(16, 185, 129, 0.08);
+  --mm-m-border: rgba(255, 255, 255, 0.08);
+  --mm-m-border-subtle: rgba(255, 255, 255, 0.07);
+  --mm-m-ink: #ececec;
+  --mm-m-muted: #a3a3a3;
+  --mm-m-dim: #9a9a9a;
+  --mm-m-accent: #10b981;
+  --mm-m-accent-bright: #34d399;
+  --mm-m-accent-soft: rgba(16, 185, 129, 0.12);
+  --mm-m-accent-border: rgba(52, 211, 153, 0.34);
+  --mm-m-user-bg: #1e2622;
+  --mm-m-user-border: rgba(255, 255, 255, 0.08);
+  --mm-m-user-ink: #f2f4f3;
+  --mm-m-composer-bg: #1b1f1d;
+  --mm-m-composer-border: rgba(255, 255, 255, 0.1);
+  --mm-m-composer-glow: 0 6px 22px -10px rgba(0, 0, 0, 0.55);
+  --mm-m-pill-surface: rgba(255, 255, 255, 0.06);
+  --mm-m-pill-border: rgba(255, 255, 255, 0.09);
+  --mm-m-rail-border: rgba(255, 255, 255, 0.16);
+  --mm-m-beam-core: transparent;
+  --mm-m-beam-wash: transparent;
+  --mm-m-header-bg: rgba(13, 15, 14, 0.94);
+  --mm-m-header-pill-bg: rgba(20, 25, 22, 0.95);
+  --mm-m-scrim: rgba(0, 0, 0, 0.72);
+  --mm-m-send-bg: linear-gradient(145deg, #34d399 0%, #10b981 58%, #059669 100%);
+  --mm-m-send-fg: #03150e;
+  --mm-m-send-shadow: 0 6px 18px -6px rgba(16, 185, 129, 0.52);
+  --mm-m-pill-bg: rgba(16, 185, 129, 0.1);
+  --mm-m-nav-active: rgba(16, 185, 129, 0.14);
+  --mm-m-nav-hover: rgba(255, 255, 255, 0.05);
+}
+
+/* Calm serene obsidian / pure white canvas (beam disabled for ChatGPT-clean depth) */
+.mm-mitra-scope .mm-mitra-beam {
+  display: none;
+}
+
+/* Crisp explicit user message bubble (prevents inherited prose black-on-green) */
+.mm-mitra-scope .mm-mitra-user-msg {
+  background-color: var(--mm-m-user-bg) !important;
+  border: 1px solid var(--mm-m-user-border) !important;
+  color: var(--mm-m-user-ink) !important;
+  border-radius: 20px 20px 6px 20px;
+  font-size: 15px;
+  font-weight: 450;
+  line-height: 1.48;
+  word-spacing: 0.015em;
+}
+
+.mm-mitra-scope .mm-mitra-user-msg,
+.mm-mitra-scope .mm-mitra-user-msg * {
+  color: var(--mm-m-user-ink) !important;
+}
+
+/* Calm flat Gemini/Claude-style prompt rows */
+.mm-mitra-scope .mm-mitra-prompt-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(11, 18, 14, 0.07);
+  color: var(--mm-m-ink);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.dark .mm-mitra-scope .mm-mitra-prompt-card,
+.dark .mm-mitra-scope .mm-mitra-prompt-card {
+  background-color: #161b19;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.mm-mitra-scope .mm-mitra-prompt-card:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mm-mitra-scope .mm-mitra-prompt-card:hover {
+    background-color: #f4f7f5;
+    border-color: rgba(11, 18, 14, 0.13);
+  }
+  html.dark .mm-mitra-scope .mm-mitra-prompt-card:hover,
+  .dark .mm-mitra-scope .mm-mitra-prompt-card:hover {
+    background-color: #1c2320;
+    border-color: rgba(255, 255, 255, 0.15);
+  }
+}
+
+/* ChatGPT-exact pill composer */
+.mm-mitra-scope .mm-mitra-composer {
+  position: relative;
+  background-color: var(--mm-m-composer-bg);
+  border: 1px solid var(--mm-m-composer-border);
+  border-radius: 28px;
+  box-shadow: var(--mm-m-composer-glow);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.mm-mitra-scope .mm-mitra-composer textarea::placeholder {
+  color: var(--mm-m-dim);
+  opacity: 1;
+}
+
+.mm-mitra-scope .mm-mitra-composer:focus-within {
+  border-color: rgba(5, 150, 105, 0.45);
+}
+
+html.dark .mm-mitra-scope .mm-mitra-composer:focus-within,
+.dark .mm-mitra-scope .mm-mitra-composer:focus-within {
+  border-color: rgba(52, 211, 153, 0.42);
+}
+
+/* Compact single-line suggestion pills directly below the centered start box */
+.mm-mitra-scope .mm-mitra-pill {
+  background-color: var(--mm-m-pill-surface);
+  border: 1px solid var(--mm-m-pill-border);
+  color: var(--mm-m-muted);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.mm-mitra-scope .mm-mitra-pill:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mm-mitra-scope .mm-mitra-pill:hover {
+    background-color: var(--mm-m-accent-soft);
+    border-color: var(--mm-m-accent-border);
+    color: var(--mm-m-ink);
+  }
+}
+
+/* ChatGPT-exact neo-grotesque typography scale inside .mm-mitra-scope */
+.mm-mitra-scope .mm-mitra-prose {
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    "Noto Sans Devanagari",
+    sans-serif;
+  font-size: 15.5px;
+  font-weight: 400;
+  line-height: 1.62;
+  letter-spacing: -0.008em;
+  word-spacing: normal;
+  font-optical-sizing: auto;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-variant-numeric: tabular-nums;
+  color: var(--mm-m-ink);
+}
+
+.mm-mitra-scope .mm-mitra-prose strong,
+.mm-mitra-scope .mm-mitra-prose b {
+  font-weight: 600;
+}
+
+.mm-mitra-scope .mm-mitra-prose p {
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+}
+
+.mm-mitra-scope .mm-mitra-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.mm-mitra-scope .mm-mitra-prose h1,
+.mm-mitra-scope .mm-mitra-prose h2,
+.mm-mitra-scope .mm-mitra-prose h3 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.35;
+  margin-top: 1.25rem;
+  margin-bottom: 0.375rem;
+  color: var(--mm-m-ink);
+}
+
+@keyframes mmBreathDot {
+  0%, 100% {
+    transform: scale(0.82);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+
+.mm-mitra-scope .mm-breath-dot {
+  animation: mmBreathDot 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-mitra-scope .mm-breath-dot {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+}
+
+.mm-mitra-scope .mm-mitra-prose ul,
+.mm-mitra-scope .mm-mitra-prose ol {
+  padding-left: 1.25rem;
+  margin-top: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.mm-mitra-scope .mm-mitra-prose li {
+  margin-bottom: 0.325rem;
+}
+
+.mm-mitra-scope .mm-mitra-send-btn {
+  background: var(--mm-m-send-bg);
+  color: var(--mm-m-send-fg);
+  box-shadow: var(--mm-m-send-shadow);
+}
+
+/* Assistant prose harmony inside Obsidian / Porcelain */
+.mm-mitra-scope .mm-mitra-prose,
+.mm-mitra-scope .mm-mitra-prose p,
+.mm-mitra-scope .mm-mitra-prose li {
+  color: var(--mm-m-ink);
+}
+
+.mm-mitra-scope .mm-mitra-prose strong,
+.mm-mitra-scope .mm-mitra-prose b,
+.mm-mitra-scope .mm-mitra-prose h1,
+.mm-mitra-scope .mm-mitra-prose h2,
+.mm-mitra-scope .mm-mitra-prose h3 {
+  color: var(--mm-m-ink);
+}
+
+/* Reasoning Rail (Echo × Claude × Perplexity) */
+.mm-mitra-scope .mm-reasoning-rail {
+  border-left: 1.5px solid var(--mm-m-rail-border);
+  padding-left: 14px;
+}
+
+.mm-mitra-scope .mm-reasoning-scroll {
+  max-height: 180px;
+  overflow-y: auto;
+  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 82%, transparent 100%);
+}
+
+.mm-mitra-scope .mm-reasoning-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+.mm-mitra-scope .mm-reasoning-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.mm-mitra-scope .mm-reasoning-collapse > div {
+  overflow: hidden;
+}
+
+/* Sidebar drawer surface */
+.mm-mitra-scope .mm-mitra-sidebar {
+  background-color: var(--mm-m-sidebar);
+  border-right: 1px solid var(--mm-m-border-subtle);
+  color: var(--mm-m-ink);
+}
+
+.mm-mitra-scope .mm-mitra-new-chat-btn {
+  background-color: var(--mm-m-accent-soft);
+  border: 1px solid var(--mm-m-accent-border);
+  color: var(--mm-m-accent);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.mm-mitra-scope .mm-mitra-new-chat-btn:hover {
+  border-color: var(--mm-m-accent-bright);
+}
+
+.mm-mitra-scope .mm-mitra-new-chat-btn:active {
+  transform: scale(0.98);
+}
+
+/* Hide scrollbars on mobile horizontal prompt strip */
+.mm-mitra-scope .mm-m-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.mm-mitra-scope .mm-m-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes mmOrbitalSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.mm-orbit-ring {
+  animation: mmOrbitalSpin 1.15s linear infinite;
+}
+
+@keyframes mmMitraHaloPulse {
+  0%, 100% { transform: scale(1); opacity: 0.72; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+.mm-mitra-logo-halo {
+  animation: mmMitraHaloPulse 4.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-mitra-scope .mm-reasoning-collapse,
+  .mm-mitra-scope .mm-mitra-prompt-card,
+  .mm-mitra-scope .mm-mitra-composer {
+    transition: none !important;
+  }
+  .mm-orbit-ring,
+  .mm-mitra-logo-halo {
+    animation: none !important;
+  }
 }

@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { useLang } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { useLocationContext } from "@/lib/location";
+import { useSyncedFarmMemory } from "@/lib/farm-memory";
 import { crops } from "@/lib/crops";
 import { localizeLocationLine } from "@/lib/market-locale";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
@@ -109,6 +110,7 @@ export function ProfilePage() {
   const { user } = useAuth();
   const { profile, loading, updateProfile, applyPersistedProfile } = useSession();
   const { location, status, detect, setManual } = useLocationContext();
+  const { updateMemory: updateFarmMemory } = useSyncedFarmMemory();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [editing, setEditing] = useState(false);
@@ -308,6 +310,7 @@ export function ProfilePage() {
     const next = saved.includes(id) ? saved.filter((c) => c !== id) : [...saved, id];
 
     void updateProfile({ saved_crops: next });
+    updateFarmMemory({ pinnedCrops: next.length > 0 ? next : ["onion"] });
 
     if (isNativeAndroidApp()) {
       void ensureApkNotificationSync({

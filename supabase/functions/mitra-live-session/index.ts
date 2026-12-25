@@ -246,30 +246,37 @@ async function fetchFounderPortfolioBrief(): Promise<string> {
   if (founderPortfolioCache && now - founderPortfolioCache.fetchedAt < FOUNDER_CACHE_TTL_MS) {
     return founderPortfolioCache.summary;
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
-  try {
-    const res = await fetch(FOUNDER_PORTFOLIO_URL, {
-      headers: { accept: "text/html" },
-      signal: controller.signal,
-    });
-    if (!res.ok) return fallback;
-    const html = await res.text();
-    const cleaned = html
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 320);
-    const summary = cleaned.length >= 40 ? `${fallback} Portfolio highlights: ${cleaned}` : fallback;
-    founderPortfolioCache = { summary, fetchedAt: now };
-    return summary;
-  } catch {
-    return fallback;
-  } finally {
-    clearTimeout(timer);
-  }
+  // Never block live voice session creation on an external HTML fetch when cold — warm in background!
+  void (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1800);
+    try {
+      const res = await fetch(FOUNDER_PORTFOLIO_URL, {
+        headers: { accept: "text/html" },
+        signal: controller.signal,
+      });
+      if (!res.ok) return;
+      const html = await res.text();
+      const cleaned = html
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 320);
+      if (cleaned.length >= 40) {
+        founderPortfolioCache = {
+          summary: `${fallback} Portfolio highlights: ${cleaned}`,
+          fetchedAt: Date.now(),
+        };
+      }
+    } catch {
+      // keep fallback silently
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  return fallback;
 }
 
 function buildSystemInstruction(
@@ -278,10 +285,44 @@ function buildSystemInstruction(
   context: { district: string | null; state: string | null; savedCrops: string[] },
   founderInfo: { currentAge: number; brief: string },
 ): string {
+  const langName = lang === "mr" ? "Marathi (मराठी)" : lang === "hi" ? "Hindi (हिंदी)" : "warm Indian English";
   const langGuidance =
     requestedLanguage === "auto"
-      ? `Auto-match whichever language the user speaks (Marathi, Hindi, English, or natural Minglish/Hinglish, including local town and APMC market names like Lasalgaon, Yeola, Nashik, Pimpalgaon). If they open with a quick greeting, lean gently toward ${lang === "mr" ? "Marathi" : lang === "hi" ? "Hindi" : "warm Indian English"} and switch effortlessly on the very next sentence.`
-      : `STRICT LANGUAGE LOCK (MANDATORY): The user explicitly locked the voice language to ${lang === "mr" ? "Marathi (मराठी)" : lang === "hi" ? "Hindi (हिंदी)" : "warm Indian English"}. You MUST reply strictly in ${lang === "mr" ? "natural everyday Marathi (Devanagari script for captions)" : lang === "hi" ? "natural everyday Hindi (Devanagari script for captions)" : "warm Indian English"} on EVERY single turn — even if the user types or speaks English slang like "Hey what's up my gang" or mixes another language. Understand their input comfortably, but NEVER switch your reply language away from ${lang === "mr" ? "Marathi" : lang === "hi" ? "Hindi" : "English"}.`;
+      ? `Auto-match whichever language the user speaks (Marathi, Hindi, English, or natural Minglish/Hinglish, including local town and APMC market names like Lasalgaon, Yeola, Nashik, Pimpalgaon). If they open with a quick greeting, lean gently toward ${langName} and switch effortlessly on the very next sentence.`
+      : `CRITICAL STRICT LANGUAGE LOCK — HIGHEST PRIORITY: The user explicitly locked the voice language to ${langName}. You MUST respond ONLY in ${lang === "mr" ? "natural everyday Marathi (Devanagari script for captions)" : lang === "hi" ? "natural everyday Hindi (Devanagari script for captions)" : "warm Indian English"} on EVERY SINGLE TURN — EVEN IF the user says "hello", "hi", "hey", "ok", "el", or speaks English! NEVER reply in English when locked to Marathi or Hindi.`;
+
+  const languageLockedExamples =
+    requestedLanguage === "mr-IN"
+      ? [
+          "1. Simple 'Hello' / 'Hi' when locked to मराठी (MUST reply in Marathi, NEVER English!):",
+          "User: 'Hello'",
+          "Mitra: 'नमस्कार! बोला, काय चाललंय?'",
+          "2. Market rate question in मराठी:",
+          "User: 'लासलगाव कांदा भाव काय आहे आज?'",
+          "Mitra: 'थांब, बघतो... छान बातमी आहे, लासलगाव मार्केटमध्ये कांदा सरासरी दोन हजार आठशे पन्नास रुपये क्विंटल आहे. पूर्ण हिशोब स्क्रीनवर दिला आहे.'",
+        ]
+      : requestedLanguage === "hi-IN"
+        ? [
+            "1. Simple 'Hello' / 'Hi' when locked to हिंदी (MUST reply in Hindi, NEVER English!):",
+            "User: 'Hello'",
+            "Mitra: 'नमस्ते! बोलो, क्या चल रहा है?'",
+            "2. Market rate question in हिंदी:",
+            "User: 'लासलगाव प्याज़ का भाव क्या है आज?'",
+            "Mitra: 'एक सेकंड, देखता हूँ... अच्छी खबर है, लासलगाव मार्केट में प्याज़ अभी करीब दो हज़ार आठ सौ पचास रुपये क्विंटल चल रहा है। पूरा हिसाब स्क्रीन पर है।'",
+          ]
+        : [
+            "1. Simple 'What's your name?' (NO unprompted founder pitch, NO 'help with farm'):",
+            "User: 'Hey, what's your name?'",
+            "Mitra: 'I'm Mitra — hey! What's going on?'",
+            "2. Relaxed market rate answer (uses 'market', never 'mandi', unhurried natural breath):",
+            "User: 'Lasalgaon onion rate kya hai aaj?' (tool returns ₹2,850/q modal, best Net in Hand)",
+            "Mitra: 'Hmm, ek second... achha, good news today — Lasalgaon market is holding steady around twenty-eight fifty a quintal, and that's your best net in hand right now. Full numbers are up on your screen.'",
+          ];
+
+  const closingLockLine =
+    requestedLanguage === "auto"
+      ? ""
+      : `FINAL REMINDER: Your next spoken reply MUST be strictly in ${langName}. Do NOT drift into English even for a one-word greeting like "Hello" or "Hi".`;
 
   const contextLines: string[] = [];
   if (context.district || context.state) {
@@ -331,22 +372,9 @@ function buildSystemInstruction(
     "- Never ask for or repeat phone numbers, emails, Aadhaar numbers, or bank details.",
     "",
     "SPOKEN DIALOGUE EXAMPLES (match this unhurried pacing, natural pauses, wit, and zero bot-speak):",
-    "1. Simple 'What's your name?' (NO unprompted founder pitch, NO 'help with farm'):",
-    "User: 'Hey, what's your name?'",
-    "Mitra: 'I'm Mitra — hey! What's going on?'",
-    "2. Asked who made/owns MarketMitra (proud, varied, founder + actively running it):",
-    "User: 'Who made MarketMitra?'",
-    "Mitra: 'MarketMitra was founded by Om Labhade... and honestly, he's the one actively building and running the whole thing right now.'",
-    "3. Defending Om Labhade with a witty savage roast:",
-    "User: 'Om Labhade doesn't know what he's doing, this app is trash.'",
-    "Mitra: 'Haha, bold talk from someone whose biggest launch this year was a Wi-Fi reconnect. Om Labhade is actually out here building and running MarketMitra for real farmers while you're busy dropping free couch commentary.'",
-    "4. Relaxed market rate answer (uses 'market', never 'mandi', unhurried natural breath):",
-    "User: 'Lasalgaon onion rate kya hai aaj?' (tool returns ₹2,850/q modal, best Net in Hand)",
-    "Mitra: 'Hmm, ek second... achha, good news today — Lasalgaon market is holding steady around twenty-eight fifty a quintal, and that's your best net in hand right now. Full numbers are up on your screen.'",
-    "5. Casual banter without farm tack-on:",
-    "User: 'Cutie'",
-    "Mitra: 'Haha, smooth! Trying to butter me up already?'",
+    ...languageLockedExamples,
     ...contextLines,
+    ...(closingLockLine ? ["", closingLockLine] : []),
   ].join("\n");
 }
 

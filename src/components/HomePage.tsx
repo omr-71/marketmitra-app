@@ -88,7 +88,7 @@ import {
   scopedMarketPricesQuery,
   type CachedRoadRoute,
 } from "@/lib/market-queries";
-import type { AggregateResult, PriceRecord } from "@/lib/market-types";
+import type { AggregateResult, PriceRecord, ScopedMarketResult } from "@/lib/market-types";
 import { fetchPriceHistory, type PricePoint } from "@/lib/market.functions";
 import { useSession } from "@/lib/session";
 import { readSwrCache, writeSwrCache } from "@/lib/swr-cache";
@@ -107,7 +107,12 @@ const LazyMitraLiveVoicePanel = lazy(() =>
 ========================================================= */
 
 const HOME_TREND_SWR_TTL_MS = 12 * 60 * 60 * 1000;
+const HOME_PRICES_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
 const FRESH_WINDOW_DAYS = 3;
+
+function homePricesSnapshotKey(commodity: string, state: string, district: string): string {
+  return `mm-home-prices-snap:v1:${state.toLowerCase()}:${district.toLowerCase()}:${commodity.toLowerCase()}`;
+}
 const HERO_QTY_PRESETS = [10, 20, 40] as const;
 const MAX_PINNED_CROPS = 6;
 const PTR_MAX_PX = 76;
@@ -656,7 +661,7 @@ export function HomePage() {
   const { hasOuterShell } = useShell();
   const flag = useFeature(featureKeyForPath("/home"));
   const disabledFlag = flag && !flag.enabled ? flag : null;
-  const { profile } = useSession();
+  const { profile, updateProfile } = useSession();
   const { location } = useLocationContext();
   const {
     memory: farmMemory,
@@ -676,13 +681,11 @@ export function HomePage() {
   }, []);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const heroSentinelRef = useRef<HTMLDivElement | null>(null);
   const [chartRange, setChartRange] = useState<ChartRange>("7D");
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [liveVoiceOpen, setLiveVoiceOpen] = useState(false);
   const [cropsSheetOpen, setCropsSheetOpen] = useState(false);
   const [payoutSheetOpen, setPayoutSheetOpen] = useState(false);
-  const [showTicker, setShowTicker] = useState(false);
   const [micRippleKey, setMicRippleKey] = useState(0);
 
   // Mobile Android Chrome ONLY APK install banner (in-memory dismiss ONLY)
@@ -742,26 +745,7 @@ export function HomePage() {
     setScrubIndex(null);
   }, [activeCrop.id, chartRange]);
 
-  // Zero-JS-on-scroll header flip via single 1px IntersectionObserver sentinel beneath Hero rate
-  useEffect(() => {
-    const sentinel = heroSentinelRef.current;
-    if (!sentinel || typeof IntersectionObserver === "undefined") return;
-    const scrollParent = rootRef.current?.closest(".mm-tab-panel") as HTMLElement | null;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-        setShowTicker(!entry.isIntersecting && entry.boundingClientRect.top < 120);
-      },
-      {
-        root: scrollParent ?? null,
-        rootMargin: "-68px 0px 0px 0px",
-        threshold: 0,
-      },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
+  // Remove unused IntersectionObserver sticky-ticker state — header is now a clean scrollable in-flow pill.
 
   // Background route & crop prefetch after /home paints
   useEffect(() => {
@@ -819,6 +803,17 @@ export function HomePage() {
   const currentDistrict = location?.district ?? "";
   const currentState = location?.state ?? "";
 
+  // Synchronous localStorage snapshot so /home renders last verified APMC prices on Frame 1
+  // with zero blank screen / empty grey skeleton while live data refreshes silently in background.
+  const snapshotKey =
+    currentState && currentDistrict
+      ? homePricesSnapshotKey(activeCrop.commodity, currentState, currentDistrict)
+      : "";
+  const cachedPricesSnap = useMemo(() => {
+    if (!snapshotKey) return undefined;
+    return readSwrCache<ScopedMarketResult>(snapshotKey, HOME_PRICES_SNAPSHOT_TTL_MS) ?? undefined;
+  }, [snapshotKey]);
+
   const scopedQuery = useQuery({
     ...scopedMarketPricesQuery({
       commodity: activeCrop.commodity,
@@ -829,12 +824,26 @@ export function HomePage() {
     }),
     enabled: Boolean(currentState && currentDistrict),
     staleTime: 5 * 60 * 1000,
+    ...(cachedPricesSnap?.data
+      ? {
+          initialData: cachedPricesSnap.data,
+          initialDataUpdatedAt: cachedPricesSnap.updatedAt,
+        }
+      : {}),
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
   });
 
+  useEffect(() => {
+    if (snapshotKey && scopedQuery.data?.records?.length) {
+      writeSwrCache(snapshotKey, scopedQuery.data);
+    }
+  }, [snapshotKey, scopedQuery.data]);
+
   const poolRecords = useMemo(() => {
-    const scopedRaw = scopedQuery.data?.records;
+    const liveRaw = scopedQuery.data?.records;
+    const fallbackRaw = cachedPricesSnap?.data?.records;
+    const scopedRaw = liveRaw?.length ? liveRaw : fallbackRaw;
     if (!scopedRaw?.length || !currentDistrict) return [];
     const deduped = latestRollingPerMarket(scopedRaw);
     const districtScoped = deduped.filter((r) =>
@@ -843,7 +852,7 @@ export function HomePage() {
     const pool = districtScoped.length > 0 ? districtScoped : deduped;
     const fresh = pool.filter((r) => isFreshAuctionDate(r.date));
     return fresh.length > 0 ? fresh : pool;
-  }, [scopedQuery.data?.records, currentDistrict]);
+  }, [scopedQuery.data?.records, cachedPricesSnap?.data?.records, currentDistrict]);
 
   const pricesLoading =
     Boolean(currentDistrict) && scopedQuery.isPending && poolRecords.length === 0;
@@ -1315,8 +1324,11 @@ export function HomePage() {
       if (patch.pinnedCrops || patch.crop) {
         updateFarmMemory(patch);
       }
+      if (patch.pinnedCrops) {
+        void updateProfile({ saved_crops: patch.pinnedCrops });
+      }
     },
-    [updateFarmMemory, pinnedCropIds, selectedCropId],
+    [updateFarmMemory, updateProfile, pinnedCropIds, selectedCropId],
   );
 
   const enterClass = (delay: "d1" | "d2" | "d3" | "d4") => (playEnter ? `enter ${delay}` : "");
@@ -1338,19 +1350,11 @@ export function HomePage() {
       }}
       className={`mm-home-scope relative min-h-[100dvh] w-full ${isIndic ? "lang-indic" : ""}`}
     >
-      {/* Top fade scrim pinned via sticky wrapper so scrolled content never bleeds above pill */}
-      <header className="sticky top-0 z-40 mx-auto w-full max-w-[488px] px-3 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+10px)]">
-        <div className="glass-pill flex h-[56px] items-center justify-between gap-2 rounded-full pl-2 pr-2">
-          {/* Leading logo icon flips cleanly alongside the vertical slot track */}
-          <div className="relative size-9 shrink-0 overflow-hidden rounded-xl">
-            <span
-              className="absolute inset-0 grid place-items-center bg-white/95 dark:bg-white/[0.08]"
-              style={{
-                opacity: showTicker && best ? 0 : 1,
-                transform: showTicker && best ? "translate3d(0,-110%,0)" : "translate3d(0,0%,0)",
-                transition: "transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease",
-              }}
-            >
+      {/* 1. Crisp Rounded Top Pill — Strictly In-Flow & Scrollable (ZERO fixed gap, ZERO overlap, ZERO ticker ghost!) */}
+      <header className="relative z-20 w-full px-3.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+10px)] pb-1">
+        <div className="mx-auto flex h-[54px] w-full max-w-lg items-center justify-between gap-2.5 rounded-full border border-[var(--hairline-strong)] bg-white pl-2 pr-2 shadow-[0_2px_10px_-4px_rgba(11,18,14,0.10)] dark:bg-[#121815] dark:shadow-none">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-white shadow-[0_1px_4px_rgba(11,18,14,0.08)] dark:bg-white/[0.08]">
               <img
                 src={MARKETMITRA_LOGO_SRC}
                 alt="MarketMitra"
@@ -1361,70 +1365,22 @@ export function HomePage() {
                 className="size-9 scale-[1.16] object-contain"
               />
             </span>
-            {best && (
-              <span
-                className="mm-well absolute inset-0 grid place-items-center rounded-full"
-                style={{
-                  opacity: showTicker ? 1 : 0,
-                  transform: showTicker ? "translate3d(0,0%,0)" : "translate3d(0,110%,0)",
-                  transition: "transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease",
-                }}
-              >
-                <CropStudioIcon id={activeCrop.id} emoji={activeCrop.emoji} className="size-5" />
-              </span>
-            )}
-          </div>
-
-          {/* Strict clipped 30px vertical slot track — generous descender & Devanagari matra clearance */}
-          <div className="relative h-[30px] min-w-0 flex-1 overflow-hidden py-[2px]">
-            <p
-              className="absolute inset-0 flex items-center text-[16px] font-bold leading-[1.35] tracking-[-0.02em] text-[var(--ink)]"
-              style={{
-                opacity: showTicker && best ? 0 : 1,
-                transform: showTicker && best ? "translate3d(0,-110%,0)" : "translate3d(0,0%,0)",
-                transition: "transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease",
-                pointerEvents: showTicker && best ? "none" : "auto",
-              }}
-            >
-              <span className="w-full min-w-0 truncate pr-1">
-                {greetingPrefix}, {firstName}
-              </span>
+            <p className="min-w-0 flex-1 truncate pr-1 text-[16.5px] font-bold leading-[1.35] tracking-[-0.02em] text-[var(--ink)]">
+              {greetingPrefix}, {firstName}
             </p>
-
-            {best && (
-              <p
-                className="tabular-nums absolute inset-0 flex items-center text-[13.5px] font-bold leading-[1.35] text-[var(--ink)]"
-                style={{
-                  opacity: showTicker ? 1 : 0,
-                  transform: showTicker ? "translate3d(0,0%,0)" : "translate3d(0,110%,0)",
-                  transition: "transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease",
-                  pointerEvents: showTicker ? "auto" : "none",
-                }}
-              >
-                <span className="w-full min-w-0 truncate pr-1">
-                  {activeCrop.name[lang]}
-                  <span className="mm-muted mx-1.5">·</span>
-                  <span className="mm-accent">{inr(best.modalPrice)}/q</span>
-                  <span className="mm-muted mx-1.5">·</span>
-                  <span className="mm-muted font-semibold">
-                    {compactMandiLabel(best.market, lang)}
-                  </span>
-                </span>
-              </p>
-            )}
           </div>
 
           <Link
             to="/notifications"
             aria-label={copy.alertsAria}
             onClick={hapticTap}
-            className="mm-well tap relative grid size-10 shrink-0 place-items-center rounded-full border border-[var(--hairline)] text-[var(--ink)]"
+            className="mm-well tap relative grid size-9.5 shrink-0 place-items-center rounded-full border border-[var(--hairline)] text-[var(--ink)]"
           >
             <Bell className="size-[18px]" strokeWidth={2} />
             {unreadAlertsCount > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute right-2.5 top-2.5 size-2 rounded-full bg-[#10b981] ring-2 ring-[var(--surface)]"
+                className="absolute right-2 top-2 size-2 rounded-full bg-[#10b981] ring-2 ring-[var(--surface)]"
               />
             )}
           </Link>
@@ -1628,14 +1584,29 @@ export function HomePage() {
           ) : !best || !winnerRow ? (
             <div className="py-6 text-center">
               <p className="text-[14px] font-semibold text-[var(--ink)]">{copy.noMarketData}</p>
-              <Link
-                to="/markets"
-                search={{ crop: activeCrop.id, qty: syncedQty }}
-                className="mm-accent tap mt-2.5 inline-flex items-center gap-1 text-[13px] font-semibold"
-              >
-                <span>{copy.compareAllMarkets}</span>
-                <ArrowRight className="size-3.5" />
-              </Link>
+              <div className="mt-3 flex items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    void scopedQuery.refetch();
+                  }}
+                  className="mm-btn-primary tap inline-flex h-8.5 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-bold"
+                >
+                  <RefreshCw className="size-3.5" />
+                  <span>
+                    {lang === "mr" ? "पुन्हा प्रयत्न" : lang === "hi" ? "फिर कोशिश" : "Retry"}
+                  </span>
+                </button>
+                <Link
+                  to="/markets"
+                  search={{ crop: activeCrop.id, qty: syncedQty }}
+                  className="mm-accent tap inline-flex h-8.5 items-center gap-1 rounded-full border border-[var(--accent-border)] px-3.5 text-[12px] font-semibold"
+                >
+                  <span>{copy.compareAllMarkets}</span>
+                  <ArrowRight className="size-3.5" />
+                </Link>
+              </div>
             </div>
           ) : (
             <>
@@ -1704,8 +1675,7 @@ export function HomePage() {
                 )}
               </div>
 
-              {/* 1px IntersectionObserver sentinel — flips header ticker cleanly with zero onScroll JS */}
-              <div ref={heroSentinelRef} aria-hidden="true" className="h-px w-full" />
+              {/* Subtle breathing spacer above trend chart */}
 
               {/* Scrubbable Monotone Spline Chart (`h-[88px]`) */}
               <div className="mt-3">
@@ -3183,7 +3153,8 @@ const MitraRotatingPrompt = memo(function MitraRotatingPrompt({
   return (
     <span
       key={`${idx}-${text}`}
-      className="mm-prompt-roll min-w-0 flex-1 truncate whitespace-nowrap text-[13.5px] font-medium"
+      className="mm-prompt-roll block min-w-0 flex-1 truncate whitespace-nowrap text-[13.5px] font-medium"
+      style={{ wordSpacing: "0.06em", letterSpacing: "0em" }}
     >
       {text}
     </span>

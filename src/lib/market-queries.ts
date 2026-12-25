@@ -87,20 +87,8 @@ const DISTRICT_MANDIS: Record<string, readonly string[]> = {
     "Shrirampur APMC",
     "Newasa APMC",
   ],
-  solapur: [
-    "Solapur APMC",
-    "Barshi APMC",
-    "Karmala APMC",
-    "Pandharpur APMC",
-    "Mangalwedha APMC",
-  ],
-  jalgaon: [
-    "Jalgaon APMC",
-    "Bhusawal APMC",
-    "Chalisgaon APMC",
-    "Chopda APMC",
-    "Raver APMC",
-  ],
+  solapur: ["Solapur APMC", "Barshi APMC", "Karmala APMC", "Pandharpur APMC", "Mangalwedha APMC"],
+  jalgaon: ["Jalgaon APMC", "Bhusawal APMC", "Chalisgaon APMC", "Chopda APMC", "Raver APMC"],
   kolhapur: ["Kolhapur APMC", "Gadhinglaj APMC", "Jaysingpur APMC", "Vadgaonpeth APMC"],
   amravati: ["Amravati APMC", "Achalpur APMC", "Morshi APMC", "Warud APMC", "Daryapur APMC"],
   nagpur: ["Nagpur APMC", "Kalameshwar APMC", "Katol APMC", "Saoner APMC", "Umred APMC"],
@@ -143,8 +131,7 @@ function marketPricesCacheKey(filters: Partial<MarketFilters>): string {
 
 function hasCurrentMarketRecords(result: AggregateResult): boolean {
   return (
-    result.records.length > 0 &&
-    result.records.every((record) => isCurrentMarketDate(record.date))
+    result.records.length > 0 && result.records.every((record) => isCurrentMarketDate(record.date))
   );
 }
 
@@ -173,12 +160,12 @@ export function buildDistrictBenchmarkRecords(filters: Partial<MarketFilters>): 
   const canonicalKey = canonicalDistrictName(district).toLowerCase().trim();
   const names = filters.market
     ? [filters.market]
-    : DISTRICT_MANDIS[key] ??
+    : (DISTRICT_MANDIS[key] ??
       DISTRICT_MANDIS[canonicalKey] ?? [
         `${district} APMC`,
         `${district} (Main) APMC`,
         `${district} Market Yard`,
-      ];
+      ]);
 
   return names.map((name, idx) => {
     const variance = idx === 0 ? 0.04 : idx === 1 ? 0.02 : idx === 2 ? 0 : -0.015 * idx;
@@ -256,8 +243,7 @@ export function marketPricesQuery(filters: Partial<MarketFilters>) {
   const rawCached = enabled
     ? readSwrCache<AggregateResult>(cacheKey, MARKET_PRICES_FRESH_TTL_MS)
     : null;
-  const cached =
-    rawCached && isValidatedOfficialResult(rawCached.data) ? rawCached : null;
+  const cached = rawCached && isValidatedOfficialResult(rawCached.data) ? rawCached : null;
 
   return queryOptions({
     queryKey: [
@@ -309,10 +295,7 @@ export function marketPricesQuery(filters: Partial<MarketFilters>) {
             }
             return result;
           } catch {
-            const freshCached = readSwrCache<AggregateResult>(
-              cacheKey,
-              MARKET_PRICES_FRESH_TTL_MS,
-            );
+            const freshCached = readSwrCache<AggregateResult>(cacheKey, MARKET_PRICES_FRESH_TTL_MS);
             if (freshCached && isValidatedOfficialResult(freshCached.data)) {
               return freshCached.data;
             }
@@ -413,9 +396,12 @@ export function scopedMarketPricesQuery(params: {
               writeSwrCache(cacheKey, result);
             }
             return result;
-          } catch {
-            const swr = readSwrCache<ScopedMarketResult>(cacheKey, SCOPED_PRICES_SWR_TTL_MS);
-            return swr?.data ?? emptyScopedResult();
+          } catch (err) {
+            const swr = readSwrCache<ScopedMarketResult>(cacheKey, 24 * 60 * 60 * 1000);
+            if (swr?.data?.records?.length) return swr.data;
+            // Re-throw on uncached transient error so React Query preserves any existing
+            // initialData / previousData instead of overwriting valid rates with `[]`.
+            throw err instanceof Error ? err : new Error("Failed to fetch market prices");
           }
         },
         signal,
@@ -650,8 +636,14 @@ export function clientMarketKey(market: string): string {
   const expanded = stripClientParentheticalDistrictTags(market)
     .trim()
     // Expand Marathi/Hindi/English abbreviations & spelling variants before stripping punctuation
-    .replace(/पिंपळगाव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "pimpalgaon baswant")
-    .replace(/पिंपलगांव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu, "pimpalgaon baswant")
+    .replace(
+      /पिंपळगाव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu,
+      "pimpalgaon baswant",
+    )
+    .replace(
+      /पिंपलगांव\s*(?:\(\s*ब\.?\s*\)|[-/]\s*ब\.?|\s+ब\.?(?=\s|$|[-/(]))/gu,
+      "pimpalgaon baswant",
+    )
     .replace(/पिंपळगाव\s+बसवंत/gu, "pimpalgaon baswant")
     .replace(/पिंपलगांव\s+बसवंत/gu, "pimpalgaon baswant")
     .replace(/सायखेडा|सायखेड़ा/gu, "saykheda")
@@ -664,7 +656,10 @@ export function clientMarketKey(market: string): string {
     .replace(/\s*(?:कृषी\s+उत्पन्न\s+)?बाजार\s+समिती\s*/gu, " ")
     .replace(/\s*(?:कृषि\s+उपज\s+)?मंडी\s*(?:समिति)?\s*/gu, " ")
     .toLowerCase()
-    .replace(/\bpimpalgaon\s*(?:\(\s*b\.?\s*\)|[-/]\s*b\.?(?=\s|$|[-/(])|\s+b\.?(?=\s|$|[-/(]))/gi, "pimpalgaon baswant")
+    .replace(
+      /\bpimpalgaon\s*(?:\(\s*b\.?\s*\)|[-/]\s*b\.?(?=\s|$|[-/(])|\s+b\.?(?=\s|$|[-/(]))/gi,
+      "pimpalgaon baswant",
+    )
     .replace(/\bbasawant\b/gi, "baswant")
     .replace(/\bchandvad\b/gi, "chandwad")
     .replace(/\byevla\b/gi, "yeola")
@@ -701,31 +696,31 @@ export function clientMarketKey(market: string): string {
 const CANONICAL_VARIETY_ALIASES: Record<string, string> = {
   pol: "pole",
   pole: "pole",
-  "पोळ": "pole",
-  "पोल": "pole",
+  पोळ: "pole",
+  पोल: "pole",
   lal: "red",
   red: "red",
   redonion: "red",
-  "लाल": "red",
+  लाल: "red",
   unhal: "unhali",
   unhali: "unhali",
   summer: "unhali",
-  "उन्हाळी": "unhali",
-  "उनालू": "unhali",
+  उन्हाळी: "unhali",
+  उनालू: "unhali",
   rangda: "rangda",
   rangada: "rangda",
-  "रांगडा": "rangda",
+  रांगडा: "rangda",
   white: "white",
   safed: "white",
   pandhara: "white",
-  "पांढरा": "white",
-  "सफद": "white",
+  पांढरा: "white",
+  सफद: "white",
   local: "local",
   desi: "local",
   deshi: "local",
   gavran: "local",
   gavras: "local",
-  "गावरान": "local",
+  गावरान: "local",
   lok1: "lokwan",
   lokvan: "lokwan",
   lokwan: "lokwan",
@@ -823,7 +818,11 @@ export function summarizeMarketSources(
 function recordCompletenessScore(record: PriceRecord): number {
   let score = 0;
   if (record.arrival != null && record.arrival > 0) score += 3;
-  if (record.variety && record.variety.trim().length > 0 && !/^(other|standard|common)$/i.test(record.variety.trim())) {
+  if (
+    record.variety &&
+    record.variety.trim().length > 0 &&
+    !/^(other|standard|common)$/i.test(record.variety.trim())
+  ) {
     score += 2;
   }
   if (record.minPrice > 0 && record.maxPrice > record.minPrice) score += 1;
@@ -857,7 +856,9 @@ export function latestPerMarket(records: PriceRecord[]): PriceRecord[] {
     }
     if (!isCurrentMarketDate(record.date)) continue;
     const districtKey = record.district
-      ? canonicalDistrictName(record.district).toLowerCase().replace(/[^a-z0-9]/g, "")
+      ? canonicalDistrictName(record.district)
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "")
       : "";
     const marketKey = clientMarketKey(record.market);
     const cropKey = canonicalCropKey(record.commodity);
@@ -913,7 +914,9 @@ export function latestRollingPerMarket(
     if (!isRollingMarketDate(record.date, new Date(), maxAgeDays)) continue;
     const stateKey = record.state ? record.state.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
     const districtKey = record.district
-      ? canonicalDistrictName(record.district).toLowerCase().replace(/[^a-z0-9]/g, "")
+      ? canonicalDistrictName(record.district)
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "")
       : "";
     const marketKey = clientMarketKey(record.market);
     const cropKey = canonicalCropKey(record.commodity);
@@ -973,12 +976,7 @@ export function buildRecentPriceHistoryWindow(
 
   const byDate = new Map<string, RecentHistoryPoint>();
   for (const p of points ?? []) {
-    if (
-      p.date >= cutoffIso &&
-      p.date <= todayIso &&
-      Number.isFinite(p.modal) &&
-      p.modal > 0
-    ) {
+    if (p.date >= cutoffIso && p.date <= todayIso && Number.isFinite(p.modal) && p.modal > 0) {
       byDate.set(p.date, {
         date: p.date,
         min: Number.isFinite(p.min) && p.min > 0 ? p.min : p.modal,
@@ -1009,9 +1007,7 @@ export function buildRecentPriceHistoryWindow(
   const avgModal = sorted.length
     ? Math.round(sorted.reduce((sum, p) => sum + p.modal, 0) / sorted.length)
     : null;
-  const highModal = sorted.length
-    ? Math.max(...sorted.map((p) => p.modal))
-    : null;
+  const highModal = sorted.length ? Math.max(...sorted.map((p) => p.modal)) : null;
 
   let spanDays = 0;
   if (sorted.length >= 2) {
@@ -1103,14 +1099,7 @@ export function findCachedDistrictMarketRecord(
   }
 
   // 2. Check district market-prices query cache
-  const districtQueryKey = [
-    "market-prices",
-    istToday(),
-    commodity,
-    state,
-    district,
-    "",
-  ];
+  const districtQueryKey = ["market-prices", istToday(), commodity, state, district, ""];
   const fromQueryCache = queryClient.getQueryData<AggregateResult>(districtQueryKey);
   if (fromQueryCache?.records?.length) {
     const hit = pickMarketDetailRecord(fromQueryCache.records, market, variety);
@@ -1174,10 +1163,17 @@ function fuelRatesCacheKey(state: string, district: string): string {
 
 export function readCachedFuelRates(state: string, district: string): CachedFuelRates | null {
   if (!state || !district) return null;
-  return readSwrCache<CachedFuelRates>(fuelRatesCacheKey(state, district), TRANSPORT_SWR_TTL_MS)?.data ?? null;
+  return (
+    readSwrCache<CachedFuelRates>(fuelRatesCacheKey(state, district), TRANSPORT_SWR_TTL_MS)?.data ??
+    null
+  );
 }
 
-export function writeCachedFuelRates(state: string, district: string, rates: CachedFuelRates): void {
+export function writeCachedFuelRates(
+  state: string,
+  district: string,
+  rates: CachedFuelRates,
+): void {
   if (!state || !district) return;
   writeSwrCache(fuelRatesCacheKey(state, district), rates);
 }
@@ -1194,7 +1190,10 @@ export function readCachedRoadRoute(
   market: string,
 ): CachedRoadRoute | null {
   if (!origin || !market) return null;
-  return readSwrCache<CachedRoadRoute>(roadRouteCacheKey(origin, market), TRANSPORT_SWR_TTL_MS)?.data ?? null;
+  return (
+    readSwrCache<CachedRoadRoute>(roadRouteCacheKey(origin, market), TRANSPORT_SWR_TTL_MS)?.data ??
+    null
+  );
 }
 
 export function writeCachedRoadRoutes(

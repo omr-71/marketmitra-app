@@ -21,7 +21,7 @@ const GREETING_ONLY_RE =
   /^(hi+|hey+|hello+|hlo+|yo+|sup|what'?s\s*up|whats\s*up|whatsapp|hello\s+whatsapp|namaste|namaskar|ram\s*ram|good\s*(morning|afternoon|evening|night)|how\s*are\s*you|kaise\s*ho|kasa\s*aahes|kay\s*challay|ok+|okay|thanks?|thank\s*you|thx|hmm+|test|testing)[\s!?.🙏👋]*$/iu;
 
 const JUNK_TITLE_RE =
-  /^(untitled(\s+chat)?|new\s+chat|greeting|whatsapp\s+greeting|casual\s+greeting|hello|hi|hey|namaste|namaskar|test)$/i;
+  /^(untitled(\s+chat)?|new\s+chat|quick\s+chat|greeting|whatsapp\s+greeting|casual\s+greeting|hello|hi|hey|namaste|namaskar|test|no\s+previous\s+answer.*|temporary\s+service.*|timed\s+out.*|error.*)$/i;
 
 /** Returns true when a user message is just a casual greeting/filler without a real topic. */
 export function isGreetingOnlyText(text: string): boolean {

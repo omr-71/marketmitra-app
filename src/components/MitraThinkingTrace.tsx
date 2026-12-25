@@ -1,5 +1,4 @@
 import type { UIMessage } from "ai";
-import { AnimatePresence, motion } from "motion/react";
 import {
   AlertCircle,
   BellRing,
@@ -18,13 +17,14 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Lang } from "@/lib/crops";
-import { useReducedMotion } from "@/lib/motion";
 import { normalizeIndianPlaceName } from "@/lib/place-normalize";
 
 export type WebDomainLink = {
   domain: string;
   url: string;
   title: string;
+  snippet?: string;
+  publishedAt?: string | null;
 };
 
 export type ToolTraceStep = {
@@ -33,6 +33,8 @@ export type ToolTraceStep = {
   phaseTitle: string;
   runningLabel: string;
   doneLabel: string;
+  searchQuery?: string | null;
+  elapsedLabel?: string | null;
   badge: string | null;
   sourceLabel: string | null;
   timestampLabel: string | null;
@@ -191,18 +193,7 @@ function buildStepFromTool(
         : null;
     const formattedDate = formatApmcDisplayDate(latestDate);
 
-    const subStep =
-      done && !failed && bestNetMarket && bestNetInr
-        ? {
-            label:
-              lang === "mr"
-                ? "वाहतूक खर्चासह निव्वळ नफा तुलना"
-                : lang === "hi"
-                  ? "परिवहन घटाकर शुद्ध लाभ तुलना"
-                  : "Compared Net in Hand after transport",
-            badge: `Best: ${bestNetMarket}`,
-          }
-        : null;
+    const subStep = null;
 
     return {
       id,
@@ -224,20 +215,29 @@ function buildStepFromTool(
 
   if (toolName === "research_web") {
     const query = readString(input, "query");
+    const elapsedMs = readNumber(output, "elapsedMs");
     const rawResults =
       output &&
       typeof output === "object" &&
       Array.isArray((output as Record<string, unknown>)["results"])
         ? ((output as Record<string, unknown>)["results"] as Array<Record<string, unknown>>)
         : [];
-    const webLinks: WebDomainLink[] = rawResults
-      .map((r) => ({
-        domain: typeof r["domain"] === "string" ? r["domain"] : "",
-        url: typeof r["url"] === "string" ? r["url"] : "",
-        title: typeof r["title"] === "string" ? r["title"] : "",
-      }))
-      .filter((r) => r.domain && r.url.startsWith("http"))
-      .slice(0, 4);
+    const seenUrls = new Set<string>();
+    const webLinks: WebDomainLink[] = [];
+    for (const r of rawResults) {
+      const domain = typeof r["domain"] === "string" ? r["domain"].trim() : "";
+      const url = typeof r["url"] === "string" ? r["url"].trim() : "";
+      const title = typeof r["title"] === "string" ? r["title"].trim() : "";
+      const snippet = typeof r["snippet"] === "string" ? r["snippet"].trim() : undefined;
+      const publishedAt = typeof r["publishedAt"] === "string" ? r["publishedAt"].trim() : null;
+      if (!domain || !url.startsWith("http")) continue;
+      const normUrl = url.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+      if (seenUrls.has(normUrl)) continue;
+      seenUrls.add(normUrl);
+      webLinks.push({ domain, url, title, ...(snippet ? { snippet } : {}), publishedAt });
+      if (webLinks.length >= 5) break;
+    }
+    const elapsedLabel = elapsedMs && elapsedMs > 0 ? formatDurationMs(elapsedMs) : null;
 
     return {
       id,
@@ -247,23 +247,25 @@ function buildStepFromTool(
           ? "वेब संशोधन सुरू आहे"
           : lang === "hi"
             ? "वेब रिसर्च जारी है"
-            : "Researching live web",
+            : "Searching live sources",
       runningLabel: query
         ? lang === "mr"
           ? `"${query}" माहिती शोधत आहे`
           : lang === "hi"
             ? `"${query}" पर ताज़ा जानकारी खोज रहा है`
             : `Searching "${query}"`
-        : "Searching live web sources",
+        : "Searching live sources…",
       doneLabel: failed
-        ? "Web search unavailable right now"
+        ? "Live search unavailable right now"
         : webLinks.length > 0
           ? lang === "mr"
             ? `${webLinks.length} ताजे वेब स्रोत तपासले`
             : lang === "hi"
               ? `${webLinks.length} ताज़ा वेब स्रोत जाँचे`
-              : `Reviewed ${webLinks.length} live web ${webLinks.length === 1 ? "source" : "sources"}`
+              : `Read ${webLinks.length} verified ${webLinks.length === 1 ? "source" : "sources"}`
           : "Checked live web sources",
+      searchQuery: query || null,
+      elapsedLabel,
       badge: webLinks.length > 0 ? `${webLinks.length} web` : null,
       sourceLabel: "Live Web Research",
       timestampLabel: null,
@@ -499,8 +501,9 @@ export function extractRealThinkingTrace(
     if (step.sourceKind === "weather" && step.contextLabel) weatherContext = step.contextLabel;
 
     for (const link of step.webLinks) {
-      if (!seenDomains.has(link.domain)) {
-        seenDomains.add(link.domain);
+      const normUrl = link.url.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+      if (!seenDomains.has(normUrl)) {
+        seenDomains.add(normUrl);
         webLinks.push(link);
       }
     }
@@ -594,12 +597,54 @@ function OrbitMicroRing({ active }: { active: boolean }) {
   );
 }
 
+function sanitizeReasoningText(raw: string): string {
+  const toolMap: Array<[RegExp, string]> = [
+    [/\bget_mandi_prices\b/gi, "APMC market rates"],
+    [/\bget_weather\b/gi, "weather forecast"],
+    [/\bresearch_web\b/gi, "web sources"],
+    [/\bget_schemes\b/gi, "government schemes"],
+    [/\blookup_founder_profile\b/gi, "founder profile"],
+    [/\bget_vionly_company_knowledge\b/gi, "company profile"],
+    [/\bcreate_price_alert\b/gi, "price alert"],
+    [/\bsave_farm_memory\b/gi, "farm profile"],
+    [/\bget_crop_diagnosis_history\b/gi, "scan history"],
+    [/\bAFMC\b/g, "APMC"],
+  ];
+
+  // Drop internal prompt-recital, tool-name debugging, and casing debate lines.
+  const metaLineRe =
+    /^(?:user\s+(?:asks|wants|is\s+asking|requested)|this\s+is\s+(?:a\s+)?casual|we\s+(?:need|should)\s+(?:to\s+)?call|let'?s\s+call|i(?:'ll|\s+will|\s+need\s+to)\s+call|should\s+district\s+be|should\s+i\s+pass|tool\s+['"`]?[a-z_]+['"`]?\s+likely|likely\s+includes|parameter(?:s)?\s*:|args?\s*:|always\s+call|do\s+not\s+append|never\s+append|persona\s*&|strict\s+guardrail|reply\s+in\s+1-2\s+lines)/i;
+
+  const cleanedLines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (!line) return true;
+      if (metaLineRe.test(line)) return false;
+      if (/should\s+district\s+be\s+['"`]|tool\s+['"`]markets['"`]|json\s+key/i.test(line)) {
+        return false;
+      }
+      return true;
+    })
+    .map((line) => {
+      let next = line;
+      for (const [pattern, replacement] of toolMap) {
+        next = next.replace(pattern, replacement);
+      }
+      return next;
+    });
+
+  return cleanedLines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function MitraThinkingTrace({
   parts,
   isStreaming,
   hasBody,
   lang,
-  profileSummary,
 }: {
   parts: UIMessage["parts"];
   isStreaming: boolean;
@@ -607,272 +652,203 @@ export function MitraThinkingTrace({
   lang: Lang;
   profileSummary?: string | null;
 }) {
-  const reducedMotion = useReducedMotion();
   const trace = useMemo(() => extractRealThinkingTrace(parts, lang), [parts, lang]);
+  const reasoningText = useMemo(() => {
+    const chunks: string[] = [];
+    for (const rawPart of parts) {
+      const p = rawPart as Record<string, unknown> | undefined;
+      if (p?.["type"] === "reasoning" && typeof p["text"] === "string" && p["text"].trim()) {
+        const sanitized = sanitizeReasoningText(p["text"].trim());
+        if (sanitized) chunks.push(sanitized);
+      }
+    }
+    return chunks.join("\n\n").trim();
+  }, [parts]);
+  const hasRealReasoning = reasoningText.length > 0;
+  // ALWAYS collapsed by default (Gemini-style). Only expands when the user taps "Show thinking".
   const [expanded, setExpanded] = useState(false);
-  const [userToggled, setUserToggled] = useState(false);
 
-  const timingsRef = useRef<Map<string, { start: number; end?: number }>>(new Map());
-  const traceStartRef = useRef<number | null>(null);
-  const traceEndRef = useRef<number | null>(null);
+  const hasAnyTrace = trace.hasContent || hasRealReasoning;
+  // Keep timer running accurately until the FIRST answer token renders (never freeze at 1.5s while screen is blank!)
+  const isThinkingActive = isStreaming && !hasBody;
+
+  const startRef = useRef<number | null>(null);
+  const endRef = useRef<number | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  const isThinkingActive = isStreaming && (trace.hasRunningTool || !hasBody);
-
   const now = Date.now();
-  if (trace.hasContent && traceStartRef.current === null) {
-    traceStartRef.current = now;
-  }
-  for (const step of trace.steps) {
-    const existing = timingsRef.current.get(step.id);
-    if (!existing) {
-      timingsRef.current.set(step.id, { start: now, ...(step.done ? { end: now } : {}) });
-    } else if (step.done && existing.end === undefined) {
-      existing.end = now;
-    }
-  }
-  if (!isThinkingActive && trace.hasContent && traceEndRef.current === null) {
-    traceEndRef.current = now;
-  }
+  if (hasAnyTrace && startRef.current === null) startRef.current = now;
+  if (!isThinkingActive && hasAnyTrace && endRef.current === null) endRef.current = now;
 
   useEffect(() => {
-    if (!isThinkingActive || !trace.hasContent) return;
+    if (!isThinkingActive || !hasAnyTrace) return;
     const id = window.setInterval(() => setNowTick(Date.now()), 120);
     return () => window.clearInterval(id);
-  }, [isThinkingActive, trace.hasContent]);
+  }, [isThinkingActive, hasAnyTrace]);
 
-  useEffect(() => {
-    if (userToggled) return;
-    if (isThinkingActive && trace.hasRunningTool) {
-      setExpanded(true);
-    } else if (!isThinkingActive || hasBody) {
-      setExpanded(false);
-    }
-  }, [isThinkingActive, trace.hasRunningTool, hasBody, userToggled]);
-
-  // NEVER show thinking trace on simple casual turns where zero tools ran
-  if (!trace.hasContent) return null;
-
-  const activeStep = [...trace.steps].reverse().find((s) => !s.done) ?? null;
-  const lastStep = trace.steps[trace.steps.length - 1] ?? null;
-
-  const totalElapsedMs =
-    traceStartRef.current !== null
-      ? Math.max(
-          100,
-          (isThinkingActive ? nowTick : (traceEndRef.current ?? nowTick)) - traceStartRef.current,
-        )
+  const elapsedSec =
+    startRef.current !== null
+      ? (
+          Math.max(
+            100,
+            (isThinkingActive ? nowTick : (endRef.current ?? nowTick)) - startRef.current,
+          ) / 1000
+        ).toFixed(1)
       : null;
 
-  const sourceCount = trace.steps.length;
-  const settledSummary =
+  // NEVER show thinking row on simple/casual turns with zero reasoning and zero tools.
+  if (!hasAnyTrace) return null;
+
+  // Exact count of unique verified URLs + non-web data tools (matches rendered source chips 1-to-1!)
+  const uniqueWebCount = trace.webLinks.length;
+  const nonWebStepCount = trace.steps.filter((s) => s.sourceKind !== "web").length;
+  const sourceCount = uniqueWebCount + nonWebStepCount;
+
+  const activeStep = [...trace.steps].reverse().find((s) => !s.done) ?? null;
+  const activeLabel =
+    activeStep?.runningLabel ||
+    (uniqueWebCount > 0 && !hasBody
+      ? lang === "mr"
+        ? `${uniqueWebCount} स्रोत वाचत आहे…`
+        : lang === "hi"
+          ? `${uniqueWebCount} स्रोत पढ़ रहा है…`
+          : `Reading ${uniqueWebCount} ${uniqueWebCount === 1 ? "source" : "sources"}…`
+      : trace.steps.length > 0 && !hasBody
+        ? lang === "mr"
+          ? "उत्तर तयार करत आहे…"
+          : lang === "hi"
+            ? "जवाब तैयार कर रहा है…"
+            : "Drafting answer…"
+        : lang === "mr"
+          ? "विचार करत आहे…"
+          : lang === "hi"
+            ? "सोच रहा है…"
+            : "Thinking…");
+
+  const showLabel =
     lang === "mr"
-      ? `${sourceCount} थेट स्रोत तपासले`
+      ? expanded
+        ? "विचार लपवा"
+        : "विचार पहा"
       : lang === "hi"
-        ? `${sourceCount} लाइव स्रोत जाँचे`
-        : `Checked ${sourceCount} ${sourceCount === 1 ? "source" : "sources"}`;
-
-  // Use concise phaseTitle while expanded+active so the header NEVER duplicates the step label below it
-  const headline = isThinkingActive
-    ? expanded
-      ? activeStep?.phaseTitle || lastStep?.phaseTitle || settledSummary
-      : activeStep?.runningLabel || lastStep?.doneLabel || settledSummary
-    : settledSummary;
-
-  const uniqueSources: ToolTraceStep[] = [];
-  const seenKinds = new Set<string>();
-  for (const step of trace.steps) {
-    if (!step.isError && step.sourceKind !== "other" && !seenKinds.has(step.sourceKind)) {
-      seenKinds.add(step.sourceKind);
-      uniqueSources.push(step);
-    }
-  }
-
-  // Prefer the actual queried crop + distance origin over stale saved profile pill
-  const contextPill = trace.derivedContextLabel || profileSummary;
+        ? expanded
+          ? "विचार छिपाएँ"
+          : "विचार देखें"
+        : elapsedSec
+          ? `Thought for ${elapsedSec}s${sourceCount > 0 ? ` · ${sourceCount} ${sourceCount === 1 ? "source" : "sources"}` : ""}`
+          : expanded
+            ? "Hide thinking"
+            : "Show thinking";
 
   return (
-    <div className="mb-3 w-full">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            setUserToggled(true);
-            setExpanded((prev) => !prev);
-          }}
-          aria-expanded={expanded}
-          className="group inline-flex max-w-full items-center gap-2 rounded-full border border-black/[0.06] bg-[#F4F5F7] px-3 py-1.5 text-left text-[12px] font-medium text-neutral-700 transition-colors hover:bg-[#ECEEF2] active:scale-[0.97] dark:border-white/[0.08] dark:bg-[#141416] dark:text-neutral-300 dark:hover:bg-[#1C1C20]"
-        >
-          <OrbitMicroRing active={isThinkingActive} />
+    <div className="mb-2.5 w-full">
+      {isThinkingActive ? (
+        <div className="inline-flex items-center gap-2 py-0.5">
           <span
-            className={`min-w-0 truncate ${
-              isThinkingActive ? "mm-thinking-shimmer font-semibold" : ""
-            }`}
-          >
-            {headline}
+            aria-hidden="true"
+            className="mm-breath-dot size-[9px] shrink-0 rounded-full bg-[#059669] dark:bg-[#10B981]"
+          />
+          <span className="mm-thinking-shimmer text-[13px] font-medium leading-snug text-[#5D5D5D] dark:text-[#A3A3A3]">
+            {activeLabel}
           </span>
-          {totalElapsedMs !== null && (
-            <span className="shrink-0 text-[11px] font-normal tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
-              · {formatDurationMs(totalElapsedMs)}
+          {elapsedSec && (
+            <span className="text-[12px] font-normal tabular-nums text-[#6E6E6E] dark:text-[#9A9A9A]">
+              {elapsedSec}s
             </span>
           )}
-          <ChevronDown
-            className={`size-3.5 shrink-0 text-[#6B7280] transition-transform duration-200 dark:text-[#9CA3AF] ${
-              expanded ? "rotate-180" : ""
-            }`}
-          />
-        </button>
-
-        {/* Compact Source Pills in settled state */}
-        {!isThinkingActive &&
-          uniqueSources.map((step) => (
-            <button
-              key={`pill-${step.id}`}
-              type="button"
-              onClick={() => {
-                setUserToggled(true);
-                setExpanded((prev) => !prev);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/15 bg-emerald-500/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#065F46] transition-colors hover:bg-emerald-500/[0.12] dark:border-emerald-400/20 dark:bg-emerald-400/[0.09] dark:text-[#A7F3D0] dark:hover:bg-emerald-400/[0.16]"
-            >
-              <SourcePillIcon kind={step.sourceKind} />
-              <span>{sourcePillName(step, lang)}</span>
-            </button>
-          ))}
-
-        {/* Clickable Web Source Domain Pills when research_web ran */}
-        {!isThinkingActive &&
-          trace.webLinks.slice(0, 2).map((link) => (
-            <a
-              key={`web-pill-${link.domain}`}
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={link.title}
-              className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] transition-colors hover:border-emerald-600/35 hover:text-emerald-800 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-[#D1D5DB] dark:hover:border-emerald-400/35 dark:hover:text-emerald-300"
-            >
-              <Globe2 className="size-2.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span className="max-w-[130px] truncate">{link.domain}</span>
-              <ExternalLink className="size-2.5 shrink-0 opacity-60" />
-            </a>
-          ))}
-
-        {/* Dynamic context pill matching actual queried crop + origin */}
-        {!isThinkingActive && contextPill && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-black/[0.07] bg-black/[0.025] px-2.5 py-1 text-[11px] font-medium text-[#4B5563] dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-[#9CA3AF]">
-            <MapPin className="size-2.5 shrink-0 opacity-75" />
-            <span>{contextPill}</span>
-          </span>
-        )}
-      </div>
-
-      {/* Animated expanding vertical step rail */}
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            key="mitra-step-rail"
-            initial={reducedMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden"
+        </div>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+            className="group inline-flex items-center gap-1 py-0.5 text-left text-[13px] font-medium text-[#6E6E6E] transition-colors hover:text-[#0D0D0D] dark:text-[#9A9A9A] dark:hover:text-[#ECECEC]"
           >
-            <div className="mt-2 rounded-2xl border border-black/[0.06] bg-[#F7F8FA] px-3.5 py-3 dark:border-white/[0.07] dark:bg-[#141416]">
-              <ol className="relative space-y-2.5 before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-[1.5px] before:bg-gradient-to-b before:from-emerald-500/40 before:via-emerald-500/20 before:to-transparent">
-                {trace.steps.map((step) => {
-                  const t = timingsRef.current.get(step.id);
-                  const stepMs =
-                    t && t.end !== undefined ? t.end - t.start : t ? nowTick - t.start : null;
+            <span>{showLabel}</span>
+            <ChevronDown
+              className={`size-3.5 shrink-0 opacity-75 transition-transform duration-200 ${
+                expanded ? "rotate-180" : "-rotate-90"
+              }`}
+            />
+          </button>
 
-                  return (
-                    <li key={step.id} className="relative pl-6">
-                      <span
-                        aria-hidden="true"
-                        className={`absolute top-0.5 left-0 flex size-4 items-center justify-center rounded-full border ${
-                          step.isError
-                            ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                            : step.done
-                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : "border-emerald-500/50 bg-emerald-500/10"
-                        }`}
-                      >
-                        {step.isError ? (
-                          <AlertCircle className="size-2.5" />
-                        ) : step.done ? (
-                          <Check className="size-2.5" strokeWidth={2.75} />
-                        ) : (
-                          <span className="size-1.5 animate-pulse rounded-full bg-emerald-500 dark:bg-emerald-400" />
-                        )}
-                      </span>
-
-                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                        <span
-                          className={`text-[12.5px] leading-snug ${
-                            !step.done
-                              ? "mm-thinking-shimmer font-medium"
-                              : "font-medium text-[#111827] dark:text-[#F3F4F6]"
-                          }`}
-                        >
-                          {step.done ? step.doneLabel : step.runningLabel}
-                        </span>
-
-                        <div className="flex items-center gap-1.5">
-                          {step.badge && (
-                            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-semibold tabular-nums text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300">
-                              {step.badge}
+          <div className="mm-reasoning-collapse" data-open={expanded ? "true" : "false"}>
+            <div>
+              <div className="mm-reasoning-rail mt-2 space-y-2 py-0.5 text-[12.5px] leading-[1.58] text-[#4F6257] dark:text-[#9BAEA3]">
+                {trace.steps.length > 0 && (
+                  <ul className="space-y-1.5">
+                    {trace.steps.map((step) => (
+                      <li key={step.id} className="space-y-1">
+                        <div className="flex items-start gap-2">
+                          <span
+                            aria-hidden="true"
+                            className={`mt-[7px] size-1.5 shrink-0 rounded-full ${
+                              step.isError ? "bg-rose-500" : "bg-emerald-500/75"
+                            }`}
+                          />
+                          <span className="min-w-0">
+                            <span className="font-medium text-[#2F3E36] dark:text-[#C7D6CE]">
+                              {step.doneLabel}
                             </span>
-                          )}
-                          {stepMs !== null && (
-                            <span className="text-[10.5px] tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
-                              {formatDurationMs(stepMs)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {step.done && (step.sourceLabel || step.timestampLabel) && (
-                        <p className="mt-0.5 text-[11px] text-[#6B7280] dark:text-[#9CA3AF]">
-                          {[step.sourceLabel, step.timestampLabel].filter(Boolean).join(" · ")}
-                        </p>
-                      )}
-
-                      {step.webLinks.length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {step.webLinks.map((link) => (
-                            <a
-                              key={link.url}
-                              href={link.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg border border-black/[0.07] bg-black/[0.02] px-2 py-0.5 text-[11px] text-[#374151] hover:border-emerald-600/30 hover:text-emerald-800 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-[#D1D5DB] dark:hover:text-emerald-300"
-                            >
-                              <span className="max-w-[140px] truncate">{link.domain}</span>
-                              <ExternalLink className="size-2.5 shrink-0 opacity-60" />
-                            </a>
-                          ))}
-                        </div>
-                      )}
-
-                      {step.subStep && (
-                        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-600/12 bg-emerald-500/[0.04] px-2.5 py-1.5 text-[11.5px] dark:border-emerald-400/15 dark:bg-emerald-400/[0.06]">
-                          <span className="text-[#374151] dark:text-[#D1D5DB]">
-                            {step.subStep.label}
+                            {step.searchQuery ? (
+                              <span className="text-[#5C6E64] dark:text-[#8CA095]">
+                                {" "}
+                                · “{step.searchQuery}”
+                              </span>
+                            ) : null}
+                            {step.elapsedLabel ? (
+                              <span className="tabular-nums text-[#6B7D73] dark:text-[#7D9186]">
+                                {" "}
+                                ({step.elapsedLabel})
+                              </span>
+                            ) : step.badge && step.sourceKind !== "web" ? (
+                              ` (${step.badge})`
+                            ) : null}
                           </span>
-                          {step.subStep.badge && (
-                            <span className="shrink-0 font-semibold text-emerald-700 dark:text-emerald-300">
-                              {step.subStep.badge}
-                            </span>
-                          )}
                         </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
+                        {step.webLinks.length > 0 && (
+                          <div className="ml-3.5 space-y-1">
+                            {step.webLinks.map((link) => (
+                              <div key={link.url} className="flex flex-col">
+                                <a
+                                  href={link.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex w-fit items-center gap-1 text-[11.5px] font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                                >
+                                  <Globe2 className="size-2.5 shrink-0" />
+                                  <span>{link.domain}</span>
+                                  {link.publishedAt ? (
+                                    <span className="text-[#6B7D73] dark:text-[#7D9186]">
+                                      · {link.publishedAt}
+                                    </span>
+                                  ) : null}
+                                  <ExternalLink className="size-2.5 shrink-0 opacity-65" />
+                                </a>
+                                {link.snippet && link.snippet !== link.title ? (
+                                  <p className="line-clamp-2 text-[11px] leading-[1.45] text-[#64746B] dark:text-[#84968C]">
+                                    {link.snippet}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {hasRealReasoning && (
+                  <p className="whitespace-pre-wrap border-t border-black/[0.06] pt-1.5 text-[12px] text-[#5C6E64] dark:border-white/[0.07] dark:text-[#90A398]">
+                    {reasoningText}
+                  </p>
+                )}
+              </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </>
+      )}
     </div>
   );
 }

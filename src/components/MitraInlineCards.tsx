@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Bell,
   BellRing,
-  CalendarClock,
   Check,
   ChevronDown,
   CloudRain,
@@ -25,6 +24,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Lang } from "@/lib/crops";
 import { writeStoredFarmMemory } from "@/lib/farm-memory";
+import { recordQuotedMarket } from "@/lib/mitra-memory";
 import {
   DEFAULT_DIESEL_PRICE_PER_LITRE,
   DEFAULT_MARKET_FEE_PERCENT,
@@ -110,7 +110,24 @@ export function extractToolArtifacts(parts: UIMessage["parts"]): ExtractedToolAr
     } else if (part["type"] === "tool-get_weather" && isOkWeatherOutput(part["output"])) {
       weather = part["output"];
     } else if (part["type"] === "tool-research_web" && isOkWebOutput(part["output"])) {
-      web = part["output"];
+      const next = part["output"];
+      if (!web) {
+        web = next;
+      } else {
+        // Merge multiple research_web calls in one turn (deduped by normalized URL)
+        const seen = new Set(
+          web.results.map((r) => r.url.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase()),
+        );
+        const merged: OkWebData["results"] = [...web.results];
+        for (const item of next.results) {
+          const key = item.url.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(item);
+          if (merged.length >= 5) break;
+        }
+        web = { ...next, results: merged };
+      }
     } else if (part["type"] === "tool-create_price_alert") {
       const out = part["output"] as { ok?: boolean; alert?: PriceAlertDraft } | undefined;
       if (out?.ok && out.alert) alertDraft = out.alert;
@@ -431,14 +448,10 @@ function MitraDecisionMeterCard({
             className="absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#111827] shadow-sm transition-[left] duration-300 dark:border-black dark:bg-white"
           />
         </div>
-        <div className="mt-1.5 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#9CA3AF]">
-          <span className={verdict === "HOLD" ? "text-[#111827] dark:text-white" : ""}>HOLD</span>
-          <span className={verdict === "WATCH" ? "text-amber-700 dark:text-amber-300" : ""}>
-            WATCH
-          </span>
-          <span className={verdict === "SELL" ? "text-emerald-700 dark:text-emerald-300" : ""}>
-            SELL
-          </span>
+        <div className="mt-1.5 flex items-center justify-between text-[10.5px] font-medium uppercase tracking-wider text-[#6B7280] dark:text-[#8E9B94]">
+          <span>HOLD</span>
+          <span>WATCH</span>
+          <span>SELL</span>
         </div>
       </div>
 
@@ -450,15 +463,6 @@ function MitraDecisionMeterCard({
           </li>
         ))}
       </ul>
-
-      {market.latestDate && (
-        <div className="mt-2.5 flex items-center gap-1.5 border-t border-black/[0.05] pt-2 text-[11px] text-[#6B7280] dark:border-white/[0.06] dark:text-[#9CA3AF]">
-          <CalendarClock className="size-3 shrink-0" />
-          <span>
-            {market.summary.commodity} · APMC data {formatApmcDisplayDate(market.latestDate)}
-          </span>
-        </div>
-      )}
     </div>
   );
 }
@@ -480,10 +484,25 @@ function MitraNetSliderCard({
 }) {
   const [quintals, setQuintals] = useState(initialQuintals);
   const [unitMode, setUnitMode] = useState<"q" | "kg" | "pack">("q");
+  const [scope, setScope] = useState<"local" | "statewide">(market.scopeUsed ?? "local");
+  const [showOutliers, setShowOutliers] = useState(false);
 
   useEffect(() => {
     setQuintals(initialQuintals);
   }, [initialQuintals]);
+
+  useEffect(() => {
+    setScope(market.scopeUsed ?? "local");
+  }, [market.scopeUsed]);
+
+  const activeRows =
+    scope === "statewide" && market.statewideRows && market.statewideRows.length > 0
+      ? market.statewideRows
+      : market.rows;
+  const hasStatewideSwitch = Boolean(
+    market.statewideRows && market.statewideRows.length > market.rows.length,
+  );
+  const excludedOutliers = market.excludedOutliers ?? [];
 
   const activeVehicleId = autoSelectVehicleForLoad(quintals);
   const activeVehicle = getTransportVehicle(activeVehicleId);
@@ -505,7 +524,7 @@ function MitraNetSliderCard({
   };
 
   const ranked = useMemo(() => {
-    const computed = market.rows.slice(0, 6).map((row: MitraMarketRow) => {
+    const computed = activeRows.slice(0, 6).map((row: MitraMarketRow) => {
       const calc = calculateMarketNet({
         modalPrice: row.modal,
         quintals,
@@ -525,7 +544,6 @@ function MitraNetSliderCard({
       };
     });
 
-    // Keep reliable (non-outlier) markets first so an unverified outlier never claims #1 Net blindly
     computed.sort((a, b) => {
       const aOut = a.row.outlierWarning ? 1 : 0;
       const bOut = b.row.outlierWarning ? 1 : 0;
@@ -533,15 +551,16 @@ function MitraNetSliderCard({
       return b.net - a.net;
     });
     return computed.slice(0, 3);
-  }, [market.rows, quintals, activeVehicleId, activeTrips]);
+  }, [activeRows, quintals, activeVehicleId, activeTrips]);
 
-  if (ranked.length < 2) return null;
+  if (ranked.length === 0) return null;
 
   const leader = ranked[0]!;
-  const runnerUp = ranked[1]!;
-  // Exact integer delta derived strictly from the displayed rounded net values
+  const runnerUp = ranked[1] ?? null;
   const edgeDelta =
-    !leader.row.outlierWarning && !runnerUp.row.outlierWarning ? leader.net - runnerUp.net : 0;
+    runnerUp && !leader.row.outlierWarning && !runnerUp.row.outlierWarning
+      ? leader.net - runnerUp.net
+      : 0;
 
   const totalUnitsText =
     unitMode === "kg"
@@ -601,8 +620,70 @@ function MitraNetSliderCard({
         </div>
       </div>
 
+      {/* Segmented Scope Switch: Local (≤120 km) | Statewide */}
+      {hasStatewideSwitch && (
+        <div className="mt-2.5 inline-flex items-center rounded-full border border-black/[0.08] bg-black/[0.03] p-0.5 text-[11px] font-semibold dark:border-white/[0.1] dark:bg-white/[0.04]">
+          <button
+            type="button"
+            onClick={() => setScope("local")}
+            className={`rounded-full px-2.5 py-0.5 transition-colors ${
+              scope === "local"
+                ? "bg-white text-[#0D0D0D] shadow-xs dark:bg-[#1E2622] dark:text-[#ECECEC]"
+                : "text-[#5D5D5D] dark:text-[#A3A3A3]"
+            }`}
+          >
+            {lang === "mr"
+              ? `जवळचे (≤${market.radiusKm ?? 120} किमी)`
+              : lang === "hi"
+                ? `पास के (≤${market.radiusKm ?? 120} किमी)`
+                : `Local (≤${market.radiusKm ?? 120} km)`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope("statewide")}
+            className={`rounded-full px-2.5 py-0.5 transition-colors ${
+              scope === "statewide"
+                ? "bg-white text-[#0D0D0D] shadow-xs dark:bg-[#1E2622] dark:text-[#ECECEC]"
+                : "text-[#5D5D5D] dark:text-[#A3A3A3]"
+            }`}
+          >
+            {lang === "mr" ? "संपूर्ण राज्य" : lang === "hi" ? "पूरा राज्य" : "Statewide"}
+          </button>
+        </div>
+      )}
+
+      {/* 1-tap Load Simulator Pills (`10q | 20q | 40q | 60q`) — zero API calls */}
+      <div className="mt-2.5 flex items-center gap-1.5">
+        {([10, 20, 40, 60] as const).map((preset) => {
+          const active = quintals === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => {
+                if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+                  try {
+                    navigator.vibrate(6);
+                  } catch {
+                    // ignore
+                  }
+                }
+                setQuintals(preset);
+              }}
+              className={`h-7 flex-1 rounded-full text-[11px] font-bold tabular-nums transition-colors ${
+                active
+                  ? "bg-[#059669] text-white dark:bg-[#10B981] dark:text-[#03150E]"
+                  : "border border-black/[0.08] bg-white text-[#4B5563] dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-[#CBD5D0]"
+              }`}
+            >
+              {preset}q
+            </button>
+          );
+        })}
+      </div>
+
       {/* Quantity slider */}
-      <div className="mt-3">
+      <div className="mt-2.5">
         <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-[#4B5563] dark:text-[#9CA3AF]">
           <span>
             {lang === "mr" ? "अंदाजित माल" : lang === "hi" ? "अनुमानित मात्रा" : "Load size"}
@@ -633,74 +714,119 @@ function MitraNetSliderCard({
         </div>
       </div>
 
-      {/* Top 3 live net comparisons */}
+      {/* Top 3 full-width live net comparisons (2 crisp lines, zero truncation) */}
       <div className="mt-3 space-y-2">
         {ranked.map((item, idx) => {
           const isOutlier = Boolean(item.row.outlierWarning);
           const isBest = idx === 0 && !isOutlier;
+          const line2Left = [
+            item.row.variety,
+            formatRateForUnit(item.row.modal),
+            item.row.km !== null ? `${item.row.km} km` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          const feeLabel = `Fee ${formatInr(item.marketFee)} (${item.feePercent}%)`;
+          const fuelLabel =
+            item.transportCost !== null ? ` · Fuel ${formatInr(item.transportCost)}` : "";
+
           return (
             <div
               key={`${item.row.market}-${item.row.variety ?? idx}`}
-              className={`rounded-xl border px-3 py-2 transition-colors ${
+              className={`rounded-xl border px-3 py-2.5 transition-colors ${
                 isOutlier
                   ? "border-amber-500/35 bg-amber-500/[0.05] dark:border-amber-400/30 dark:bg-amber-400/[0.07]"
                   : isBest
-                    ? "border-emerald-600/30 bg-emerald-500/[0.06] dark:border-emerald-400/30 dark:bg-emerald-400/[0.08]"
-                    : "border-black/[0.06] bg-black/[0.015] dark:border-white/[0.07] dark:bg-white/[0.02]"
+                    ? "border-emerald-600/28 bg-emerald-500/[0.06] dark:border-emerald-400/28 dark:bg-emerald-400/[0.08]"
+                    : "border-black/[0.06] bg-white dark:border-white/[0.07] dark:bg-white/[0.025]"
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="truncate text-[13px] font-semibold text-[#111827] dark:text-[#F3F4F6]">
-                      {item.row.market}
-                    </p>
-                    {isBest && (
-                      <span className="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-white dark:bg-emerald-400 dark:text-black">
-                        #1 Net
-                      </span>
-                    )}
-                    {isOutlier && (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800 dark:text-amber-300">
-                        <AlertTriangle className="size-2.5" />
-                        Verify grade/rate at gate
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 text-[11px] tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
-                    {formatRateForUnit(item.row.modal)}
-                    {item.row.rateBasis === "top_fallback" ? " (Top rate · modal N/A)" : ""}
-                    {unitMode === "q" ? ` (~${formatPerKg(item.row.modal)})` : ""}
-                    {item.row.km !== null ? ` · ${item.row.km} km` : ""}
+              {/* Line 1: Full Market Name + Best tag | Right Net Payout */}
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <p className="text-[13.5px] font-semibold leading-snug text-[#0B120E] dark:text-[#F4F7F5]">
+                    {item.row.market}
                   </p>
+                  {isBest && (
+                    <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-300">
+                      Best
+                    </span>
+                  )}
+                  {isOutlier && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="size-2.5" />
+                      Verify at gate
+                    </span>
+                  )}
                 </div>
-
-                <div className="shrink-0 text-right">
-                  <p className="text-[14px] font-bold tabular-nums text-[#111827] dark:text-white">
-                    {formatInr(item.net)}
-                  </p>
-                  <p className="text-[10px] tabular-nums text-[#6B7280] dark:text-[#9CA3AF]">
-                    -{formatInr(item.marketFee)} fee
-                    {item.transportCost !== null ? ` · -${formatInr(item.transportCost)} fuel` : ""}
-                  </p>
-                </div>
+                <p className="shrink-0 text-[14.5px] font-bold tabular-nums text-[#0B120E] dark:text-white">
+                  {formatInr(item.net)}
+                </p>
               </div>
-              <p className="mt-1 border-t border-black/[0.04] pt-1 text-[10px] tabular-nums text-[#6B7280] dark:border-white/[0.05] dark:text-[#9CA3AF]">
-                {formatInr(item.gross)} − {formatInr(item.marketFee)} ({item.feePercent}% fee)
-                {item.transportCost !== null
-                  ? ` − ${formatInr(item.transportCost)} (${vehicleBadgeLabel})`
-                  : ""}
-              </p>
+
+              {/* Line 2: Variety · Rate · Distance | Right exact Fee & Fuel */}
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11.5px] tabular-nums text-[#5F7167] dark:text-[#9BAEA3]">
+                <span>
+                  {line2Left}
+                  {item.row.rateBasis === "top_fallback" ? " (Top rate)" : ""}
+                </span>
+                <span>
+                  {feeLabel}
+                  {fuelLabel}
+                </span>
+              </div>
             </div>
           );
         })}
       </div>
 
+      {/* Quarantined Outlier Transparency Bar */}
+      {excludedOutliers.length > 0 && (
+        <div className="mt-2 rounded-xl border border-amber-500/25 bg-amber-500/[0.05] px-3 py-1.5 dark:border-amber-400/25 dark:bg-amber-400/[0.06]">
+          <button
+            type="button"
+            onClick={() => setShowOutliers((prev) => !prev)}
+            aria-expanded={showOutliers}
+            className="flex w-full items-center justify-between text-left text-[11px] font-medium text-amber-800 dark:text-amber-300"
+          >
+            <span>
+              {lang === "mr"
+                ? `वगळलेले संशयास्पद भाव (${excludedOutliers.length})`
+                : lang === "hi"
+                  ? `हटाए गए असामान्य भाव (${excludedOutliers.length})`
+                  : `Excluded outliers (${excludedOutliers.length})`}
+            </span>
+            <ChevronDown
+              className={`size-3.5 transition-transform duration-150 ${
+                showOutliers ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+          {showOutliers && (
+            <ul className="mt-1.5 space-y-1 border-t border-amber-500/20 pt-1.5 text-[11px] text-amber-900 dark:text-amber-200">
+              {excludedOutliers.map((out, i) => (
+                <li key={`${out.market}-${i}`} className="tabular-nums">
+                  <span className="font-semibold">{out.market}</span> ({formatInr(out.modal)}/q) —{" "}
+                  {out.outlierWarning}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Long-haul warning if top row is > 250 km away */}
+      {leader.row.longHaulWarning && (
+        <p className="mt-2 text-[11px] leading-snug text-amber-800 dark:text-amber-300">
+          {leader.row.longHaulWarning}
+        </p>
+      )}
+
       {/* Real 7-day sparkline when >= 3 dated DB records exist */}
       {market.trend7d && <Trend7dSparkline trend={market.trend7d} lang={lang} />}
 
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        {edgeDelta > 0 ? (
+        {edgeDelta > 0 && runnerUp ? (
           <p className="text-[11px] text-[#4B5563] dark:text-[#9CA3AF]">
             <span className="font-semibold text-emerald-700 dark:text-emerald-300">
               +{formatInr(edgeDelta)}
@@ -710,7 +836,9 @@ function MitraNetSliderCard({
         ) : (
           <span />
         )}
+      </div>
 
+      <div className="mt-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <button
           type="button"
           onClick={() =>
@@ -720,17 +848,37 @@ function MitraNetSliderCard({
               targetPerQuintal: Math.round((leader.row.modal * 1.1) / 50) * 50,
             })
           }
-          className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-black/[0.02] px-2.5 py-1 text-[11px] font-medium text-[#374151] transition-colors hover:border-emerald-600/30 hover:text-emerald-800 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-[#D1D5DB] dark:hover:text-emerald-300"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/[0.08] bg-black/[0.02] px-2.5 py-1 text-[11px] font-medium text-[#374151] transition-colors hover:border-emerald-600/30 hover:text-emerald-800 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-[#D1D5DB] dark:hover:text-emerald-300"
         >
           <Bell className="size-3" />
-          <span>
-            {lang === "mr"
-              ? "भाव अलर्ट लावा"
-              : lang === "hi"
-                ? "भाव अलर्ट सेट करें"
-                : "Set price alert"}
-          </span>
+          <span>{lang === "mr" ? "अलर्ट" : lang === "hi" ? "अलर्ट" : "Alert"}</span>
         </button>
+
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(
+            [
+              `*MarketMitra — ${market.summary.commodity} (${quintals}q)*`,
+              `${leader.row.market}: ${formatInr(leader.row.modal)}/q`,
+              `Net in hand (${vehicleBadgeLabel}): ${formatInr(leader.net)}`,
+              ...(runnerUp ? [`Next: ${runnerUp.row.market} (${formatInr(runnerUp.net)})`] : []),
+              "https://marketmitra.app",
+            ].join("\n"),
+          )}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-600/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition-colors hover:bg-emerald-500/18 dark:border-emerald-400/25 dark:bg-emerald-400/12 dark:text-emerald-300"
+        >
+          <ExternalLink className="size-3" />
+          <span>{lang === "mr" ? "WhatsApp" : lang === "hi" ? "WhatsApp" : "WhatsApp Slip"}</span>
+        </a>
+
+        <a
+          href={`/markets?crop=${encodeURIComponent(market.summary.commodity.toLowerCase())}&qty=${quintals}`}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B120E] transition-colors hover:border-emerald-600/35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#F4F7F5]"
+        >
+          <span>{lang === "mr" ? "बाजार पहा" : lang === "hi" ? "मंडी खोलें" : "Open Markets"}</span>
+          <ArrowRight className="size-3" />
+        </a>
       </div>
     </div>
   );
@@ -1130,6 +1278,45 @@ function MitraGateCheckStrip({
   );
 }
 
+function extractGroundedKeyFacts(assistantText: string): Array<{ label: string; value: string }> {
+  const rows: Array<{ label: string; value: string }> = [];
+  const seen = new Set<string>();
+  const lineRe = /^(?:[-*•]\s*)?\*\*([A-Za-z][A-Za-z0-9\s/&'-]{1,26}):\*\*\s*([^\n]{2,64})$/gm;
+  let match: RegExpExecArray | null;
+  while ((match = lineRe.exec(assistantText)) !== null && rows.length < 4) {
+    const label = (match[1] ?? "").trim();
+    const value = (match[2] ?? "").replace(/[*_`]/g, "").trim();
+    if (!label || !value) continue;
+    if (/^(the call|verdict|watch out|note|next|now|follow-up|summary)$/i.test(label)) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ label, value });
+  }
+  return rows.length >= 2 ? rows : [];
+}
+
+function MitraKeyFactsCard({ facts }: { facts: Array<{ label: string; value: string }> }) {
+  if (facts.length < 2) return null;
+  return (
+    <div className="divide-y divide-black/[0.06] overflow-hidden rounded-xl border border-black/[0.07] bg-black/[0.015] dark:divide-white/[0.07] dark:border-white/[0.08] dark:bg-white/[0.025]">
+      {facts.map((fact) => (
+        <div
+          key={fact.label}
+          className="flex items-baseline justify-between gap-3 px-3 py-2 text-[12px]"
+        >
+          <span className="shrink-0 font-medium text-[#5D6D64] dark:text-[#90A398]">
+            {fact.label}
+          </span>
+          <span className="min-w-0 text-right font-semibold tabular-nums text-[#0D1511] dark:text-[#ECECEC]">
+            {fact.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Main wrapper for all inline data artifacts + Source Freshness Footer.
  */
@@ -1151,6 +1338,18 @@ export function MitraInlineCards({
   const reducedMotion = useReducedMotion();
   const artifacts = useMemo(() => extractToolArtifacts(parts), [parts]);
   const [manualAlertDraft, setManualAlertDraft] = useState<PriceAlertDraft | null>(null);
+  const [mathExpanded, setMathExpanded] = useState(false);
+
+  useEffect(() => {
+    const top = artifacts.market?.rows[0];
+    if (!top || !artifacts.market?.summary.commodity) return;
+    recordQuotedMarket({
+      market: top.market,
+      crop: artifacts.market.summary.commodity,
+      modal: top.modal,
+      date: top.date,
+    });
+  }, [artifacts.market]);
 
   const hasPendingWeather = useMemo(
     () =>
@@ -1166,15 +1365,28 @@ export function MitraInlineCards({
   );
   const hasParsedRecommendation = Boolean(parseAssistantRecommendation(assistantText));
 
-  // Avoid mounting Decision Meter prematurely while get_weather is still running and no
-  // assistant recommendation text exists yet (prevents flashing HOLD before SELL).
+  // Strict 1-Card Rule:
+  //   - Sell vs. Hold -> Decision Meter + collapsed "View payout math ▸" toggle (no giant stacked cards!)
+  //   - Rate comparison -> ONE unified Net in Hand Calculator card
+  //   - Spray Timeline -> ONLY when the user explicitly asks about spraying / weather window
+  const asksAboutSpray =
+    /\b(spray|spraying|pesticide|fungicide|rain\s*window|weather\s*forecast)\b|फवारणी|छिड़काव|पाऊस|बारिश/i.test(
+      userPrompt,
+    );
   const showDecision = Boolean(
     artifacts.market &&
     isSellHoldQuestion(userPrompt) &&
     (!hasPendingWeather || hasParsedRecommendation),
   );
-  const showSlider = Boolean(artifacts.market && artifacts.market.rows.length >= 2);
-  const showSpray = Boolean(artifacts.weather && artifacts.weather.sprayTimeline.length > 0);
+  const showSlider = Boolean(
+    artifacts.market && artifacts.market.rows.length >= 2 && !showDecision,
+  );
+  const showCollapsedMathToggle = Boolean(
+    artifacts.market && artifacts.market.rows.length >= 2 && showDecision,
+  );
+  const showSpray = Boolean(
+    artifacts.weather && artifacts.weather.sprayTimeline.length > 0 && asksAboutSpray,
+  );
   const activeAlertDraft = artifacts.alertDraft ?? manualAlertDraft;
   const initialQty = useMemo(
     () => parseRequestedQuintals(userPrompt, defaultQuintals),
@@ -1198,9 +1410,7 @@ export function MitraInlineCards({
   const freshnessParts: string[] = [];
   if (artifacts.market) {
     const formattedMarketDate = formatApmcDisplayDate(artifacts.market.latestDate);
-    freshnessParts.push(
-      `APMC Market Data${formattedMarketDate ? ` · Updated ${formattedMarketDate}` : ""}`,
-    );
+    freshnessParts.push(`APMC${formattedMarketDate ? ` · Updated ${formattedMarketDate}` : ""}`);
   }
   if (artifacts.weather) {
     freshnessParts.push(`${artifacts.weather.source} · ${artifacts.weather.location}`);
@@ -1230,17 +1440,56 @@ export function MitraInlineCards({
           onOpenAlert={(draft) => setManualAlertDraft(draft)}
         />
       )}
+      {showCollapsedMathToggle && artifacts.market && (
+        <div>
+          <button
+            type="button"
+            onClick={() => setMathExpanded((prev) => !prev)}
+            aria-expanded={mathExpanded}
+            className="inline-flex items-center gap-1 py-0.5 text-[12.5px] font-medium text-[#5B6B62] transition-colors hover:text-[#141C18] dark:text-[#9BAEA3] dark:hover:text-[#F4F7F5]"
+          >
+            <span>
+              {lang === "mr"
+                ? mathExpanded
+                  ? "गणित लपवा"
+                  : "निव्वळ रक्कम गणित पहा"
+                : lang === "hi"
+                  ? mathExpanded
+                    ? "गणना छिपाएँ"
+                    : "शुद्ध कमाई गणना देखें"
+                  : mathExpanded
+                    ? "Hide payout math"
+                    : "View payout math"}
+            </span>
+            <ChevronDown
+              className={`size-3.5 transition-transform duration-150 ${
+                mathExpanded ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+          {mathExpanded && (
+            <div className="mt-2">
+              <MitraNetSliderCard
+                market={artifacts.market}
+                initialQuintals={initialQty}
+                lang={lang}
+                onOpenAlert={(draft) => setManualAlertDraft(draft)}
+              />
+            </div>
+          )}
+        </div>
+      )}
       {activeAlertDraft && (
         <MitraPriceAlertCard draft={activeAlertDraft} lang={lang} userId={userId ?? null} />
       )}
       {showSpray && artifacts.weather && (
         <MitraSprayTimelineCard weather={artifacts.weather} lang={lang} />
       )}
-      {(showSlider || showDecision) && (
-        <MitraGateCheckStrip rainRisk24h={artifacts.weather?.rainRisk24h ?? null} lang={lang} />
+      {artifacts.web && !artifacts.market && !artifacts.weather && (
+        <MitraKeyFactsCard facts={extractGroundedKeyFacts(assistantText)} />
       )}
 
-      {/* Source Freshness + Clickable Web Research Source Pills */}
+      {/* Source Freshness + Clickable Web Research Source Pills (matches exact N sources count!) */}
       {(freshnessParts.length > 0 || artifacts.web) && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-[#6B7280] dark:text-[#8E9B94]">
           {freshnessParts.length > 0 && (
@@ -1249,7 +1498,7 @@ export function MitraInlineCards({
               <span>{freshnessParts.join("  •  ")}</span>
             </span>
           )}
-          {artifacts.web?.results.slice(0, 3).map((res) => (
+          {artifacts.web?.results.slice(0, 5).map((res) => (
             <a
               key={res.url}
               href={res.url}
@@ -1259,7 +1508,7 @@ export function MitraInlineCards({
               className="inline-flex items-center gap-1 rounded-full border border-black/[0.07] bg-white px-2.5 py-0.5 font-medium text-[#374151] transition-colors hover:border-emerald-600/35 hover:text-emerald-800 dark:border-white/[0.09] dark:bg-white/[0.04] dark:text-[#D1D5DB] dark:hover:text-emerald-300"
             >
               <Globe2 className="size-2.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span className="max-w-[130px] truncate">{res.domain}</span>
+              <span className="max-w-[140px] truncate">{res.domain}</span>
               <ExternalLink className="size-2.5 shrink-0 opacity-60" />
             </a>
           ))}
@@ -1311,10 +1560,10 @@ export function MitraFollowUpChips({
         out.push({
           label:
             lang === "mr"
-              ? `${top1} vs ${top2} निव्वळ तुलना`
+              ? `${top1.split(" ")[0]} vs ${top2.split(" ")[0]}`
               : lang === "hi"
-                ? `${top1} vs ${top2} शुद्ध तुलना`
-                : `Compare ${top1} vs ${top2} net`,
+                ? `${top1.split(" ")[0]} vs ${top2.split(" ")[0]}`
+                : `${top1.split(" ")[0]} vs ${top2.split(" ")[0]} net`,
           prompt: `Compare net profit after transport for 20 quintals of ${crop} between ${top1} and ${top2}.`,
         });
       }

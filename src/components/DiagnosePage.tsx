@@ -679,9 +679,9 @@ export function DiagnosePage() {
 
   return (
     <Screen className="sm:max-w-3xl">
-      {/* Restored Detached Floating Rounded Pill Header (sticky-positioned so it stays scoped inside the 5-tab swipe pager) */}
-      <div className="sticky top-0 z-30 -mx-0.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+10px)] pb-3 pointer-events-none lg:hidden">
-        <header className="pointer-events-auto mx-auto max-w-[460px] grid grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2 rounded-full border border-[#059669]/25 bg-white/95 px-2 py-1.5 shadow-[0_6px_20px_rgba(5,150,105,0.08)] backdrop-blur-md dark:border-[#10B981]/25 dark:bg-[#111714]/95 dark:shadow-[0_6px_20px_rgba(0,0,0,0.45)]">
+      {/* Solid opaque top canopy from y=0 through header bottom — ZERO icons/text can peek above pill or under status bar */}
+      <div className="sticky top-0 z-30 -mx-0.5 bg-[#f4f7f5] px-1 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+8px)] pb-2 shadow-[0_1px_0_rgba(11,18,14,0.06)] dark:bg-[#000000] dark:shadow-[0_1px_0_rgba(255,255,255,0.08)] lg:hidden">
+        <header className="mx-auto grid max-w-[460px] grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2 rounded-full border border-[#059669]/22 bg-white px-2 py-1.5 shadow-[0_4px_14px_rgba(5,150,105,0.08)] dark:border-[#10B981]/24 dark:bg-[#111714] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)]">
           <button
             type="button"
             onClick={handleBack}

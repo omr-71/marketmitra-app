@@ -158,14 +158,17 @@ export function CropsPage() {
       <TopBar title={t("selectCrop")} subtitle={t("step1Of2")} back="/home" />
 
       <div className="px-4 pt-3.5 md:px-5 md:pt-5">
-        <LocationCard compact />
+        <LocationCard
+          compact
+          prefixLabel={lang === "mr" ? "जवळ" : lang === "hi" ? "पास" : "Near"}
+        />
 
         {/* Ultra-slim category filter row */}
         <div
-          className="mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5 pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5 pr-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           style={{
-            WebkitMaskImage: "linear-gradient(to right, black 88%, transparent 100%)",
-            maskImage: "linear-gradient(to right, black 88%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to right, black 94%, transparent 100%)",
+            maskImage: "linear-gradient(to right, black 94%, transparent 100%)",
           }}
         >
           {CROP_CATEGORIES.map((cat) => {
@@ -179,7 +182,7 @@ export function CropsPage() {
                   vibrateTick();
                   setCategory(cat.id);
                 }}
-                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-semibold leading-none transition-colors active:scale-[0.96] motion-reduce:transition-none ${
+                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11.5px] font-semibold leading-none transition-colors active:scale-[0.96] motion-reduce:transition-none ${
                   active
                     ? "bg-[#059669] text-white dark:bg-[#10B981] dark:text-[#04130C]"
                     : "border border-black/[0.06] bg-white text-foreground/80 dark:border-white/[0.08] dark:bg-[#141916] dark:text-[#D5DFD9]"

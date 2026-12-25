@@ -14,9 +14,9 @@ export type MitraLiveOrbProps = {
 };
 
 const SIZE_PX: Record<NonNullable<MitraLiveOrbProps["size"]>, number> = {
-  compact: 96,
-  popup: 144,
-  call: 164,
+  compact: 32,
+  popup: 96,
+  call: 104,
 };
 
 type Rgb = [number, number, number];
@@ -37,19 +37,9 @@ function rgba(rgb: Rgb, alpha: number): string {
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
 }
 
-// Vibrant glowing botanical emerald palette matching MarketMitra's flagship orb
-const EMERALD_HIGHLIGHT: Rgb = [167, 243, 208]; // #A7F3D0
+// Volumetric emerald cloud marble palette
 const EMERALD_CORE: Rgb = [110, 231, 183]; // #6EE7B7
 const EMERALD_BODY: Rgb = [16, 185, 129]; // #10B981
-const EMERALD_EDGE: Rgb = [5, 150, 105]; // #059669
-const EMERALD_SHADOW: Rgb = [4, 120, 87]; // #047857
-
-// Slightly softer sage-emerald for muted / mic-blocked / error states (never flat grey or black)
-const SAGE_HIGHLIGHT: Rgb = [167, 226, 204];
-const SAGE_CORE: Rgb = [110, 198, 168];
-const SAGE_BODY: Rgb = [52, 168, 130];
-const SAGE_EDGE: Rgb = [22, 126, 98];
-const SAGE_SHADOW: Rgb = [15, 96, 76];
 
 function readIsDark(): boolean {
   if (typeof document === "undefined") return false;
@@ -143,159 +133,187 @@ function MitraFluidOrb({
 
       const cx = canvasPx / 2;
       const cy = canvasPx / 2;
-      const baseR = px * 0.305;
+      const baseR = px * 0.44;
 
-      // Calm idle emerald breathe when silent; lively organic expansion when speaking/listening
+      // Smooth compact fluid breathing (ChatGPT-exact crisp marble silhouette, zero huge smudgy halo)
       const idleBreathe = reducedMotion
         ? 0
-        : Math.sin(now * 0.00185) * (isMutedOrBlocked ? 0.014 : 0.024);
-      const voiceExpand = reducedMotion ? smoothLevel * 0.025 : smoothLevel * 0.095;
+        : Math.sin(now * 0.0017) * (isMutedOrBlocked ? 0.008 : 0.014);
+      const voiceExpand = reducedMotion ? smoothLevel * 0.02 : smoothLevel * 0.085;
       const radius = baseR * (1 + idleBreathe + voiceExpand);
 
-      // Blend vibrant botanical emerald -> slightly softer sage-emerald when muted/blocked
-      const highlightColor = lerpRgb(EMERALD_HIGHLIGHT, SAGE_HIGHLIGHT, smoothMutedMix);
-      const coreColor = lerpRgb(EMERALD_CORE, SAGE_CORE, smoothMutedMix);
-      const bodyColor = lerpRgb(EMERALD_BODY, SAGE_BODY, smoothMutedMix);
-      const edgeColor = lerpRgb(EMERALD_EDGE, SAGE_EDGE, smoothMutedMix);
-      const shadowColor = lerpRgb(EMERALD_SHADOW, SAGE_SHADOW, smoothMutedMix);
+      // Blend vibrant botanical emerald -> calm sage-slate when muted
+      const deepPine = lerpRgb([4, 120, 87], [30, 86, 72], smoothMutedMix); // #047857
+      const richEmerald = lerpRgb([5, 150, 105], [46, 118, 96], smoothMutedMix); // #059669
+      const vividJade = lerpRgb([16, 185, 129], [78, 150, 124], smoothMutedMix); // #10B981
+      const brightMint = lerpRgb([52, 211, 153], [120, 178, 156], smoothMutedMix); // #34D399
+      const cloudWhite: Rgb = lerpRgb([240, 253, 244], [218, 232, 224], smoothMutedMix); // #F0FDF4
+      const cloudIvory: Rgb = lerpRgb([236, 253, 245], [210, 226, 218], smoothMutedMix); // #ECFDF5
+      const cloudMint: Rgb = lerpRgb([167, 243, 208], [164, 204, 188], smoothMutedMix); // #A7F3D0
 
-      // 1. Soft luminous outer emerald halo / aura (both light & dark modes)
-      const haloIntensity = isDark ? 0.42 : 0.34;
-      const mutedHaloScale = lerp(1, 0.65, smoothMutedMix);
-      const haloAlpha =
-        (haloIntensity + smoothLevel * 0.22 + smoothSpeaking * 0.06) * mutedHaloScale;
-      const haloRadius = radius * (1.72 + smoothLevel * 0.24);
-      const haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.52, cx, cy, haloRadius);
-      haloGrad.addColorStop(0, rgba(bodyColor, haloAlpha));
-      haloGrad.addColorStop(0.45, rgba(coreColor, haloAlpha * 0.54));
-      haloGrad.addColorStop(0.78, rgba(edgeColor, haloAlpha * 0.16));
-      haloGrad.addColorStop(1, rgba(bodyColor, 0));
-
-      ctx.fillStyle = haloGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2. Delicate translucent emerald concentric pulse rings driven by real audio RMS
-      const ringCount = 3;
-      const showRings =
-        !reducedMotion &&
-        (smoothLevel > 0.025 || isConnecting || curStatus === "listening" || isSpeaking);
-      if (showRings) {
-        const activity = isMutedOrBlocked
-          ? 0.08
-          : Math.max(smoothLevel, isConnecting ? 0.28 : 0.14);
-
-        for (let i = 0; i < ringCount; i++) {
-          const cycle =
-            (now * (isConnecting ? 0.00055 : 0.00038 + smoothLevel * 0.0003) + i / ringCount) % 1;
-          const easeOut = 1 - (1 - cycle) * (1 - cycle);
-          const ringR = radius * (1.03 + easeOut * (0.42 + smoothLevel * 0.28));
-          const fade = Math.sin(cycle * Math.PI);
-          const ringAlpha =
-            fade *
-            (isDark ? 0.38 : 0.32) *
-            Math.min(1, activity * 1.45) *
-            lerp(1, 0.35, smoothMutedMix);
-
-          if (ringAlpha < 0.012) continue;
+      // 1. ONLY ONE whisper-soft outer emerald ring strictly while speaking or loud mic input (max alpha 0.28)
+      const showActiveRing =
+        !reducedMotion && !isMutedOrBlocked && (curStatus === "speaking" || smoothLevel > 0.08);
+      if (showActiveRing) {
+        const ringCycle = (now * 0.00085) % 1;
+        const ringR = radius * (1.02 + ringCycle * 0.2);
+        const ringAlpha = Math.sin(ringCycle * Math.PI) * 0.28 * Math.min(1, 0.55 + smoothLevel);
+        if (ringAlpha > 0.01) {
           ctx.beginPath();
           ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
-          ctx.strokeStyle = rgba(i === 0 ? coreColor : bodyColor, ringAlpha);
-          ctx.lineWidth = 1.35 + (1 - cycle) * 0.9;
+          ctx.strokeStyle = rgba(brightMint, ringAlpha);
+          ctx.lineWidth = 1.4;
           ctx.stroke();
         }
       }
 
-      // 3. Soft emerald-tinted grounding shadow beneath sphere
+      // 2. Subtle crisp grounding contact shadow (no muddy outer blur smear on white canvas)
       const dropGrad = ctx.createRadialGradient(
         cx,
-        cy + radius * 0.86,
-        radius * 0.08,
+        cy + radius * 0.96,
+        radius * 0.04,
         cx,
-        cy + radius * 0.86,
-        radius * 1.05,
+        cy + radius * 0.96,
+        radius * 0.92,
       );
-      dropGrad.addColorStop(0, rgba(shadowColor, isDark ? 0.34 : 0.22));
-      dropGrad.addColorStop(1, rgba(shadowColor, 0));
+      dropGrad.addColorStop(0, rgba(deepPine, isDark ? 0.34 : 0.22));
+      dropGrad.addColorStop(1, rgba(deepPine, 0));
       ctx.fillStyle = dropGrad;
       ctx.beginPath();
-      ctx.ellipse(cx, cy + radius * 0.86, radius * 0.92, radius * 0.26, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + radius * 0.96, radius * 0.78, radius * 0.2, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // 4. Layered 3D botanical emerald sphere with organic drifting luminous core
-      const driftX = reducedMotion
-        ? -radius * 0.24
-        : -radius * 0.24 + Math.cos(driftPhase * 0.85) * radius * (0.06 + smoothLevel * 0.1);
-      const driftY = reducedMotion
-        ? -radius * 0.28
-        : -radius * 0.28 + Math.sin(driftPhase * 0.72) * radius * (0.06 + smoothLevel * 0.09);
-
-      const sphereGrad = ctx.createRadialGradient(
-        cx + driftX,
-        cy + driftY,
-        radius * 0.05,
-        cx + radius * 0.06,
-        cy + radius * 0.08,
-        radius * 1.12,
-      );
-      sphereGrad.addColorStop(0, rgba(highlightColor, 1));
-      sphereGrad.addColorStop(0.26, rgba(coreColor, 1));
-      sphereGrad.addColorStop(0.58, rgba(bodyColor, 1));
-      sphereGrad.addColorStop(0.84, rgba(edgeColor, 1));
-      sphereGrad.addColorStop(1, rgba(shadowColor, 1));
+      // 3. Clipped atmospheric sky base gradient (deep pine-emerald top -> vivid jade horizon)
+      const isThinking = curStatus === "thinking";
+      const swirlSpeed = isThinking ? 2.2 : isSpeaking ? 1.45 : isConnecting ? 0.9 : 0.65;
+      const t = driftPhase * swirlSpeed;
 
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.closePath();
-      ctx.fillStyle = sphereGrad;
-      ctx.fill();
       ctx.clip();
 
-      // 5. Living inner emerald bloom shifting gently with real voice energy
-      const bloomX = cx + Math.sin(driftPhase * 1.1) * radius * (0.18 + smoothLevel * 0.14);
-      const bloomY = cy + Math.cos(driftPhase * 0.9) * radius * (0.16 + smoothLevel * 0.12);
-      const bloomGrad = ctx.createRadialGradient(bloomX, bloomY, 0, bloomX, bloomY, radius * 0.76);
-      bloomGrad.addColorStop(0, rgba(highlightColor, 0.34 + smoothLevel * 0.22));
-      bloomGrad.addColorStop(0.55, rgba(coreColor, 0.12 + smoothLevel * 0.1));
-      bloomGrad.addColorStop(1, rgba(bodyColor, 0));
-      ctx.fillStyle = bloomGrad;
+      const skyGrad = ctx.createLinearGradient(cx, cy - radius, cx, cy + radius);
+      skyGrad.addColorStop(0, rgba(deepPine, 1));
+      skyGrad.addColorStop(0.45, rgba(richEmerald, 1));
+      skyGrad.addColorStop(0.82, rgba(vividJade, 1));
+      skyGrad.addColorStop(1, rgba(brightMint, 1));
+      ctx.fillStyle = skyGrad;
       ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
-      // 6. Subtle top-left glass specular sheen
-      const specX = cx - radius * 0.32;
-      const specY = cy - radius * 0.34;
-      const specGrad = ctx.createRadialGradient(specX, specY, 0, specX, specY, radius * 0.56);
-      specGrad.addColorStop(0, "rgba(255, 255, 255, 0.5)");
-      specGrad.addColorStop(0.42, "rgba(236, 253, 245, 0.18)");
-      specGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
-      ctx.fillStyle = specGrad;
-      ctx.beginPath();
-      ctx.ellipse(specX, specY, radius * 0.48, radius * 0.32, -Math.PI / 6, 0, Math.PI * 2);
-      ctx.fill();
+      // 4. Volumetric drifting sunlit cloud bands (screen blend -> ChatGPT exact luminous marble crest!)
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      const clouds: Array<{
+        x: number;
+        y: number;
+        rx: number;
+        ry: number;
+        rot: number;
+        color: Rgb;
+        alpha: number;
+      }> = [
+        {
+          x: cx + Math.sin(t * 0.72) * radius * 0.34,
+          y: cy + radius * (isSpeaking ? 0.08 : 0.26) + Math.cos(t * 0.54) * radius * 0.14,
+          rx: radius * 0.96,
+          ry: radius * 0.56,
+          rot: -0.25 + Math.sin(t * 0.38) * 0.16,
+          color: cloudWhite,
+          alpha: (isMutedOrBlocked ? 0.35 : 0.68) + smoothLevel * 0.2,
+        },
+        {
+          x: cx - Math.cos(t * 0.88 + 1.1) * radius * 0.32,
+          y: cy - radius * (isThinking ? 0.16 : 0.08) + Math.sin(t * 0.62) * radius * 0.18,
+          rx: radius * 0.82,
+          ry: radius * 0.44,
+          rot: 0.32 + Math.cos(t * 0.45) * 0.18,
+          color: cloudIvory,
+          alpha: (isMutedOrBlocked ? 0.26 : 0.54) + smoothLevel * 0.18,
+        },
+        {
+          x: cx + Math.cos(t * 1.05 + 2.4) * radius * 0.28,
+          y: cy + radius * 0.38 - Math.sin(t * 0.85) * radius * 0.14,
+          rx: radius * 0.88,
+          ry: radius * 0.42,
+          rot: 0.12 - Math.sin(t * 0.52) * 0.15,
+          color: cloudMint,
+          alpha: (isMutedOrBlocked ? 0.28 : 0.62) + smoothLevel * 0.15,
+        },
+        {
+          x: cx + Math.sin(t * 0.55 + 4.1) * radius * 0.2,
+          y: cy - radius * 0.42 + Math.cos(t * 0.72) * radius * 0.12,
+          rx: radius * 0.65,
+          ry: radius * 0.3,
+          rot: -0.18,
+          color: cloudMint,
+          alpha: isMutedOrBlocked ? 0.15 : 0.32 + smoothSpeaking * 0.14,
+        },
+      ];
 
-      // 7. Soft lower emerald bounce rim light for volumetric depth
-      const rimGrad = ctx.createRadialGradient(
-        cx + radius * 0.18,
-        cy + radius * 0.48,
-        radius * 0.1,
+      for (const c of clouds) {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.rot);
+        ctx.scale(1, c.ry / c.rx);
+        const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, c.rx);
+        cg.addColorStop(0, rgba(c.color, c.alpha));
+        cg.addColorStop(0.52, rgba(c.color, c.alpha * 0.46));
+        cg.addColorStop(1, rgba(c.color, 0));
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(0, 0, c.rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // 5. Subtle crystal marble inner edge shading + crisp upper lip highlight
+      const innerShade = ctx.createRadialGradient(
+        cx,
+        cy - radius * 0.08,
+        radius * 0.56,
         cx,
         cy,
-        radius,
+        radius * 1.02,
       );
-      rimGrad.addColorStop(0, rgba(coreColor, 0.24));
-      rimGrad.addColorStop(0.65, rgba(coreColor, 0));
-      rimGrad.addColorStop(1, rgba(highlightColor, 0.14));
-      ctx.fillStyle = rimGrad;
+      innerShade.addColorStop(0, "rgba(0, 0, 0, 0)");
+      innerShade.addColorStop(0.84, rgba(deepPine, 0.12));
+      innerShade.addColorStop(1, rgba(deepPine, 0.34));
+      ctx.fillStyle = innerShade;
       ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+
+      const lipGrad = ctx.createRadialGradient(
+        cx - radius * 0.24,
+        cy - radius * 0.42,
+        0,
+        cx - radius * 0.24,
+        cy - radius * 0.42,
+        radius * 0.52,
+      );
+      lipGrad.addColorStop(0, "rgba(255, 255, 255, 0.42)");
+      lipGrad.addColorStop(0.55, "rgba(255, 255, 255, 0.08)");
+      lipGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = lipGrad;
+      ctx.beginPath();
+      ctx.ellipse(
+        cx - radius * 0.2,
+        cy - radius * 0.44,
+        radius * 0.48,
+        radius * 0.2,
+        -0.18,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
 
       ctx.restore();
 
-      // 8. Fine luminous glass rim
+      // 6. Razor-subtle glass marble outer rim
       ctx.beginPath();
       ctx.arc(cx, cy, radius - 0.5, 0, Math.PI * 2);
-      ctx.strokeStyle = rgba(highlightColor, isDark ? 0.36 : 0.44);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
       ctx.lineWidth = 1;
       ctx.stroke();
 

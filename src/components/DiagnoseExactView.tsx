@@ -1267,8 +1267,12 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                 />
               </div>
               <div className="min-w-0">
-                <div className="text-[13px] font-semibold truncate">{g.title}</div>
-                <div className="text-[11.5px] mm-d-muted truncate">{g.subtitle}</div>
+                <div className="text-[13px] font-semibold leading-tight line-clamp-1">
+                  {g.title}
+                </div>
+                <div className="mt-0.5 text-[11px] mm-d-muted leading-tight line-clamp-2">
+                  {g.subtitle}
+                </div>
               </div>
             </button>
           );
@@ -1349,8 +1353,15 @@ export const DiagnoseExactView: React.FC<DiagnoseExactViewProps> = ({
                     <div className="text-[14.5px] font-semibold truncate">
                       {cleanIssueTitle(check.issueName, check.crop)}
                     </div>
-                    <div className="text-[12.5px] mm-d-muted tabular-nums truncate">
-                      {check.crop} · {check.dateLabel} · {meta.label}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] mm-d-muted tabular-nums">
+                      <span className="truncate">
+                        {check.crop} · {check.dateLabel}
+                      </span>
+                      <span
+                        className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold leading-none ${meta.badgeClass}`}
+                      >
+                        {meta.label}
+                      </span>
                     </div>
                     {check.followUpLabel && (
                       <span className="mt-1 inline-block max-w-full truncate rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11.5px] font-semibold text-amber-800 dark:text-amber-300">

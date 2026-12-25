@@ -90,12 +90,65 @@ type TranscriptBuffer = {
 };
 
 const IDLE_TIMEOUT_MS = 90_000;
-const AUTO_START_DEDUPE_MS = 450;
+const AUTO_START_DEDUPE_MS = 2500;
 const SLOW_CONNECT_MS = 5_000;
-const SWITCH_TEARDOWN_COOLDOWN_MS = 450;
+const SWITCH_TEARDOWN_COOLDOWN_MS = 150;
 const RETRY_COOLDOWN_429_SECONDS = 3;
 const PRIVACY_ACK_STORAGE_KEY = "mm-mitra-live-privacy-ack:v1";
 const VOICE_PREFS_STORAGE_KEY = "mm-mitra-live-prefs:v1";
+
+const VALID_SHORT_WORDS = new Set([
+  "hi",
+  "ok",
+  "no",
+  "yo",
+  "ho",
+  "na",
+  "ha",
+  "हो",
+  "ना",
+  "हा",
+  "जी",
+  "हाँ",
+]);
+
+/**
+ * Merges incoming ASR transcript chunks cleanly without duplicating cumulative interim updates
+ * (fixes `"el"` / `"el\nel"` glitches from Gemini Live overlapping deltas).
+ */
+function mergeTranscriptChunk(existing: string, incoming: string): string {
+  const prev = existing;
+  const next = incoming;
+  if (!next) return prev;
+  if (!prev) return next;
+
+  const prevTrim = prev.trim();
+  const nextTrim = next.trim();
+  if (!nextTrim) return prev;
+  if (prevTrim === nextTrim) return prev;
+
+  // Cumulative replacement: incoming contains or starts with existing text
+  if (nextTrim.toLowerCase().startsWith(prevTrim.toLowerCase())) return next;
+  // Stale duplicate prefix already captured
+  if (prevTrim.toLowerCase().endsWith(nextTrim.toLowerCase())) return prev;
+
+  // Overlap merge: find longest suffix of prev matching prefix of next
+  const maxOverlap = Math.min(prevTrim.length, nextTrim.length);
+  for (let len = maxOverlap; len >= 2; len--) {
+    if (prevTrim.slice(-len).toLowerCase() === nextTrim.slice(0, len).toLowerCase()) {
+      return `${prevTrim}${nextTrim.slice(len)}`;
+    }
+  }
+  return `${prev}${next}`;
+}
+
+function isMeaningfulTranscript(speaker: "user" | "model", text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  if (speaker === "model") return true;
+  if (clean.length <= 2 && !VALID_SHORT_WORDS.has(clean.toLowerCase())) return false;
+  return true;
+}
 
 // Module-level guard against React StrictMode double-mount firing two POST requests back-to-back
 let lastAutoStartAt = 0;
@@ -347,6 +400,7 @@ export function useMitraLive() {
   const inFlightToolsRef = useRef(0);
   const startPathnameRef = useRef<string | null>(null);
   const pathnameRef = useRef(pathname);
+  const suppressAsrUntilRef = useRef(0);
 
   statusRef.current = status;
   isMutedRef.current = isMuted;
@@ -477,12 +531,24 @@ export function useMitraLive() {
   const syncCaptionsFromBuffers = useCallback(() => {
     const entries: MitraLiveCaption[] = [];
     for (const [id, buf] of transcriptsRef.current.entries()) {
-      const combined = `${buf.committed}${buf.interim}`.trim();
-      if (!combined) continue;
+      const merged = mergeTranscriptChunk(buf.committed, buf.interim).trim();
+      if (!merged) continue;
+      if (buf.isFinal && !isMeaningfulTranscript(buf.speaker, merged)) continue;
+
+      const prev = entries[entries.length - 1];
+      // Deduplicate consecutive identical final captions (fixes repeated `"el\nel"` lines)
+      if (
+        prev &&
+        prev.speaker === buf.speaker &&
+        prev.text.toLowerCase() === merged.toLowerCase()
+      ) {
+        continue;
+      }
+
       entries.push({
         id,
         speaker: buf.speaker,
-        text: combined,
+        text: merged,
         isFinal: buf.isFinal,
       });
     }
@@ -542,10 +608,11 @@ export function useMitraLive() {
       setIsMuted(false);
 
       if (activeSession) {
+        const completeTimeoutMs = reason === "switch" ? 300 : 800;
         try {
           await Promise.race([
             activeSession.complete(),
-            new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+            new Promise<void>((resolve) => window.setTimeout(resolve, completeTimeoutMs)),
           ]);
         } catch {
           // Fall back to local detach if DataChannel is already closed
@@ -740,11 +807,16 @@ export function useMitraLive() {
             interim: "",
             isFinal: false,
           };
+          // Suppress stale in-flight mic ASR deltas immediately after a user submits typed text
+          if (existing.speaker === "user" && Date.now() < suppressAsrUntilRef.current) {
+            return {};
+          }
           const deltaText = typeof event.text === "string" ? event.text : "";
           if (event.transcription_type === "interim") {
-            existing.interim = deltaText === "" ? "" : `${existing.interim}${deltaText}`;
+            existing.interim =
+              deltaText === "" ? "" : mergeTranscriptChunk(existing.interim, deltaText);
           } else {
-            existing.committed = `${existing.committed}${deltaText}`;
+            existing.committed = mergeTranscriptChunk(existing.committed, deltaText);
             existing.interim = "";
           }
           transcriptsRef.current.set(id, existing);
@@ -761,7 +833,7 @@ export function useMitraLive() {
           if (id && transcriptsRef.current.has(id)) {
             const buf = transcriptsRef.current.get(id)!;
             if (buf.interim) {
-              buf.committed = `${buf.committed}${buf.interim}`;
+              buf.committed = mergeTranscriptChunk(buf.committed, buf.interim);
               buf.interim = "";
             }
             buf.isFinal = true;
@@ -1271,6 +1343,13 @@ export function useMitraLive() {
       if (!trimmed || !activeSession) return false;
 
       resetIdleTimer();
+      // Cancel/suppress any in-flight ASR no-match / silence fallback while processing typed text
+      suppressAsrUntilRef.current = Date.now() + 2600;
+      for (const [id, buf] of transcriptsRef.current.entries()) {
+        if (buf.speaker === "user" && !buf.isFinal) {
+          transcriptsRef.current.delete(id);
+        }
+      }
       const localId = `user_text_${Date.now()}`;
       transcriptsRef.current.set(localId, {
         speaker: "user",
