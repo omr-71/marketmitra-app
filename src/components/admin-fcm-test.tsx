@@ -7,11 +7,20 @@ import { AdminCard, StatusPill } from "@/components/admin/admin-primitives";
 import { playMitraChime } from "@/lib/native-notifications";
 import { sendAdminFcmTest } from "@/lib/notification.functions";
 
+export type FcmTestDeviceResult = {
+  label: string;
+  lastSeenAt: string | null;
+  outcome: "accepted" | "removed_stale" | "failed" | "skipped";
+  errorCode?: string;
+};
+
 export type FcmTestResult = {
   status?: string;
   accepted?: number;
   eligibleDevices?: number;
   attemptedSends?: number;
+  disabledTokens?: number;
+  deviceResults?: FcmTestDeviceResult[];
   skipReasons?: Record<string, number>;
   failureReasons?: Record<string, number>;
   errorCode?: string;
@@ -35,14 +44,19 @@ export function describeFcmTestResult(result: FcmTestResult | null): {
 } {
   if (!result) return { message: null, ok: false };
   if (result.status === "accepted" && (result.accepted ?? 0) >= 1) {
-    const count = result.accepted ?? 1;
+    const acceptedCount = result.accepted ?? 1;
+    const total = result.attemptedSends ?? result.eligibleDevices ?? acceptedCount;
+    const removedStale = result.disabledTokens ?? 0;
     const failedSummary = formatReasonCounts(result.failureReasons);
+    if (removedStale > 0) {
+      return {
+        ok: true,
+        message: `${acceptedCount} accepted, ${removedStale} removed stale token${removedStale === 1 ? "" : "s"}${failedSummary ? ` (${failedSummary})` : ""}.`,
+      };
+    }
     return {
       ok: true,
-      message:
-        count === 1
-          ? `FCM accepted the test notification. Confirm receipt on the Android device.${failedSummary ? ` (Other device errors: ${failedSummary})` : ""}`
-          : `FCM accepted the test notification for ${count} registered Android devices.${failedSummary ? ` (Other device errors: ${failedSummary})` : ""}`,
+      message: `Accepted on ${acceptedCount} of ${total} registered Android device${total === 1 ? "" : "s"}.${failedSummary ? ` Errors: ${failedSummary}` : ""}`,
     };
   }
   if (result.status === "no_device") {
@@ -181,19 +195,47 @@ export function AdminFcmTest() {
       {summary.message && (
         <div
           role="status"
-          className="mt-4 flex items-start gap-2.5 rounded-xl p-3.5 text-xs leading-relaxed"
+          className="mt-4 space-y-2 rounded-xl p-3.5 text-xs leading-relaxed"
           style={{
             background: summary.ok ? "var(--adm-accent-soft)" : "var(--adm-warn-soft)",
             border: `1px solid ${summary.ok ? "var(--adm-accent-border)" : "var(--adm-warn-border)"}`,
             color: summary.ok ? "var(--adm-accent)" : "var(--adm-warn)",
           }}
         >
-          {summary.ok ? (
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
-          ) : (
-            <XCircle className="mt-0.5 size-4 shrink-0" />
+          <div className="flex items-start gap-2.5">
+            {summary.ok ? (
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+            ) : (
+              <XCircle className="mt-0.5 size-4 shrink-0" />
+            )}
+            <p className="font-medium">{summary.message}</p>
+          </div>
+          {Array.isArray(result?.deviceResults) && result.deviceResults.length > 0 && (
+            <ul className="space-y-1 border-t border-current/15 pt-2 text-[11px] font-medium opacity-90">
+              {result.deviceResults.map((dev, idx) => (
+                <li
+                  key={`${dev.label}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span>
+                    {dev.label}
+                    {dev.lastSeenAt
+                      ? ` · seen ${new Date(dev.lastSeenAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`
+                      : ""}
+                  </span>
+                  <span className="font-mono text-[10px]">
+                    {dev.outcome === "removed_stale"
+                      ? `removed stale (${dev.errorCode ?? "unregistered"})`
+                      : dev.outcome === "failed"
+                        ? `failed (${dev.errorCode ?? "error"})`
+                        : dev.outcome === "skipped"
+                          ? `skipped (${dev.errorCode ?? "policy"})`
+                          : "accepted"}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
-          <p className="font-medium">{summary.message}</p>
         </div>
       )}
     </AdminCard>

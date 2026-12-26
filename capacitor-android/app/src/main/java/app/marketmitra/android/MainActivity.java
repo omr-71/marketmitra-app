@@ -92,7 +92,62 @@ public class MainActivity extends BridgeActivity {
         NotificationManager manager = ContextCompat.getSystemService(this, NotificationManager.class);
         if (manager == null) return;
 
-        // Clean up legacy v1 and v3 channel IDs so Android Settings never shows stale duplicates.
+        Uri chimeUri = Uri.parse(
+            "android.resource://" + getPackageName() + "/raw/mitra_chime"
+        );
+        Uri defaultUri = Settings.System.DEFAULT_NOTIFICATION_URI;
+        AudioAttributes audioAttrs = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+
+        // Create ALL _v2 channels FIRST (individually guarded so one failure never blocks others).
+        String[][] activeChannels = new String[][] {
+            { "market_alerts_v2", "Market updates", "Crop prices and morning mandi digest", "chime" },
+            { "price_alerts_v2", "Price Moves", "Intraday APMC rate movement alerts", "chime" },
+            { "important_alerts_v2", "Important alerts", "Weather, schemes, and urgent updates", "chime" },
+            { "general_v2", "General notifications", "Other Market Mitra notifications", "chime" },
+            { "market_alerts_default_v2", "Market updates (Default)", "Market updates with phone default tone", "default" },
+            { "price_alerts_default_v2", "Price Moves (Default)", "Price moves with phone default tone", "default" },
+            { "important_alerts_default_v2", "Important alerts (Default)", "Important alerts with phone default tone", "default" },
+            { "general_default_v2", "General (Default)", "General notifications with phone default tone", "default" }
+        };
+
+        for (String[] def : activeChannels) {
+            try {
+                NotificationChannel channel = new NotificationChannel(
+                    def[0],
+                    def[1],
+                    NotificationManager.IMPORTANCE_HIGH
+                );
+                channel.setDescription(def[2]);
+                channel.enableLights(true);
+                channel.setLightColor(0xFF0B5D3A);
+                channel.enableVibration(true);
+                channel.setSound("default".equals(def[3]) ? defaultUri : chimeUri, audioAttrs);
+                manager.createNotificationChannel(channel);
+            } catch (Throwable err) {
+                Log.w(TAG, "Failed creating notification channel " + def[0] + ": " + err.getMessage());
+            }
+        }
+
+        try {
+            NotificationChannel silent = new NotificationChannel(
+                "silent_v2",
+                "Silent notifications",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            silent.setDescription("Notifications without sound");
+            silent.enableLights(true);
+            silent.setLightColor(0xFF0B5D3A);
+            silent.enableVibration(false);
+            silent.setSound(null, null);
+            manager.createNotificationChannel(silent);
+        } catch (Throwable err) {
+            Log.w(TAG, "Failed creating silent_v2 channel: " + err.getMessage());
+        }
+
+        // Only delete legacy v1 and v3 channels AFTER all _v2 replacements exist.
         String[] legacyIds = new String[] {
             "market_alerts",
             "price_alerts",
@@ -117,52 +172,6 @@ public class MainActivity extends BridgeActivity {
                 // Ignore if channel does not exist or OEM rejects delete.
             }
         }
-
-        Uri chimeUri = Uri.parse(
-            "android.resource://" + getPackageName() + "/raw/mitra_chime"
-        );
-        Uri defaultUri = Settings.System.DEFAULT_NOTIFICATION_URI;
-        AudioAttributes audioAttrs = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build();
-
-        String[][] activeChannels = new String[][] {
-            { "market_alerts_v2", "Market updates", "Crop prices and morning mandi digest", "chime" },
-            { "price_alerts_v2", "Price Moves", "Intraday APMC rate movement alerts", "chime" },
-            { "important_alerts_v2", "Important alerts", "Weather, schemes, and urgent updates", "chime" },
-            { "general_v2", "General notifications", "Other Market Mitra notifications", "chime" },
-            { "market_alerts_default_v2", "Market updates (Default)", "Market updates with phone default tone", "default" },
-            { "price_alerts_default_v2", "Price Moves (Default)", "Price moves with phone default tone", "default" },
-            { "important_alerts_default_v2", "Important alerts (Default)", "Important alerts with phone default tone", "default" },
-            { "general_default_v2", "General (Default)", "General notifications with phone default tone", "default" }
-        };
-
-        for (String[] def : activeChannels) {
-            NotificationChannel channel = new NotificationChannel(
-                def[0],
-                def[1],
-                NotificationManager.IMPORTANCE_HIGH
-            );
-            channel.setDescription(def[2]);
-            channel.enableLights(true);
-            channel.setLightColor(0xFF0B5D3A);
-            channel.enableVibration(true);
-            channel.setSound("default".equals(def[3]) ? defaultUri : chimeUri, audioAttrs);
-            manager.createNotificationChannel(channel);
-        }
-
-        NotificationChannel silent = new NotificationChannel(
-            "silent_v2",
-            "Silent notifications",
-            NotificationManager.IMPORTANCE_LOW
-        );
-        silent.setDescription("Notifications without sound");
-        silent.enableLights(true);
-        silent.setLightColor(0xFF0B5D3A);
-        silent.enableVibration(false);
-        silent.setSound(null, null);
-        manager.createNotificationChannel(silent);
     }
 
     private void fetchNativeFcmToken(int retryCount) {

@@ -317,7 +317,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
   configureFirebaseAdmin();
   let devicesQuery = supabaseAdmin
     .from("notification_devices")
-    .select("id,user_id,fcm_token,prefs,state,district,disabled")
+    .select("id,device_id,user_id,fcm_token,prefs,state,district,disabled,last_seen_at")
     .eq("provider", "fcm")
     .eq("disabled", false)
     .not("fcm_token", "is", null);
@@ -358,22 +358,48 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
   let eligibleDevices = 0;
   let attemptedSends = 0;
   let blockedByPreferences = 0;
+  let disabledTokens = 0;
   let lastHistoryId: string | null = null;
   let deliveryErrorCode: string | undefined;
   let deliveryErrorMessage: string | undefined;
   const skipReasons: Record<string, number> = {};
   const failureReasons: Record<string, number> = {};
+  const deviceResults: Array<{
+    label: string;
+    lastSeenAt: string | null;
+    outcome: "accepted" | "removed_stale" | "failed" | "skipped";
+    errorCode?: string;
+  }> = [];
+  const maskDeviceLabel = (device: { id: string; device_id?: string | null }) => {
+    const raw = (device.device_id || device.id || "").replace(/^fcm:/i, "").trim();
+    const tail = raw.length >= 4 ? raw.slice(-4) : device.id.slice(-4);
+    return `Device …${tail}`;
+  };
   const addCount = (bucket: Record<string, number>, key: string) => {
     bucket[key] = (bucket[key] ?? 0) + 1;
   };
 
   for (const device of devices) {
+    const deviceLabel = maskDeviceLabel(device);
+    const deviceLastSeen = typeof device.last_seen_at === "string" ? device.last_seen_at : null;
     if (!device.user_id) {
       addCount(skipReasons, "device_missing_user");
+      deviceResults.push({
+        label: deviceLabel,
+        lastSeenAt: deviceLastSeen,
+        outcome: "skipped",
+        errorCode: "missing_user",
+      });
       continue;
     }
     if (!device.fcm_token) {
       addCount(skipReasons, "device_missing_token");
+      deviceResults.push({
+        label: deviceLabel,
+        lastSeenAt: deviceLastSeen,
+        outcome: "skipped",
+        errorCode: "missing_token",
+      });
       continue;
     }
     eligibleDevices += 1;
@@ -381,6 +407,12 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
     if (preference && !preference.enabled) {
       blockedByPreferences += 1;
       addCount(skipReasons, "preferences_disabled");
+      deviceResults.push({
+        label: deviceLabel,
+        lastSeenAt: deviceLastSeen,
+        outcome: "skipped",
+        errorCode: "preferences_disabled",
+      });
       continue;
     }
     const isDailySummary = Boolean(data.dedupeKey?.startsWith("daily-summary:"));
@@ -393,6 +425,12 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
     ) {
       blockedByPreferences += 1;
       addCount(skipReasons, `preferences_${preferenceColumn}_off`);
+      deviceResults.push({
+        label: deviceLabel,
+        lastSeenAt: deviceLastSeen,
+        outcome: "skipped",
+        errorCode: `${preferenceColumn}_off`,
+      });
       continue;
     }
 
@@ -571,17 +609,31 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       if (attemptUpdateError) {
         throw databaseDiagnostic(attemptUpdateError, "notification_delivery_attempt_failure");
       }
-      if (
+      const isStaleToken =
         code.includes("registration-token-not-valid") ||
         code.includes("registration-token-not-registered") ||
         code.includes("messaging/invalid-registration-token") ||
-        code.includes("messaging/registration-token-not-registered")
-      ) {
+        code.includes("messaging/registration-token-not-registered");
+      if (isStaleToken) {
         const { error: disableError } = await supabaseAdmin
           .from("notification_devices")
           .update({ disabled: true })
           .eq("id", device.id);
         if (disableError) throw databaseDiagnostic(disableError, "notification_device_disable");
+        disabledTokens += 1;
+        deviceResults.push({
+          label: deviceLabel,
+          lastSeenAt: deviceLastSeen,
+          outcome: "removed_stale",
+          errorCode: code,
+        });
+      } else {
+        deviceResults.push({
+          label: deviceLabel,
+          lastSeenAt: deviceLastSeen,
+          outcome: "failed",
+          errorCode: code,
+        });
       }
       continue;
     }
@@ -594,13 +646,24 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       throw databaseDiagnostic(acceptedUpdateError, "notification_delivery_attempt_acceptance");
     }
     accepted += 1;
+    deviceResults.push({
+      label: deviceLabel,
+      lastSeenAt: deviceLastSeen,
+      outcome: "accepted",
+    });
   }
+
+  console.info(
+    `[FCM dispatch] category=${data.category} eligible=${eligibleDevices} attempted=${attemptedSends} accepted=${accepted} disabledStale=${disabledTokens} failures=${JSON.stringify(failureReasons)}`,
+  );
 
   const baseCounts = {
     sent: accepted,
     accepted,
     eligibleDevices,
     attemptedSends,
+    disabledTokens,
+    deviceResults,
     historyId: lastHistoryId,
     skipReasons,
     failureReasons,

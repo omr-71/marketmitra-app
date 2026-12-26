@@ -414,11 +414,6 @@ function navigateToPushRoute(rawUrl: unknown): void {
 async function ensureAndroidPushChannels(): Promise<void> {
   if (Capacitor.getPlatform() !== "android") return;
 
-  // Clean up legacy v1 and v3 channel IDs so Android Settings never shows stale duplicates.
-  await Promise.allSettled(
-    LEGACY_ANDROID_CHANNEL_IDS.map((id) => PushNotifications.deleteChannel({ id }).catch(() => {})),
-  );
-
   const channels = [
     {
       id: ANDROID_CHANNEL_IDS.market,
@@ -493,6 +488,7 @@ async function ensureAndroidPushChannels(): Promise<void> {
       vibration: false,
     },
   ];
+  // Create ALL _v2 channels FIRST (each guarded so one failure never blocks others or token sync).
   await Promise.allSettled(
     channels.map((ch) =>
       PushNotifications.createChannel({
@@ -503,8 +499,15 @@ async function ensureAndroidPushChannels(): Promise<void> {
         visibility: 1,
         vibration: ch.vibration,
         ...(ch.sound ? { sound: ch.sound } : {}),
+      }).catch((err) => {
+        console.warn("[Capacitor Push] createChannel failed:", ch.id, err);
       }),
     ),
+  );
+
+  // Only delete legacy v1 and v3 channels AFTER all _v2 replacements exist.
+  await Promise.allSettled(
+    LEGACY_ANDROID_CHANNEL_IDS.map((id) => PushNotifications.deleteChannel({ id }).catch(() => {})),
   );
 }
 
@@ -879,8 +882,10 @@ function installCapacitorPushNotifications(): () => void {
     emitPushDiagnostics({ token: initialNativeToken });
   }
 
-  // Pre-attach listeners right away and register once signed in
-  const syncWhenAuthenticated = async (interactive: boolean) => {
+  // Always re-sync the live FCM token at least once per app launch/update even if the
+  // user was already signed in (never skip due to stale pre-update cache flags).
+  let syncedThisLaunch = false;
+  const syncWhenAuthenticated = async (interactive: boolean, force = false) => {
     try {
       await ensurePushListenersAttached();
       const permCheck = await PushNotifications.checkPermissions().catch(() => null);
@@ -892,8 +897,17 @@ function installCapacitorPushNotifications(): () => void {
       const { data } = await supabase.auth.getSession();
       const userId = data.session?.user?.id;
       if (!userId) return;
-      if (registeredFcmUserId === userId && latestCapacitorFcmToken) return;
-      await requestCapacitorPushAndRegister({ interactive });
+      if (
+        !force &&
+        syncedThisLaunch &&
+        registeredFcmUserId === userId &&
+        latestCapacitorFcmToken &&
+        pushDiagnostics.dbStatus === "registered"
+      ) {
+        return;
+      }
+      const ok = await requestCapacitorPushAndRegister({ interactive });
+      if (ok) syncedThisLaunch = true;
     } catch (err) {
       const formatted = formatUnknownError(err);
       emitPushDiagnostics({ registrationError: formatted });
@@ -901,11 +915,12 @@ function installCapacitorPushNotifications(): () => void {
     }
   };
 
-  void syncWhenAuthenticated(true);
+  void syncWhenAuthenticated(true, true);
 
   const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT") {
       registeredFcmUserId = null;
+      syncedThisLaunch = false;
       emitPushDiagnostics({
         dbStatus: "idle",
         registeredUserId: null,
@@ -917,7 +932,9 @@ function installCapacitorPushNotifications(): () => void {
       (event === "INITIAL_SESSION" || event === "SIGNED_IN" || event === "TOKEN_REFRESHED") &&
       session?.user
     ) {
-      void requestCapacitorPushAndRegister({ interactive: true });
+      void requestCapacitorPushAndRegister({ interactive: true }).then((ok) => {
+        if (ok) syncedThisLaunch = true;
+      });
     }
   });
 

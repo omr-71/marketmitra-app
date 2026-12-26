@@ -439,6 +439,7 @@ export async function sendAdminBroadcastHandler(
 
       const messaging = getMessaging();
       const permanentBadDeviceIds: string[] = [];
+      const failureReasons: Record<string, number> = {};
 
       for (const group of groups.values()) {
         for (let offset = 0; offset < group.devices.length; offset += FCM_MULTICAST_CHUNK_SIZE) {
@@ -487,10 +488,12 @@ export async function sendAdminBroadcastHandler(
             if (resp.success) return;
             const code =
               typeof resp.error?.code === "string" ? resp.error.code.toLowerCase() : "unknown";
+            failureReasons[code] = (failureReasons[code] ?? 0) + 1;
             if (
               isPermanentFcmFailure(code) ||
               code.includes("registration-token-not-registered") ||
-              code.includes("invalid-registration-token")
+              code.includes("invalid-registration-token") ||
+              code.includes("registration-token-not-valid")
             ) {
               const badDevice = batch[idx];
               if (badDevice) {
@@ -512,6 +515,15 @@ export async function sendAdminBroadcastHandler(
             disabledTokens += slice.length;
           }
         }
+      }
+
+      console.info(
+        `[adminBroadcast] id=${broadcastId} targets=${pushDevices.length} sent=${sent} failed=${failed} disabledStale=${disabledTokens} failures=${JSON.stringify(failureReasons)}`,
+      );
+      if (Object.keys(failureReasons).length > 0 && !pushError) {
+        pushError = Object.entries(failureReasons)
+          .map(([k, v]) => `${k} (${v})`)
+          .join(", ");
       }
     } catch (error) {
       const safe = getSafeExceptionDetails(error);
