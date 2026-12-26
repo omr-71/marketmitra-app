@@ -344,6 +344,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
   let eligibleDevices = 0;
   let attemptedSends = 0;
   let blockedByPreferences = 0;
+  let lastHistoryId: string | null = null;
   let deliveryErrorCode: string | undefined;
   let deliveryErrorMessage: string | undefined;
   const skipReasons: Record<string, number> = {};
@@ -381,6 +382,10 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       continue;
     }
 
+    const historyDataPayload: Record<string, string | null> = {
+      dedupe_key: data.dedupeKey ?? null,
+      ...(data.expandedBody ? { expanded_body: data.expandedBody } : {}),
+    };
     const { data: history, error: historyError } = await supabaseAdmin
       .from("notification_history")
       .upsert(
@@ -390,7 +395,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
           title: data.title,
           body: data.body,
           url: data.url,
-          data: { dedupe_key: data.dedupeKey ?? null },
+          data: historyDataPayload,
           dedupe_key: data.dedupeKey ? `${device.user_id}:${data.dedupeKey}` : null,
         },
         { onConflict: "user_id,dedupe_key", ignoreDuplicates: true },
@@ -417,6 +422,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       addCount(skipReasons, "history_record_missing");
       continue;
     }
+    lastHistoryId = historyId;
 
     const { data: priorAttempts, error: attemptsError } = await supabaseAdmin
       .from("notification_delivery_attempts")
@@ -478,7 +484,10 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
 
     const soundPreference =
       preference?.sound === "silent" ? "silent" : (preference?.sound ?? "signature");
-    const androidChannelId = resolveAndroidChannelId(data.category, soundPreference);
+    const androidChannelId =
+      soundPreference === "silent"
+        ? "market_mitra_silent_v3"
+        : (data.channelId ?? resolveAndroidChannelId(data.category, soundPreference));
     attemptedSends += 1;
 
     let message: string;
@@ -499,6 +508,10 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
           url: data.url,
           notification_id: historyId,
           sound: soundPreference,
+          channel_id: androidChannelId,
+          ...(data.expandedBody
+            ? { expanded_body: data.expandedBody, big_text: data.expandedBody }
+            : {}),
         },
         android: {
           priority: "high",
@@ -568,6 +581,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
     accepted,
     eligibleDevices,
     attemptedSends,
+    historyId: lastHistoryId,
     skipReasons,
     failureReasons,
   };

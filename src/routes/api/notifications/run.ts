@@ -4,7 +4,8 @@ import { runNotificationIntelligence } from "@/lib/notification-intelligence.ser
 import { verifyCronRequest } from "@/lib/notification-cron-policy";
 
 const JOB_TYPES = ["daily_summary", "market_monitor", "weather_monitor"] as const;
-type JobType = (typeof JOB_TYPES)[number];
+const SUPPORTED_JOBS = [...JOB_TYPES, "intraday_price_alerts"] as const;
+type JobType = (typeof SUPPORTED_JOBS)[number];
 
 async function recordJobStart(jobType: JobType) {
   const { data, error } = await supabaseAdmin
@@ -30,33 +31,36 @@ async function executeJob(
     runId = start.run.id;
 
     const result = await runNotificationIntelligence(jobType, options);
-    const { error: finishError } = await supabaseAdmin.from("notification_intelligence_runs").update({
-      completed_at: new Date().toISOString(),
-      users_evaluated: result.usersEvaluated,
-      alerts_generated: result.generated,
-      notifications_accepted: result.accepted,
-      failed_deliveries: result.failedDeliveries,
-      provider_freshness: {
-        observation_dates: result.freshness.filter(Boolean),
-        failures: result.providerFailures ?? {},
-      },
-      details: {
-        matched_users: result.matchedUsers,
-        users_from_preferences: result.usersFromPreferences,
-        users_from_active_devices_without_prefs: result.usersFromActiveDevicesWithoutPrefs,
-        users_missing_profile: result.usersMissingProfile ?? 0,
-        eligible_users: result.eligibleUsers,
-        eligible_devices: result.eligibleDevices,
-        attempted_sends: result.attemptedSends,
-        users_skipped_quiet_hours: result.skippedQuietHours ?? 0,
-        skipped_outside_window: result.skippedOutsideWindow ?? false,
-        ist_time: result.istTime ?? null,
-        skip_reasons: result.skipReasons,
-        failure_reasons: result.failureReasons,
-        provider_failures: result.providerFailures ?? {},
-        processing_failures: result.processingFailures ?? {},
-      },
-    }).eq("id", runId);
+    const { error: finishError } = await supabaseAdmin
+      .from("notification_intelligence_runs")
+      .update({
+        completed_at: new Date().toISOString(),
+        users_evaluated: result.usersEvaluated,
+        alerts_generated: result.generated,
+        notifications_accepted: result.accepted,
+        failed_deliveries: result.failedDeliveries,
+        provider_freshness: {
+          observation_dates: result.freshness.filter(Boolean),
+          failures: result.providerFailures ?? {},
+        },
+        details: {
+          matched_users: result.matchedUsers,
+          users_from_preferences: result.usersFromPreferences,
+          users_from_active_devices_without_prefs: result.usersFromActiveDevicesWithoutPrefs,
+          users_missing_profile: result.usersMissingProfile ?? 0,
+          eligible_users: result.eligibleUsers,
+          eligible_devices: result.eligibleDevices,
+          attempted_sends: result.attemptedSends,
+          users_skipped_quiet_hours: result.skippedQuietHours ?? 0,
+          skipped_outside_window: result.skippedOutsideWindow ?? false,
+          ist_time: result.istTime ?? null,
+          skip_reasons: result.skipReasons,
+          failure_reasons: result.failureReasons,
+          provider_failures: result.providerFailures ?? {},
+          processing_failures: result.processingFailures ?? {},
+        },
+      })
+      .eq("id", runId);
     console.info(
       `[notifications/run] job=${jobType} matched=${result.matchedUsers} evaluated=${result.usersEvaluated} eligibleUsers=${result.eligibleUsers} eligibleDevices=${result.eligibleDevices} generated=${result.generated} attempted=${result.attemptedSends} accepted=${result.accepted} failed=${result.failedDeliveries} skips=${JSON.stringify(result.skipReasons)} failures=${JSON.stringify(result.failureReasons)}`,
     );
@@ -66,15 +70,20 @@ async function executeJob(
     return { status: "completed", ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown job error";
-    console.error(`[notifications/run] job=${jobType} stage=execute error=${message.slice(0, 160)}`);
+    console.error(
+      `[notifications/run] job=${jobType} stage=execute error=${message.slice(0, 160)}`,
+    );
     let finishError = false;
     if (runId) {
       try {
-        const finish = await supabaseAdmin.from("notification_intelligence_runs").update({
-          completed_at: new Date().toISOString(),
-          failed_deliveries: 1,
-          error: message.slice(0, 500),
-        }).eq("id", runId);
+        const finish = await supabaseAdmin
+          .from("notification_intelligence_runs")
+          .update({
+            completed_at: new Date().toISOString(),
+            failed_deliveries: 1,
+            error: message.slice(0, 500),
+          })
+          .eq("id", runId);
         finishError = Boolean(finish.error);
       } catch {
         finishError = true;
@@ -83,9 +92,10 @@ async function executeJob(
     return {
       jobType,
       status: "failed",
-      error: finishError || !runId
-        ? "Notification intelligence job failed and run failure could not be recorded"
-        : "Notification intelligence job failed",
+      error:
+        finishError || !runId
+          ? "Notification intelligence job failed and run failure could not be recorded"
+          : "Notification intelligence job failed",
     };
   }
 }
@@ -106,7 +116,7 @@ async function handleCron(request: Request) {
 
   const url = new URL(request.url);
   const jobType = url.searchParams.get("job");
-  if (jobType !== "all" && !JOB_TYPES.includes(jobType as JobType)) {
+  if (jobType !== "all" && !SUPPORTED_JOBS.includes(jobType as JobType)) {
     return Response.json({ error: "Invalid job" }, { status: 400 });
   }
 
@@ -123,15 +133,15 @@ async function handleCron(request: Request) {
     ...(forceWindow ? { forceWindow: true } : {}),
   };
 
-  const requestedJobs = jobType === "all"
-    ? JOB_TYPES
-    : [jobType as JobType];
+  const requestedJobs = jobType === "all" ? JOB_TYPES : [jobType as JobType];
   console.info(
     `[notifications/run] authorized mode=${auth.matchMode} job=${jobType} force=${forceWindow} test=${isControlledTest}`,
   );
-  const results = await Promise.all(requestedJobs.map((job) =>
-    executeJob(job, Object.keys(jobOptions).length > 0 ? jobOptions : undefined),
-  ));
+  const results = await Promise.all(
+    requestedJobs.map((job) =>
+      executeJob(job, Object.keys(jobOptions).length > 0 ? jobOptions : undefined),
+    ),
+  );
 
   // Piggyback a bounded, error-isolated daily All-India market sync on the existing
   // Vercel Cron (`job=all`) so all Indian districts & crops stay fresh without needing

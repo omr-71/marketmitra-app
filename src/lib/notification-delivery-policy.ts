@@ -4,6 +4,8 @@ export const deliverySchema = z.object({
   category: z.enum(["market", "weather", "scheme", "updates", "general"]),
   title: z.string().min(1).max(120),
   body: z.string().min(1).max(500),
+  expandedBody: z.string().max(1000).optional(),
+  channelId: z.string().min(1).max(80).optional(),
   url: z.string().startsWith("/").max(500).default("/notifications"),
   userId: z.string().uuid().optional(),
   state: z.string().max(80).optional(),
@@ -63,15 +65,18 @@ export function deliveryRetryDecision(
     return age > PENDING_DELIVERY_LEASE_MS ? "unknown_outcome" : "in_progress";
   }
 
-  if (deviceAttempts.some((attempt) =>
-    attempt.status === "failed_permanent" || isPermanentFcmFailure(attempt.error_code),
-  )) {
+  if (
+    deviceAttempts.some(
+      (attempt) =>
+        attempt.status === "failed_permanent" || isPermanentFcmFailure(attempt.error_code),
+    )
+  ) {
     return "permanent_failure";
   }
   if (deviceAttempts.length >= MAX_DELIVERY_ATTEMPTS) return "retry_limit";
 
-  const latest = [...deviceAttempts].sort((a, b) =>
-    Date.parse(b.created_at) - Date.parse(a.created_at),
+  const latest = [...deviceAttempts].sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
   )[0];
   if (latest && (latest.status === "failed" || latest.status === "failed_transient")) {
     const delay = RETRY_DELAYS_MS[Math.min(deviceAttempts.length - 1, RETRY_DELAYS_MS.length - 1)]!;

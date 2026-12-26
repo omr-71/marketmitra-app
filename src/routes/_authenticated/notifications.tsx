@@ -15,6 +15,7 @@ type NotificationItem = {
   title: string;
   body: string;
   url: string;
+  data?: { dedupe_key?: string | null; expanded_body?: string | null } | null;
   is_read: boolean;
   created_at: string;
 };
@@ -61,10 +62,14 @@ function dedupeNotifications(list: NotificationItem[]): NotificationItem[] {
   const seen = new Set<string>();
   const out: NotificationItem[] = [];
   for (const item of list) {
+    const dedupeKey =
+      typeof item.data?.dedupe_key === "string" && item.data.dedupe_key.trim().length > 0
+        ? item.data.dedupe_key.trim().toLowerCase()
+        : null;
     const day = item.created_at.slice(0, 10);
     const titleKey = formatAlertTitle(item).toLowerCase();
-    const bodyKey = item.body.trim().toLowerCase().slice(0, 72);
-    const key = `${item.category}|${day}|${titleKey}|${bodyKey}`;
+    const bodyKey = item.body.trim().toLowerCase().slice(0, 96);
+    const key = dedupeKey ? `dk|${dedupeKey}` : `${item.category}|${day}|${titleKey}|${bodyKey}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(item);
@@ -85,7 +90,7 @@ function NotificationsPage() {
       if (!sessionData.session?.user) return [];
       const { data, error } = await supabase
         .from("notification_history")
-        .select("id,category,title,body,url,is_read,created_at")
+        .select("id,category,title,body,url,data,is_read,created_at")
         .order("created_at", { ascending: false })
         .limit(80);
       if (error) {
@@ -248,6 +253,11 @@ function NotificationsPage() {
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground md:text-sm">
                   {item.body}
                 </p>
+                {typeof item.data?.expanded_body === "string" && item.data.expanded_body.trim() && (
+                  <p className="mt-1 whitespace-pre-line text-[11px] leading-relaxed text-muted-foreground/85">
+                    {item.data.expanded_body}
+                  </p>
+                )}
                 <p className="mt-1.5 text-[10px] text-muted-foreground">
                   {new Date(item.created_at).toLocaleString()}
                 </p>

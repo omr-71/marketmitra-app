@@ -418,6 +418,12 @@ async function ensureAndroidPushChannels(): Promise<void> {
       sound: "market_mitra_signature",
     },
     {
+      id: "price_alerts",
+      name: "Price Moves",
+      importance: 4 as const,
+      sound: "market_mitra_signature",
+    },
+    {
       id: "market_mitra_weather_signature_v3",
       name: "Weather alerts",
       importance: 4 as const,
