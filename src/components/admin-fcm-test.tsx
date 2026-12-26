@@ -1,9 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BellRing, CheckCircle2, Loader2, Smartphone, XCircle } from "lucide-react";
+import { BellRing, CheckCircle2, Loader2, Smartphone, Volume2, XCircle } from "lucide-react";
 import { useState } from "react";
 
 import { AdminCard, StatusPill } from "@/components/admin/admin-primitives";
+import { playMitraChime } from "@/lib/native-notifications";
 import { sendAdminFcmTest } from "@/lib/notification.functions";
 
 export type FcmTestResult = {
@@ -149,22 +150,33 @@ export function AdminFcmTest() {
         ) : undefined
       }
     >
-      <button
-        type="button"
-        disabled={mutation.isPending}
-        onClick={() => {
-          setResult(null);
-          mutation.mutate();
-        }}
-        className="adm-btn-primary inline-flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-50"
-      >
-        {mutation.isPending ? (
-          <Loader2 className="size-4 animate-spin" />
-        ) : (
-          <BellRing className="size-4" />
-        )}
-        <span>{mutation.isPending ? "Sending test push…" : "Send test push"}</span>
-      </button>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <button
+          type="button"
+          disabled={mutation.isPending}
+          onClick={() => {
+            setResult(null);
+            mutation.mutate();
+          }}
+          className="adm-btn-primary inline-flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-50"
+        >
+          {mutation.isPending ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <BellRing className="size-4" />
+          )}
+          <span>{mutation.isPending ? "Sending test push…" : "Send test push"}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => playMitraChime()}
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition hover:bg-muted/60"
+        >
+          <Volume2 className="size-4 text-primary" />
+          <span>Preview chime</span>
+        </button>
+      </div>
 
       {summary.message && (
         <div

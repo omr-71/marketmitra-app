@@ -92,36 +92,68 @@ public class MainActivity extends BridgeActivity {
         NotificationManager manager = ContextCompat.getSystemService(this, NotificationManager.class);
         if (manager == null) return;
 
-        String[] categories = new String[] { "general", "market", "weather", "schemes", "updates" };
-        String[] variants = new String[] { "signature", "soft" };
-
-        for (String variant : variants) {
-            Uri soundUri = Uri.parse(
-                "android.resource://" + getPackageName() + "/raw/" +
-                ("soft".equals(variant) ? "market_mitra_soft" : "market_mitra_signature")
-            );
-            AudioAttributes audioAttrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                .build();
-
-            for (String cat : categories) {
-                String id = "market_mitra_" + cat + "_" + variant + "_v3";
-                NotificationChannel channel = new NotificationChannel(
-                    id,
-                    channelDisplayName(cat),
-                    NotificationManager.IMPORTANCE_HIGH
-                );
-                channel.setDescription(channelDescription(cat));
-                channel.enableLights(true);
-                channel.setLightColor(0xFF0B5D3A);
-                channel.enableVibration(true);
-                channel.setSound(soundUri, audioAttrs);
-                manager.createNotificationChannel(channel);
+        // Clean up legacy v1 and v3 channel IDs so Android Settings never shows stale duplicates.
+        String[] legacyIds = new String[] {
+            "market_alerts",
+            "price_alerts",
+            "important_alerts",
+            "general",
+            "market_mitra_general_signature_v3",
+            "market_mitra_market_signature_v3",
+            "market_mitra_weather_signature_v3",
+            "market_mitra_schemes_signature_v3",
+            "market_mitra_updates_signature_v3",
+            "market_mitra_general_soft_v3",
+            "market_mitra_market_soft_v3",
+            "market_mitra_weather_soft_v3",
+            "market_mitra_schemes_soft_v3",
+            "market_mitra_updates_soft_v3",
+            "market_mitra_silent_v3"
+        };
+        for (String oldId : legacyIds) {
+            try {
+                manager.deleteNotificationChannel(oldId);
+            } catch (Throwable ignored) {
+                // Ignore if channel does not exist or OEM rejects delete.
             }
         }
 
+        Uri chimeUri = Uri.parse(
+            "android.resource://" + getPackageName() + "/raw/mitra_chime"
+        );
+        Uri defaultUri = Settings.System.DEFAULT_NOTIFICATION_URI;
+        AudioAttributes audioAttrs = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+
+        String[][] activeChannels = new String[][] {
+            { "market_alerts_v2", "Market updates", "Crop prices and morning mandi digest", "chime" },
+            { "price_alerts_v2", "Price Moves", "Intraday APMC rate movement alerts", "chime" },
+            { "important_alerts_v2", "Important alerts", "Weather, schemes, and urgent updates", "chime" },
+            { "general_v2", "General notifications", "Other Market Mitra notifications", "chime" },
+            { "market_alerts_default_v2", "Market updates (Default)", "Market updates with phone default tone", "default" },
+            { "price_alerts_default_v2", "Price Moves (Default)", "Price moves with phone default tone", "default" },
+            { "important_alerts_default_v2", "Important alerts (Default)", "Important alerts with phone default tone", "default" },
+            { "general_default_v2", "General (Default)", "General notifications with phone default tone", "default" }
+        };
+
+        for (String[] def : activeChannels) {
+            NotificationChannel channel = new NotificationChannel(
+                def[0],
+                def[1],
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.setDescription(def[2]);
+            channel.enableLights(true);
+            channel.setLightColor(0xFF0B5D3A);
+            channel.enableVibration(true);
+            channel.setSound("default".equals(def[3]) ? defaultUri : chimeUri, audioAttrs);
+            manager.createNotificationChannel(channel);
+        }
+
         NotificationChannel silent = new NotificationChannel(
-            "market_mitra_silent_v3",
+            "silent_v2",
             "Silent notifications",
             NotificationManager.IMPORTANCE_LOW
         );
@@ -131,36 +163,6 @@ public class MainActivity extends BridgeActivity {
         silent.enableVibration(false);
         silent.setSound(null, null);
         manager.createNotificationChannel(silent);
-    }
-
-    private String channelDisplayName(String cat) {
-        switch (cat) {
-            case "market":
-                return "Market updates";
-            case "weather":
-                return "Weather alerts";
-            case "schemes":
-                return "Government schemes";
-            case "updates":
-                return "Market Mitra updates";
-            default:
-                return "General notifications";
-        }
-    }
-
-    private String channelDescription(String cat) {
-        switch (cat) {
-            case "market":
-                return "Crop prices and verified market movement";
-            case "weather":
-                return "Relevant weather and severe weather alerts";
-            case "schemes":
-                return "Verified schemes and deadline reminders";
-            case "updates":
-                return "Account security and application announcements";
-            default:
-                return "Other Market Mitra notifications";
-        }
     }
 
     private void fetchNativeFcmToken(int retryCount) {

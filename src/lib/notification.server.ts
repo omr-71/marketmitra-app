@@ -4,9 +4,13 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import type { ServiceAccount } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 import {
+  ANDROID_CHANNEL_IDS,
   deliveryRetryDecision,
   isPermanentFcmFailure,
+  normalizeNotificationSound,
+  NOTIFICATION_SOUND_CHIME,
   PENDING_DELIVERY_LEASE_MS,
+  resolveChannelIdForSound,
   type DeliveryAttemptState,
   deliverySchema,
   type DispatchData,
@@ -187,19 +191,29 @@ function getFirebaseErrorCode(error: unknown) {
 }
 
 export function resolveAndroidChannelId(category: DispatchData["category"], sound: string) {
-  if (sound === "silent") return "market_mitra_silent_v3";
-  const variant = sound === "soft" ? "soft" : "signature";
+  const normalized = normalizeNotificationSound(sound);
+  if (normalized === "silent") return ANDROID_CHANNEL_IDS.silent;
+  if (normalized === "default") {
+    switch (category) {
+      case "market":
+        return ANDROID_CHANNEL_IDS.marketDefault;
+      case "weather":
+      case "scheme":
+      case "updates":
+        return ANDROID_CHANNEL_IDS.importantDefault;
+      default:
+        return ANDROID_CHANNEL_IDS.generalDefault;
+    }
+  }
   switch (category) {
     case "market":
-      return `market_mitra_market_${variant}_v3`;
+      return ANDROID_CHANNEL_IDS.market;
     case "weather":
-      return `market_mitra_weather_${variant}_v3`;
     case "scheme":
-      return `market_mitra_schemes_${variant}_v3`;
     case "updates":
-      return `market_mitra_updates_${variant}_v3`;
+      return ANDROID_CHANNEL_IDS.important;
     default:
-      return `market_mitra_general_${variant}_v3`;
+      return ANDROID_CHANNEL_IDS.general;
   }
 }
 
@@ -482,19 +496,23 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
       );
     }
 
-    const soundPreference =
-      preference?.sound === "silent" ? "silent" : (preference?.sound ?? "signature");
-    const androidChannelId =
-      soundPreference === "silent"
-        ? "market_mitra_silent_v3"
-        : (data.channelId ?? resolveAndroidChannelId(data.category, soundPreference));
+    const soundPreference = normalizeNotificationSound(preference?.sound);
+    const androidChannelId = data.channelId
+      ? resolveChannelIdForSound(data.channelId, soundPreference)
+      : resolveAndroidChannelId(data.category, soundPreference);
+    const androidSoundField =
+      soundPreference === "mitra_chime"
+        ? NOTIFICATION_SOUND_CHIME
+        : soundPreference === "default"
+          ? "default"
+          : undefined;
     attemptedSends += 1;
 
     let message: string;
     try {
       // Include both notification + android.notification AND data payload so Android OS / Google Play Services
       // delivers reliably even when the APK is backgrounded, swiped away, or in OEM Doze mode,
-      // while MarketMitraMessagingService still handles foreground display and deep-link extras.
+      // while foreground listeners play /sounds/mitra_chime.wav and handle deep-link extras.
       message = await getMessaging().send({
         token: device.fcm_token,
         notification: {
@@ -509,6 +527,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
           notification_id: historyId,
           sound: soundPreference,
           channel_id: androidChannelId,
+          android_channel_id: androidChannelId,
           ...(data.expandedBody
             ? { expanded_body: data.expandedBody, big_text: data.expandedBody }
             : {}),
@@ -517,6 +536,7 @@ export async function dispatchNotificationUnchecked(data: DispatchData) {
           priority: "high",
           notification: {
             channelId: androidChannelId,
+            ...(androidSoundField ? { sound: androidSoundField } : {}),
             icon: "ic_notification_icon",
             color: "#0B5D3A",
             tag: data.dedupeKey ?? historyId,

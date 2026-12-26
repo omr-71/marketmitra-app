@@ -1,6 +1,55 @@
 import { Capacitor } from "@capacitor/core";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  normalizeNotificationSound,
+  NOTIFICATION_SOUND_URL,
+  type NotificationSoundPreference,
+} from "@/lib/notification-delivery-policy";
 import { registerNativeFcmDevice } from "@/lib/notification.functions";
+
+const LOCAL_SOUND_PREF_KEY = "mm-notification-sound:v2";
+let cachedChimeAudio: HTMLAudioElement | null = null;
+
+export function readLocalNotificationSound(): NotificationSoundPreference {
+  if (typeof window === "undefined") return "mitra_chime";
+  try {
+    return normalizeNotificationSound(window.localStorage.getItem(LOCAL_SOUND_PREF_KEY));
+  } catch {
+    return "mitra_chime";
+  }
+}
+
+export function writeLocalNotificationSound(sound: NotificationSoundPreference): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LOCAL_SOUND_PREF_KEY, sound);
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+/**
+ * Plays the warm studio glass-marimba chime (`/sounds/mitra_chime.wav`) cleanly.
+ * Gracefully no-ops if autoplay is blocked or audio output is unavailable.
+ */
+export function playMitraChime(): void {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return;
+  try {
+    if (!cachedChimeAudio) {
+      cachedChimeAudio = new Audio(NOTIFICATION_SOUND_URL);
+      cachedChimeAudio.preload = "auto";
+    }
+    cachedChimeAudio.currentTime = 0;
+    const playPromise = cachedChimeAudio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        // Autoplay or audio focus blocked — fail silently.
+      });
+    }
+  } catch {
+    // Ignore playback errors in restricted runtimes.
+  }
+}
 
 declare global {
   interface Window {
@@ -8,7 +57,7 @@ declare global {
       requestPermission(): void;
       getPermissionStatus(): string;
       getFcmToken(): string;
-        openNotificationSettings(): void;
+      openNotificationSettings(): void;
       setSoundPreference(sound: string): void;
       previewSound(sound: string): void;
     };
@@ -35,10 +84,7 @@ export function canUseApkNotifications(isAuthenticated: boolean): boolean {
 }
 
 export type NativeNotificationPermissionStatus =
-  | "granted"
-  | "default"
-  | "denied"
-  | "global-disabled";
+  "granted" | "default" | "denied" | "global-disabled";
 
 export function getNativeNotificationPermissionStatus(): NativeNotificationPermissionStatus {
   const status = window.MarketMitraAndroidNotifications?.getPermissionStatus();
@@ -78,7 +124,11 @@ const NATIVE_FCM_CACHE_KEY = "marketmitra-native-fcm-token";
 
 export async function registerNativeFcmToken(token: string) {
   if (!isNativeAndroidApp()) {
-    return { status: "failed", reason: "not_apk", message: "Not running inside Android APK." } as const;
+    return {
+      status: "failed",
+      reason: "not_apk",
+      message: "Not running inside Android APK.",
+    } as const;
   }
   const trimmed = token.trim();
   if (!trimmed) {
@@ -140,8 +190,7 @@ export async function registerNativeFcmToken(token: string) {
     errors.push(`serverFn(${srvMsg || "failed"})`);
     console.error("[APK FCM] serverFn registration failed:", srvMsg);
   } catch (fallbackError) {
-    const srvErr =
-      fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+    const srvErr = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
     errors.push(`serverFn(${srvErr.slice(0, 160)})`);
     console.error("[APK FCM] serverFn registration exception:", srvErr);
   }
@@ -283,28 +332,26 @@ export function requestNativeNotificationPermission() {
   return true;
 }
 
-export async function syncNotificationPreference(
-  preferences: {
-    enabled?: boolean;
-    market_updates?: boolean;
-    weather_alerts?: boolean;
-    government_schemes?: boolean;
-    app_updates?: boolean;
-    daily_summary_enabled?: boolean;
-    crop_alerts_enabled?: boolean;
-    weather_intelligence_enabled?: boolean;
-    summary_time?: string;
-    price_threshold_percent?: number;
-    selected_crops?: string[];
-    preferred_state?: string | null;
-    preferred_district?: string | null;
-    preferred_market?: string | null;
-    sound?: "signature" | "soft" | "silent";
-    quiet_hours_enabled?: boolean;
-    quiet_from?: string;
-    quiet_to?: string;
-  },
-) {
+export async function syncNotificationPreference(preferences: {
+  enabled?: boolean;
+  market_updates?: boolean;
+  weather_alerts?: boolean;
+  government_schemes?: boolean;
+  app_updates?: boolean;
+  daily_summary_enabled?: boolean;
+  crop_alerts_enabled?: boolean;
+  weather_intelligence_enabled?: boolean;
+  summary_time?: string;
+  price_threshold_percent?: number;
+  selected_crops?: string[];
+  preferred_state?: string | null;
+  preferred_district?: string | null;
+  preferred_market?: string | null;
+  sound?: NotificationSoundPreference | "signature" | "soft";
+  quiet_hours_enabled?: boolean;
+  quiet_from?: string;
+  quiet_to?: string;
+}) {
   if (!isNativeAndroidApp()) return false;
   const { data } = await supabase.auth.getSession();
   if (!data.session?.user) return false;
@@ -380,7 +427,9 @@ export async function ensureApkNotificationSync(options?: {
 
   const stored = await fetchNotificationPreferences();
   const savedCrops = Array.isArray(options?.savedCrops)
-    ? options.savedCrops.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    ? options.savedCrops.filter(
+        (id): id is string => typeof id === "string" && id.trim().length > 0,
+      )
     : [];
   const preferredState = options?.state?.trim() || null;
   const preferredDistrict = options?.district?.trim() || null;
@@ -416,7 +465,10 @@ export async function ensureApkNotificationSync(options?: {
 
   if (stored.status === "loaded" && stored.row && stored.row.enabled) {
     const patch: Parameters<typeof syncNotificationPreference>[0] = {};
-    if ((!stored.row.selected_crops || stored.row.selected_crops.length === 0) && savedCrops.length > 0) {
+    if (
+      (!stored.row.selected_crops || stored.row.selected_crops.length === 0) &&
+      savedCrops.length > 0
+    ) {
       patch.selected_crops = savedCrops;
     }
     if (!stored.row.preferred_state && preferredState) {

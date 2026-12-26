@@ -3,7 +3,12 @@ import { getMessaging } from "firebase-admin/messaging";
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { sanitizeNoticeActionUrl, serializeNoticeContent } from "@/lib/admin-content-payloads";
-import { isPermanentFcmFailure, type DispatchData } from "@/lib/notification-delivery-policy";
+import {
+  isPermanentFcmFailure,
+  normalizeNotificationSound,
+  NOTIFICATION_SOUND_CHIME,
+  type DispatchData,
+} from "@/lib/notification-delivery-policy";
 import {
   configureFirebaseAdmin,
   getSafeExceptionDetails,
@@ -413,7 +418,7 @@ export async function sendAdminBroadcastHandler(
           continue;
         }
 
-        const sound = pref?.sound === "silent" ? "silent" : (pref?.sound ?? "signature");
+        const sound = normalizeNotificationSound(pref?.sound);
         const channelId = resolveAndroidChannelId(dispatchCategory, sound);
         const localizedCopy = resolveCopyForLang(device.lang, title, body, input.localized);
         const groupKey = `${channelId}::${localizedCopy.title}::${localizedCopy.body}`;
@@ -440,6 +445,12 @@ export async function sendAdminBroadcastHandler(
           const batch = group.devices.slice(offset, offset + FCM_MULTICAST_CHUNK_SIZE);
           const tokens = batch.map((item) => item.fcmToken);
 
+          const androidSoundField =
+            group.sound === "mitra_chime"
+              ? NOTIFICATION_SOUND_CHIME
+              : group.sound === "default"
+                ? "default"
+                : undefined;
           const batchResult = await messaging.sendEachForMulticast({
             tokens,
             notification: {
@@ -454,11 +465,14 @@ export async function sendAdminBroadcastHandler(
               body: group.body,
               url: finalUrl,
               sound: group.sound,
+              channel_id: group.channelId,
+              android_channel_id: group.channelId,
             },
             android: {
               priority: "high",
               notification: {
                 channelId: group.channelId,
+                ...(androidSoundField ? { sound: androidSoundField } : {}),
                 icon: "ic_notification_icon",
                 color: "#0B5D3A",
                 tag: `broadcast-${broadcastId}`,

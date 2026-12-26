@@ -33,7 +33,16 @@ import {
 import { getExactMainTabIndex, MAIN_PAGER_TABS } from "@/hooks/useTabSwipeNavigation";
 import { isDarkSurfacePath } from "@/lib/native-surface";
 import { getPostAuthRedirect, NATIVE_OAUTH_CALLBACK_URL } from "@/lib/auth-redirect";
-import { registerNativeFcmToken } from "@/lib/native-notifications";
+import {
+  ANDROID_CHANNEL_IDS,
+  LEGACY_ANDROID_CHANNEL_IDS,
+  NOTIFICATION_SOUND_CHIME,
+} from "@/lib/notification-delivery-policy";
+import {
+  playMitraChime,
+  readLocalNotificationSound,
+  registerNativeFcmToken,
+} from "@/lib/native-notifications";
 import { supabase } from "@/integrations/supabase/client";
 
 const REMOTE_API_ORIGIN = (
@@ -404,78 +413,84 @@ function navigateToPushRoute(rawUrl: unknown): void {
 
 async function ensureAndroidPushChannels(): Promise<void> {
   if (Capacitor.getPlatform() !== "android") return;
+
+  // Clean up legacy v1 and v3 channel IDs so Android Settings never shows stale duplicates.
+  await Promise.allSettled(
+    LEGACY_ANDROID_CHANNEL_IDS.map((id) => PushNotifications.deleteChannel({ id }).catch(() => {})),
+  );
+
   const channels = [
     {
-      id: "market_mitra_general_signature_v3",
-      name: "General notifications",
-      importance: 4 as const,
-      sound: "market_mitra_signature",
-    },
-    {
-      id: "market_mitra_market_signature_v3",
+      id: ANDROID_CHANNEL_IDS.market,
       name: "Market updates",
+      description: "Crop prices and morning mandi digest",
       importance: 4 as const,
-      sound: "market_mitra_signature",
+      sound: NOTIFICATION_SOUND_CHIME,
+      vibration: true,
     },
     {
-      id: "price_alerts",
+      id: ANDROID_CHANNEL_IDS.priceAlerts,
       name: "Price Moves",
+      description: "Intraday APMC rate movement alerts",
       importance: 4 as const,
-      sound: "market_mitra_signature",
+      sound: NOTIFICATION_SOUND_CHIME,
+      vibration: true,
     },
     {
-      id: "market_mitra_weather_signature_v3",
-      name: "Weather alerts",
+      id: ANDROID_CHANNEL_IDS.important,
+      name: "Important alerts",
+      description: "Weather, schemes, and urgent updates",
       importance: 4 as const,
-      sound: "market_mitra_signature",
+      sound: NOTIFICATION_SOUND_CHIME,
+      vibration: true,
     },
     {
-      id: "market_mitra_schemes_signature_v3",
-      name: "Government schemes",
-      importance: 4 as const,
-      sound: "market_mitra_signature",
-    },
-    {
-      id: "market_mitra_updates_signature_v3",
-      name: "Market Mitra updates",
-      importance: 4 as const,
-      sound: "market_mitra_signature",
-    },
-    {
-      id: "market_mitra_general_soft_v3",
+      id: ANDROID_CHANNEL_IDS.general,
       name: "General notifications",
+      description: "Other Market Mitra notifications",
       importance: 4 as const,
-      sound: "market_mitra_soft",
+      sound: NOTIFICATION_SOUND_CHIME,
+      vibration: true,
     },
     {
-      id: "market_mitra_market_soft_v3",
-      name: "Market updates",
+      id: ANDROID_CHANNEL_IDS.marketDefault,
+      name: "Market updates (Default)",
+      description: "Market updates with phone default tone",
       importance: 4 as const,
-      sound: "market_mitra_soft",
+      sound: undefined,
+      vibration: true,
     },
     {
-      id: "market_mitra_weather_soft_v3",
-      name: "Weather alerts",
+      id: ANDROID_CHANNEL_IDS.priceAlertsDefault,
+      name: "Price Moves (Default)",
+      description: "Price moves with phone default tone",
       importance: 4 as const,
-      sound: "market_mitra_soft",
+      sound: undefined,
+      vibration: true,
     },
     {
-      id: "market_mitra_schemes_soft_v3",
-      name: "Government schemes",
+      id: ANDROID_CHANNEL_IDS.importantDefault,
+      name: "Important alerts (Default)",
+      description: "Important alerts with phone default tone",
       importance: 4 as const,
-      sound: "market_mitra_soft",
+      sound: undefined,
+      vibration: true,
     },
     {
-      id: "market_mitra_updates_soft_v3",
-      name: "Market Mitra updates",
+      id: ANDROID_CHANNEL_IDS.generalDefault,
+      name: "General (Default)",
+      description: "General notifications with phone default tone",
       importance: 4 as const,
-      sound: "market_mitra_soft",
+      sound: undefined,
+      vibration: true,
     },
     {
-      id: "market_mitra_silent_v3",
+      id: ANDROID_CHANNEL_IDS.silent,
       name: "Silent notifications",
+      description: "Notifications without sound",
       importance: 2 as const,
       sound: undefined,
+      vibration: false,
     },
   ];
   await Promise.allSettled(
@@ -483,10 +498,10 @@ async function ensureAndroidPushChannels(): Promise<void> {
       PushNotifications.createChannel({
         id: ch.id,
         name: ch.name,
-        description: `MarketMitra ${ch.name}`,
+        description: ch.description,
         importance: ch.importance,
         visibility: 1,
-        vibration: ch.importance > 2,
+        vibration: ch.vibration,
         ...(ch.sound ? { sound: ch.sound } : {}),
       }),
     ),
@@ -633,6 +648,14 @@ async function ensurePushListenersAttached(): Promise<void> {
         const targetUrl =
           notification.data?.url ?? notification.data?.route ?? notification.data?.link;
         const sanitized = sanitizePushTargetRoute(targetUrl);
+
+        // Play studio glass-marimba chime cleanly on foreground arrival when not silenced.
+        if (
+          notification.data?.sound !== "silent" &&
+          readLocalNotificationSound() === "mitra_chime"
+        ) {
+          playMitraChime();
+        }
 
         toast(title, {
           description: body || undefined,

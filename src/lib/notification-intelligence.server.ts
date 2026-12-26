@@ -9,6 +9,7 @@ import {
   readRollingMarketRecordsFromDb,
   type PriceRecord,
 } from "@/lib/market-providers.server";
+import { ANDROID_CHANNEL_IDS } from "@/lib/notification-delivery-policy";
 import {
   dispatchNotificationUnchecked,
   NotificationDiagnosticError,
@@ -101,7 +102,7 @@ type IntelligenceJobResult = {
 
 const PREFERENCES_PAGE_SIZE = 500;
 const FALLBACK_DAILY_STAPLE_CROPS = ["onion", "tomato", "wheat"] as const;
-const PRICE_ALERT_CHANNEL_ID = "price_alerts";
+const PRICE_ALERT_CHANNEL_ID = ANDROID_CHANNEL_IDS.priceAlerts;
 
 function addCount(bucket: Record<string, number>, key: string, amount = 1) {
   if (!amount) return;

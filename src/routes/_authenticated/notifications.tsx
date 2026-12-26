@@ -1,12 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Bell, CheckCheck, ChevronRight, Settings, Trash2 } from "lucide-react";
+import { Bell, CheckCheck, ChevronRight, Settings, Trash2, Volume2 } from "lucide-react";
 import { Screen, TopBar } from "@/components/app-shell";
 import { NotificationListSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { useLang, type DictKey } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  playMitraChime,
+  readLocalNotificationSound,
+  syncNotificationPreference,
+  writeLocalNotificationSound,
+} from "@/lib/native-notifications";
+import type { NotificationSoundPreference } from "@/lib/notification-delivery-policy";
 import { toast } from "sonner";
 
 type NotificationItem = {
@@ -82,6 +89,23 @@ function NotificationsPage() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [category, setCategory] = useState("all");
+  const [soundPref, setSoundPref] = useState<NotificationSoundPreference>(() =>
+    readLocalNotificationSound(),
+  );
+
+  function updateSoundPreference(next: NotificationSoundPreference) {
+    setSoundPref(next);
+    writeLocalNotificationSound(next);
+    if (next === "mitra_chime") {
+      playMitraChime();
+    }
+    try {
+      window.MarketMitraAndroidNotifications?.setSoundPreference(next);
+    } catch {
+      // Ignore if legacy bridge is absent.
+    }
+    void syncNotificationPreference({ sound: next });
+  }
 
   const notifsQuery = useQuery({
     queryKey: ["notifications-history"],
@@ -215,6 +239,44 @@ function NotificationsPage() {
               {t(categoryKeys[value])}
             </button>
           ))}
+        </div>
+
+        <div className="card-surface flex flex-wrap items-center justify-between gap-2.5 p-3 md:p-3.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+            <Volume2 className="size-4 text-primary" />
+            <span>Alert sound</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "mitra_chime", label: "Mitra Chime" },
+                { id: "default", label: "Phone Default" },
+                { id: "silent", label: "Silent" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateSoundPreference(opt.id)}
+                className={`press rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                  soundPref === opt.id
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-border bg-card text-muted-foreground"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => playMitraChime()}
+              className="press inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-foreground"
+              aria-label="Preview notification chime"
+            >
+              <Volume2 className="size-3.5 text-primary" />
+              <span>Preview</span>
+            </button>
+          </div>
         </div>
 
         {loading ? (

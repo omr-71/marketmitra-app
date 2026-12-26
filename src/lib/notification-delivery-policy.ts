@@ -1,5 +1,79 @@
 import { z } from "zod";
 
+export const NOTIFICATION_SOUND_CHIME = "mitra_chime";
+export const NOTIFICATION_SOUND_URL = "/sounds/mitra_chime.wav";
+
+export type NotificationSoundPreference = "mitra_chime" | "default" | "silent";
+
+/**
+ * Normalizes any stored/legacy notification sound preference (`signature`, `soft`, null)
+ * to one of the three active studio options (`mitra_chime`, `default`, `silent`).
+ */
+export function normalizeNotificationSound(
+  value: string | null | undefined,
+): NotificationSoundPreference {
+  if (value === "silent") return "silent";
+  if (value === "default") return "default";
+  return "mitra_chime";
+}
+
+export const ANDROID_CHANNEL_IDS = {
+  market: "market_alerts_v2",
+  priceAlerts: "price_alerts_v2",
+  important: "important_alerts_v2",
+  general: "general_v2",
+  marketDefault: "market_alerts_default_v2",
+  priceAlertsDefault: "price_alerts_default_v2",
+  importantDefault: "important_alerts_default_v2",
+  generalDefault: "general_default_v2",
+  silent: "silent_v2",
+} as const;
+
+export const LEGACY_ANDROID_CHANNEL_IDS = [
+  "market_alerts",
+  "price_alerts",
+  "important_alerts",
+  "general",
+  "market_mitra_general_signature_v3",
+  "market_mitra_market_signature_v3",
+  "market_mitra_weather_signature_v3",
+  "market_mitra_schemes_signature_v3",
+  "market_mitra_updates_signature_v3",
+  "market_mitra_general_soft_v3",
+  "market_mitra_market_soft_v3",
+  "market_mitra_weather_soft_v3",
+  "market_mitra_schemes_soft_v3",
+  "market_mitra_updates_soft_v3",
+  "market_mitra_silent_v3",
+] as const;
+
+/**
+ * Maps any channel base / override onto the correct `_v2` channel matching user sound preference.
+ */
+export function resolveChannelIdForSound(
+  baseChannelId: string,
+  sound: NotificationSoundPreference,
+): string {
+  if (sound === "silent") return ANDROID_CHANNEL_IDS.silent;
+  if (sound === "default") {
+    if (baseChannelId === ANDROID_CHANNEL_IDS.priceAlerts || baseChannelId === "price_alerts") {
+      return ANDROID_CHANNEL_IDS.priceAlertsDefault;
+    }
+    if (baseChannelId === ANDROID_CHANNEL_IDS.market || baseChannelId === "market_alerts") {
+      return ANDROID_CHANNEL_IDS.marketDefault;
+    }
+    if (baseChannelId === ANDROID_CHANNEL_IDS.important || baseChannelId === "important_alerts") {
+      return ANDROID_CHANNEL_IDS.importantDefault;
+    }
+    return ANDROID_CHANNEL_IDS.generalDefault;
+  }
+  if (baseChannelId === "price_alerts") return ANDROID_CHANNEL_IDS.priceAlerts;
+  if (baseChannelId === "market_alerts") return ANDROID_CHANNEL_IDS.market;
+  if (baseChannelId === "important_alerts") return ANDROID_CHANNEL_IDS.important;
+  if (baseChannelId === "general") return ANDROID_CHANNEL_IDS.general;
+  return baseChannelId;
+}
+
 export const deliverySchema = z.object({
   category: z.enum(["market", "weather", "scheme", "updates", "general"]),
   title: z.string().min(1).max(120),
