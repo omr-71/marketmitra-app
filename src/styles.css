@@ -481,8 +481,6 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    transform: translateZ(0);
-    will-change: transform;
     contain: layout paint;
     border-radius: inherit;
 
@@ -2652,14 +2650,6 @@ html[data-motion="reduced"] .mm-curve {
       ) 0%,
       transparent 68%
     );
-
-  filter: blur(55px);
-
-  animation:
-    mm-orbit-light-a
-    17s
-    ease-in-out
-    infinite;
 }
 
 .app-page::after {
@@ -2686,14 +2676,6 @@ html[data-motion="reduced"] .mm-curve {
       ) 0%,
       transparent 70%
     );
-
-  filter: blur(65px);
-
-  animation:
-    mm-orbit-light-b
-    21s
-    ease-in-out
-    infinite;
 }
 
 @keyframes mm-world-breathe {
@@ -3080,14 +3062,6 @@ html[data-motion="reduced"] .mm-curve {
       var(--route-glow, transparent),
       transparent 68%
     );
-
-  filter: blur(60px);
-
-  animation:
-    mm-route-breathe
-    12s
-    ease-in-out
-    infinite alternate;
 }
 
 @keyframes mm-route-breathe {
@@ -3504,14 +3478,6 @@ html[data-motion="reduced"] .mm-curve {
       ),
       transparent 68%
     );
-
-  filter: blur(50px);
-
-  animation:
-    mm-market-glow
-    10s
-    ease-in-out
-    infinite alternate;
 }
 
 @keyframes mm-market-glow {
@@ -3553,14 +3519,6 @@ html[data-motion="reduced"] .mm-curve {
       ),
       transparent 70%
     );
-
-  filter: blur(55px);
-
-  animation:
-    mm-weather-glow
-    13s
-    ease-in-out
-    infinite alternate;
 }
 
 @keyframes mm-weather-glow {
@@ -3602,14 +3560,6 @@ html[data-motion="reduced"] .mm-curve {
       ),
       transparent 70%
     );
-
-  filter: blur(48px);
-
-  animation:
-    mm-diagnose-glow
-    9s
-    ease-in-out
-    infinite alternate;
 }
 
 @keyframes mm-diagnose-glow {
@@ -3690,7 +3640,6 @@ html[data-motion="reduced"] .mm-curve {
 
   .app-page::before,
   .app-page::after {
-    filter: blur(48px);
     opacity: 0.7;
   }
 

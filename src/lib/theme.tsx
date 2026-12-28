@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 export const themes = [
   { id: "emerald", label: "Emerald Green", swatch: ["#0f8a55", "#3ec98a", "#f6fbf8"] },
@@ -39,13 +47,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     apply(next);
   }, []);
 
-  const setTheme = (next: ThemeId) => {
+  const setTheme = useCallback((next: ThemeId) => {
     setThemeState(next);
     apply(next);
     localStorage.setItem(STORAGE_KEY, next);
-  };
+  }, []);
 
-  return <ThemeContext.Provider value={{ theme, setTheme }}>{children}</ThemeContext.Provider>;
+  const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme() {

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -231,6 +232,7 @@ export function SchemesPage() {
   const { hasUnread, markSeen } = useUnreadSchemeUpdates(catalogSchemes);
 
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [scope, setScope] = useState<ScopeMode>("all");
   const [selectedStateCode, setSelectedStateCode] = useState<string>(defaultStateCode);
@@ -241,12 +243,13 @@ export function SchemesPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
   const [sheetStack, setSheetStack] = useState<FarmerScheme[]>([]);
-  const [showTopMask, setShowTopMask] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
-  const [compactHeaderVisible, setCompactHeaderVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [keyboardLiftPx, setKeyboardLiftPx] = useState(0);
 
+  const scrollAreaRef = useRef<HTMLElement | null>(null);
+  const edgeMaskTopRef = useRef<HTMLDivElement | null>(null);
+  const topTitleRef = useRef<HTMLDivElement | null>(null);
+  const liveBadgeRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const portalsSectionRef = useRef<HTMLDivElement | null>(null);
   const helplineSectionRef = useRef<HTMLDivElement | null>(null);
@@ -254,8 +257,7 @@ export function SchemesPage() {
   const toastTimerRef = useRef<number>(0);
 
   const segTrackRef = useRef<HTMLDivElement | null>(null);
-  const [thumbDragX, setThumbDragX] = useState<number | null>(null);
-  const [segDragging, setSegDragging] = useState(false);
+  const segThumbRef = useRef<HTMLDivElement | null>(null);
   const segDragRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -267,6 +269,28 @@ export function SchemesPage() {
     startX: 0,
     moved: false,
   });
+
+  // Zero-re-render passive rAF scroll listener for top mask, compact title, and mobile live-badge fade
+  useEffect(() => {
+    const el = scrollAreaRef.current;
+    if (!el) return;
+    let rafId = 0;
+    const applyScroll = () => {
+      rafId = 0;
+      const y = el.scrollTop;
+      edgeMaskTopRef.current?.classList.toggle("show", y > 12);
+      liveBadgeRef.current?.classList.toggle("compact-hide", y > 20);
+      topTitleRef.current?.classList.toggle("show", y > 44);
+    };
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(applyScroll);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   useEffect(() => {
     if (!hasUnread) return;
@@ -429,8 +453,10 @@ export function SchemesPage() {
     const st = segDragRef.current;
     if (!st.active || st.pointerId !== e.pointerId) return;
     if (!st.moved && Math.abs(e.clientX - st.startX) < 5) return;
-    st.moved = true;
-    setSegDragging(true);
+    if (!st.moved) {
+      st.moved = true;
+      segThumbRef.current?.classList.add("dragging");
+    }
 
     const trackEl = segTrackRef.current;
     if (!trackEl) return;
@@ -444,7 +470,9 @@ export function SchemesPage() {
       setScope(nextScope);
     }
     const clampedX = Math.min(Math.max(0, relX - thumbW / 2), Math.max(0, innerW - thumbW));
-    setThumbDragX(clampedX);
+    if (segThumbRef.current) {
+      segThumbRef.current.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+    }
   };
 
   const handleSegmentPointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -452,8 +480,10 @@ export function SchemesPage() {
     if (!st.active || st.pointerId !== e.pointerId) return;
     st.active = false;
     st.pointerId = -1;
-    setSegDragging(false);
-    setThumbDragX(null);
+    if (segThumbRef.current) {
+      segThumbRef.current.classList.remove("dragging");
+      segThumbRef.current.style.transform = `translate3d(${SCOPE_ORDER.indexOf(scope) * 100}%, 0, 0)`;
+    }
   };
 
   const handleSegmentKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -546,7 +576,7 @@ export function SchemesPage() {
   const savedFilterSlugs = category === "saved" ? savedSlugs : null;
 
   const { primarySchemes, otherStatePortals } = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = deferredQuery.trim().toLowerCase();
     const savedLookup = new Set(savedFilterSlugs ?? []);
 
     const matchesFilter = (scheme: FarmerScheme): boolean => {
@@ -617,7 +647,15 @@ export function SchemesPage() {
     portals.sort((a, b) => a.stateCode.localeCompare(b.stateCode) || a.slug.localeCompare(b.slug));
 
     return { primarySchemes: primary, otherStatePortals: portals };
-  }, [canonicalPartition, category, lang, normalizedSelectedState, query, savedFilterSlugs, scope]);
+  }, [
+    canonicalPartition,
+    category,
+    deferredQuery,
+    lang,
+    normalizedSelectedState,
+    savedFilterSlugs,
+    scope,
+  ]);
 
   const hasActiveFilter = scope !== "all" || category !== "all" || query.trim().length > 0;
 
@@ -652,14 +690,10 @@ export function SchemesPage() {
     <div className={`mm-schemes-root${hasBlockingSheet ? " sheet-depth-1" : ""}`} data-lang={lang}>
       {/* Main Receding App Viewport */}
       <div className="app-viewport">
-        {/* Ambient Cool Tonal Washes Behind Glass */}
-        <div className="ambient-layer" aria-hidden="true">
-          <div className="ambient-blob b1" />
-          <div className="ambient-blob b2" />
-          <div className="ambient-blob b3" />
-        </div>
+        {/* Static Radial-Gradient Ambient Washes (zero GPU blur cost) */}
+        <div className="ambient-layer" aria-hidden="true" />
 
-        <div className={`edge-mask-top${showTopMask ? " show" : ""}`} aria-hidden="true" />
+        <div ref={edgeMaskTopRef} className="edge-mask-top" aria-hidden="true" />
         <div className="edge-mask-bottom" aria-hidden="true" />
 
         {/* Floating Transparent Top Bar */}
@@ -675,12 +709,12 @@ export function SchemesPage() {
             <ChevronLeft className="size-5" />
           </button>
 
-          <div className={`top-center-title${compactHeaderVisible ? " show" : ""}`}>
+          <div ref={topTitleRef} className="top-center-title">
             {copy.title}
           </div>
 
           <div className="top-right-group">
-            <div className={`live-badge lg tabular${isScrolled ? " compact-hide" : ""}`}>
+            <div ref={liveBadgeRef} className="live-badge lg tabular">
               {lastSyncedAt && <span className="live-pulse" aria-hidden="true" />}
               <span>{statusPillText}</span>
             </div>
@@ -791,15 +825,7 @@ export function SchemesPage() {
         </header>
 
         {/* Real Scrollable Viewport Container */}
-        <main
-          className="scroll-area no-scrollbar"
-          onScroll={(e) => {
-            const y = e.currentTarget.scrollTop;
-            setShowTopMask(y > 12);
-            setIsScrolled(y > 20);
-            setCompactHeaderVisible(y > 44);
-          }}
-        >
+        <main ref={scrollAreaRef} className="scroll-area no-scrollbar">
           <div className="scroll-inner">
             {/* Large Header (1 clean line subtitle, no side badge wrap) */}
             <div className="large-header">
@@ -866,13 +892,11 @@ export function SchemesPage() {
                   className="scope-pill flex-1"
                 >
                   <div
+                    ref={segThumbRef}
                     aria-hidden="true"
-                    className={`seg-thumb${segDragging ? " dragging" : ""}`}
+                    className="seg-thumb"
                     style={{
-                      transform:
-                        thumbDragX !== null
-                          ? `translate3d(${thumbDragX}px, 0, 0)`
-                          : `translate3d(${SCOPE_ORDER.indexOf(scope) * 100}%, 0, 0)`,
+                      transform: `translate3d(${SCOPE_ORDER.indexOf(scope) * 100}%, 0, 0)`,
                     }}
                   />
                   {(

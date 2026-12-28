@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Lang } from "./crops";
 import { useSession } from "./session";
 export type { Lang };
@@ -1314,16 +1322,16 @@ export function LangProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  const setLang = (l: Lang) => {
+  const setLang = useCallback((l: Lang) => {
     setLangState(l);
     window.localStorage.setItem("mm-lang", l);
-  };
+  }, []);
 
-  return (
-    <LangContext.Provider value={{ lang, setLang, t: (k) => dict[k][lang] }}>
-      {children}
-    </LangContext.Provider>
-  );
+  const t = useCallback((k: DictKey) => dict[k][lang], [lang]);
+
+  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+
+  return <LangContext.Provider value={value}>{children}</LangContext.Provider>;
 }
 
 export const useLang = () => useContext(LangContext);

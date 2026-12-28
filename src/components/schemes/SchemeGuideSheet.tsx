@@ -148,30 +148,28 @@ function SingleGuideSheet({
 
   const [activeTab, setActiveTab] = useState<SheetTab>("overview");
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
-  const [dragY, setDragY] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-  const [showHeaderTitle, setShowHeaderTitle] = useState(false);
 
+  const sheetRef = useRef<HTMLElement | null>(null);
+  const headerMidRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const tabTrackRef = useRef<HTMLDivElement | null>(null);
+  const tabThumbRef = useRef<HTMLDivElement | null>(null);
   const tabBtnRefs = useRef<(HTMLButtonElement | null)[]>([null, null, null, null]);
-  const [tabThumb, setTabThumb] = useState<{ left: number; width: number }>({
-    left: 3,
-    width: 72,
-  });
-  const [tabDragging, setTabDragging] = useState(false);
+  const tabThumbWidthRef = useRef<number>(72);
   const tabDragRef = useRef<{ active: boolean; pointerId: number; startX: number; moved: boolean }>(
     { active: false, pointerId: -1, startX: 0, moved: false },
   );
 
   const dragStateRef = useRef<{
     active: boolean;
+    dragging: boolean;
     pointerId: number;
     startY: number;
     startTime: number;
     fromHandle: boolean;
   }>({
     active: false,
+    dragging: false,
     pointerId: -1,
     startY: 0,
     startTime: 0,
@@ -181,17 +179,39 @@ function SingleGuideSheet({
   useEffect(() => {
     setActiveTab("overview");
     setOpenFaqIdx(0);
-    setShowHeaderTitle(false);
+    headerMidRef.current?.classList.remove("show");
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
     }
   }, [scheme.slug]);
 
+  // Passive rAF scroll listener for sticky sheet header title (zero React re-renders!)
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        headerMidRef.current?.classList.toggle("show", el.scrollTop > 100);
+      });
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [scheme.slug]);
+
   const measureTabs = useCallback(() => {
     const idx = TAB_ORDER.indexOf(activeTab);
     const btn = tabBtnRefs.current[idx];
-    if (!btn) return;
-    setTabThumb({ left: btn.offsetLeft, width: btn.offsetWidth });
+    const thumb = tabThumbRef.current;
+    if (!btn || !thumb) return;
+    tabThumbWidthRef.current = btn.offsetWidth;
+    thumb.style.width = `${btn.offsetWidth}px`;
+    thumb.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0)`;
   }, [activeTab]);
 
   useIsomorphicLayoutEffect(() => {
@@ -212,8 +232,10 @@ function SingleGuideSheet({
     const st = tabDragRef.current;
     if (!st.active || st.pointerId !== e.pointerId) return;
     if (!st.moved && Math.abs(e.clientX - st.startX) < 6) return;
-    st.moved = true;
-    setTabDragging(true);
+    if (!st.moved) {
+      st.moved = true;
+      tabThumbRef.current?.classList.add("dragging");
+    }
 
     const track = tabTrackRef.current;
     if (!track) return;
@@ -233,11 +255,14 @@ function SingleGuideSheet({
     }
     const nextTab = TAB_ORDER[bestIdx]!;
     if (nextTab !== activeTab) setActiveTab(nextTab);
+    const thumbW = tabThumbWidthRef.current;
     const clampedLeft = Math.min(
-      Math.max(3, relX - tabThumb.width / 2),
-      Math.max(3, rect.width - tabThumb.width - 3),
+      Math.max(3, relX - thumbW / 2),
+      Math.max(3, rect.width - thumbW - 3),
     );
-    setTabThumb((prev) => ({ ...prev, left: clampedLeft }));
+    if (tabThumbRef.current) {
+      tabThumbRef.current.style.transform = `translate3d(${clampedLeft}px, 0, 0)`;
+    }
   };
 
   const handleTabPointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -245,7 +270,7 @@ function SingleGuideSheet({
     if (!st.active || st.pointerId !== e.pointerId) return;
     st.active = false;
     st.pointerId = -1;
-    setTabDragging(false);
+    tabThumbRef.current?.classList.remove("dragging");
     measureTabs();
   };
 
@@ -335,6 +360,7 @@ function SingleGuideSheet({
       }
       dragStateRef.current = {
         active: true,
+        dragging: false,
         pointerId: e.pointerId,
         startY: e.clientY,
         startTime: performance.now(),
@@ -344,27 +370,31 @@ function SingleGuideSheet({
     [isTop],
   );
 
-  const moveDrag = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      const st = dragStateRef.current;
-      if (!st.active || st.pointerId !== e.pointerId) return;
-      const dy = e.clientY - st.startY;
-      if (dy <= 0) {
-        if (isDragging) setDragY(0);
+  const moveDrag = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    if (!st.active || st.pointerId !== e.pointerId) return;
+    const dy = e.clientY - st.startY;
+    if (dy <= 0) {
+      if (st.dragging && sheetRef.current) {
+        sheetRef.current.style.transform = "";
+      }
+      return;
+    }
+    if (!st.fromHandle) {
+      const scroller = scrollRef.current;
+      if (scroller && scroller.scrollTop > 0) {
+        st.active = false;
         return;
       }
-      if (!st.fromHandle) {
-        const scroller = scrollRef.current;
-        if (scroller && scroller.scrollTop > 0) {
-          st.active = false;
-          return;
-        }
-      }
-      if (!isDragging && dy > 8) setIsDragging(true);
-      if (dy > 8) setDragY(dy);
-    },
-    [isDragging],
-  );
+    }
+    if (!st.dragging && dy > 8) {
+      st.dragging = true;
+      sheetRef.current?.classList.add("dragging");
+    }
+    if (dy > 8 && sheetRef.current) {
+      sheetRef.current.style.transform = `translateY(${dy}px)`;
+    }
+  }, []);
 
   const endDrag = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>, cancelled = false) => {
@@ -375,17 +405,18 @@ function SingleGuideSheet({
       const velocity = dy / dt;
 
       st.active = false;
+      st.dragging = false;
       st.pointerId = -1;
-      setIsDragging(false);
+      if (sheetRef.current) {
+        sheetRef.current.classList.remove("dragging");
+        sheetRef.current.style.transform = "";
+      }
 
       if (
         !cancelled &&
         (dy >= DISMISS_DISTANCE_PX || (dy > 45 && velocity >= DISMISS_VELOCITY_PX_MS))
       ) {
-        setDragY(0);
         onPop();
-      } else {
-        setDragY(0);
       }
     },
     [onPop],
@@ -393,13 +424,13 @@ function SingleGuideSheet({
 
   return (
     <section
+      ref={sheetRef}
       role="dialog"
       aria-modal="true"
       aria-label={cleanTitle}
-      className={`floating-sheet${isReceded ? " receded" : ""}${isDragging ? " dragging" : ""}`}
+      className={`floating-sheet${isReceded ? " receded" : ""}`}
       style={{
         zIndex: 120 + stackIndex * 4,
-        transform: isDragging ? `translateY(${dragY}px)` : undefined,
         pointerEvents: isTop ? "auto" : "none",
       }}
     >
@@ -425,7 +456,7 @@ function SingleGuideSheet({
           {stackLength > 1 ? <ChevronLeft className="size-5" /> : <X className="size-4" />}
         </button>
 
-        <div className={`sheet-topbar-mid${showHeaderTitle ? " show" : ""}`}>
+        <div ref={headerMidRef} className="sheet-topbar-mid">
           <div className="size-6 shrink-0 overflow-hidden rounded-[7px]">
             <SchemeEmblem slug={scheme.slug} category={scheme.category} size={24} />
           </div>
@@ -450,7 +481,6 @@ function SingleGuideSheet({
       <div
         ref={scrollRef}
         className="sheet-body no-scrollbar"
-        onScroll={(e) => setShowHeaderTitle(e.currentTarget.scrollTop > 100)}
         onPointerDown={(e) => beginDrag(e, false)}
         onPointerMove={moveDrag}
         onPointerUp={(e) => endDrag(e, false)}
@@ -534,14 +564,7 @@ function SingleGuideSheet({
           onPointerCancel={handleTabPointerEnd}
           className="guide-tabs"
         >
-          <div
-            aria-hidden="true"
-            className={`guide-tab-thumb${tabDragging ? " dragging" : ""}`}
-            style={{
-              width: `${tabThumb.width}px`,
-              transform: `translate3d(${tabThumb.left}px, 0, 0)`,
-            }}
-          />
+          <div ref={tabThumbRef} aria-hidden="true" className="guide-tab-thumb" />
           {(
             [
               { id: "overview" as const, label: copy.tabOverview },
