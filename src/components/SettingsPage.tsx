@@ -32,6 +32,7 @@ import { useSettings } from "@/lib/settings";
 import { supabase } from "@/integrations/supabase/client";
 import { useMitraSpeech } from "@/lib/mitra-speech";
 import { useTheme } from "@/lib/theme";
+import { useFestivalThemesEnabled } from "@/lib/festivals";
 import { useGlassStyle } from "@/components/navigation/NavContext";
 import { langNames, useLang } from "@/lib/i18n";
 import type { Lang } from "@/lib/crops";
@@ -101,6 +102,16 @@ const uiCopy = {
     en: "Tinted",
     mr: "टिंटेड",
     hi: "टिंटेड",
+  },
+  festivalThemes: {
+    en: "Festival themes",
+    mr: "सण-उत्सव थीम",
+    hi: "त्योहार थीम",
+  },
+  festivalThemesHint: {
+    en: "Seasonal greetings & subtle accents",
+    mr: "सणांच्या शुभेच्छा आणि सौम्य थीम",
+    hi: "त्योहारों पर शुभकामनाएँ और हल्का थीम",
   },
   moreDisplayOptions: {
     en: "More display options",
@@ -249,6 +260,7 @@ export function SettingsPage() {
   const { t, lang, setLang } = useLang();
   const { theme, setTheme } = useTheme();
   const { glass, setGlass } = useGlassStyle();
+  const [festivalThemesEnabled, setFestivalThemesEnabled] = useFestivalThemesEnabled();
 
   const { settings, setNotifications, setAppearance, setVoice, reset } = useSettings();
   const { profile, updateProfile } = useSession();
@@ -888,6 +900,16 @@ export function SettingsPage() {
                   {uiCopy.glassTinted[lang]}
                 </button>
               </div>
+            </div>
+
+            {/* Automatic Festival & Event Themes Toggle */}
+            <div className="border-t border-border/50 pt-2">
+              <ToggleRow
+                label={uiCopy.festivalThemes[lang]}
+                hint={uiCopy.festivalThemesHint[lang]}
+                checked={festivalThemesEnabled}
+                onChange={setFestivalThemesEnabled}
+              />
             </div>
 
             <div className="border-t border-border/50 pt-3">

@@ -3,6 +3,7 @@ import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tans
 import type { User } from "@supabase/supabase-js";
 
 import { HomePage } from "@/components/HomePage";
+import { FestivalAmbientLayer } from "@/components/FestivalAccent";
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
 import {
   SideNav,
@@ -24,6 +25,7 @@ import {
 } from "@/hooks/useTabSwipeNavigation";
 import { supabase } from "@/integrations/supabase/client";
 import { usePageTracking } from "@/lib/analytics";
+import { useActiveFestival } from "@/lib/festivals";
 import { ensureApkNotificationSync, isNativeAndroidApp } from "@/lib/native-notifications";
 import { notifyNativeReady, syncNativeSurface } from "@/lib/native-surface";
 import { useSession } from "@/lib/session";
@@ -152,16 +154,21 @@ export const Route = createFileRoute("/_authenticated")({
 
 function AuthenticatedLayout() {
   const { profile, loading: profileLoading } = useSession();
+  const activeFestival = useActiveFestival();
   const { pathname } = useLocation();
   const router = useRouter();
   const hideBottomNavForSchemeDetail = /^\/schemes\/[^/]+\/?$/.test(pathname);
   usePageTracking();
   usePointerSpecularSheen();
 
-  // Idle-preload key secondary routes so /settings, /notifications, /schemes, /weather open instantly
+  // Idle-preload all 4 lazy main tabs + key secondary routes so every switch is 0ms instant
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const warmSecondaryRoutes = () => {
+    const warmRoutes = () => {
+      void import("@/components/CropsPage").catch(() => {});
+      void import("@/components/DiagnosePage").catch(() => {});
+      void import("@/components/MitraLinkPage").catch(() => {});
+      void import("@/components/ProfilePage").catch(() => {});
       for (const to of ["/settings", "/notifications", "/schemes", "/weather"] as const) {
         void router.preloadRoute({ to }).catch(() => {});
       }
@@ -171,10 +178,10 @@ function AuthenticatedLayout() {
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof w.requestIdleCallback === "function") {
-      const id = w.requestIdleCallback(warmSecondaryRoutes, { timeout: 2000 });
+      const id = w.requestIdleCallback(warmRoutes, { timeout: 1800 });
       return () => w.cancelIdleCallback?.(id);
     }
-    const timer = window.setTimeout(warmSecondaryRoutes, 1200);
+    const timer = window.setTimeout(warmRoutes, 900);
     return () => window.clearTimeout(timer);
   }, [router]);
   const { viewportRef, trackRef, isMainTabRoute, activeTabIndex, mountedTabs, goToTab } =
@@ -308,10 +315,14 @@ function AuthenticatedLayout() {
   return (
     <ShellContext.Provider value={shellValue}>
       <div
+        data-festival={activeFestival?.id}
         className={`app-canvas bg-background dark:bg-[#0B0F0D] ${
           isMainTabRoute ? "h-[100dvh] overflow-hidden" : "min-h-screen overflow-x-clip"
         }`}
       >
+        <FestivalAmbientLayer
+          festival={isMainTabRoute && activeTabIndex === 0 ? activeFestival : null}
+        />
         <TabNavContext.Provider value={tabNavValue}>
           <SideNav />
           <FloatingTopBar />

@@ -1,7 +1,3 @@
-import { cjk } from "@streamdown/cjk";
-import { code } from "@streamdown/code";
-import { math } from "@streamdown/math";
-import { mermaid } from "@streamdown/mermaid";
 import type { Element, ElementContent } from "hast";
 import type { ComponentProps, ReactNode } from "react";
 import { memo, useEffect, useRef, useState } from "react";
@@ -16,8 +12,6 @@ import { cn } from "@/lib/utils";
 import { isNetOrTotalColumnLabel, isPlausiblePerQuintalRate } from "@/lib/market-math";
 
 export type MessageResponseRendererProps = ComponentProps<typeof Streamdown>;
-
-const streamdownPlugins = { cjk, code, math, mermaid };
 
 function cleanStreamingTail(text: string): string {
   let out = text.replace(/^(?:[ \t]*(?:[-*+•◦▪]|\d+[.)])[ \t]*\r?\n)+/gm, "");
@@ -723,7 +717,6 @@ export const MessageResponseRenderer = memo(
         animated={animated ?? false}
         isAnimating={isTyping}
         components={components ? { ...markdownComponents, ...components } : markdownComponents}
-        plugins={streamdownPlugins}
         {...props}
       >
         {visibleText}

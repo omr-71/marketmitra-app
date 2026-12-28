@@ -183,6 +183,10 @@
   border: 0.5px solid rgba(12, 18, 14, 0.08);
   overflow: hidden;
 }
+.mm-mitra-scope .mm-mitra-sidebar-card > div {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
 .dark .mm-mitra-scope .mm-mitra-sidebar-card,
 [data-theme="midnight"] .mm-mitra-scope .mm-mitra-sidebar-card {
   background: #1c1c1e;

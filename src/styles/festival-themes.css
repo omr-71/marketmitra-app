@@ -1,0 +1,144 @@
+/* ============================================================================
+   MarketMitra Automatic Festival & Event Themes (GPU-Only, Strictly Scoped)
+   Zero global resets. Zero BottomNav mutations. Zero canvas/rAF loops.
+   ============================================================================ */
+
+.mm-festival-pill {
+  position: relative;
+  overflow: visible !important;
+}
+
+.mm-festival-pill-badge {
+  position: absolute;
+  top: -8px;
+  left: -7px;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.16));
+  z-index: 2;
+}
+
+.mm-festival-santa-cap {
+  transform: rotate(-16deg);
+}
+
+/* Subtle Top Ambient Tint + Ultra-Lightweight GPU Particles */
+.mm-festival-ambient {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 240px;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.mm-festival-wash {
+  position: absolute;
+  inset: 0;
+  background-image: var(--mm-fest-tint-light);
+}
+
+.dark .mm-festival-wash,
+[data-theme="dark"] .mm-festival-wash,
+[data-theme="midnight"] .mm-festival-wash {
+  background-image: var(--mm-fest-tint-dark);
+}
+
+.mm-festival-particles {
+  position: absolute;
+  inset: 0;
+}
+
+.mm-festival-dot {
+  position: absolute;
+  top: -10px;
+  border-radius: 999px;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* Snow (Christmas) */
+@keyframes mmFestDriftDown {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.42;
+  }
+  80% {
+    opacity: 0.28;
+  }
+  100% {
+    transform: translate3d(14px, 210px, 0);
+    opacity: 0;
+  }
+}
+
+.mm-festival-mode-snow .mm-festival-dot {
+  background: rgba(148, 197, 255, 0.78);
+  animation: mmFestDriftDown 10s linear infinite;
+}
+.dark .mm-festival-mode-snow .mm-festival-dot {
+  background: rgba(224, 242, 254, 0.65);
+}
+
+/* Embers (Diwali / New Year) */
+@keyframes mmFestRiseUp {
+  0% {
+    transform: translate3d(0, 190px, 0) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.42;
+  }
+  80% {
+    opacity: 0.24;
+  }
+  100% {
+    transform: translate3d(-10px, 0, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.mm-festival-mode-embers .mm-festival-dot {
+  background: rgba(245, 158, 11, 0.75);
+  animation: mmFestRiseUp 9.5s ease-in-out infinite;
+}
+.dark .mm-festival-mode-embers .mm-festival-dot {
+  background: rgba(251, 191, 36, 0.72);
+}
+
+/* Petals (Gudi Padwa / Dussehra / Ganeshotsav / Sankranti) */
+.mm-festival-mode-petals .mm-festival-dot {
+  border-radius: 60% 40% 60% 40%;
+  background: rgba(251, 146, 60, 0.62);
+  animation: mmFestDriftDown 10.5s ease-in-out infinite;
+}
+.mm-festival-mode-petals .mm-festival-dot:nth-child(even) {
+  background: rgba(244, 114, 182, 0.52);
+}
+
+/* Confetti (Holi / Republic / Independence Day) */
+.mm-festival-mode-confetti .mm-festival-dot {
+  border-radius: 2px;
+  background: rgba(249, 115, 22, 0.58);
+  animation: mmFestDriftDown 9.6s linear infinite;
+}
+.mm-festival-mode-confetti .mm-festival-dot:nth-child(3n + 1) {
+  background: rgba(16, 185, 129, 0.56);
+}
+.mm-festival-mode-confetti .mm-festival-dot:nth-child(3n + 2) {
+  background: rgba(236, 72, 153, 0.54);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-festival-dot {
+    animation: none !important;
+    display: none;
+  }
+}

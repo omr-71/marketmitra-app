@@ -131,13 +131,23 @@ export const ConversationScrollButton = ({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    let rafId = 0;
     const check = () => {
+      rafId = 0;
       const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-      setScrolledUpEnough(distanceFromBottom > 160);
+      const next = distanceFromBottom > 160;
+      setScrolledUpEnough((prev) => (prev === next ? prev : next));
+    };
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(check);
     };
     check();
-    el.addEventListener("scroll", check, { passive: true });
-    return () => el.removeEventListener("scroll", check);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [scrollRef]);
 
   const handleScrollToBottom = useCallback(() => {

@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useTabNav } from "@/components/app-shell";
+import { FestivalAccent } from "@/components/FestivalAccent";
 import {
   IosBack,
   IosBell,
@@ -20,6 +21,7 @@ import { showIosToast } from "@/components/ui/IosToast";
 import { MAIN_PAGER_TABS } from "@/hooks/useTabSwipeNavigation";
 import { resolveFallbackParentPath } from "@/lib/apk-back-navigation";
 import type { Lang } from "@/lib/crops";
+import { formatFestivalGreeting, useActiveFestival } from "@/lib/festivals";
 import { useLang } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 
@@ -59,6 +61,7 @@ export const FloatingTopBar = memo(function FloatingTopBar() {
   const { activePagerTabIndex } = useTabNav();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navState = useNavBridge();
+  const activeFestival = useActiveFestival();
 
   const [refreshSpinning, setRefreshSpinning] = useState(false);
   const spinTimerRef = useRef<number>(0);
@@ -143,8 +146,12 @@ export const FloatingTopBar = memo(function FloatingTopBar() {
   }, [activePagerTabIndex, isInPager]);
 
   // Synchronous title resolution from pathname (zero flash during route transitions)
-  const homeGreetingText =
-    navState.homeGreeting ?? computeFallbackGreeting(lang, profile?.full_name);
+  const firstName =
+    profile?.full_name?.trim().split(/\s+/)[0] ||
+    (lang === "mr" ? "शेतकरी" : lang === "hi" ? "किसान" : "Farmer");
+  const homeGreetingText = activeFestival
+    ? formatFestivalGreeting(activeFestival, lang, firstName)
+    : (navState.homeGreeting ?? computeFallbackGreeting(lang, profile?.full_name));
 
   let sectionTitle = "";
   if (isMarketsRoot) {
@@ -241,8 +248,9 @@ export const FloatingTopBar = memo(function FloatingTopBar() {
           type="button"
           onClick={scrollActiveToTop}
           aria-label={homeGreetingText}
-          className="mm-glass-pill mm-nav-glass"
+          className={`mm-glass-pill mm-nav-glass${activeFestival ? " mm-festival-pill" : ""}`}
         >
+          {activeFestival && <FestivalAccent badgeType={activeFestival.badgeType} />}
           <span className="mm-nav-pill-text">{homeGreetingText}</span>
         </button>
       ) : isSubRoute ? (

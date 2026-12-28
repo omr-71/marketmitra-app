@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -1137,15 +1138,16 @@ function ChatHistorySidebar({
 }) {
   const { lang } = useLang();
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [editMode, setEditMode] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
 
   const visibleSessions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     return q ? sessions.filter((s) => (s.title ?? "new chat").toLowerCase().includes(q)) : sessions;
-  }, [sessions, searchQuery]);
+  }, [sessions, deferredSearchQuery]);
 
   const groupedSessions = useMemo(
     () => groupSessionsByDate(visibleSessions, pinnedSet, lang),
@@ -1452,6 +1454,8 @@ function ChatHistorySidebar({
               <img
                 src={farmerAvatar}
                 alt={farmerName}
+                loading="lazy"
+                decoding="async"
                 className="size-9 shrink-0 rounded-full object-cover"
               />
             ) : (
@@ -4327,7 +4331,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                       animate={{ opacity: 1, scale: 1 }}
                       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
                       transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden will-change-[transform,opacity]"
+                      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
                     >
                       <MitraLiveVoicePanel
                         mode="call"
