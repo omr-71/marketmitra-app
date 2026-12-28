@@ -118,10 +118,10 @@ export const SideNav = memo(function SideNav() {
   };
 
   return (
-    <aside className="app-sidebar fixed top-4 left-4 bottom-4 z-30 hidden h-[calc(100vh-32px)] w-64 flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-lg shadow-slate-900/5 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none lg:flex">
-      <Link to="/home" className="flex items-center gap-3 px-2">
-        <LogoMark className="size-9" />
-        <Wordmark className="text-lg" />
+    <aside className="app-sidebar fixed top-4 left-4 bottom-4 z-30 hidden h-[calc(100vh-32px)] w-[248px] shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-lg shadow-slate-900/5 dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none lg:flex">
+      <Link to="/home" className="flex min-w-0 items-center gap-3 px-2">
+        <LogoMark className="size-9 shrink-0" />
+        <Wordmark className="truncate text-lg" />
       </Link>
 
       <p className="mt-9 px-3 text-[10px] font-extrabold uppercase tracking-[0.14em] text-muted-foreground">
@@ -149,17 +149,19 @@ export const SideNav = memo(function SideNav() {
                 }
               }}
               aria-current={active ? "page" : undefined}
-              className={`press group relative flex items-center gap-3 rounded-2xl px-3.5 py-3 text-sm font-bold transition-all duration-200 ${
+              className={`press group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-2xl px-3.5 py-3 text-sm font-bold transition-all duration-200 ${
                 active
                   ? "border border-primary/25 bg-primary/10 text-primary shadow-[inset_0_2px_4px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)]"
-                  : "border border-transparent bg-transparent text-muted-foreground hover:-translate-y-0.5 hover:border-slate-200/90 hover:bg-slate-50/80 hover:text-foreground hover:shadow-[0_4px_10px_-2px_rgba(0,0,0,0.08),0_2px_4px_-1px_rgba(0,0,0,0.04)]"
+                  : "border border-transparent bg-transparent text-muted-foreground hover:-translate-y-0.5 hover:border-slate-200/90 hover:bg-slate-50/80 hover:text-foreground hover:shadow-[0_4px_10px_-2px_rgba(0,0,0,0.08),0_2px_4px_-1px_rgba(0,0,0,0.04)] dark:hover:border-white/10 dark:hover:bg-white/[0.04]"
               }`}
             >
               <Icon
-                className="size-5 transition-transform duration-200 group-hover:scale-105"
+                className="size-5 shrink-0 transition-transform duration-200 group-hover:scale-105"
                 strokeWidth={active ? 2.4 : 1.9}
               />
-              {t(key)}
+              <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                {t(key)}
+              </span>
             </Link>
           );
         })}
@@ -169,16 +171,18 @@ export const SideNav = memo(function SideNav() {
         to="/about"
         onPointerDown={() => warmRoute("/about")}
         onTouchStart={() => warmRoute("/about")}
-        className="press group mt-auto flex items-center gap-3 rounded-2xl border border-transparent px-3.5 py-3 text-sm font-bold text-muted-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-200/90 hover:bg-slate-50/80 hover:text-foreground hover:shadow-[0_4px_10px_-2px_rgba(0,0,0,0.08),0_2px_4px_-1px_rgba(0,0,0,0.04)]"
+        className="press group mt-auto flex min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-transparent px-3.5 py-3 text-sm font-bold text-muted-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-200/90 hover:bg-slate-50/80 hover:text-foreground hover:shadow-[0_4px_10px_-2px_rgba(0,0,0,0.08),0_2px_4px_-1px_rgba(0,0,0,0.04)] dark:hover:border-white/10 dark:hover:bg-white/[0.04]"
       >
         <Info
-          className="size-5 transition-transform duration-200 group-hover:scale-105"
+          className="size-5 shrink-0 transition-transform duration-200 group-hover:scale-105"
           strokeWidth={1.9}
         />
-        {t("aboutMarketMitra")}
+        <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+          {t("aboutMarketMitra")}
+        </span>
       </Link>
 
-      <p className="mt-3 px-3 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 shrink-0 px-3 pb-0.5 text-[11px] leading-relaxed text-muted-foreground">
         {t("sidebarFooterTagline")}
         <br />
         English · मराठी · हिंदी
@@ -211,8 +215,8 @@ export function Screen({
   const content = (
     <div
       data-route={effectivePath}
-      className={`app-page mx-auto w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-6xl xl:max-w-7xl px-3.5 sm:px-6 lg:px-4 ${
-        withNav ? "pb-28 md:pb-8 lg:pb-24" : ""
+      className={`app-page mx-auto w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-[1120px] px-3.5 sm:px-6 lg:px-7 lg:pt-5 ${
+        withNav ? "pb-28 md:pb-8 lg:pb-12" : ""
       } ${className}`}
     >
       {!hasOuterShell && <StandalonePageTracker />}

@@ -12,27 +12,41 @@ const MarketHistoryBarChart = memo(function MarketHistoryBarChart({
   tooltipLabel,
   formatPrice,
 }: MarketHistoryBarChartProps) {
-  // When > 8 bars exist, label only min, max, and latest bars so values never collide
+  // When > 5 bars exist, label only min, max, and latest bars (skipping adjacent collisions)
+  // so values like ₹1,900 / ₹1,800 / ₹1,950 never overlap horizontally.
   const labeledIndices = useMemo(() => {
-    if (data.length <= 8) return null;
+    if (data.length <= 5) return null;
     let minIdx = 0;
     let maxIdx = 0;
     for (let i = 1; i < data.length; i++) {
       if (data[i]!.price < data[minIdx]!.price) minIdx = i;
       if (data[i]!.price > data[maxIdx]!.price) maxIdx = i;
     }
-    return new Set([minIdx, maxIdx, data.length - 1]);
+    const lastIdx = data.length - 1;
+    const chosen = new Set<number>([lastIdx]);
+    if (Math.abs(maxIdx - lastIdx) >= 2 || data.length <= 6) {
+      chosen.add(maxIdx);
+    }
+    if ((Math.abs(minIdx - lastIdx) >= 2 && Math.abs(minIdx - maxIdx) >= 2) || data.length <= 6) {
+      chosen.add(minIdx);
+    }
+    return chosen;
   }, [data]);
 
   return (
-    <div className="-mx-2 mt-3 h-48">
+    <div className="-mx-2 mt-3 h-52 lg:mx-0">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 24, right: 10, left: 10, bottom: 0 }}>
+        <BarChart
+          data={data}
+          barCategoryGap="24%"
+          margin={{ top: 28, right: 16, left: 16, bottom: 6 }}
+        >
           <XAxis
             dataKey="label"
             tickLine={false}
             axisLine={false}
-            minTickGap={14}
+            tickMargin={8}
+            minTickGap={22}
             tick={{
               fontSize: 11,
               fill: "var(--color-muted-foreground)",

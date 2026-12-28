@@ -250,7 +250,6 @@ function MarketDetailPage() {
     retry: false,
   });
 
-  const fuelReady = Boolean(fuelQuery.data) || !fuelQuery.isPending;
   const baseFuelPrice =
     activeVehicle.fuelType === "petrol"
       ? (fuelQuery.data?.petrol ?? DEFAULT_PETROL_PRICE_PER_LITRE)
@@ -392,12 +391,10 @@ function MarketDetailPage() {
   );
 
   // Unified single-source-of-truth math: matches Compare Markets & Mitra AI down to ₹0!
+  // Never block Net-in-hand behind live fuel-rate fetch; use cached/default fuel immediately and refine seamlessly.
   const exactRoute = cachedRoute ?? roadRouteQuery.data?.routes?.[0] ?? null;
   const transportPending = Boolean(
-    origin &&
-    marketCoords &&
-    ((!exactRoute && roadRouteQuery.isPending && !syncMarketCoords) ||
-      (!fuelReady && customFuelPrice === null)),
+    origin && marketCoords && !exactRoute && roadRouteQuery.isPending && !syncMarketCoords,
   );
   const fallbackKm = origin && marketCoords ? roadDistanceKm(origin, marketCoords) : null;
   const rawRoadKm = exactRoute?.distanceKm ?? fallbackKm;
@@ -691,7 +688,62 @@ function MarketDetailPage() {
           }
         />
 
-        <div className="relative mx-auto max-w-3xl px-0 pt-0 pb-12 space-y-4">
+        {/* Desktop-only breadcrumb header row (>= 1024px) */}
+        <header className="mb-5 hidden items-center justify-between gap-4 border-b border-border/60 pb-4 dark:border-white/[0.08] lg:flex">
+          <div className="min-w-0">
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+            >
+              <Link
+                to="/markets"
+                search={{ crop: crop.id, qty: batchQty }}
+                className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
+              >
+                <span>← {t("markets")}</span>
+              </Link>
+              <span aria-hidden="true">/</span>
+              <span className="truncate font-semibold text-foreground">{localizedMarket}</span>
+            </nav>
+            <h1 className="mt-1 truncate font-display text-2xl font-extrabold tracking-tight text-foreground">
+              {localizedMarket}
+            </h1>
+            <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
+              {cropDisplayName} · {localizedDistrict}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              disabled={!activeRecord}
+              className="press inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 font-sans text-xs font-semibold text-emerald-700 transition-all hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300"
+              title="Share via WhatsApp"
+              aria-label="Share via WhatsApp"
+            >
+              <WhatsAppIcon className="size-3.5 fill-current" />
+              <span>WhatsApp</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void todayQuery.refetch();
+                void historyQuery.refetch();
+              }}
+              className="press grid size-10 place-items-center rounded-xl border border-slate-200/90 bg-white text-foreground shadow-2xs transition-all hover:border-emerald-500/35 hover:bg-emerald-50/50 dark:border-white/10 dark:bg-[#141A17] dark:hover:bg-[#1C2420]"
+              aria-label={t("retry")}
+            >
+              <RefreshCw
+                className={`size-4 ${
+                  todayQuery.isFetching || historyQuery.isFetching ? "animate-spin" : ""
+                }`}
+              />
+            </button>
+          </div>
+        </header>
+
+        <div className="relative mx-auto max-w-3xl px-0 pt-0 pb-12 space-y-4 lg:max-w-none lg:space-y-5">
           {/* =====================================================
               1. SIMPLE PRICE CARD (Modal + 24h Change, Min & Max)
           ===================================================== */}
@@ -718,25 +770,25 @@ function MarketDetailPage() {
           ) : (
             <>
               <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
-                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-2">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-2 lg:gap-x-3.5">
                   <span className="font-display text-4xl font-black tracking-tight text-foreground dark:text-[#34D399] tabular-nums sm:text-5xl">
                     {inr(activeRecord.modalPrice)}
                   </span>
-                  <span className="font-sans text-sm font-medium text-muted-foreground">
+                  <span className="font-sans text-sm font-medium text-muted-foreground lg:text-[15px]">
                     / {unitLabel}
                   </span>
 
                   {trend ? (
                     trend.direction === "up" ? (
-                      <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
+                      <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-400 lg:ml-1 lg:px-3 lg:py-1 lg:font-semibold">
                         {formatSignedInr(trend.diff)}
                       </span>
                     ) : trend.direction === "down" ? (
-                      <span className="inline-flex items-center rounded-full bg-rose-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-rose-700 tabular-nums dark:text-rose-400">
+                      <span className="inline-flex items-center rounded-full bg-rose-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-rose-700 tabular-nums dark:text-rose-400 lg:ml-1 lg:px-3 lg:py-1 lg:font-semibold">
                         {formatSignedInr(trend.diff)}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground">
+                      <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground lg:ml-1 lg:px-3 lg:py-1">
                         {t("benchmarkStable")}
                       </span>
                     )
@@ -771,13 +823,13 @@ function MarketDetailPage() {
                 {/* Net in Hand Top Strip */}
                 <div className="flex items-center justify-between gap-3 border-b border-emerald-500/20 bg-emerald-500/10 px-5 py-4 dark:border-[#22C55E]/25 dark:bg-[#10261B] sm:px-6">
                   <div className="min-w-0">
-                    <p className="font-sans text-xs font-medium text-emerald-800 dark:text-[#9AA8A0]">
+                    <p className="font-sans text-xs font-medium text-emerald-800 dark:text-[#9AA8A0] lg:text-xs lg:font-semibold lg:leading-snug lg:text-emerald-950 dark:lg:text-emerald-200">
                       {t("netInHand")}
                     </p>
                     {transportPending ? (
                       <Shimmer className="mt-1 h-4 w-24 rounded-md" />
                     ) : (
-                      <p className="mt-0.5 font-sans text-xs font-medium text-emerald-700/80 tabular-nums dark:text-[#34D399]/85">
+                      <p className="mt-0.5 font-sans text-xs font-medium text-emerald-700/80 tabular-nums dark:text-[#34D399]/85 lg:mt-1 lg:text-[13px] lg:font-semibold lg:leading-snug lg:text-emerald-900 dark:lg:text-emerald-300">
                         {inr(netPerQuintal)} / {unitLabel}
                       </p>
                     )}

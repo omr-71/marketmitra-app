@@ -22,11 +22,7 @@ import {
   StatusPill,
 } from "@/components/admin/admin-primitives";
 import { formatAdminDateTime } from "@/components/admin/admin-types";
-import {
-  INDIA_STATES_UTS,
-  SCHEME_CATEGORIES,
-  type SchemeCategoryId,
-} from "@/lib/schemes";
+import { INDIA_STATES_UTS, SCHEME_CATEGORIES, type SchemeCategoryId } from "@/lib/schemes";
 import {
   approveSchemeCandidate,
   dismissSchemeCandidate,
@@ -181,12 +177,14 @@ export function AdminSchemesQueueView() {
   });
 
   const data = queueQuery.data;
-  const visibleCandidates = (data?.candidates ?? []).filter(
-    (c) => c.reviewStatus === statusFilter,
-  );
+  const allCandidates = data?.candidates ?? [];
+  const pendingCount = allCandidates.filter((c) => c.reviewStatus === "pending").length;
+  const approvedCount = allCandidates.filter((c) => c.reviewStatus === "approved").length;
+  const rejectedCount = allCandidates.filter((c) => c.reviewStatus === "rejected").length;
+  const visibleCandidates = allCandidates.filter((c) => c.reviewStatus === statusFilter);
 
   return (
-    <div className="adm-view-enter space-y-5">
+    <div className="adm-view-enter space-y-4">
       {banner && (
         <div
           role="status"
@@ -220,7 +218,7 @@ export function AdminSchemesQueueView() {
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile
           label="Published in DB"
           value={data ? data.publishedCount : queueQuery.isLoading ? "…" : "—"}
@@ -280,14 +278,14 @@ export function AdminSchemesQueueView() {
           </div>
         }
       >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
           <SegmentedControl
             value={statusFilter}
             onChange={(val) => setStatusFilter(val as "pending" | "approved" | "rejected")}
             options={[
-              { value: "pending", label: `Pending (${data?.pendingCount ?? 0})` },
-              { value: "approved", label: "Approved" },
-              { value: "rejected", label: "Dismissed" },
+              { value: "pending", label: "Pending", count: data?.pendingCount ?? pendingCount },
+              { value: "approved", label: "Approved", count: approvedCount },
+              { value: "rejected", label: "Dismissed", count: rejectedCount },
             ]}
           />
         </div>
@@ -375,7 +373,10 @@ export function AdminSchemesQueueView() {
                         border: "1px solid var(--adm-border)",
                       }}
                     >
-                      <label className="text-[11px] font-semibold" style={{ color: "var(--adm-text-secondary)" }}>
+                      <label
+                        className="text-[11px] font-semibold"
+                        style={{ color: "var(--adm-text-secondary)" }}
+                      >
                         Scheme Title (EN)
                         <input
                           value={editDraft.titleEn}
@@ -388,7 +389,10 @@ export function AdminSchemesQueueView() {
                           }}
                         />
                       </label>
-                      <label className="text-[11px] font-semibold" style={{ color: "var(--adm-text-secondary)" }}>
+                      <label
+                        className="text-[11px] font-semibold"
+                        style={{ color: "var(--adm-text-secondary)" }}
+                      >
                         Slug (URL path)
                         <input
                           value={editDraft.slug}
@@ -401,11 +405,16 @@ export function AdminSchemesQueueView() {
                           }}
                         />
                       </label>
-                      <label className="text-[11px] font-semibold sm:col-span-2" style={{ color: "var(--adm-text-secondary)" }}>
+                      <label
+                        className="text-[11px] font-semibold sm:col-span-2"
+                        style={{ color: "var(--adm-text-secondary)" }}
+                      >
                         Benefit Headline (plain ₹ / concrete help)
                         <input
                           value={editDraft.benefitEn}
-                          onChange={(e) => setEditDraft({ ...editDraft, benefitEn: e.target.value })}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, benefitEn: e.target.value })
+                          }
                           className="mt-1 h-9 w-full rounded-lg border px-2.5 text-xs"
                           style={{
                             borderColor: "var(--adm-border)",
@@ -414,12 +423,17 @@ export function AdminSchemesQueueView() {
                           }}
                         />
                       </label>
-                      <label className="text-[11px] font-semibold sm:col-span-2" style={{ color: "var(--adm-text-secondary)" }}>
+                      <label
+                        className="text-[11px] font-semibold sm:col-span-2"
+                        style={{ color: "var(--adm-text-secondary)" }}
+                      >
                         Plain-Language Summary
                         <textarea
                           rows={2}
                           value={editDraft.summaryEn}
-                          onChange={(e) => setEditDraft({ ...editDraft, summaryEn: e.target.value })}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, summaryEn: e.target.value })
+                          }
                           className="mt-1 w-full rounded-lg border p-2 text-xs"
                           style={{
                             borderColor: "var(--adm-border)",
@@ -428,7 +442,10 @@ export function AdminSchemesQueueView() {
                           }}
                         />
                       </label>
-                      <label className="text-[11px] font-semibold" style={{ color: "var(--adm-text-secondary)" }}>
+                      <label
+                        className="text-[11px] font-semibold"
+                        style={{ color: "var(--adm-text-secondary)" }}
+                      >
                         Level & State
                         <div className="mt-1 flex gap-1.5">
                           <select
@@ -437,7 +454,8 @@ export function AdminSchemesQueueView() {
                               setEditDraft({
                                 ...editDraft,
                                 level: e.target.value === "state" ? "state" : "central",
-                                stateCode: e.target.value === "state" ? editDraft.stateCode || "MH" : "IN",
+                                stateCode:
+                                  e.target.value === "state" ? editDraft.stateCode || "MH" : "IN",
                               })
                             }
                             className="h-9 rounded-lg border px-2 text-xs"
@@ -453,7 +471,9 @@ export function AdminSchemesQueueView() {
                           {editDraft.level === "state" && (
                             <select
                               value={editDraft.stateCode}
-                              onChange={(e) => setEditDraft({ ...editDraft, stateCode: e.target.value })}
+                              onChange={(e) =>
+                                setEditDraft({ ...editDraft, stateCode: e.target.value })
+                              }
                               className="h-9 flex-1 rounded-lg border px-2 text-xs"
                               style={{
                                 borderColor: "var(--adm-border)",
@@ -470,7 +490,10 @@ export function AdminSchemesQueueView() {
                           )}
                         </div>
                       </label>
-                      <label className="text-[11px] font-semibold" style={{ color: "var(--adm-text-secondary)" }}>
+                      <label
+                        className="text-[11px] font-semibold"
+                        style={{ color: "var(--adm-text-secondary)" }}
+                      >
                         Category
                         <select
                           value={editDraft.category}
@@ -494,11 +517,16 @@ export function AdminSchemesQueueView() {
                           ))}
                         </select>
                       </label>
-                      <label className="text-[11px] font-semibold sm:col-span-2" style={{ color: "var(--adm-text-secondary)" }}>
+                      <label
+                        className="text-[11px] font-semibold sm:col-span-2"
+                        style={{ color: "var(--adm-text-secondary)" }}
+                      >
                         Official Portal URL
                         <input
                           value={editDraft.portalUrl}
-                          onChange={(e) => setEditDraft({ ...editDraft, portalUrl: e.target.value })}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, portalUrl: e.target.value })
+                          }
                           className="mt-1 h-9 w-full rounded-lg border px-2.5 text-xs"
                           style={{
                             borderColor: "var(--adm-border)",
@@ -507,11 +535,16 @@ export function AdminSchemesQueueView() {
                           }}
                         />
                       </label>
-                      <label className="flex items-center gap-2 text-xs font-semibold sm:col-span-2" style={{ color: "var(--adm-text)" }}>
+                      <label
+                        className="flex items-center gap-2 text-xs font-semibold sm:col-span-2"
+                        style={{ color: "var(--adm-text)" }}
+                      >
                         <input
                           type="checkbox"
                           checked={editDraft.sendPush}
-                          onChange={(e) => setEditDraft({ ...editDraft, sendPush: e.target.checked })}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, sendPush: e.target.checked })
+                          }
                         />
                         <span>Send deduped FCM push notification to matching farmers</span>
                       </label>
@@ -523,9 +556,7 @@ export function AdminSchemesQueueView() {
                       <button
                         type="button"
                         disabled={approveMutation.isPending}
-                        onClick={() =>
-                          approveMutation.mutate({ candidateId: cand.id, draft })
-                        }
+                        onClick={() => approveMutation.mutate({ candidateId: cand.id, draft })}
                         className="adm-btn-primary inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
                       >
                         <Send className="size-3.5" />
@@ -598,10 +629,7 @@ export function AdminSchemesQueueView() {
                   <span className="font-mono text-[11px]" style={{ color: "var(--adm-text)" }}>
                     {formatAdminDateTime(run.startedAt)}
                   </span>
-                  <span
-                    className="ml-2 text-[11px]"
-                    style={{ color: "var(--adm-text-secondary)" }}
-                  >
+                  <span className="ml-2 text-[11px]" style={{ color: "var(--adm-text-secondary)" }}>
                     {run.seededCount > 0 ? `${run.seededCount} seeded · ` : ""}
                     {run.sourcesChecked} feeds · {run.portalsChecked} portals ·{" "}
                     <strong>{run.autoPublishedCount}</strong> auto-published ·{" "}

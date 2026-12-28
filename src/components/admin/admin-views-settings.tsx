@@ -24,15 +24,9 @@ import {
   SkeletonBlock,
   StatusPill,
 } from "@/components/admin/admin-primitives";
-import {
-  formatAdminDateTime,
-  type AdminThemeMode,
-} from "@/components/admin/admin-types";
+import { formatAdminDateTime, type AdminThemeMode } from "@/components/admin/admin-types";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  parseMaintenanceMessage,
-  serializeMaintenanceMessage,
-} from "@/lib/admin-content-payloads";
+import { parseMaintenanceMessage, serializeMaintenanceMessage } from "@/lib/admin-content-payloads";
 import {
   generateMaintenanceMessage,
   getAdminFeatureFlags,
@@ -186,17 +180,13 @@ export function AdminSettingsView({
       preset: matchingPreset ?? (flag.reason ? "custom" : MAINTENANCE_REASONS[0]),
       rawNote: "",
       title: parsed.title ?? "",
-      subheading: parsed.subheading ?? (matchingPreset ?? MAINTENANCE_REASONS[0]),
+      subheading: parsed.subheading ?? matchingPreset ?? MAINTENANCE_REASONS[0],
       detail: parsed.detail ?? "",
       sendPush: false,
     });
   };
 
-  const renderMaintenanceEditor = (flag: {
-    key: string;
-    label: string;
-    enabled: boolean;
-  }) => {
+  const renderMaintenanceEditor = (flag: { key: string; label: string; enabled: boolean }) => {
     const isGlobal = flag.key === GLOBAL_MAINTENANCE_KEY;
 
     return (
@@ -271,10 +261,7 @@ export function AdminSettingsView({
             />
           </label>
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <span
-              className="text-[11px]"
-              style={{ color: "var(--adm-text-muted)" }}
-            >
+            <span className="text-[11px]" style={{ color: "var(--adm-text-muted)" }}>
               Drafts a clear title, status badge, and farmer-friendly message.
             </span>
             <button
@@ -294,9 +281,7 @@ export function AdminSettingsView({
               ) : (
                 <Wand2 className="size-3.5" />
               )}
-              <span>
-                {generateCopy.isPending ? "Generating…" : "Generate proper message"}
-              </span>
+              <span>{generateCopy.isPending ? "Generating…" : "Generate proper message"}</span>
             </button>
           </div>
         </div>
@@ -314,12 +299,8 @@ export function AdminSettingsView({
               type="text"
               maxLength={80}
               value={editor.title}
-              onChange={(e) =>
-                setEditor((prev) => ({ ...prev, title: e.target.value }))
-              }
-              placeholder={
-                isGlobal ? "MarketMitra is updating" : `${flag.label} is updating`
-              }
+              onChange={(e) => setEditor((prev) => ({ ...prev, title: e.target.value }))}
+              placeholder={isGlobal ? "MarketMitra is updating" : `${flag.label} is updating`}
               className="adm-input mt-1 h-9 w-full rounded-xl px-3 text-xs"
             />
           </label>
@@ -335,9 +316,7 @@ export function AdminSettingsView({
               type="text"
               maxLength={48}
               value={editor.subheading}
-              onChange={(e) =>
-                setEditor((prev) => ({ ...prev, subheading: e.target.value }))
-              }
+              onChange={(e) => setEditor((prev) => ({ ...prev, subheading: e.target.value }))}
               placeholder="Scheduled Maintenance"
               className="adm-input mt-1 h-9 w-full rounded-xl px-3 text-xs"
             />
@@ -355,9 +334,7 @@ export function AdminSettingsView({
             rows={2}
             maxLength={360}
             value={editor.detail}
-            onChange={(e) =>
-              setEditor((prev) => ({ ...prev, detail: e.target.value }))
-            }
+            onChange={(e) => setEditor((prev) => ({ ...prev, detail: e.target.value }))}
             placeholder={
               isGlobal
                 ? "Clear explanation shown to all farmers while MarketMitra is paused…"
@@ -413,9 +390,7 @@ export function AdminSettingsView({
             <input
               type="checkbox"
               checked={editor.sendPush}
-              onChange={(e) =>
-                setEditor((prev) => ({ ...prev, sendPush: e.target.checked }))
-              }
+              onChange={(e) => setEditor((prev) => ({ ...prev, sendPush: e.target.checked }))}
               className="mt-0.5 size-4 rounded accent-emerald-600"
             />
             <span className="min-w-0 flex-1">
@@ -426,12 +401,9 @@ export function AdminSettingsView({
                 <BellRing className="size-3.5" style={{ color: "var(--adm-accent)" }} />
                 Send instant push alert to active devices
               </span>
-              <span
-                className="mt-0.5 block text-[11px]"
-                style={{ color: "var(--adm-text-muted)" }}
-              >
-                Broadcasts this title and message to farmers with registered push devices right
-                when maintenance activates.
+              <span className="mt-0.5 block text-[11px]" style={{ color: "var(--adm-text-muted)" }}>
+                Broadcasts this title and message to farmers with registered push devices right when
+                maintenance activates.
               </span>
             </span>
           </label>
@@ -465,8 +437,7 @@ export function AdminSettingsView({
                 ...(isGlobal && editor.sendPush
                   ? {
                       sendPush: true,
-                      pushTitle:
-                        editor.title.trim() || "MarketMitra Maintenance Notice",
+                      pushTitle: editor.title.trim() || "MarketMitra Maintenance Notice",
                       pushBody:
                         editor.detail.trim() ||
                         "MarketMitra is temporarily paused for maintenance. Please check back shortly.",
@@ -489,10 +460,7 @@ export function AdminSettingsView({
     );
   };
 
-  const globalParsed = parseMaintenanceMessage(
-    globalFlag.maintenance_message,
-    globalFlag.reason,
-  );
+  const globalParsed = parseMaintenanceMessage(globalFlag.maintenance_message, globalFlag.reason);
   const isEditingGlobal = editingKey === GLOBAL_MAINTENANCE_KEY;
 
   return (
@@ -521,9 +489,7 @@ export function AdminSettingsView({
           <div
             className="rounded-2xl p-4"
             style={{
-              background: globalFlag.enabled
-                ? "var(--adm-surface-subtle)"
-                : "var(--adm-warn-soft)",
+              background: globalFlag.enabled ? "var(--adm-surface-subtle)" : "var(--adm-warn-soft)",
               border: `1px solid ${
                 globalFlag.enabled ? "var(--adm-border)" : "var(--adm-warn-border)"
               }`,
@@ -531,10 +497,7 @@ export function AdminSettingsView({
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 flex-1">
-                <p
-                  className="text-xs font-semibold"
-                  style={{ color: "var(--adm-text)" }}
-                >
+                <p className="text-xs font-semibold" style={{ color: "var(--adm-text)" }}>
                   {globalFlag.enabled
                     ? "All farmer-facing routes are currently live."
                     : globalParsed.title || "Whole-app maintenance screen is active."}
@@ -680,21 +643,18 @@ export function AdminSettingsView({
               description="Rows in feature_flags will appear here."
             />
           ) : (
-            <ul className="space-y-2.5">
+            <ul className="space-y-2">
               {individualFlags.map((flag) => {
                 const isEditing = editingKey === flag.key;
-                const parsedSaved = parseMaintenanceMessage(
-                  flag.maintenance_message,
-                  flag.reason,
-                );
+                const parsedSaved = parseMaintenanceMessage(flag.maintenance_message, flag.reason);
 
                 return (
                   <li
                     key={flag.key}
-                    className="rounded-2xl p-4"
+                    className="rounded-2xl p-3.5"
                     style={{
                       background: "var(--adm-surface-subtle)",
-                      border: "1px solid var(--adm-border)",
+                      border: "0.5px solid var(--adm-border)",
                     }}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -809,23 +769,34 @@ export function AdminSettingsView({
             <button
               type="button"
               onClick={() => onThemeChange("light")}
-              className="flex flex-col items-start gap-2.5 rounded-2xl p-3.5 text-left transition-all"
+              aria-pressed={theme === "light"}
+              className="flex flex-col items-start gap-2.5 rounded-2xl p-3.5 text-left transition-transform duration-150 active:scale-[0.98]"
               style={{
                 background:
                   theme === "light" ? "var(--adm-accent-soft)" : "var(--adm-surface-subtle)",
                 border: `1.5px solid ${
                   theme === "light" ? "var(--adm-accent)" : "var(--adm-border)"
                 }`,
+                boxShadow: theme === "light" ? "0 0 0 3px var(--adm-accent-soft)" : "none",
               }}
             >
               <span className="flex w-full items-center justify-between">
                 <Sun
                   className="size-4"
+                  strokeWidth={1.85}
                   style={{
                     color: theme === "light" ? "var(--adm-accent)" : "var(--adm-text-muted)",
                   }}
                 />
                 {theme === "light" && <StatusPill label="Active" tone="success" />}
+              </span>
+              <span
+                aria-hidden="true"
+                className="flex h-6 w-full items-center gap-1.5 rounded-lg border px-2"
+                style={{ background: "#f5f7fa", borderColor: "rgba(12,18,14,0.1)" }}
+              >
+                <span className="h-2 w-5 rounded-full bg-emerald-700/80" />
+                <span className="h-2 flex-1 rounded-full bg-slate-300/80" />
               </span>
               <div>
                 <p className="text-xs font-semibold" style={{ color: "var(--adm-text)" }}>
@@ -840,30 +811,41 @@ export function AdminSettingsView({
             <button
               type="button"
               onClick={() => onThemeChange("dark")}
-              className="flex flex-col items-start gap-2.5 rounded-2xl p-3.5 text-left transition-all"
+              aria-pressed={theme === "dark"}
+              className="flex flex-col items-start gap-2.5 rounded-2xl p-3.5 text-left transition-transform duration-150 active:scale-[0.98]"
               style={{
                 background:
                   theme === "dark" ? "var(--adm-accent-soft)" : "var(--adm-surface-subtle)",
                 border: `1.5px solid ${
                   theme === "dark" ? "var(--adm-accent)" : "var(--adm-border)"
                 }`,
+                boxShadow: theme === "dark" ? "0 0 0 3px var(--adm-accent-soft)" : "none",
               }}
             >
               <span className="flex w-full items-center justify-between">
                 <Moon
                   className="size-4"
+                  strokeWidth={1.85}
                   style={{
                     color: theme === "dark" ? "var(--adm-accent)" : "var(--adm-text-muted)",
                   }}
                 />
                 {theme === "dark" && <StatusPill label="Active" tone="success" />}
               </span>
+              <span
+                aria-hidden="true"
+                className="flex h-6 w-full items-center gap-1.5 rounded-lg border px-2"
+                style={{ background: "#0d1210", borderColor: "rgba(255,255,255,0.12)" }}
+              >
+                <span className="h-2 w-5 rounded-full bg-emerald-400/85" />
+                <span className="h-2 flex-1 rounded-full bg-white/15" />
+              </span>
               <div>
                 <p className="text-xs font-semibold" style={{ color: "var(--adm-text)" }}>
                   Dark Glass
                 </p>
                 <p className="mt-0.5 text-[11px]" style={{ color: "var(--adm-text-muted)" }}>
-                  Low-glare obsidian
+                  Low-glare matte black
                 </p>
               </div>
             </button>
@@ -878,6 +860,10 @@ export function AdminSettingsView({
           <dl>
             <KeyValueRow label="Signed-in account" value={email} />
             <KeyValueRow label="Role verification" value="user_roles (admin)" mono />
+            <KeyValueRow
+              label="Active surface"
+              value={theme === "dark" ? "Dark Glass" : "Light Glass"}
+            />
           </dl>
 
           <div className="mt-4 flex flex-wrap gap-2">

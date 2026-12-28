@@ -711,7 +711,7 @@ export function DiagnosePage() {
   }, []);
 
   return (
-    <Screen className="sm:max-w-3xl">
+    <Screen className="sm:max-w-3xl lg:max-w-[1120px]">
       {/* Clean top clearance below FloatingTopBar (no ? button, no redundant subtitle) */}
       <div aria-hidden="true" className="mm-nav-large-header" />
 
@@ -719,7 +719,7 @@ export function DiagnosePage() {
       <div
         ref={pageContainerRef}
         data-diagnose-page="true"
-        className="mx-auto w-full max-w-[460px] pt-0"
+        className="mx-auto w-full max-w-[460px] pt-0 lg:max-w-[680px]"
       >
         <DiagnoseExactView
           lang={lang}

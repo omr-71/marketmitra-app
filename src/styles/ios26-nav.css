@@ -519,12 +519,52 @@ html[data-glass="tinted"] .mm-nav-acc {
 }
 .mm-lg-pill:active { transform: scale(0.94); }
 
-/* Desktop sidebar offset so floating nav bars stay centered over content beside SideNav */
+/* Desktop-only (>= 1024px): hide mobile floating BottomNav capsule & Markets accessory pill,
+   reclaim bottom nav clearance, align FloatingTopBar beside SideNav, and refine hover/focus states. */
 @media (min-width: 1024px) {
-  .mm-nav-top { left: 18rem; }
+  :root {
+    --mm-bottom-nav-h: 0px;
+    --mm-top-content-offset: 76px;
+  }
+  .mm-nav-tab-shell,
+  .mm-nav-acc {
+    display: none !important;
+  }
+  .mm-nav-top.mm-nav-top-market {
+    display: none !important;
+  }
+  [data-route^="/market"] .mm-nav-large-header {
+    display: none;
+  }
+  .mm-nav-top {
+    left: 18rem;
+    right: 0;
+    padding: 16px 28px 10px;
+  }
+  .mm-nav-group {
+    overflow: visible;
+  }
+  .mm-ng-btn .mm-badge-dot {
+    top: 1px;
+    right: 1px;
+  }
   .mm-nav-chrome { left: 18rem; }
-  .mm-nav-tab-shell { left: calc(18rem + 14px); }
-  .mm-nav-acc { left: calc(18rem + 20px); }
+  .mm-glass-btn:focus-visible,
+  .mm-glass-pill:focus-visible,
+  .mm-ng-btn:focus-visible {
+    outline: 2px solid var(--emerald);
+    outline-offset: 2px;
+  }
+}
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .mm-glass-btn:hover,
+  .mm-glass-pill:hover {
+    transform: translateY(-1px);
+  }
+  .mm-ng-btn:hover {
+    background: var(--track-bg);
+  }
 }
 
 /* Single source of truth for top clearance: exact 12px gap below 40px floating pill */

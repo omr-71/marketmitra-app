@@ -240,8 +240,14 @@ export const FloatingTopBar = memo(function FloatingTopBar() {
 
   const listLabel = lang === "mr" ? "यादी" : lang === "hi" ? "लिस्ट" : "List";
 
+  const isMarketSubRoute = normPath === "/markets" || normPath.startsWith("/market/");
+
   return createPortal(
-    <header ref={headerRef} className="mm-nav-top" data-no-tab-swipe="true">
+    <header
+      ref={headerRef}
+      className={`mm-nav-top${isMarketSubRoute ? " mm-nav-top-market" : ""}`}
+      data-no-tab-swipe="true"
+    >
       {/* LEFT SLOT */}
       {isHomeRoot ? (
         <button

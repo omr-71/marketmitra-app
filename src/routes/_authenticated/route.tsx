@@ -330,7 +330,7 @@ function AuthenticatedLayout() {
 
         {/* Zero-re-render GPU-composited 5-Tab Keep-Alive Horizontal Pager (WhatsApp physics) */}
         <div
-          className={`min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4 ${
+          className={`min-w-0 flex-1 bg-transparent lg:overflow-x-clip lg:pl-[18rem] lg:py-4 lg:pr-4 ${
             isMainTabRoute ? "h-full" : "hidden"
           }`}
         >
@@ -355,7 +355,7 @@ function AuthenticatedLayout() {
         {!isMainTabRoute && (
           <div
             ref={outletContainerRef}
-            className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4"
+            className="min-w-0 flex-1 bg-transparent lg:overflow-x-clip lg:pl-[18rem] lg:py-4 lg:pr-4"
           >
             <Suspense fallback={<RouteShellSkeleton />}>
               <Outlet />

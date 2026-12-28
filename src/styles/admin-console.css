@@ -1,18 +1,20 @@
 /* ============================================================================
-   MarketMitra Admin Console — Apple / visionOS-inspired Glassmorphism
+   MarketMitra Admin Console — Apple iOS 26 Liquid Glass Design System
    Scoped strictly to .mm-admin so public/farmer routes remain untouched.
    Full Light & Dark theme support via data-admin-theme="light" | "dark".
    ============================================================================ */
 
 .mm-admin {
-  --adm-font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --adm-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
   --adm-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --adm-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   font-family: var(--adm-font-sans);
   min-height: 100dvh;
   background-color: var(--adm-bg);
   color: var(--adm-text);
-  transition: background-color 220ms ease, color 220ms ease;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 200ms ease, color 200ms ease;
   position: relative;
   isolation: isolate;
 }
@@ -20,37 +22,37 @@
 /* ------------------------------------------------------------------ LIGHT */
 .mm-admin[data-admin-theme="light"] {
   color-scheme: light;
-  --adm-bg: #f3f5f8;
+  --adm-bg: #f2f4f7;
   --adm-bg-mesh:
-    radial-gradient(900px 520px at 12% -8%, rgba(16, 185, 129, 0.08), transparent 62%),
-    radial-gradient(760px 460px at 92% 4%, rgba(14, 165, 233, 0.06), transparent 58%),
-    linear-gradient(180deg, #f6f8fb 0%, #eef2f6 100%);
-  --adm-rail: rgba(255, 255, 255, 0.78);
-  --adm-header: rgba(246, 248, 251, 0.78);
-  --adm-surface: rgba(255, 255, 255, 0.78);
-  --adm-surface-strong: rgba(255, 255, 255, 0.94);
-  --adm-surface-subtle: rgba(15, 23, 42, 0.032);
-  --adm-surface-hover: rgba(15, 23, 42, 0.055);
-  --adm-input-bg: rgba(255, 255, 255, 0.88);
-  --adm-sheet-bg: rgba(252, 253, 255, 0.94);
-  --adm-overlay: rgba(15, 23, 42, 0.36);
+    radial-gradient(880px 480px at 14% -8%, rgba(11, 110, 70, 0.075), transparent 62%),
+    radial-gradient(720px 440px at 90% 4%, rgba(2, 132, 199, 0.055), transparent 58%),
+    linear-gradient(180deg, #f5f7fa 0%, #edf1f5 100%);
+  --adm-rail: rgba(255, 255, 255, 0.90);
+  --adm-header: rgba(245, 247, 250, 0.84);
+  --adm-surface: rgba(255, 255, 255, 0.92);
+  --adm-surface-strong: #ffffff;
+  --adm-surface-subtle: rgba(12, 18, 14, 0.032);
+  --adm-surface-hover: rgba(12, 18, 14, 0.055);
+  --adm-input-bg: rgba(255, 255, 255, 0.96);
+  --adm-sheet-bg: rgba(252, 253, 255, 0.96);
+  --adm-overlay: rgba(12, 18, 14, 0.34);
 
-  --adm-border: rgba(15, 23, 42, 0.085);
-  --adm-border-strong: rgba(15, 23, 42, 0.14);
-  --adm-specular: rgba(255, 255, 255, 0.92);
+  --adm-border: rgba(12, 18, 14, 0.085);
+  --adm-border-strong: rgba(12, 18, 14, 0.14);
+  --adm-specular: rgba(255, 255, 255, 0.96);
 
-  --adm-text: #0f172a;
-  --adm-text-secondary: #334155;
-  --adm-text-muted: #64748b;
+  --adm-text: #0c120e;
+  --adm-text-secondary: #3d4842;
+  --adm-text-muted: #647069;
 
-  --adm-accent: #059669;
-  --adm-accent-hover: #047857;
-  --adm-accent-soft: rgba(5, 150, 105, 0.11);
-  --adm-accent-border: rgba(5, 150, 105, 0.24);
+  --adm-accent: #0b6e46;
+  --adm-accent-hover: #085636;
+  --adm-accent-soft: rgba(11, 110, 70, 0.12);
+  --adm-accent-border: rgba(11, 110, 70, 0.24);
   --adm-accent-fg: #ffffff;
 
   --adm-info: #0284c7;
-  --adm-info-soft: rgba(2, 132, 199, 0.1);
+  --adm-info-soft: rgba(2, 132, 199, 0.10);
   --adm-info-border: rgba(2, 132, 199, 0.22);
 
   --adm-warn: #b45309;
@@ -58,76 +60,76 @@
   --adm-warn-border: rgba(217, 119, 6, 0.24);
 
   --adm-danger: #dc2626;
-  --adm-danger-soft: rgba(220, 38, 38, 0.1);
+  --adm-danger-soft: rgba(220, 38, 38, 0.10);
   --adm-danger-border: rgba(220, 38, 38, 0.24);
 
   --adm-shadow-sm:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 4px 12px -4px rgba(15, 23, 42, 0.06);
+    0 1px 2px rgba(12, 18, 14, 0.04),
+    0 4px 12px -4px rgba(12, 18, 14, 0.06);
   --adm-shadow-glass:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 12px 32px -12px rgba(15, 23, 42, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --adm-shadow-float:
-    0 16px 42px -12px rgba(15, 23, 42, 0.18),
-    0 4px 12px -2px rgba(15, 23, 42, 0.08),
+    0 1px 2px rgba(12, 18, 14, 0.04),
+    0 10px 28px -12px rgba(12, 18, 14, 0.09),
     inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --adm-shadow-float:
+    0 20px 48px -12px rgba(12, 18, 14, 0.22),
+    0 4px 12px -2px rgba(12, 18, 14, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
 }
 
 /* ------------------------------------------------------------------- DARK */
 .mm-admin[data-admin-theme="dark"] {
   color-scheme: dark;
-  --adm-bg: #0a0d10;
+  --adm-bg: #080b0a;
   --adm-bg-mesh:
-    radial-gradient(900px 520px at 14% -8%, rgba(16, 185, 129, 0.09), transparent 60%),
-    radial-gradient(760px 460px at 90% 2%, rgba(56, 189, 248, 0.055), transparent 58%),
-    linear-gradient(180deg, #0b0f13 0%, #090c0f 100%);
-  --adm-rail: rgba(15, 19, 24, 0.8);
-  --adm-header: rgba(12, 16, 20, 0.78);
-  --adm-surface: rgba(22, 27, 34, 0.68);
-  --adm-surface-strong: rgba(26, 32, 40, 0.92);
-  --adm-surface-subtle: rgba(255, 255, 255, 0.038);
-  --adm-surface-hover: rgba(255, 255, 255, 0.07);
-  --adm-input-bg: rgba(12, 16, 20, 0.72);
-  --adm-sheet-bg: rgba(18, 23, 29, 0.95);
-  --adm-overlay: rgba(0, 0, 0, 0.66);
+    radial-gradient(880px 480px at 14% -8%, rgba(40, 209, 138, 0.085), transparent 60%),
+    radial-gradient(720px 440px at 90% 2%, rgba(56, 189, 248, 0.05), transparent 58%),
+    linear-gradient(180deg, #0a0e0c 0%, #070a09 100%);
+  --adm-rail: rgba(16, 20, 18, 0.92);
+  --adm-header: rgba(12, 16, 14, 0.84);
+  --adm-surface: rgba(20, 26, 23, 0.90);
+  --adm-surface-strong: #171e1b;
+  --adm-surface-subtle: rgba(255, 255, 255, 0.04);
+  --adm-surface-hover: rgba(255, 255, 255, 0.075);
+  --adm-input-bg: rgba(11, 15, 13, 0.86);
+  --adm-sheet-bg: rgba(20, 26, 23, 0.96);
+  --adm-overlay: rgba(0, 0, 0, 0.64);
 
-  --adm-border: rgba(255, 255, 255, 0.085);
-  --adm-border-strong: rgba(255, 255, 255, 0.15);
-  --adm-specular: rgba(255, 255, 255, 0.11);
+  --adm-border: rgba(255, 255, 255, 0.09);
+  --adm-border-strong: rgba(255, 255, 255, 0.16);
+  --adm-specular: rgba(255, 255, 255, 0.12);
 
-  --adm-text: #f8fafc;
-  --adm-text-secondary: #cbd5e1;
-  --adm-text-muted: #8b98a9;
+  --adm-text: #f4f7f5;
+  --adm-text-secondary: #c4d0c9;
+  --adm-text-muted: #85948c;
 
-  --adm-accent: #34d399;
-  --adm-accent-hover: #10b981;
-  --adm-accent-soft: rgba(52, 211, 153, 0.13);
-  --adm-accent-border: rgba(52, 211, 153, 0.28);
-  --adm-accent-fg: #06281c;
+  --adm-accent: #28d18a;
+  --adm-accent-hover: #1fb878;
+  --adm-accent-soft: rgba(40, 209, 138, 0.16);
+  --adm-accent-border: rgba(40, 209, 138, 0.32);
+  --adm-accent-fg: #04180f;
 
   --adm-info: #38bdf8;
-  --adm-info-soft: rgba(56, 189, 248, 0.13);
+  --adm-info-soft: rgba(56, 189, 248, 0.14);
   --adm-info-border: rgba(56, 189, 248, 0.28);
 
   --adm-warn: #fbbf24;
-  --adm-warn-soft: rgba(251, 191, 36, 0.13);
+  --adm-warn-soft: rgba(251, 191, 36, 0.14);
   --adm-warn-border: rgba(251, 191, 36, 0.28);
 
   --adm-danger: #f87171;
-  --adm-danger-soft: rgba(248, 113, 113, 0.13);
+  --adm-danger-soft: rgba(248, 113, 113, 0.14);
   --adm-danger-border: rgba(248, 113, 113, 0.28);
 
   --adm-shadow-sm:
-    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 1px 2px rgba(0, 0, 0, 0.32),
     0 6px 16px -6px rgba(0, 0, 0, 0.45);
   --adm-shadow-glass:
     0 1px 2px rgba(0, 0, 0, 0.35),
-    0 16px 38px -16px rgba(0, 0, 0, 0.65),
+    0 14px 32px -14px rgba(0, 0, 0, 0.62),
     inset 0 1px 0 rgba(255, 255, 255, 0.09);
   --adm-shadow-float:
-    0 20px 50px -12px rgba(0, 0, 0, 0.78),
-    0 4px 14px -2px rgba(0, 0, 0, 0.45),
+    0 24px 56px -12px rgba(0, 0, 0, 0.8),
+    0 4px 14px -2px rgba(0, 0, 0, 0.48),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
@@ -137,41 +139,40 @@
   background-attachment: fixed;
 }
 
+/* Solid-backed glass cards — avoids nested backdrop-filter lag on large scrolling tables */
 .adm-glass {
   background: var(--adm-surface);
-  border: 1px solid var(--adm-border);
+  border: 0.5px solid var(--adm-border);
   box-shadow: var(--adm-shadow-glass);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
 }
 
 .adm-glass-strong {
   background: var(--adm-surface-strong);
-  border: 1px solid var(--adm-border);
+  border: 0.5px solid var(--adm-border-strong);
   box-shadow: var(--adm-shadow-float);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
 }
 
 .adm-rail {
   background: var(--adm-rail);
-  border-right: 1px solid var(--adm-border);
-  backdrop-filter: blur(28px) saturate(175%);
-  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  border-right: 0.5px solid var(--adm-border);
+  backdrop-filter: blur(18px) saturate(175%);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
 }
 
 .adm-topbar {
   background: var(--adm-header);
-  border-bottom: 1px solid var(--adm-border);
-  backdrop-filter: blur(24px) saturate(175%);
-  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  border-bottom: 0.5px solid var(--adm-border);
+  backdrop-filter: blur(16px) saturate(175%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
 }
 
 .adm-input {
   background: var(--adm-input-bg);
   border: 1px solid var(--adm-border);
   color: var(--adm-text);
-  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  transition: border-color 160ms var(--adm-ease), box-shadow 160ms var(--adm-ease), background-color 160ms ease;
 }
 
 .adm-input::placeholder {
@@ -186,9 +187,9 @@
 
 .adm-btn {
   background: var(--adm-surface-subtle);
-  border: 1px solid var(--adm-border);
+  border: 0.5px solid var(--adm-border);
   color: var(--adm-text);
-  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms var(--adm-ease), opacity 160ms ease;
 }
 
 .adm-btn:hover:not(:disabled) {
@@ -197,14 +198,21 @@
 }
 
 .adm-btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.97);
+}
+
+.adm-btn:focus-visible,
+.adm-btn-primary:focus-visible,
+.adm-btn-danger:focus-visible {
+  outline: 2px solid var(--adm-accent);
+  outline-offset: 2px;
 }
 
 .adm-btn-primary {
   background: var(--adm-accent);
   color: var(--adm-accent-fg);
-  border: 1px solid transparent;
-  transition: background-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+  border: 0.5px solid transparent;
+  transition: background-color 160ms ease, transform 160ms var(--adm-ease), opacity 160ms ease;
 }
 
 .adm-btn-primary:hover:not(:disabled) {
@@ -212,18 +220,35 @@
 }
 
 .adm-btn-primary:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .adm-btn-danger {
   background: var(--adm-danger-soft);
   color: var(--adm-danger);
-  border: 1px solid var(--adm-danger-border);
-  transition: background-color 150ms ease, transform 120ms ease;
+  border: 0.5px solid var(--adm-danger-border);
+  transition: background-color 160ms ease, transform 160ms var(--adm-ease), opacity 160ms ease;
 }
 
 .adm-btn-danger:hover:not(:disabled) {
-  filter: brightness(1.06);
+  opacity: 0.92;
+}
+
+.adm-btn-danger:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.adm-nav-item {
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--adm-ease);
+}
+
+.adm-nav-item:hover:not([aria-current="page"]) {
+  background: var(--adm-surface-hover);
+  color: var(--adm-text);
+}
+
+.adm-nav-item:active {
+  transform: scale(0.985);
 }
 
 /* Mobile bottom dock */
@@ -231,19 +256,19 @@
   background: var(--adm-sheet-bg);
   border: 1px solid var(--adm-border-strong);
   box-shadow: var(--adm-shadow-float);
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
 }
 
 /* Native select option readability in both Light and Dark */
 .mm-admin[data-admin-theme="dark"] select option {
-  background-color: #131920;
-  color: #f8fafc;
+  background-color: #141a17;
+  color: #f4f7f5;
 }
 
 .mm-admin[data-admin-theme="light"] select option {
   background-color: #ffffff;
-  color: #0f172a;
+  color: #0c120e;
 }
 
 /* Hide horizontal scrollbar on compact pill bars */
@@ -256,24 +281,45 @@
   display: none;
 }
 
-/* Smooth view entry */
+/* GPU-only smooth view & modal entry */
 @keyframes admFadeUp {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes admModalPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .adm-view-enter {
-  animation: admFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: admFadeUp 180ms var(--adm-ease) both;
+}
+
+.adm-modal-enter {
+  animation: admModalPop 200ms var(--adm-ease) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .adm-view-enter {
+  .adm-view-enter,
+  .adm-modal-enter {
     animation: none;
+  }
+  .mm-admin *,
+  .mm-admin *::before,
+  .mm-admin *::after {
+    transition-duration: 0.01ms !important;
   }
 }

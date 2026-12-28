@@ -244,7 +244,7 @@ export function CropsPage() {
       <div className="px-4 pt-0 md:px-5">
         {/* Ultra-slim category filter row directly beneath Markets top bar */}
         <div
-          className="flex gap-1.5 overflow-x-auto pb-0.5 pr-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex gap-1.5 overflow-x-auto pb-0.5 pr-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:gap-2 lg:overflow-visible lg:pr-0 lg:[mask-image:none] lg:[-webkit-mask-image:none]"
           style={{
             WebkitMaskImage: "linear-gradient(to right, black 94%, transparent 100%)",
             maskImage: "linear-gradient(to right, black 94%, transparent 100%)",
@@ -273,8 +273,8 @@ export function CropsPage() {
           })}
         </div>
 
-        {/* Normal, compact, well-proportioned 3D crop tiles (6×3 grid for 18 crops) */}
-        <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+        {/* Normal, compact, well-proportioned 3D crop tiles (6×3 grid on mobile, 5–6 cols on desktop) */}
+        <div className="mt-2.5 grid grid-cols-3 gap-2.5 lg:mt-3.5 lg:grid-cols-5 lg:gap-3.5 xl:grid-cols-6">
           {visibleCrops.map((c, idx) => (
             <MemoCropTile
               key={c.id}
@@ -409,21 +409,21 @@ export function CropsPage() {
         </div>
 
         {/* Desktop CTA (mobile uses floating MarketsAccessoryPill docked above 5-tab capsule) */}
-        <div className="hidden md:mt-6 md:block">
+        <div className="hidden md:mt-6 md:block lg:mt-5 lg:flex lg:justify-end">
           <button
             onClick={() => navigate({ to: "/markets", search: { crop: selected, qty } })}
             disabled={!location?.district}
-            className="press grad-primary flex h-14 w-full items-center justify-center gap-2 rounded-2xl px-4 text-base font-bold text-primary-foreground shadow-[var(--shadow-float)] disabled:opacity-60"
+            className="press grad-primary flex h-14 w-full items-center justify-center gap-2 rounded-2xl px-4 text-base font-bold text-primary-foreground shadow-[var(--shadow-float)] disabled:opacity-60 lg:h-11 lg:w-auto lg:min-w-[210px] lg:max-w-[260px] lg:rounded-[14px] lg:px-6 lg:text-sm"
           >
             <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
               {t("compareMarkets")}
-              <ArrowRight className="size-5" />
+              <ArrowRight className="size-5 lg:size-4" />
             </span>
           </button>
         </div>
         <div
           aria-hidden="true"
-          className="h-[calc(146px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:h-[calc(120px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))]"
+          className="h-[calc(146px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:h-[calc(120px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] lg:hidden"
         />
       </div>
     </Screen>

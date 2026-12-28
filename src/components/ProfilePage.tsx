@@ -336,13 +336,13 @@ export function ProfilePage() {
       <div className="page-enter">
         <TopBar title={t("profile")} back="/home" settings />
 
-        <div className="mx-auto w-full max-w-4xl space-y-4 px-0 pb-28 pt-0 md:space-y-6 md:pb-12">
+        <div className="mx-auto w-full max-w-4xl space-y-4 px-0 pb-28 pt-0 md:space-y-6 md:pb-12 lg:max-w-none lg:pb-12">
           {/* CLEAN APPLE-MINIMALIST PROFILE HERO CARD */}
-          <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]">
+          <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17] lg:p-7">
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-emerald-500/40 to-transparent" />
 
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between lg:gap-6">
+              <div className="flex min-w-0 items-center gap-4 lg:gap-5">
                 {/* Avatar + Camera Upload Badge */}
                 <div className="relative shrink-0">
                   <UserAvatar
@@ -406,11 +406,11 @@ export function ProfilePage() {
               </div>
 
               {/* Sleek Light Action Buttons */}
-              <div className="flex items-center gap-2 sm:shrink-0">
+              <div className="flex items-center gap-2 sm:shrink-0 lg:gap-2.5">
                 <button
                   type="button"
                   onClick={() => setEditing(true)}
-                  className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28] sm:flex-none"
+                  className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28] sm:flex-none lg:h-10 lg:whitespace-nowrap lg:px-4 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-emerald-500/40"
                 >
                   <PenLine className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span>{t("editProfile")}</span>
@@ -419,7 +419,7 @@ export function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => setLocationDialogOpen(true)}
-                  className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28] sm:flex-none"
+                  className="press inline-flex h-9.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/90 px-3.5 font-sans text-xs font-semibold text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:hover:bg-[#232D28] sm:flex-none lg:h-10 lg:whitespace-nowrap lg:px-4 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-emerald-500/40"
                 >
                   <MapPin className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span>{t("changeLocation")}</span>
@@ -429,7 +429,7 @@ export function ProfilePage() {
                   type="button"
                   onClick={() => void detect()}
                   disabled={status === "locating"}
-                  className="press grid size-9.5 shrink-0 place-items-center rounded-xl border border-slate-200/90 bg-slate-50/90 text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 disabled:opacity-60 dark:border-white/10 dark:bg-[#1C2420] dark:hover:bg-[#232D28]"
+                  className="press grid size-9.5 shrink-0 place-items-center rounded-xl border border-slate-200/90 bg-slate-50/90 text-foreground transition-colors hover:border-emerald-500/35 hover:bg-emerald-50/60 disabled:opacity-60 dark:border-white/10 dark:bg-[#1C2420] dark:hover:bg-[#232D28] lg:size-10 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-emerald-500/40"
                   aria-label={t("useMyLocation")}
                   title={t("useMyLocation")}
                 >

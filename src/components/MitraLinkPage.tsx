@@ -1234,7 +1234,7 @@ export function LinkPage() {
   return (
     <Screen>
       <LayoutGroup id="mitra-link-uber">
-        <div className="mm-link-surface page-enter bg-white dark:bg-black">
+        <div className="mm-link-surface page-enter bg-white dark:bg-black lg:bg-transparent lg:dark:bg-transparent">
           {/* CLEAN BOTANICAL EMERALD HEADER */}
           <TopBar
             title={t("mitraLink")}
@@ -1275,7 +1275,7 @@ export function LinkPage() {
             }
           />
 
-          <div className="mx-auto w-full max-w-4xl space-y-3.5 px-0 pb-28 pt-0 md:space-y-5 md:pb-12">
+          <div className="mx-auto w-full max-w-4xl space-y-3.5 px-0 pb-28 pt-0 md:space-y-5 md:pb-12 lg:max-w-none lg:pb-12">
             {/* BOTANICAL EMERALD 2-TAB SWITCHER WITH SNAPPY SPRING layoutId INDICATOR */}
             <div
               className="relative grid grid-cols-2 rounded-full bg-[#F1F5F2] p-1 dark:bg-[#141A17]"

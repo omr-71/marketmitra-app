@@ -1,28 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Check, CheckCircle2, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, Check, CheckCircle2, RotateCw } from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
   AdminCard,
   EmptyState,
+  SegmentedControl,
   SkeletonBlock,
   StatusPill,
 } from "@/components/admin/admin-primitives";
-import { formatAdminDateTime } from "@/components/admin/admin-types";
+import {
+  classifyAdminErrorRecord,
+  formatAdminDateTime,
+  type AdminErrorCategory,
+} from "@/components/admin/admin-types";
 import { getAdminErrors, resolveAdminError } from "@/lib/admin.functions";
 
 type Service =
-  | "all"
-  | "mitra_ai"
-  | "diagnosis"
-  | "weather"
-  | "authentication"
-  | "database"
-  | "market_data";
+  "all" | "mitra_ai" | "diagnosis" | "weather" | "authentication" | "database" | "market_data";
 type Severity = "all" | "warning" | "error" | "critical";
 type Status = "all" | "unresolved" | "resolved";
+type CategoryTab = "error" | "warning" | "info" | "all";
 
 export function AdminErrors() {
   const queryClient = useQueryClient();
@@ -31,6 +31,7 @@ export function AdminErrors() {
   const [service, setService] = useState<Service>("all");
   const [severity, setSeverity] = useState<Severity>("all");
   const [status, setStatus] = useState<Status>("unresolved");
+  const [categoryTab, setCategoryTab] = useState<CategoryTab>("error");
   const [date, setDate] = useState("");
 
   const filters = {
@@ -46,6 +47,21 @@ export function AdminErrors() {
     retry: false,
   });
 
+  const classified = useMemo(() => {
+    const rows = errors.data ?? [];
+    const grouped: Record<AdminErrorCategory, typeof rows> = {
+      error: [],
+      warning: [],
+      info: [],
+    };
+    for (const row of rows) {
+      grouped[classifyAdminErrorRecord(row)].push(row);
+    }
+    return { rows, grouped };
+  }, [errors.data]);
+
+  const visibleRows = categoryTab === "all" ? classified.rows : classified.grouped[categoryTab];
+
   const resolve = useMutation({
     mutationFn: resolveError,
     onSuccess: () => {
@@ -59,28 +75,47 @@ export function AdminErrors() {
   return (
     <AdminCard
       title="Error Center"
-      subtitle="Recent provider and application failures. Sensitive fields are scrubbed prior to storage."
-      icon={<AlertTriangle className="size-4" />}
+      subtitle="Genuine failures separated from HTTP 200 / empty-record provider info logs. Sensitive fields are scrubbed."
+      icon={<AlertTriangle className="size-4" strokeWidth={1.85} />}
       action={
         <div className="flex items-center gap-2">
           {errors.data && (
             <StatusPill
-              label={`${errors.data.length} record${errors.data.length === 1 ? "" : "s"}`}
-              tone={errors.data.length > 0 && status !== "resolved" ? "danger" : "neutral"}
+              label={`${classified.grouped.error.length} error${classified.grouped.error.length === 1 ? "" : "s"}`}
+              tone={
+                classified.grouped.error.length > 0 && status !== "resolved" ? "danger" : "success"
+              }
+              dot={classified.grouped.error.length > 0 && status !== "resolved"}
             />
           )}
           <button
             type="button"
             onClick={() => void errors.refetch()}
             disabled={errors.isFetching}
-            className="adm-btn inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold disabled:opacity-50"
+            className="adm-btn inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold disabled:opacity-50"
           >
-            <RefreshCw className={`size-3.5 ${errors.isFetching ? "animate-spin" : ""}`} />
+            <RotateCw
+              className={`size-3.5 ${errors.isFetching ? "animate-spin" : ""}`}
+              strokeWidth={1.85}
+            />
             <span>Refresh</span>
           </button>
         </div>
       }
     >
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
+        <SegmentedControl<CategoryTab>
+          value={categoryTab}
+          onChange={setCategoryTab}
+          options={[
+            { value: "error", label: "Errors", count: classified.grouped.error.length },
+            { value: "warning", label: "Warnings", count: classified.grouped.warning.length },
+            { value: "info", label: "Info / 200", count: classified.grouped.info.length },
+            { value: "all", label: "All", count: classified.rows.length },
+          ]}
+        />
+      </div>
+
       <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         <FilterSelect
           label="Service"
@@ -148,34 +183,41 @@ export function AdminErrors() {
           >
             Failed to load errors: {errors.error.message}
           </p>
-        ) : !errors.data?.length ? (
+        ) : !visibleRows.length ? (
           <EmptyState
-            icon={<CheckCircle2 className="size-6" />}
-            title="No matching error records"
-            description="All services are clear for the selected filter criteria."
+            icon={<CheckCircle2 className="size-6" strokeWidth={1.85} />}
+            title={
+              categoryTab === "error"
+                ? "Zero active errors"
+                : "No matching records in this category"
+            }
+            description={
+              categoryTab === "error" && classified.grouped.info.length > 0
+                ? `${classified.grouped.info.length} informational HTTP 200 / empty-record provider log(s) are filed under Info / 200.`
+                : "All services are clear for the selected filter criteria."
+            }
           />
         ) : (
           <ul className="space-y-2.5">
-            {errors.data.map((error) => {
+            {visibleRows.map((error) => {
               const isProviderLog = error.service === "market_data";
+              const category = classifyAdminErrorRecord(error);
               return (
                 <li
                   key={error.id}
                   className="flex flex-wrap items-start justify-between gap-3 rounded-2xl p-4"
                   style={{
                     background: "var(--adm-surface-subtle)",
-                    border: "1px solid var(--adm-border)",
+                    border: "0.5px solid var(--adm-border)",
                   }}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <StatusPill label={error.service.replaceAll("_", " ")} tone="neutral" />
                       <StatusPill
-                        label={error.severity}
+                        label={category === "info" ? "Info · 200" : error.severity}
                         tone={
-                          error.severity === "critical" || error.severity === "error"
-                            ? "danger"
-                            : "warning"
+                          category === "info" ? "info" : category === "error" ? "danger" : "warning"
                         }
                       />
                       <StatusPill
@@ -215,9 +257,9 @@ export function AdminErrors() {
                       type="button"
                       disabled={resolve.isPending}
                       onClick={() => resolve.mutate({ data: { id: error.id } })}
-                      className="adm-btn inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
+                      className="adm-btn inline-flex h-8.5 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
                     >
-                      <Check className="size-3.5" />
+                      <Check className="size-3.5" strokeWidth={1.85} />
                       <span>Resolve</span>
                     </button>
                   )}
@@ -244,10 +286,7 @@ function FilterSelect({
 }) {
   return (
     <label className="block">
-      <span
-        className="block text-[11px] font-semibold"
-        style={{ color: "var(--adm-text-muted)" }}
-      >
+      <span className="block text-[11px] font-semibold" style={{ color: "var(--adm-text-muted)" }}>
         {label}
       </span>
       <select

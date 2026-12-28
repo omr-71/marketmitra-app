@@ -1300,6 +1300,105 @@
   }
 }
 
+/* ============================================================================
+   Desktop Chrome Polish (>= 1024px sidebar shell) — Mobile (< 1024px) untouched
+   ============================================================================ */
+
+@media (min-width: 1024px) {
+  .mm-schemes-root,
+  .mm-schemes-portal {
+    --mm-bottom-nav-h: 0px;
+  }
+
+  .mm-schemes-root {
+    height: calc(100dvh - 32px);
+    border-radius: 24px;
+    border: 1px solid var(--header-hairline);
+  }
+
+  .mm-schemes-root .edge-mask-bottom {
+    display: none;
+  }
+
+  .mm-schemes-root .top-bar {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    overflow: visible;
+    padding: 12px 32px 10px;
+    min-height: 60px;
+    gap: 12px;
+  }
+
+  .mm-schemes-root .top-right-group {
+    flex-shrink: 0;
+    padding-right: 4px;
+    gap: 10px;
+  }
+
+  .mm-schemes-root .scope-pill {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .mm-schemes-root .seg-btn {
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mm-schemes-root .scroll-area {
+    overflow-x: clip;
+    padding: 12px 32px 48px;
+  }
+
+  .mm-schemes-root .scroll-inner {
+    max-width: 1056px;
+    margin: 0 auto;
+  }
+
+  .mm-schemes-root .circle-btn:focus-visible,
+  .mm-schemes-root .hero-cta:focus-visible,
+  .mm-schemes-root .cat-pill:focus-visible,
+  .mm-schemes-root .seg-btn:focus-visible,
+  .mm-schemes-root .portal-row:focus-visible,
+  .mm-schemes-root .pop-item:focus-visible,
+  .mm-schemes-portal .search-island:focus-visible {
+    outline: 2px solid var(--emerald);
+    outline-offset: 2px;
+  }
+
+  .mm-schemes-portal .search-island {
+    right: 28px;
+    bottom: 28px;
+  }
+
+  .mm-schemes-portal .floating-sheet {
+    left: calc(18rem + 16px);
+    right: 16px;
+  }
+
+  .mm-schemes-portal .mm-action-toast {
+    left: calc(9rem + 50%);
+  }
+}
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .mm-schemes-root .scheme-row:hover,
+  .mm-schemes-root .portal-row:hover,
+  .mm-schemes-root .pop-item:hover {
+    background: var(--bg-row-active);
+  }
+
+  .mm-schemes-root .circle-btn:hover,
+  .mm-schemes-root .hero-cta:hover,
+  .mm-schemes-root .cat-pill:hover,
+  .mm-schemes-portal .search-island:hover {
+    transform: translateY(-1px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mm-schemes-root *,
   .mm-schemes-portal * {

@@ -1,6 +1,6 @@
-import { X } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import type { AdminCount } from "@/lib/admin.functions";
 
@@ -24,9 +24,7 @@ export function AdminCard({
   noPadding?: boolean;
 }) {
   return (
-    <section
-      className={`adm-glass rounded-2xl ${noPadding ? "" : "p-5"} ${className}`}
-    >
+    <section className={`adm-glass rounded-[20px] ${noPadding ? "" : "p-5"} ${className}`}>
       {(title || action) && (
         <div
           className={`flex flex-wrap items-start justify-between gap-3 ${
@@ -56,10 +54,7 @@ export function AdminCard({
                 </h2>
               )}
               {subtitle && (
-                <p
-                  className="mt-0.5 text-xs"
-                  style={{ color: "var(--adm-text-muted)" }}
-                >
+                <p className="mt-0.5 text-xs" style={{ color: "var(--adm-text-muted)" }}>
                   {subtitle}
                 </p>
               )}
@@ -105,8 +100,8 @@ export function StatTile({
     <Wrapper
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className={`adm-glass flex flex-col justify-between rounded-2xl p-4 text-left transition-all ${
-        onClick ? "cursor-pointer hover:-translate-y-0.5 active:scale-[0.99]" : ""
+      className={`adm-glass flex flex-col justify-between rounded-[20px] p-4 text-left transition-transform duration-200 ${
+        onClick ? "cursor-pointer hover:-translate-y-0.5 active:scale-[0.985]" : ""
       }`}
     >
       <div className="flex items-center justify-between gap-2">
@@ -135,10 +130,7 @@ export function StatTile({
         {typeof value === "number" ? value.toLocaleString("en-IN") : value}
       </p>
       {sublabel && (
-        <p
-          className="mt-1 truncate text-[11px]"
-          style={{ color: "var(--adm-text-muted)" }}
-        >
+        <p className="mt-1 truncate text-[11px]" style={{ color: "var(--adm-text-muted)" }}>
           {sublabel}
         </p>
       )}
@@ -193,12 +185,7 @@ export function StatusPill({
         color: s.color,
       }}
     >
-      {dot && (
-        <span
-          className="size-1.5 rounded-full"
-          style={{ background: s.color }}
-        />
-      )}
+      {dot && <span className="size-1.5 rounded-full" style={{ background: s.color }} />}
       {label}
     </span>
   );
@@ -364,10 +351,7 @@ export function BarList({
         return (
           <li key={row.key}>
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span
-                className="truncate font-medium"
-                style={{ color: "var(--adm-text-secondary)" }}
-              >
+              <span className="truncate font-medium" style={{ color: "var(--adm-text-secondary)" }}>
                 {row.key}
               </span>
               <span
@@ -417,10 +401,7 @@ export function SparkBarChart({
         {series.map((point) => {
           const heightPct = point.count === 0 ? 4 : Math.max(8, (point.count / max) * 100);
           return (
-            <div
-              key={point.day}
-              className="group relative flex h-full flex-1 items-end"
-            >
+            <div key={point.day} className="group relative flex h-full flex-1 items-end">
               <div
                 className="pointer-events-none absolute -top-7 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-lg px-2 py-0.5 font-mono text-[10px] font-semibold shadow-md group-hover:block"
                 style={{
@@ -603,6 +584,130 @@ export function BottomSheet({
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Centered Apple iOS 26 Liquid Glass confirmation dialog (replaces native window.confirm).
+ * Supports Escape/backdrop dismiss and restores focus to the trigger element on close.
+ */
+export function ConfirmModal({
+  open,
+  title,
+  description,
+  confirmLabel = "Delete",
+  cancelLabel = "Cancel",
+  destructive = true,
+  busy = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    cancelBtnRef.current?.focus();
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      previousFocusRef.current?.focus();
+    };
+  }, [open, busy, onCancel]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: "var(--adm-overlay)", backdropFilter: "blur(6px)" }}
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onCancel();
+      }}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="adm-confirm-title"
+        aria-describedby="adm-confirm-desc"
+        className="adm-glass-strong adm-modal-enter w-full max-w-sm rounded-[24px] p-6"
+      >
+        <div className="flex items-start gap-3">
+          <span
+            className="grid size-10 shrink-0 place-items-center rounded-2xl"
+            style={
+              destructive
+                ? {
+                    background: "var(--adm-danger-soft)",
+                    border: "1px solid var(--adm-danger-border)",
+                    color: "var(--adm-danger)",
+                  }
+                : {
+                    background: "var(--adm-accent-soft)",
+                    border: "1px solid var(--adm-accent-border)",
+                    color: "var(--adm-accent)",
+                  }
+            }
+          >
+            <AlertTriangle className="size-5" strokeWidth={1.85} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3
+              id="adm-confirm-title"
+              className="text-sm font-bold tracking-tight"
+              style={{ color: "var(--adm-text)" }}
+            >
+              {title}
+            </h3>
+            <p
+              id="adm-confirm-desc"
+              className="mt-1.5 text-xs leading-relaxed"
+              style={{ color: "var(--adm-text-secondary)" }}
+            >
+              {description}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <button
+            ref={cancelBtnRef}
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="adm-btn h-9 rounded-xl px-4 text-xs font-semibold disabled:opacity-50"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className={`${
+              destructive ? "adm-btn-danger" : "adm-btn-primary"
+            } h-9 rounded-xl px-4 text-xs font-semibold disabled:opacity-50`}
+          >
+            {busy ? "Deleting…" : confirmLabel}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -16,7 +16,7 @@ export type AdminNavItem = {
   label: string;
   shortLabel: string;
   description: string;
-  group: "Operations" | "Platform" | "System";
+  group: "Overview" | "Operations" | "Platform" | "System";
 };
 
 export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
@@ -25,7 +25,7 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     label: "Overview",
     shortLabel: "Overview",
     description: "Platform metrics, registrations, service probes, and live activity",
-    group: "Operations",
+    group: "Overview",
   },
   {
     id: "users",
@@ -52,7 +52,8 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     id: "schemes",
     label: "Scheme Updates Queue",
     shortLabel: "Scheme Queue",
-    description: "Daily PIB RSS discoveries, review queue, publishing, and deduped scheme push alerts",
+    description:
+      "Daily PIB RSS discoveries, review queue, publishing, and deduped scheme push alerts",
     group: "Platform",
   },
   {
@@ -101,15 +102,22 @@ export function resolveLegacyHashToTab(hash: string): AdminTabId | null {
   if (!clean) return null;
   if (isAdminTabId(clean)) return clean;
   if (clean.includes("user")) return "users";
-  if (clean.includes("market") || clean.includes("crop") || clean.includes("weather")) return "market";
-  if (clean.includes("diagnos") || clean.includes("scheme") || clean.includes("link") || clean.includes("mitra")) {
+  if (clean.includes("market") || clean.includes("crop") || clean.includes("weather"))
+    return "market";
+  if (
+    clean.includes("diagnos") ||
+    clean.includes("scheme") ||
+    clean.includes("link") ||
+    clean.includes("mitra")
+  ) {
     return "diagnostics";
   }
   if (clean.includes("notice") || clean.includes("fcm") || clean.includes("push")) return "push";
   if (clean.includes("feedback")) return "feedback";
   if (clean.includes("error") || clean.includes("audit")) return "errors";
   if (clean.includes("feature") || clean.includes("setting")) return "settings";
-  if (clean.includes("overview") || clean.includes("health") || clean.includes("activity")) return "overview";
+  if (clean.includes("overview") || clean.includes("health") || clean.includes("activity"))
+    return "overview";
   return null;
 }
 
@@ -168,4 +176,31 @@ export function formatOperatorLabel(email: string): { name: string; initials: st
       ? `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase()
       : cleaned.slice(0, 2).toUpperCase() || "AD";
   return { name: cleaned || "Administrator", initials };
+}
+
+export type AdminErrorCategory = "error" | "warning" | "info";
+
+/**
+ * Separates genuine failures from HTTP 200 / empty-record provider info logs
+ * so informational AGMARKNET responses never inflate the Error Center badge.
+ */
+export function classifyAdminErrorRecord(record: {
+  service?: string | null;
+  severity?: string | null;
+  error_type?: string | null;
+  message?: string | null;
+}): AdminErrorCategory {
+  const sev = String(record.severity ?? "").toLowerCase();
+  const type = String(record.error_type ?? "").toLowerCase();
+  const msg = String(record.message ?? "").toLowerCase();
+  const combined = `${type} ${msg}`;
+
+  const isInfoOrHttp200 =
+    sev === "info" ||
+    /\bhttp\s*200\b|\bstatus\s*200\b|no current records returned|no records returned|0 records returned|empty records/i.test(
+      combined,
+    );
+  if (isInfoOrHttp200) return "info";
+  if (sev === "warning" || sev === "warn") return "warning";
+  return "error";
 }

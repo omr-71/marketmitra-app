@@ -18,6 +18,7 @@ import { toast } from "sonner";
 
 import {
   AdminCard,
+  ConfirmModal,
   EmptyState,
   SkeletonBlock,
   StatusPill,
@@ -114,6 +115,7 @@ export function AdminNotices() {
   const endNoticeFn = useServerFn(endAdminNotice);
   const archiveNotice = useServerFn(archiveAdminNotice);
   const [draft, setDraft] = useState<NoticeDraft>(emptyDraft);
+  const [pendingDelete, setPendingDelete] = useState<AdminNotice | null>(null);
 
   const notices = useQuery({
     queryKey: ["admin", "notices"],
@@ -192,6 +194,7 @@ export function AdminNotices() {
       queryClient.setQueryData<AdminNotice[]>(["admin", "notices"], (prev) =>
         (prev ?? []).filter((item) => item.id !== deletedId),
       );
+      setPendingDelete(null);
       toast.success("System notice deleted.");
       if (draft.id === deletedId) setDraft(emptyDraft);
       await syncCaches();
@@ -346,8 +349,7 @@ export function AdminNotices() {
             <button
               type="button"
               disabled={
-                polish.isPending ||
-                draft.title.trim().length + draft.body.trim().length < 2
+                polish.isPending || draft.title.trim().length + draft.body.trim().length < 2
               }
               onClick={() =>
                 polish.mutate({
@@ -563,10 +565,7 @@ export function AdminNotices() {
       )}
 
       {/* Active & Scheduled Notices List */}
-      <div
-        className="mt-5 pt-4"
-        style={{ borderTop: "1px solid var(--adm-border)" }}
-      >
+      <div className="mt-5 pt-4" style={{ borderTop: "1px solid var(--adm-border)" }}>
         <h3
           className="mb-3 text-[11px] font-semibold uppercase tracking-wider"
           style={{ color: "var(--adm-text-muted)" }}
@@ -631,10 +630,7 @@ export function AdminNotices() {
                         </span>
                       )}
                     </div>
-                    <p
-                      className="mt-2 text-sm font-semibold"
-                      style={{ color: "var(--adm-text)" }}
-                    >
+                    <p className="mt-2 text-sm font-semibold" style={{ color: "var(--adm-text)" }}>
                       {notice.title}
                     </p>
                     <p
@@ -678,15 +674,7 @@ export function AdminNotices() {
                     <button
                       type="button"
                       disabled={archive.isPending}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Delete "${notice.title}"? This immediately removes it from the app.`,
-                          )
-                        ) {
-                          archive.mutate(notice.id);
-                        }
-                      }}
+                      onClick={() => setPendingDelete(notice)}
                       className="adm-btn-danger inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold disabled:opacity-50"
                     >
                       <Trash2 className="size-3.5" />
@@ -699,6 +687,24 @@ export function AdminNotices() {
           </ul>
         )}
       </div>
+
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title="Delete system notice?"
+        description={
+          pendingDelete
+            ? `Delete "${pendingDelete.title}"? This immediately removes the popup from the app for all farmers.`
+            : ""
+        }
+        confirmLabel="Delete notice"
+        cancelLabel="Cancel"
+        destructive
+        busy={archive.isPending}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) archive.mutate(pendingDelete.id);
+        }}
+      />
     </AdminCard>
   );
 }

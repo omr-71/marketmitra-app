@@ -3,20 +3,21 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   AlertTriangle,
-  Bell,
+  BarChart3,
+  BellDot,
   ChevronLeft,
   ChevronRight,
-  Database,
   Eye,
   EyeOff,
-  LayoutDashboard,
+  FileSearch,
+  Gauge,
   Loader2,
   LockKeyhole,
   LogOut,
-  MessageSquare,
+  MessageSquareWarning,
   Moon,
-  RefreshCw,
-  ScanLine,
+  RefreshCcw,
+  RotateCw,
   Search,
   Settings,
   ShieldCheck,
@@ -31,6 +32,7 @@ import { AdminMobileConsole } from "@/components/admin/admin-mobile-console";
 import { AdminCard, StatusPill } from "@/components/admin/admin-primitives";
 import {
   ADMIN_NAV_ITEMS,
+  classifyAdminErrorRecord,
   formatOperatorLabel,
   getAdminNavItem,
   isAdminTabId,
@@ -337,10 +339,7 @@ function AdminLogin({
         {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
       </button>
 
-      <form
-        onSubmit={submit}
-        className="adm-glass-strong w-full max-w-md rounded-3xl p-7 sm:p-8"
-      >
+      <form onSubmit={submit} className="adm-glass-strong w-full max-w-md rounded-3xl p-7 sm:p-8">
         <div className="flex items-center gap-3">
           <span
             className="grid size-11 place-items-center rounded-2xl"
@@ -355,26 +354,17 @@ function AdminLogin({
             <p className="text-base font-bold tracking-tight" style={{ color: "var(--adm-text)" }}>
               Market<span style={{ color: "var(--adm-accent)" }}>Mitra</span>
             </p>
-            <p
-              className="text-[11px] font-semibold"
-              style={{ color: "var(--adm-text-muted)" }}
-            >
+            <p className="text-[11px] font-semibold" style={{ color: "var(--adm-text-muted)" }}>
               Admin Console
             </p>
           </div>
         </div>
 
         <div className="mt-7">
-          <h1
-            className="text-xl font-bold tracking-tight"
-            style={{ color: "var(--adm-text)" }}
-          >
+          <h1 className="text-xl font-bold tracking-tight" style={{ color: "var(--adm-text)" }}>
             Sign in to continue
           </h1>
-          <p
-            className="mt-1 text-xs leading-relaxed"
-            style={{ color: "var(--adm-text-muted)" }}
-          >
+          <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--adm-text-muted)" }}>
             Authorised administrators only. All administrative changes are logged in the audit
             trail.
           </p>
@@ -493,10 +483,7 @@ function Unauthorized({
         <h1 className="mt-5 text-xl font-bold tracking-tight" style={{ color: "var(--adm-text)" }}>
           Access Restricted
         </h1>
-        <p
-          className="mt-2 text-xs leading-relaxed"
-          style={{ color: "var(--adm-text-secondary)" }}
-        >
+        <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--adm-text-secondary)" }}>
           The account <strong style={{ color: "var(--adm-text)" }}>{email}</strong> does not hold
           administrator privileges in{" "}
           <code className="font-mono" style={{ color: "var(--adm-accent)" }}>
@@ -680,11 +667,10 @@ function AdminConsole({
   });
 
   const unresolvedErrorCount = unresolvedErrorsSummary.data
-    ? unresolvedErrorsSummary.data.length
+    ? unresolvedErrorsSummary.data.filter((item) => classifyAdminErrorRecord(item) === "error")
+        .length
     : null;
-  const openFeedbackCount = openFeedbackSummary.data
-    ? openFeedbackSummary.data.total
-    : null;
+  const openFeedbackCount = openFeedbackSummary.data ? openFeedbackSummary.data.total : null;
 
   const forbidden =
     overview.isError && /forbidden/i.test(String((overview.error as Error)?.message ?? ""));
@@ -717,9 +703,7 @@ function AdminConsole({
     if (!trimmed) return;
     setUserSearchSeed(trimmed);
     selectTab("users");
-    window.dispatchEvent(
-      new CustomEvent("marketmitra-admin-user-search", { detail: trimmed }),
-    );
+    window.dispatchEvent(new CustomEvent("marketmitra-admin-user-search", { detail: trimmed }));
   };
 
   /* -------------------- Render Dedicated View for Active Tab -------------------- */
@@ -777,9 +761,7 @@ function AdminConsole({
   ) : activeTab === "feedback" ? (
     <AdminFeedbackView mobile={!isDesktop} />
   ) : activeTab === "errors" ? (
-    <AdminErrorsLogsView
-      {...(unresolvedErrorCount !== null ? { unresolvedErrorCount } : {})}
-    />
+    <AdminErrorsLogsView {...(unresolvedErrorCount !== null ? { unresolvedErrorCount } : {})} />
   ) : (
     <AdminSettingsView
       email={email}
@@ -816,14 +798,14 @@ function AdminConsole({
 
   const operator = formatOperatorLabel(email);
   const currentNav = getAdminNavItem(activeTab);
-  const navGroups: Array<"Operations" | "Platform" | "System"> = [
+  const navGroups: Array<"Overview" | "Operations" | "Platform" | "System"> = [
+    "Overview",
     "Operations",
     "Platform",
     "System",
   ];
   const allHealthy =
-    (health.data?.services.length ?? 0) > 0 &&
-    health.data!.services.every((service) => service.ok);
+    (health.data?.services.length ?? 0) > 0 && health.data!.services.every((service) => service.ok);
 
   return (
     <div className="flex min-h-[100dvh]">
@@ -836,8 +818,8 @@ function AdminConsole({
       >
         {/* Brand Header */}
         <div
-          className="flex h-16 items-center gap-3 px-4"
-          style={{ borderBottom: "1px solid var(--adm-border)" }}
+          className="flex h-14 shrink-0 items-center gap-3 px-4"
+          style={{ borderBottom: "0.5px solid var(--adm-border)" }}
         >
           <span
             className="grid size-9 shrink-0 place-items-center rounded-xl"
@@ -867,20 +849,20 @@ function AdminConsole({
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-3.5">
           {navGroups.map((group) => {
             const items = ADMIN_NAV_ITEMS.filter((item) => item.group === group);
             return (
               <div key={group}>
                 {!railCollapsed && (
                   <p
-                    className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider"
+                    className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-[0.08em]"
                     style={{ color: "var(--adm-text-muted)" }}
                   >
                     {group}
                   </p>
                 )}
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {items.map((item) => {
                     const active = item.id === activeTab;
                     const badge =
@@ -902,18 +884,18 @@ function AdminConsole({
                         aria-current={active ? "page" : undefined}
                         title={railCollapsed ? item.label : undefined}
                         onClick={() => selectTab(item.id)}
-                        className={`flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] font-semibold transition-all ${
+                        className={`adm-nav-item flex h-9 w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] font-semibold ${
                           railCollapsed ? "justify-center" : ""
                         }`}
                         style={
                           active
                             ? {
                                 background: "var(--adm-accent-soft)",
-                                border: "1px solid var(--adm-accent-border)",
+                                border: "0.5px solid var(--adm-accent-border)",
                                 color: "var(--adm-accent)",
                               }
                             : {
-                                border: "1px solid transparent",
+                                border: "0.5px solid transparent",
                                 color: "var(--adm-text-secondary)",
                               }
                         }
@@ -921,10 +903,12 @@ function AdminConsole({
                         <RailIcon id={item.id} />
                         {!railCollapsed && (
                           <>
-                            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                            <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                              {item.label}
+                            </span>
                             {badge !== undefined && (
                               <span
-                                className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums"
+                                className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums"
                                 style={
                                   badgeTone === "danger"
                                     ? {
@@ -952,16 +936,13 @@ function AdminConsole({
         </nav>
 
         {/* Bottom Operator Identity & Rail Collapse */}
-        <div
-          className="p-3"
-          style={{ borderTop: "1px solid var(--adm-border)" }}
-        >
+        <div className="shrink-0 p-3" style={{ borderTop: "0.5px solid var(--adm-border)" }}>
           {!railCollapsed ? (
             <div
-              className="flex items-center gap-2.5 rounded-2xl p-2"
+              className="flex items-center gap-2.5 rounded-2xl p-2.5"
               style={{
                 background: "var(--adm-surface-subtle)",
-                border: "1px solid var(--adm-border)",
+                border: "0.5px solid var(--adm-border)",
               }}
             >
               <span
@@ -974,14 +955,25 @@ function AdminConsole({
                 {operator.initials}
               </span>
               <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <p
+                    className="truncate text-xs font-semibold leading-tight"
+                    style={{ color: "var(--adm-text)" }}
+                  >
+                    {operator.name}
+                  </p>
+                  <span
+                    className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide"
+                    style={{
+                      background: "var(--adm-accent-soft)",
+                      color: "var(--adm-accent)",
+                    }}
+                  >
+                    Admin
+                  </span>
+                </div>
                 <p
-                  className="truncate text-xs font-semibold"
-                  style={{ color: "var(--adm-text)" }}
-                >
-                  {operator.name}
-                </p>
-                <p
-                  className="truncate text-[10px]"
+                  className="mt-0.5 truncate text-[10px] leading-tight"
                   style={{ color: "var(--adm-text-muted)" }}
                 >
                   {email}
@@ -994,7 +986,7 @@ function AdminConsole({
                 title="Collapse sidebar"
                 className="adm-btn grid size-7 shrink-0 place-items-center rounded-lg"
               >
-                <ChevronLeft className="size-3.5" />
+                <ChevronLeft className="size-3.5" strokeWidth={1.85} />
               </button>
             </div>
           ) : (
@@ -1005,7 +997,7 @@ function AdminConsole({
               title="Expand sidebar"
               className="adm-btn mx-auto grid size-9 place-items-center rounded-xl"
             >
-              <ChevronRight className="size-4" />
+              <ChevronRight className="size-4" strokeWidth={1.85} />
             </button>
           )}
         </div>
@@ -1013,30 +1005,23 @@ function AdminConsole({
 
       {/* Main Column */}
       <div
-        className={`flex min-w-0 flex-1 flex-col transition-[margin] duration-200 ${
+        className={`flex min-w-0 flex-1 flex-col overflow-x-clip transition-[margin] duration-200 ${
           railCollapsed ? "ml-[74px]" : "ml-[252px]"
         }`}
       >
-        {/* Top Command Bar */}
-        <header className="adm-topbar sticky top-0 z-30 flex h-16 items-center gap-4 px-6 xl:px-8">
-          <div className="min-w-0">
+        {/* Pinned Top Command Bar (56px, subtle blur + 0.5px hairline) */}
+        <header className="adm-topbar sticky top-0 z-30 flex h-14 items-center gap-4 px-6 xl:px-8">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2.5">
               <h1
-                className="truncate text-base font-bold tracking-tight"
+                className="truncate text-[15px] font-bold leading-tight tracking-tight"
                 style={{ color: "var(--adm-text)" }}
               >
                 {currentNav.label}
               </h1>
-              {health.data && (
-                <StatusPill
-                  label={allHealthy ? "Services OK" : "Check Probes"}
-                  tone={allHealthy ? "success" : "warning"}
-                  dot
-                />
-              )}
             </div>
             <p
-              className="truncate text-[11px]"
+              className="truncate text-[11px] leading-tight"
               style={{ color: "var(--adm-text-muted)" }}
             >
               {currentNav.description}
@@ -1049,11 +1034,12 @@ function AdminConsole({
               e.preventDefault();
               submitDesktopSearch(globalSearch);
             }}
-            className="ml-auto hidden w-full max-w-sm xl:block"
+            className="hidden w-full max-w-xs xl:block"
           >
             <label className="relative block">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2"
+                strokeWidth={1.85}
                 style={{ color: "var(--adm-text-muted)" }}
               />
               <input
@@ -1061,14 +1047,14 @@ function AdminConsole({
                 type="search"
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder="Search users by name, email, or district…"
-                className="adm-input h-9 w-full rounded-xl pr-12 pl-8 text-xs"
+                placeholder="Search users…"
+                className="adm-input h-8.5 w-full rounded-full pr-11 pl-8 text-xs"
               />
               <kbd
                 className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded px-1.5 py-0.5 font-mono text-[10px]"
                 style={{
                   background: "var(--adm-surface-subtle)",
-                  border: "1px solid var(--adm-border)",
+                  border: "0.5px solid var(--adm-border)",
                   color: "var(--adm-text-muted)",
                 }}
               >
@@ -1077,16 +1063,28 @@ function AdminConsole({
             </label>
           </form>
 
-          {/* Right Action Controls */}
-          <div className="ml-auto flex shrink-0 items-center gap-2 xl:ml-0">
+          {/* Right Action Cluster (uniform 8px gap, never shifts across routes) */}
+          <div className="flex shrink-0 items-center gap-2">
+            {health.data && (
+              <StatusPill
+                label={allHealthy ? "LIVE" : "CHECK"}
+                tone={allHealthy ? "success" : "warning"}
+                dot
+              />
+            )}
+
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              title={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
-              className="adm-btn inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+              title={theme === "dark" ? "Switch to Light Glass" : "Switch to Dark Glass"}
+              className="adm-btn inline-flex h-8.5 items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
             >
-              {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+              {theme === "dark" ? (
+                <Sun className="size-3.5" strokeWidth={1.85} />
+              ) : (
+                <Moon className="size-3.5" strokeWidth={1.85} />
+              )}
               <span>{theme === "dark" ? "Light" : "Dark"}</span>
             </button>
 
@@ -1094,25 +1092,28 @@ function AdminConsole({
               type="button"
               onClick={() => void handleRefreshAll()}
               disabled={isSyncing}
-              className="adm-btn inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
+              className="adm-btn inline-flex h-8.5 items-center gap-1.5 rounded-full px-3 text-xs font-semibold disabled:opacity-50"
             >
-              <RefreshCw className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+              <RotateCw
+                className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`}
+                strokeWidth={1.85}
+              />
               <span>{isSyncing ? "Refreshing…" : "Refresh"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => void supabase.auth.signOut()}
-              className="adm-btn-danger inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+              className="adm-btn-danger inline-flex h-8.5 items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
             >
-              <LogOut className="size-3.5" />
+              <LogOut className="size-3.5" strokeWidth={1.85} />
               <span>Sign out</span>
             </button>
           </div>
         </header>
 
         {/* Active View Workspace */}
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-6 xl:px-8">
+        <main className="mx-auto w-full max-w-[1380px] flex-1 px-6 py-5 xl:px-8">
           {activeViewContent}
         </main>
       </div>
@@ -1123,22 +1124,22 @@ function AdminConsole({
 function RailIcon({ id }: { id: AdminTabId }) {
   switch (id) {
     case "overview":
-      return <LayoutDashboard className="size-4 shrink-0" />;
+      return <Gauge className="size-4 shrink-0" strokeWidth={1.85} />;
     case "users":
-      return <Users className="size-4 shrink-0" />;
+      return <Users className="size-4 shrink-0" strokeWidth={1.85} />;
     case "market":
-      return <Database className="size-4 shrink-0" />;
+      return <BarChart3 className="size-4 shrink-0" strokeWidth={1.85} />;
     case "diagnostics":
-      return <ScanLine className="size-4 shrink-0" />;
+      return <FileSearch className="size-4 shrink-0" strokeWidth={1.85} />;
     case "schemes":
-      return <Database className="size-4 shrink-0" />;
+      return <RefreshCcw className="size-4 shrink-0" strokeWidth={1.85} />;
     case "push":
-      return <Bell className="size-4 shrink-0" />;
+      return <BellDot className="size-4 shrink-0" strokeWidth={1.85} />;
     case "feedback":
-      return <MessageSquare className="size-4 shrink-0" />;
+      return <MessageSquareWarning className="size-4 shrink-0" strokeWidth={1.85} />;
     case "errors":
-      return <AlertTriangle className="size-4 shrink-0" />;
+      return <AlertTriangle className="size-4 shrink-0" strokeWidth={1.85} />;
     case "settings":
-      return <Settings className="size-4 shrink-0" />;
+      return <Settings className="size-4 shrink-0" strokeWidth={1.85} />;
   }
 }

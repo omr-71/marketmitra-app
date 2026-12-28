@@ -173,7 +173,7 @@ function LauncherOrb({
           : undefined
       }
       className={[
-        "group fixed bottom-24 right-4 z-[38] hidden place-items-center md:grid lg:bottom-6 lg:right-6",
+        "group fixed bottom-24 right-4 z-[38] hidden place-items-center md:grid lg:hidden",
         "size-12 lg:size-14",
         "touch-none select-none",
         "cursor-grab active:cursor-grabbing",

@@ -1567,6 +1567,72 @@
   border-color: var(--sheet-accent);
 }
 
+/* ============================================================================
+   Desktop Chrome Polish (>= 1024px sidebar shell) — Mobile (< 1024px) untouched
+   ============================================================================ */
+
+@media (min-width: 1024px) {
+  .mm-weather-root,
+  .mm-weather-portal {
+    --mm-bottom-nav-h: 0px;
+  }
+
+  .mm-weather-root {
+    min-height: calc(100dvh - 32px);
+    border-radius: 24px;
+    padding: 20px 32px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    box-shadow: 0 12px 40px -16px rgba(15, 23, 42, 0.16);
+  }
+
+  .dark .mm-weather-root,
+  [data-theme="dark"] .mm-weather-root,
+  [data-theme="midnight"] .mm-weather-root {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  .mm-weather-root .shell {
+    max-width: 760px;
+    border-radius: 28px;
+    min-height: calc(100dvh - 72px);
+  }
+
+  .mm-weather-root .top-bar {
+    position: sticky;
+    top: 0;
+    left: auto;
+    transform: none;
+    max-width: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 14px 22px 10px;
+    border-radius: 28px 28px 0 0;
+  }
+
+  .mm-weather-root .main {
+    padding: 10px 24px 48px;
+    gap: 16px;
+  }
+
+  .mm-weather-root .card {
+    padding: 18px 22px;
+  }
+
+  .mm-weather-root .hourly-scroll {
+    margin: 0 -22px;
+    padding: 2px 22px 4px;
+  }
+
+  .mm-weather-portal .toast {
+    left: calc(9rem + 50%);
+  }
+
+  .mm-weather-portal .sheet {
+    left: 18rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mm-weather-root *,
   .mm-weather-portal * {

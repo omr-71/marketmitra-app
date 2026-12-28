@@ -874,6 +874,42 @@ function MarketsPage() {
           }
         />
 
+        {/* Desktop-only breadcrumb header row (>= 1024px) */}
+        <header className="mb-5 hidden items-center justify-between gap-4 border-b border-border/60 pb-4 dark:border-white/[0.08] lg:flex">
+          <div className="min-w-0">
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+            >
+              <Link
+                to="/crops"
+                className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
+              >
+                <span>← {t("markets")}</span>
+              </Link>
+              <span aria-hidden="true">/</span>
+              <span className="truncate font-semibold text-foreground">{t("compareMarkets")}</span>
+            </nav>
+            <h1 className="mt-1 truncate font-display text-2xl font-extrabold tracking-tight text-foreground">
+              {t("compareMarkets")}
+            </h1>
+            <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
+              {crop.name[lang]} · {batchQty} {localizeUnit(crop.unit, lang)} ·{" "}
+              {localizeDistrict(currentDistrict, lang)}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void priceQuery.refetch()}
+            className="press inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 text-xs font-semibold text-foreground shadow-2xs transition-all hover:border-emerald-500/35 hover:bg-emerald-50/50 dark:border-white/10 dark:bg-[#141A17] dark:hover:bg-[#1C2420]"
+            aria-label={t("retry")}
+          >
+            <RefreshCw className={`size-3.5 ${priceQuery.isFetching ? "animate-spin" : ""}`} />
+            <span>{t("retry")}</span>
+          </button>
+        </header>
+
         <div className="relative px-0 pt-0 pb-10">
           {/* Compact 1-Row Highlight Strip */}
           <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:px-3.5 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
