@@ -18,10 +18,126 @@ export type ChatSessionMeta = {
 };
 
 const GREETING_ONLY_RE =
-  /^(hi+|hey+|hello+|hlo+|yo+|sup|what'?s\s*up|whats\s*up|whatsapp|hello\s+whatsapp|namaste|namaskar|ram\s*ram|good\s*(morning|afternoon|evening|night)|how\s*are\s*you|kaise\s*ho|kasa\s*aahes|kay\s*challay|ok+|okay|thanks?|thank\s*you|thx|hmm+|test|testing)[\s!?.🙏👋]*$/iu;
+  /^(hi+|hi+\s+i+|hey+|hello+|hlo+|yo+|sup|what'?s\s*up|whats\s*up|whatsapp|hello\s+whatsapp|namaste|namaskar|ram\s*ram|good\s*(morning|afternoon|evening|night)|how\s*are\s*you|kaise\s*ho|kasa\s*aahes|kay\s*challay|ok+|okay|thanks?|thank\s*you|thx|hmm+|test|testing)[\s!?.🙏👋]*$/iu;
 
 const JUNK_TITLE_RE =
-  /^(untitled(\s+chat)?|new\s+chat|quick\s+chat|greeting|whatsapp\s+greeting|casual\s+greeting|hello|hi|hey|namaste|namaskar|test|no\s+previous\s+answer.*|temporary\s+service.*|timed\s+out.*|error.*)$/i;
+  /^(untitled(\s+chat)?|new\s+chat|new\s+conversation|quick\s+chat|greeting|whatsapp\s+greeting|casual\s+greeting|hello|hi|hi\s+i|hey|namaste|namaskar|test|no\s+previous\s+answer.*|temporary\s+service.*|timed\s+out.*|error.*)$/i;
+
+const LEADING_FILLER_RE =
+  /^(?:please\s+|plz\s+|can\s+you\s+|could\s+you\s+|would\s+you\s+|explain\s+|tell\s+me\s+(?:about\s+)?|what\s+is\s+(?:the\s+)?|what's\s+(?:the\s+)?|whats\s+(?:the\s+)?|who\s+is\s+(?:the\s+)?|how\s+to\s+|give\s+me\s+(?:the\s+)?|show\s+me\s+(?:the\s+)?|is\s+(?:today'?s\s+)?|are\s+|compare\s+|check\s+(?:today'?s\s+)?|best\s+)+/i;
+
+const STOP_WORDS = new Set([
+  "the",
+  "a",
+  "an",
+  "and",
+  "or",
+  "for",
+  "of",
+  "in",
+  "on",
+  "to",
+  "at",
+  "by",
+  "with",
+  "from",
+  "about",
+  "around",
+  "near",
+  "my",
+  "me",
+  "i",
+  "it",
+  "is",
+  "are",
+  "safe",
+  "required",
+  "benefits",
+  "apmc",
+  "today",
+  "todays",
+  "today's",
+]);
+
+/**
+ * Repairs legacy broken apostrophes like "Today s" -> "Today's", "PM-KISAN s" -> "PM-KISAN's",
+ * and replaces "mandi" -> "market" for clean sidebar/card display.
+ */
+export function normalizeDisplayTitle(title: string | null | undefined): string {
+  const raw = (title ?? "").trim();
+  if (!raw) return "";
+  return raw
+    .replace(
+      /\b(Today|It|What|Farmer|Onion|Tomato|Grape|Market|PM-KISAN|Scheme|Crop|Weather)\s+s\b/gi,
+      "$1's",
+    )
+    .replace(/\bmandis\b/gi, "Markets")
+    .replace(/\bmandi\b/gi, "Market")
+    .replace(/मंडी/g, "बाज़ार")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Stage 1 (0ms local): generates a clean 2–5 word (~34 char) summary title from the first
+ * substantive user message, preserving contractions/possessives ("Today's", "PM-KISAN's")
+ * and avoiding clipped 1-word fragments like "Purple".
+ */
+export function generateInstantLocalTitle(text: string): string | null {
+  const cleaned = text
+    .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, "")
+    .replace(/’/g, "'")
+    .replace(/\bmandis\b/gi, "markets")
+    .replace(/\bmandi\b/gi, "market")
+    .replace(/मंडी/g, "बाज़ार")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned || isGreetingOnlyText(cleaned)) return null;
+
+  // High-signal pattern shortcuts for crisp 2–5 word titles
+  const pmKisanMatch = cleaned.match(/\b(PM-KISAN|PMFBY|KCC|AgriStack|Namo Shetkari)\b/i);
+  if (pmKisanMatch && /eligib|doc|benefit|apply|status/i.test(cleaned)) {
+    return `${pmKisanMatch[1]!.toUpperCase()} Eligibility & Docs`;
+  }
+  const sprayMatch = cleaned.match(/\b(weather|wind|rain|spray(?:ing)?)\b/i);
+  if (sprayMatch && /spray/i.test(cleaned)) {
+    const placeMatch = cleaned.match(/\bin\s+([A-Z][a-zA-Z]+)\b/);
+    return placeMatch ? `${placeMatch[1]} Weather & Spray` : "Today's Weather & Spray";
+  }
+
+  const stripped = cleaned
+    .replace(LEADING_FILLER_RE, "")
+    .replace(/[?!.,;:"()[\]{}]/g, " ")
+    .replace(/(^|\s)'+|'+(\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const allWords = (stripped || cleaned).split(/\s+/).filter(Boolean);
+  const meaningful = allWords.filter((w) => !STOP_WORDS.has(w.toLowerCase()));
+  const sourceWords = meaningful.length >= 2 ? meaningful : allWords;
+
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const w of sourceWords) {
+    const lower = w.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    const formatted = /^[a-z]/.test(w) && w.length > 1 ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+    deduped.push(formatted);
+    if (deduped.length >= 5) break;
+  }
+
+  let out = "";
+  for (const w of deduped) {
+    const next = out ? `${out} ${w}` : w;
+    if (next.length > 34 && out.split(" ").length >= 2) break;
+    out = next;
+  }
+  const finalTitle = normalizeDisplayTitle(out);
+  if (!finalTitle || isEmptyOrGreetingTitle(finalTitle)) return null;
+  return finalTitle;
+}
 
 /** Returns true when a user message is just a casual greeting/filler without a real topic. */
 export function isGreetingOnlyText(text: string): boolean {
@@ -243,12 +359,7 @@ export async function titleThread(
     console.warn("Groq title generation failed, falling back to local word extraction:", err);
   }
 
-  const fallback = content
-    .replace(/[?!.,;:'"()]/g, "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 5)
-    .join(" ");
+  const fallback = generateInstantLocalTitle(content);
 
   if (!fallback || isEmptyOrGreetingTitle(fallback)) return null;
 

@@ -6,6 +6,7 @@ import { ChevronLeft, HelpCircle, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Screen, useShell } from "@/components/app-shell";
+import { navBridge } from "@/components/navigation/NavContext";
 import {
   DiagnoseExactView,
   type CropOption,
@@ -17,6 +18,7 @@ import {
 import { openMitraAI } from "@/components/mitra-ai-launcher";
 import { vibrateLight } from "@/components/MitraChatControls";
 import { track } from "@/lib/analytics";
+import { recordMitraActivity } from "@/lib/mitraActivity";
 import { useAuth } from "@/lib/auth";
 import { checkCropPhotoQuality, toCompactCropImageDataUrl } from "@/lib/crop-image";
 import { crops } from "@/lib/crops";
@@ -334,6 +336,20 @@ export function DiagnosePage() {
       beforeImageUrl: rawResultPlan.beforeImageUrl ?? null,
     });
   }, [lang, rawResultPlan]);
+
+  useEffect(() => {
+    if (!rawResultPlan?.plan) return;
+    const condition = rawResultPlan.plan.issueName || "";
+    const cropLabel = rawResultPlan.plan.cropDetected || "";
+    if (!condition && !cropLabel) return;
+    recordMitraActivity({
+      kind: "diagnose",
+      key: `diagnose:${cropLabel}:${condition}`,
+      crop: cropLabel || undefined,
+      condition: condition || undefined,
+      place: location?.district ?? location?.place ?? undefined,
+    });
+  }, [rawResultPlan, location?.district, location?.place]);
 
   const diagnoseFn = useServerFn(diagnoseCropImage);
   const listFn = useServerFn(listCropDiagnoses);
@@ -677,48 +693,33 @@ export function DiagnosePage() {
     [deleteFn, isAuthenticated, qc, userId],
   );
 
+  // Wire Diagnose's + action in FloatingTopBar to trigger the existing leaf photo input / new scan
+  useEffect(() => {
+    navBridge.setHandler("diagnoseNewScan", () => {
+      setRawResultPlan(null);
+      const container = pageContainerRef.current;
+      const fileInput = container?.querySelector<HTMLInputElement>('input[type="file"]');
+      if (fileInput) {
+        fileInput.click();
+      } else {
+        setTipsOpen(true);
+      }
+    });
+    return () => {
+      navBridge.setHandler("diagnoseNewScan", undefined);
+    };
+  }, []);
+
   return (
     <Screen className="sm:max-w-3xl">
-      {/* Solid opaque top canopy from y=0 through header bottom — ZERO icons/text can peek above pill or under status bar */}
-      <div className="sticky top-0 z-30 -mx-0.5 bg-[#f4f7f5] px-1 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+8px)] pb-2 shadow-[0_1px_0_rgba(11,18,14,0.06)] dark:bg-[#000000] dark:shadow-[0_1px_0_rgba(255,255,255,0.08)] lg:hidden">
-        <header className="mx-auto grid max-w-[460px] grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2 rounded-full border border-[#059669]/22 bg-white px-2 py-1.5 shadow-[0_4px_14px_rgba(5,150,105,0.08)] dark:border-[#10B981]/24 dark:bg-[#111714] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)]">
-          <button
-            type="button"
-            onClick={handleBack}
-            aria-label="Back"
-            className="press grid size-9 shrink-0 place-items-center rounded-full bg-[#EEF2EF] text-[#0B120E] dark:bg-[#18201C] dark:text-[#F4F7F5]"
-          >
-            <ChevronLeft className="size-5" strokeWidth={2.3} />
-          </button>
-
-          <div className="min-w-0 text-center">
-            <h1 className="truncate font-display text-[15px] font-bold leading-tight text-[#0B3525] dark:text-white">
-              {L.title[lang]}
-            </h1>
-            <p className="truncate text-[11px] font-medium leading-tight text-slate-500 dark:text-[#B2C2B8]">
-              {L.subtitle[lang]}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              vibrateLight(6);
-              setTipsOpen(true);
-            }}
-            aria-label={L.tipsTitle[lang]}
-            className="press grid size-9 shrink-0 place-items-center rounded-full bg-[#EEF2EF] text-[#059669] dark:bg-[#18201C] dark:text-[#10B981]"
-          >
-            <HelpCircle className="size-4.5" strokeWidth={2.1} />
-          </button>
-        </header>
-      </div>
+      {/* Clean top clearance below FloatingTopBar (no ? button, no redundant subtitle) */}
+      <div aria-hidden="true" className="mm-nav-large-header" />
 
       {/* Clean scrollable content with comfortable 12-16px gap below floating pill */}
       <div
         ref={pageContainerRef}
         data-diagnose-page="true"
-        className="mx-auto w-full max-w-[460px] pt-1 lg:pt-4"
+        className="mx-auto w-full max-w-[460px] pt-0"
       >
         <DiagnoseExactView
           lang={lang}

@@ -5,7 +5,7 @@ import { vibrateLight } from "@/components/MitraChatControls";
 import { cn } from "@/lib/utils";
 import type { UIMessage } from "ai";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDownIcon, DownloadIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
@@ -133,7 +133,7 @@ export const ConversationScrollButton = ({
     if (!el) return;
     const check = () => {
       const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-      setScrolledUpEnough(distanceFromBottom > 120);
+      setScrolledUpEnough(distanceFromBottom > 160);
     };
     check();
     el.addEventListener("scroll", check, { passive: true });
@@ -159,7 +159,7 @@ export const ConversationScrollButton = ({
         >
           <Button
             className={cn(
-              "size-9 rounded-full border border-black/[0.1] bg-white text-neutral-800 shadow-[0_6px_18px_-4px_rgba(0,0,0,0.22)] transition-transform hover:bg-neutral-50 active:scale-[0.94] dark:border-white/[0.14] dark:bg-[#1C2420] dark:text-neutral-100 dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.65)] dark:hover:bg-[#25302B]",
+              "size-9 rounded-full border border-black/[0.09] bg-white/90 text-[#0c120e] shadow-[inset_0_1px_0_#ffffff,0_8px_22px_-6px_rgba(12,18,14,0.22)] backdrop-blur-md transition-transform hover:bg-white active:scale-[0.92] dark:border-white/[0.15] dark:bg-[#242428]/90 dark:text-white dark:shadow-[inset_0_0.75px_0_rgba(255,255,255,0.26),0_8px_24px_-6px_rgba(0,0,0,0.68)] dark:hover:bg-[#2c2c30]",
               className,
             )}
             onClick={handleScrollToBottom}
@@ -169,7 +169,7 @@ export const ConversationScrollButton = ({
             aria-label="Scroll to latest message"
             {...props}
           >
-            <ArrowDownIcon className="size-4" strokeWidth={2.2} />
+            <ChevronDownIcon className="size-[18px]" strokeWidth={2.2} />
           </Button>
         </motion.div>
       )}

@@ -14,6 +14,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { showIosToast } from "@/components/ui/IosToast";
 import {
   ArrowRight,
   Banknote,
@@ -243,7 +244,6 @@ export function SchemesPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
   const [sheetStack, setSheetStack] = useState<FarmerScheme[]>([]);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [keyboardLiftPx, setKeyboardLiftPx] = useState(0);
 
   const scrollAreaRef = useRef<HTMLElement | null>(null);
@@ -255,7 +255,6 @@ export function SchemesPage() {
   const portalsSectionRef = useRef<HTMLDivElement | null>(null);
   const helplineSectionRef = useRef<HTMLDivElement | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
-  const toastTimerRef = useRef<number>(0);
 
   const segTrackRef = useRef<HTMLDivElement | null>(null);
   const segThumbRef = useRef<HTMLDivElement | null>(null);
@@ -326,20 +325,7 @@ export function SchemesPage() {
   }, [hasUnread, markSeen]);
 
   const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = 0;
-      setToastMessage(null);
-    }, 2000);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    };
+    showIosToast(msg, { variant: "success", durationMs: 2000 });
   }, []);
 
   // Optional `?scheme=<slug>` deep-link hydration on mount
@@ -1188,24 +1174,6 @@ export function SchemesPage() {
           </div>
         </main>
       </div>
-
-      {/* Portalled Floating Action Toast Pill */}
-      {toastMessage &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div className="mm-schemes-portal" data-lang={lang}>
-            <div role="status" aria-live="polite" className="mm-action-toast lg">
-              <span
-                className="flex size-4.5 items-center justify-center rounded-full"
-                style={{ background: "var(--emerald)", color: "var(--emerald-ink)" }}
-              >
-                <Check className="size-3 stroke-[3]" />
-              </span>
-              <span>{toastMessage}</span>
-            </div>
-          </div>,
-          document.body,
-        )}
 
       {/* Portalled Floating Search Island + Morphing Search Bar (ABOVE real BottomNav!) */}
       {!hasBlockingSheet &&

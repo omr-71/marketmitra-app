@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion, AnimatePresence } from "motion/react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { navBridge } from "@/components/navigation/NavContext";
 import { SafeRangeSlider } from "@/components/safe-range-slider";
 import { buildPageHead } from "@/lib/seo";
 import { Reveal } from "@/components/reveal";
@@ -11,6 +12,7 @@ import { useLang, type DictKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
 import { useSyncedFarmMemory } from "@/lib/farm-memory";
+import { recordMitraActivity } from "@/lib/mitraActivity";
 import { useLocationContext } from "@/lib/location";
 import { marketDistrictMatches } from "@/lib/market-district";
 import { istToday, marketRecordAgeDays } from "@/lib/market-freshness";
@@ -227,6 +229,12 @@ function MarketsPage() {
     setScope("district");
     setVarietyFilter("all");
     setVisibleLimit(PAGE_CHUNK);
+    recordMitraActivity({
+      kind: "market",
+      key: `market-compare:${crop.name.en}:${currentDistrict}`,
+      crop: crop.name.en,
+      place: currentDistrict,
+    });
   }, [crop.id, currentDistrict, currentState]);
 
   useEffect(() => {
@@ -820,6 +828,23 @@ function MarketsPage() {
     return () => window.clearTimeout(timer);
   }, [topRecord, prefetchMarketHistory]);
 
+  // Wire Compare Markets refresh button directly into FloatingTopBar's right circular glass slot
+  const refetchPricesRef = useRef(priceQuery.refetch);
+  refetchPricesRef.current = priceQuery.refetch;
+  useEffect(() => {
+    navBridge.setDetailNav({
+      pathname: "/markets",
+      title: t("compareMarkets"),
+      onRefresh: () => void refetchPricesRef.current(),
+    });
+    return () => {
+      const current = navBridge.getSnapshot().detailNav;
+      if (current?.pathname === "/markets") {
+        navBridge.setDetailNav(null);
+      }
+    };
+  }, [t]);
+
   return (
     <Screen>
       <div className="mm-market-page relative isolate min-h-full">
@@ -849,7 +874,7 @@ function MarketsPage() {
           }
         />
 
-        <div className="relative px-0 pt-2 lg:pt-5 pb-10">
+        <div className="relative px-0 pt-0 pb-10">
           {/* Compact 1-Row Highlight Strip */}
           <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:px-3.5 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs font-medium text-muted-foreground sm:text-sm">

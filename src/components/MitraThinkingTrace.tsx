@@ -744,15 +744,16 @@ export function MitraThinkingTrace({
     <div className="mb-2.5 w-full">
       {isThinkingActive ? (
         <div className="inline-flex items-center gap-2 py-0.5">
-          <span
-            aria-hidden="true"
-            className="mm-breath-dot size-[9px] shrink-0 rounded-full bg-[#059669] dark:bg-[#10B981]"
-          />
-          <span className="mm-thinking-shimmer text-[13px] font-medium leading-snug text-[#5D5D5D] dark:text-[#A3A3A3]">
-            {activeLabel}
+          <span className="mm-thinking-dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+          <span className="text-[13px] font-medium leading-snug text-[#5b6460] dark:text-[#a1a1a6]">
+            {activeLabel.replace(/[*_`#]/g, "").trim()}
           </span>
           {elapsedSec && (
-            <span className="text-[12px] font-normal tabular-nums text-[#6E6E6E] dark:text-[#9A9A9A]">
+            <span className="text-[12px] font-normal tabular-nums text-[#868f8b] dark:text-[#71717a]">
               {elapsedSec}s
             </span>
           )}

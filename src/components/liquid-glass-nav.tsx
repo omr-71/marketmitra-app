@@ -1,55 +1,84 @@
-import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { Home, Store, Stethoscope, Handshake, User } from "lucide-react";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { useRouter, useRouterState } from "@tanstack/react-router";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from "react";
 
-import { useLang } from "@/lib/i18n";
 import { useShell, useTabNav } from "@/components/app-shell";
+import { navBridge } from "@/components/navigation/NavContext";
+import {
+  DiagnoseTabIcons,
+  HomeTabIcons,
+  LinkTabIcons,
+  MarketsTabIcons,
+  ProfileTabIcons,
+} from "@/components/navigation/NavIcons";
 import {
   getCurrentPagerIndex,
   isPagerAnimating,
   registerBottomPillDriver,
 } from "@/hooks/useTabSwipeNavigation";
+import type { Lang } from "@/lib/crops";
+import { useLang } from "@/lib/i18n";
 
-const useIsomorphicLayoutEffect =
-  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+export type TabId = "home" | "markets" | "diagnose" | "link" | "profile";
 
 export type MobileNavItem = {
+  id: TabId;
   to: "/home" | "/crops" | "/diagnose" | "/link" | "/profile";
-  icon: typeof Home;
-  key: "home" | "markets" | "diagnose" | "mitraLink" | "profile";
+  Icons: ComponentType<{ active?: boolean }>;
+  animClass: string;
+  labels: Record<Lang, string>;
   matchPaths: readonly string[];
 };
 
 const MOBILE_NAV_ITEMS: readonly MobileNavItem[] = [
-  { to: "/home", icon: Home, key: "home", matchPaths: ["/home"] },
   {
+    id: "home",
+    to: "/home",
+    Icons: HomeTabIcons,
+    animClass: "mm-anim-home",
+    labels: { en: "Home", mr: "होम", hi: "होम" },
+    matchPaths: ["/home"],
+  },
+  {
+    id: "markets",
     to: "/crops",
-    icon: Store,
-    key: "markets",
+    Icons: MarketsTabIcons,
+    animClass: "mm-anim-markets",
+    labels: { en: "Markets", mr: "बाजार", hi: "मंडी" },
     matchPaths: ["/crops", "/markets", "/market/", "/predict"],
   },
-  { to: "/diagnose", icon: Stethoscope, key: "diagnose", matchPaths: ["/diagnose"] },
-  { to: "/link", icon: Handshake, key: "mitraLink", matchPaths: ["/link"] },
-  { to: "/profile", icon: User, key: "profile", matchPaths: ["/profile", "/settings"] },
+  {
+    id: "diagnose",
+    to: "/diagnose",
+    Icons: DiagnoseTabIcons,
+    animClass: "mm-anim-diagnose",
+    labels: { en: "Diagnose", mr: "तपासणी", hi: "जांच" },
+    matchPaths: ["/diagnose"],
+  },
+  {
+    id: "link",
+    to: "/link",
+    Icons: LinkTabIcons,
+    animClass: "mm-anim-link",
+    labels: { en: "Link", mr: "लिंक", hi: "लिंक" },
+    matchPaths: ["/link"],
+  },
+  {
+    id: "profile",
+    to: "/profile",
+    Icons: ProfileTabIcons,
+    animClass: "mm-anim-profile",
+    labels: { en: "Profile", mr: "प्रोफाइल", hi: "प्रोफ़ाइल" },
+    matchPaths: ["/profile", "/settings"],
+  },
 ];
 
 const TAB_COUNT = MOBILE_NAV_ITEMS.length;
+const SPRING_K = 340;
+const SPRING_D = 24;
+const RUBBER_RESISTANCE = 0.22;
 const DRAG_THRESHOLD_PX = 6;
-const PILL_GLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
-const PILL_TAP_DURATION_MS = 200;
-const PILL_HOVER_DURATION_MS = 180;
-const QUICK_TAP_SWELL_MS = 100;
-const EDGE_RUBBER_DAMPING = 0.15;
-const EDGE_RUBBER_MAX_SLOTS = 0.22;
-const MAX_VELOCITY_STRETCH = 0.06;
 const preloadedTabRoutes = new Set<string>();
 
 function getActiveIndex(pathname: string): number {
@@ -72,228 +101,202 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
-function supportsFineHover(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.matchMedia?.("(hover: hover) and (pointer: fine)").matches ?? false;
+function scrollActiveTabToTop(tabIndex: number) {
+  if (typeof document === "undefined") return;
+  const panels = document.querySelectorAll<HTMLElement>(".mm-tab-panel");
+  const panel = panels[tabIndex];
+  if (panel && panel.scrollTop > 12) {
+    panel.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  if (window.scrollY > 12) {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
+function saveCurrentTabScroll(tabIndex: number) {
+  if (typeof document === "undefined") return;
+  const item = MOBILE_NAV_ITEMS[tabIndex];
+  if (!item) return;
+  const panels = document.querySelectorAll<HTMLElement>(".mm-tab-panel");
+  const panel = panels[tabIndex];
+  if (panel) {
+    navBridge.saveTabScroll(item.to, panel.scrollTop);
+  }
 }
 
 export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
-  const { t, lang } = useLang();
+  const { lang } = useLang();
   const { goToTab } = useShell();
   const { activePagerTabIndex } = useTabNav();
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const isInPager = activePagerTabIndex !== null && activePagerTabIndex !== undefined;
-  const activeIndex = isInPager ? activePagerTabIndex : getActiveIndex(pathname);
+  const rawActiveIndex = isInPager ? activePagerTabIndex : getActiveIndex(pathname);
+  const activeIndex = rawActiveIndex >= 0 ? rawActiveIndex : 0;
+  const hasMatchedTab = rawActiveIndex >= 0;
 
+  const capsuleRef = useRef<HTMLElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const pillRef = useRef<HTMLDivElement | null>(null);
   const lensRef = useRef<HTMLDivElement | null>(null);
-  const stretchRef = useRef<HTMLDivElement | null>(null);
+  const btnRefs = useRef<Array<HTMLButtonElement | null>>([null, null, null, null, null]);
+  const iconWrapRefs = useRef<Array<HTMLSpanElement | null>>([null, null, null, null, null]);
 
-  // Cached track geometry updated ONLY on mount + ResizeObserver + resize (zero layout reads during move)
-  const trackMetricsRef = useRef({ left: 0, width: 0, slotWidth: 0 });
-  const pillTransitionIsNoneRef = useRef<boolean>(true);
-  const activeIndexRef = useRef<number>(activeIndex);
-  const isInPagerRef = useRef<boolean>(isInPager);
-  activeIndexRef.current = activeIndex;
-  isInPagerRef.current = isInPager;
-
-  const [slotWidth, setSlotWidth] = useState(0);
-  const [scrubIndex, setScrubIndex] = useState<number | null>(null);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [lensExpanded, setLensExpanded] = useState(false);
-
-  const hoveredIndexRef = useRef<number | null>(null);
-  const hoverSettledSlotRef = useRef<number | null>(null);
-  const tapCollapseTimerRef = useRef<number>(0);
-  const stretchRelaxTimerRef = useRef<number>(0);
-  const scrubRafRef = useRef<number>(0);
-  const pendingScrubRef = useRef<{
-    clientX: number;
-    time: number;
-  } | null>(null);
-
-  const gestureRef = useRef({
+  // Spring physics & geometry refs (ZERO React setState per frame)
+  const segWRef = useRef<number>(0);
+  const trackLeftRef = useRef<number>(0);
+  const springRef = useRef({
+    x: 0,
+    v: 0,
+    target: 0,
+    rafId: 0,
+    lastTs: 0,
+    initialized: false,
+  });
+  const scrubRef = useRef({
     active: false,
     pointerId: -1,
-    pointerType: "",
     startX: 0,
     lastX: 0,
-    lastTime: 0,
-    pressStartTime: 0,
-    pressedIndex: -1,
-    currentIndex: -1,
-    hasMoved: false,
+    moved: false,
+    hoverIdx: -1,
   });
 
-  const suppressNextClickRef = useRef(false);
+  const activeIndexRef = useRef<number>(activeIndex);
+  const isInPagerRef = useRef<boolean>(isInPager);
+  const pathnameRef = useRef<string>(pathname);
+  activeIndexRef.current = activeIndex;
+  isInPagerRef.current = isInPager;
+  pathnameRef.current = pathname;
 
   const getLiveActiveIndex = useCallback((): number => {
-    return isInPagerRef.current ? getCurrentPagerIndex() : activeIndexRef.current;
+    if (isInPagerRef.current) return getCurrentPagerIndex();
+    return activeIndexRef.current;
   }, []);
 
-  const clearTapCollapseTimer = useCallback(() => {
-    if (tapCollapseTimerRef.current) {
-      window.clearTimeout(tapCollapseTimerRef.current);
-      tapCollapseTimerRef.current = 0;
+  const updateProximityLift = useCallback((lensX: number, excited: boolean) => {
+    const segW = segWRef.current;
+    if (segW <= 0) return;
+    const reduced = prefersReducedMotion();
+    const lensCenter = lensX + segW * 0.5;
+    const sigma = segW * 0.72;
+    const twoSigmaSq = 2 * sigma * sigma;
+
+    for (let i = 0; i < TAB_COUNT; i += 1) {
+      const wrap = iconWrapRefs.current[i];
+      if (!wrap) continue;
+      if (reduced) {
+        wrap.style.transform = "";
+        continue;
+      }
+      const tabCenter = (i + 0.5) * segW;
+      const dist = lensCenter - tabCenter;
+      const falloff = Math.exp(-(dist * dist) / twoSigmaSq);
+      const scale = 1 + falloff * (excited ? 0.15 : 0.04);
+      const ty = -falloff * (excited ? 2.5 : 0.8);
+      wrap.style.transform = `translate3d(0, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
     }
   }, []);
 
-  const setExpandedState = useCallback((expanded: boolean) => {
-    const lens = lensRef.current;
-    if (lens) {
-      lens.setAttribute("data-expanded", expanded ? "true" : "false");
-    }
-    setLensExpanded((prev) => (prev === expanded ? prev : expanded));
-  }, []);
-
-  const applyVelocityStretch = useCallback((boost: number, animateRelax = false) => {
-    const stretchEl = stretchRef.current;
-    if (!stretchEl) return;
-    if (stretchRelaxTimerRef.current) {
-      window.clearTimeout(stretchRelaxTimerRef.current);
-      stretchRelaxTimerRef.current = 0;
-    }
-    const clampedBoost = prefersReducedMotion() ? 0 : clamp(boost, 0, MAX_VELOCITY_STRETCH);
-    stretchEl.style.transition = animateRelax
-      ? "transform 150ms cubic-bezier(0.22, 1, 0.36, 1)"
-      : "none";
-    stretchEl.style.transform = `scaleX(${(1 + clampedBoost).toFixed(4)})`;
-
-    if (clampedBoost > 0.002) {
-      stretchRelaxTimerRef.current = window.setTimeout(() => {
-        stretchRelaxTimerRef.current = 0;
-        const el = stretchRef.current;
-        if (!el) return;
-        el.style.transition = "transform 150ms cubic-bezier(0.22, 1, 0.36, 1)";
-        el.style.transform = "scaleX(1)";
-      }, 65);
+  const resetProximityLift = useCallback(() => {
+    for (let i = 0; i < TAB_COUNT; i += 1) {
+      const wrap = iconWrapRefs.current[i];
+      if (wrap) wrap.style.transform = "";
     }
   }, []);
 
-  /**
-   * Single GPU-composited outer position driver (`translate3d` ONLY) shared between
-   * 5-tab swipes, desktop hover previews, touch scrub, and icon taps.
-   * Flushes style ONCE whenever transitioning from `transition: none` to an animated
-   * glide so Chromium Android WebView always smoothly animates instead of teleporting.
-   */
-  const applyPillPosition = useCallback(
-    (
-      floatIndex: number,
-      animate: boolean,
-      durationMs: number = PILL_TAP_DURATION_MS,
-      allowRubberBand = false,
-    ) => {
-      const pill = pillRef.current;
-      const width = trackMetricsRef.current.slotWidth;
-      if (!pill || width <= 0) return;
+  const applyLensTransform = useCallback(
+    (x: number, sx: number, sy: number, excited: boolean) => {
+      const lens = lensRef.current;
+      if (!lens) return;
+      lens.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+      lens.classList.toggle("excited", excited);
+      updateProximityLift(x, excited);
+    },
+    [updateProximityLift],
+  );
 
-      if (animate && pillTransitionIsNoneRef.current) {
-        void pill.offsetWidth;
+  const stopSpring = useCallback(() => {
+    const sp = springRef.current;
+    if (sp.rafId) {
+      window.cancelAnimationFrame(sp.rafId);
+      sp.rafId = 0;
+    }
+  }, []);
+
+  const snapLensToIndex = useCallback(
+    (index: number) => {
+      stopSpring();
+      const segW = segWRef.current;
+      if (segW <= 0) return;
+      const targetX = clamp(index, 0, TAB_COUNT - 1) * segW;
+      const sp = springRef.current;
+      sp.x = targetX;
+      sp.v = 0;
+      sp.target = targetX;
+      sp.initialized = true;
+      applyLensTransform(targetX, 1, 1, false);
+    },
+    [applyLensTransform, stopSpring],
+  );
+
+  const startSpringTo = useCallback(
+    (targetX: number) => {
+      const sp = springRef.current;
+      sp.target = targetX;
+
+      if (prefersReducedMotion()) {
+        stopSpring();
+        sp.x = targetX;
+        sp.v = 0;
+        applyLensTransform(targetX, 1, 1, false);
+        return;
       }
 
-      const minIdx = allowRubberBand ? -EDGE_RUBBER_MAX_SLOTS : 0;
-      const maxIdx = allowRubberBand ? TAB_COUNT - 1 + EDGE_RUBBER_MAX_SLOTS : TAB_COUNT - 1;
-      const clamped = clamp(floatIndex, minIdx, maxIdx);
-      const pillOffsetPx = clamped * width;
-      pill.style.transition = animate
-        ? `transform ${durationMs}ms ${PILL_GLIDE_EASING}`
-        : "none";
-      pill.style.transform = `translate3d(${pillOffsetPx}px, 0, 0)`;
-      pillTransitionIsNoneRef.current = !animate;
-    },
-    [],
-  );
+      if (sp.rafId) return;
+      sp.lastTs = performance.now();
 
-  // External driver for 5-tab swipe pager (ignored while user is actively scrubbing the bottom nav)
-  const applyPagerPillProgress = useCallback(
-    (floatIndex: number, animate: boolean, durationMs: number = PILL_TAP_DURATION_MS) => {
-      if (gestureRef.current.active) return;
-      applyPillPosition(floatIndex, animate, durationMs, false);
-    },
-    [applyPillPosition],
-  );
+      const step = (ts: number) => {
+        const dt = Math.min(0.032, Math.max(0.001, (ts - sp.lastTs) / 1000));
+        sp.lastTs = ts;
 
-  // Register direct DOM pill driver so 5-tab pager drives BOTH track & pill from one controller
-  useEffect(() => {
-    registerBottomPillDriver({
-      setProgress: applyPagerPillProgress,
-    });
-    return () => {
-      registerBottomPillDriver(null);
-    };
-  }, [applyPagerPillProgress]);
+        const force = -SPRING_K * (sp.x - sp.target) - SPRING_D * sp.v;
+        sp.v += force * dt;
+        sp.x += sp.v * dt;
 
-  const measureTrack = useCallback(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
-
-    const nextSlot = rect.width / TAB_COUNT;
-    const widthChanged = Math.abs(trackMetricsRef.current.slotWidth - nextSlot) >= 0.25;
-    trackMetricsRef.current = {
-      left: rect.left,
-      width: rect.width,
-      slotWidth: nextSlot,
-    };
-
-    if (widthChanged) {
-      setSlotWidth(nextSlot);
-      if (!gestureRef.current.active) {
-        const liveIdx = hoveredIndexRef.current ?? getLiveActiveIndex();
-        if (liveIdx >= 0) {
-          applyPillPosition(liveIdx, false);
+        const speed = Math.abs(sp.v);
+        if (Math.abs(sp.x - sp.target) < 0.25 && speed < 3) {
+          sp.x = sp.target;
+          sp.v = 0;
+          sp.rafId = 0;
+          applyLensTransform(sp.x, 1, 1, false);
+          return;
         }
-      }
-    }
-  }, [applyPillPosition, getLiveActiveIndex]);
 
-  // Measure the inner glass track ONCE on mount + ResizeObserver + resize/orientationchange
-  useIsomorphicLayoutEffect(() => {
-    const el = trackRef.current;
-    if (!el) return;
+        const stretch = Math.min(0.18, speed / 2600);
+        const sx = 1 + stretch;
+        const sy = 1 - Math.min(0.07, stretch * 0.42);
+        const excited = speed > 45;
 
-    measureTrack();
+        applyLensTransform(sp.x, sx, sy, excited);
+        sp.rafId = window.requestAnimationFrame(step);
+      };
 
-    const handleViewportChange = () => measureTrack();
-    window.addEventListener("resize", handleViewportChange, { passive: true });
-    window.addEventListener("orientationchange", handleViewportChange, { passive: true });
+      sp.rafId = window.requestAnimationFrame(step);
+    },
+    [applyLensTransform, stopSpring],
+  );
 
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(measureTrack);
-      observer.observe(el);
-    }
-
-    return () => {
-      window.removeEventListener("resize", handleViewportChange);
-      window.removeEventListener("orientationchange", handleViewportChange);
-      observer?.disconnect();
-    };
-  }, [measureTrack]);
-
-  // Keep pill strictly aligned with the real active tab on route switches,
-  // returning from sub-routes (e.g. Settings -> Home), and language changes.
-  useIsomorphicLayoutEffect(() => {
-    if (
-      activeIndex < 0 ||
-      trackMetricsRef.current.slotWidth <= 0 ||
-      gestureRef.current.active ||
-      hoveredIndexRef.current !== null
-    ) {
-      return;
-    }
-    if (isInPager) {
-      if (!isPagerAnimating()) {
-        applyPillPosition(activeIndex, false);
-      }
-      return;
-    }
-    applyPillPosition(activeIndex, true, PILL_TAP_DURATION_MS);
-  }, [activeIndex, isInPager, slotWidth, lang, applyPillPosition]);
+  const triggerTabMicroAnim = useCallback((index: number) => {
+    if (prefersReducedMotion()) return;
+    const item = MOBILE_NAV_ITEMS[index];
+    const btn = btnRefs.current[index];
+    if (!item || !btn) return;
+    btn.classList.remove(item.animClass);
+    void btn.offsetWidth;
+    btn.classList.add(item.animClass);
+  }, []);
 
   const preloadTab = useCallback(
     (index: number) => {
@@ -307,446 +310,311 @@ export const LiquidGlassBottomNav = memo(function LiquidGlassBottomNav() {
     [router],
   );
 
-  const navigateToTab = useCallback(
+  const selectTab = useCallback(
     (index: number) => {
       const item = MOBILE_NAV_ITEMS[index];
       if (!item) return;
-      if (goToTab?.(index)) return;
-      if (index === activeIndexRef.current && pathname === item.to) {
-        applyPillPosition(index, true, PILL_TAP_DURATION_MS);
+
+      const currentIdx = getLiveActiveIndex();
+      const segW = segWRef.current;
+
+      // Close popover if open
+      navBridge.setPopoverOpen(false);
+
+      // Re-tap active tab
+      if (index === currentIdx && hasMatchedTab) {
+        triggerTabMicroAnim(index);
+        if (segW > 0) {
+          startSpringTo(index * segW);
+        }
+        // If on a nested route (e.g. /markets, /market/123, /settings), pop back to tab root
+        if (!isInPagerRef.current && pathnameRef.current !== item.to) {
+          void router.navigate({ to: item.to });
+          return;
+        }
+        // Otherwise smooth-scroll to top
+        scrollActiveTabToTop(index);
         return;
       }
-      applyPillPosition(index, true, PILL_TAP_DURATION_MS);
+
+      // Switching to a different tab
+      saveCurrentTabScroll(currentIdx);
+      triggerTabMicroAnim(index);
+      if (segW > 0) {
+        startSpringTo(index * segW);
+      }
+
+      const dir: "l" | "r" = index > currentIdx ? "r" : "l";
+      navBridge.triggerTabEnter(index, dir);
+
+      if (goToTab?.(index)) {
+        return;
+      }
       void router.navigate({ to: item.to });
     },
-    [applyPillPosition, goToTab, pathname, router],
+    [getLiveActiveIndex, goToTab, hasMatchedTab, router, startSpringTo, triggerTabMicroAnim],
   );
 
-  const getIndexFromClientX = useCallback((clientX: number): number => {
-    const { left, width } = trackMetricsRef.current;
-    if (width <= 0) return 0;
-    const relative = clamp(clientX - left, 0, width - 0.01);
-    return clamp(Math.floor((relative / width) * TAB_COUNT), 0, TAB_COUNT - 1);
-  }, []);
+  // Measure track segment width on mount + ResizeObserver + window.resize (silent re-snap, no overshoot)
+  const measureTrack = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
 
-  const resetAllInteractionState = useCallback(() => {
-    clearTapCollapseTimer();
-    if (scrubRafRef.current) {
-      window.cancelAnimationFrame(scrubRafRef.current);
-      scrubRafRef.current = 0;
-    }
-    pendingScrubRef.current = null;
-    gestureRef.current.active = false;
-    gestureRef.current.pointerId = -1;
-    gestureRef.current.hasMoved = false;
-    hoveredIndexRef.current = null;
-    hoverSettledSlotRef.current = null;
-    setHoveredIndex(null);
-    setScrubIndex(null);
-    applyVelocityStretch(0, true);
-    setExpandedState(false);
+    trackLeftRef.current = rect.left;
+    const nextSegW = rect.width / TAB_COUNT;
+    const changed = Math.abs(segWRef.current - nextSegW) > 0.25;
+    segWRef.current = nextSegW;
 
-    const liveIdx = getLiveActiveIndex();
-    if (liveIdx >= 0) {
-      applyPillPosition(liveIdx, true, PILL_TAP_DURATION_MS);
+    if (!springRef.current.initialized || changed) {
+      if (!scrubRef.current.active) {
+        snapLensToIndex(getLiveActiveIndex());
+      }
     }
+  }, [getLiveActiveIndex, snapLensToIndex]);
+
+  useIsomorphicLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    measureTrack();
+
+    const onResize = () => measureTrack();
+    window.addEventListener("resize", onResize, { passive: true });
+    window.addEventListener("orientationchange", onResize, { passive: true });
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measureTrack);
+      ro.observe(track);
+    }
+
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+      ro?.disconnect();
+    };
+  }, [measureTrack]);
+
+  // Register external pager swipe driver so main-content swipes drive the spring lens too
+  useEffect(() => {
+    registerBottomPillDriver({
+      setProgress: (floatIndex, animate) => {
+        if (scrubRef.current.active) return;
+        const segW = segWRef.current;
+        if (segW <= 0) return;
+        const targetX = clamp(floatIndex, 0, TAB_COUNT - 1) * segW;
+        if (animate) {
+          startSpringTo(targetX);
+        } else {
+          stopSpring();
+          springRef.current.x = targetX;
+          springRef.current.v = 0;
+          springRef.current.target = targetX;
+          const distFromSnap = Math.abs(floatIndex - Math.round(floatIndex));
+          applyLensTransform(
+            targetX,
+            1 + distFromSnap * 0.08,
+            1 - distFromSnap * 0.03,
+            distFromSnap > 0.08,
+          );
+        }
+      },
+    });
+    return () => {
+      registerBottomPillDriver(null);
+    };
+  }, [applyLensTransform, startSpringTo, stopSpring]);
+
+  // Sync lens cleanly when route/activeIndex changes externally
+  useEffect(() => {
+    if (scrubRef.current.active) return;
+    const segW = segWRef.current;
+    if (segW <= 0) return;
+    if (isInPager && isPagerAnimating()) return;
+    startSpringTo(activeIndex * segW);
+  }, [activeIndex, isInPager, startSpringTo]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      stopSpring();
+      resetProximityLift();
+    };
+  }, [resetProximityLift, stopSpring]);
+
+  // Interactive horizontal scrubbing with rubber-band resistance & velocity stretch
+  useEffect(() => {
+    const capsule = capsuleRef.current;
+    if (!capsule) return;
+
+    const getHoverIndexFromClientX = (clientX: number): number => {
+      const segW = segWRef.current;
+      if (segW <= 0) return 0;
+      const rel = clientX - trackLeftRef.current;
+      return clamp(Math.floor(rel / segW), 0, TAB_COUNT - 1);
+    };
+
+    const onPointerMove = (ev: PointerEvent) => {
+      const sc = scrubRef.current;
+      if (!sc.active || ev.pointerId !== sc.pointerId) return;
+
+      const segW = segWRef.current;
+      if (segW <= 0) return;
+
+      if (!sc.moved && Math.abs(ev.clientX - sc.startX) >= DRAG_THRESHOLD_PX) {
+        sc.moved = true;
+      }
+
+      if (!sc.moved) return;
+
+      stopSpring();
+
+      const maxTx = (TAB_COUNT - 1) * segW;
+      const rawTx = ev.clientX - trackLeftRef.current - segW * 0.5;
+      let tx = rawTx;
+      if (rawTx < 0) {
+        tx = rawTx * RUBBER_RESISTANCE;
+      } else if (rawTx > maxTx) {
+        tx = maxTx + (rawTx - maxTx) * RUBBER_RESISTANCE;
+      }
+
+      const deltaX = Math.abs(ev.clientX - sc.lastX);
+      sc.lastX = ev.clientX;
+
+      const stretch = prefersReducedMotion() ? 0 : Math.min(0.18, deltaX * 0.015);
+      const sx = 1 + stretch;
+      const sy = 1 - Math.min(0.07, stretch * 0.42);
+
+      springRef.current.x = tx;
+      springRef.current.v = 0;
+      applyLensTransform(tx, sx, sy, true);
+
+      const nextHover = getHoverIndexFromClientX(ev.clientX);
+      if (nextHover !== sc.hoverIdx) {
+        sc.hoverIdx = nextHover;
+        preloadTab(nextHover);
+      }
+    };
+
+    const cleanupListeners = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
+    };
+
+    const finishScrub = (ev: PointerEvent, cancelled: boolean) => {
+      const sc = scrubRef.current;
+      if (!sc.active || ev.pointerId !== sc.pointerId) return;
+
+      const wasMoved = sc.moved;
+      const finalIdx = cancelled ? getLiveActiveIndex() : getHoverIndexFromClientX(ev.clientX);
+
+      sc.active = false;
+      sc.pointerId = -1;
+      sc.moved = false;
+      sc.hoverIdx = -1;
+      cleanupListeners();
+
+      const segW = segWRef.current;
+      if (cancelled) {
+        if (segW > 0) startSpringTo(finalIdx * segW);
+        return;
+      }
+
+      if (wasMoved) {
+        selectTab(finalIdx);
+      } else {
+        selectTab(finalIdx);
+      }
+    };
+
+    const onPointerUp = (ev: PointerEvent) => finishScrub(ev, false);
+    const onPointerCancel = (ev: PointerEvent) => finishScrub(ev, true);
+
+    const onPointerDown = (ev: PointerEvent) => {
+      if (ev.button !== 0 && ev.pointerType === "mouse") return;
+      measureTrack();
+      const segW = segWRef.current;
+      if (segW <= 0) return;
+
+      const sc = scrubRef.current;
+      sc.active = true;
+      sc.pointerId = ev.pointerId;
+      sc.startX = ev.clientX;
+      sc.lastX = ev.clientX;
+      sc.moved = false;
+      sc.hoverIdx = getHoverIndexFromClientX(ev.clientX);
+      preloadTab(sc.hoverIdx);
+
+      window.addEventListener("pointermove", onPointerMove, { passive: true });
+      window.addEventListener("pointerup", onPointerUp, { passive: true });
+      window.addEventListener("pointercancel", onPointerCancel, { passive: true });
+    };
+
+    capsule.addEventListener("pointerdown", onPointerDown, { passive: true });
+    return () => {
+      capsule.removeEventListener("pointerdown", onPointerDown);
+      cleanupListeners();
+    };
   }, [
-    applyPillPosition,
-    applyVelocityStretch,
-    clearTapCollapseTimer,
+    applyLensTransform,
     getLiveActiveIndex,
-    setExpandedState,
+    measureTrack,
+    preloadTab,
+    selectTab,
+    startSpringTo,
+    stopSpring,
   ]);
 
-  // Cleanly collapse on window blur / tab switch / unmount
-  useEffect(() => {
-    const onBlur = () => {
-      if (gestureRef.current.active || hoveredIndexRef.current !== null) {
-        resetAllInteractionState();
-      }
-    };
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("blur", onBlur);
-      clearTapCollapseTimer();
-      if (stretchRelaxTimerRef.current) {
-        window.clearTimeout(stretchRelaxTimerRef.current);
-      }
-      if (scrubRafRef.current) {
-        window.cancelAnimationFrame(scrubRafRef.current);
-      }
-    };
-  }, [clearTapCollapseTimer, resetAllInteractionState]);
-
-  const flushScrubFrame = useCallback(() => {
-    scrubRafRef.current = 0;
-    const sample = pendingScrubRef.current;
-    pendingScrubRef.current = null;
-    const gesture = gestureRef.current;
-    if (!sample || !gesture.active) return;
-
-    const { left, width, slotWidth: cachedSlot } = trackMetricsRef.current;
-    if (width <= 0 || cachedSlot <= 0) return;
-
-    const dt = Math.max(1, sample.time - gesture.lastTime);
-    const vx = (sample.clientX - gesture.lastX) / dt;
-    gesture.lastX = sample.clientX;
-    gesture.lastTime = sample.time;
-
-    const rawFloat = (sample.clientX - left - cachedSlot / 2) / cachedSlot;
-    let rubberFloat = rawFloat;
-    if (rawFloat < 0) {
-      rubberFloat = Math.max(-EDGE_RUBBER_MAX_SLOTS, rawFloat * EDGE_RUBBER_DAMPING);
-    } else if (rawFloat > TAB_COUNT - 1) {
-      rubberFloat =
-        TAB_COUNT -
-        1 +
-        Math.min(EDGE_RUBBER_MAX_SLOTS, (rawFloat - (TAB_COUNT - 1)) * EDGE_RUBBER_DAMPING);
-    }
-
-    applyPillPosition(rubberFloat, false, 0, true);
-
-    const speedStretch = Math.abs(vx) > 0.12 ? Math.abs(vx) * 0.045 : 0;
-    applyVelocityStretch(speedStretch, speedStretch === 0);
-
-    const nextIdx = getIndexFromClientX(sample.clientX);
-    if (nextIdx !== gesture.currentIndex) {
-      gesture.currentIndex = nextIdx;
-      setScrubIndex(nextIdx);
-      preloadTab(nextIdx);
-    }
-  }, [applyPillPosition, applyVelocityStretch, getIndexFromClientX, preloadTab]);
-
-  const handlePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0 && event.pointerType === "mouse") return;
-      if (trackMetricsRef.current.width <= 0) {
-        measureTrack();
-      }
-      if (trackMetricsRef.current.width <= 0) return;
-
-      clearTapCollapseTimer();
-
-      const pressedIndex = getIndexFromClientX(event.clientX);
-      const now = performance.now();
-      const gesture = gestureRef.current;
-
-      gesture.active = true;
-      gesture.pointerId = event.pointerId;
-      gesture.pointerType = event.pointerType;
-      gesture.startX = event.clientX;
-      gesture.lastX = event.clientX;
-      gesture.lastTime = now;
-      gesture.pressStartTime = now;
-      gesture.pressedIndex = pressedIndex;
-      gesture.currentIndex = pressedIndex;
-      gesture.hasMoved = false;
-
-      hoverSettledSlotRef.current = null;
-      setExpandedState(true);
-      setScrubIndex(pressedIndex);
-
-      if (pressedIndex !== getLiveActiveIndex()) {
-        applyPillPosition(pressedIndex, true, PILL_HOVER_DURATION_MS);
-      }
-
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore synthetic capture failures
-      }
-
-      preloadTab(pressedIndex);
-    },
-    [
-      applyPillPosition,
-      clearTapCollapseTimer,
-      getIndexFromClientX,
-      getLiveActiveIndex,
-      measureTrack,
-      preloadTab,
-      setExpandedState,
-    ],
-  );
-
-  const handlePointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const gesture = gestureRef.current;
-
-      // 1. Active press/scrub gesture (touch or mouse drag)
-      if (gesture.active && gesture.pointerId === event.pointerId) {
-        const dx = Math.abs(event.clientX - gesture.startX);
-        if (!gesture.hasMoved && dx < DRAG_THRESHOLD_PX) return;
-
-        gesture.hasMoved = true;
-        pendingScrubRef.current = {
-          clientX: event.clientX,
-          time: performance.now(),
-        };
-
-        if (!scrubRafRef.current) {
-          scrubRafRef.current = window.requestAnimationFrame(flushScrubFrame);
-        }
-        return;
-      }
-
-      // 2. Desktop hover preview (hover: hover & pointer: fine ONLY)
-      if (event.pointerType === "mouse" && supportsFineHover()) {
-        if (trackMetricsRef.current.width <= 0) {
-          measureTrack();
-        }
-        if (trackMetricsRef.current.width <= 0) return;
-
-        const nextHover = getIndexFromClientX(event.clientX);
-        if (hoverSettledSlotRef.current !== null) {
-          if (nextHover === hoverSettledSlotRef.current) {
-            // Keep pill cleanly tucked at rest immediately after click until cursor moves to another tab
-            return;
-          }
-          hoverSettledSlotRef.current = null;
-        }
-
-        if (hoveredIndexRef.current !== nextHover) {
-          hoveredIndexRef.current = nextHover;
-          setHoveredIndex(nextHover);
-          setExpandedState(true);
-          applyPillPosition(nextHover, true, PILL_HOVER_DURATION_MS);
-          preloadTab(nextHover);
-        }
-      }
-    },
-    [
-      applyPillPosition,
-      flushScrubFrame,
-      getIndexFromClientX,
-      measureTrack,
-      preloadTab,
-      setExpandedState,
-    ],
-  );
-
-  const handlePointerLeave = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (gestureRef.current.active) return;
-      if (event.pointerType !== "mouse") return;
-
-      hoverSettledSlotRef.current = null;
-      if (hoveredIndexRef.current !== null) {
-        hoveredIndexRef.current = null;
-        setHoveredIndex(null);
-        setExpandedState(false);
-        const liveIdx = getLiveActiveIndex();
-        if (liveIdx >= 0) {
-          applyPillPosition(liveIdx, true, PILL_TAP_DURATION_MS);
-        }
-      }
-    },
-    [applyPillPosition, getLiveActiveIndex, setExpandedState],
-  );
-
-  const finishGesture = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
-      const gesture = gestureRef.current;
-      if (!gesture.active || gesture.pointerId !== event.pointerId) return;
-
-      if (scrubRafRef.current) {
-        window.cancelAnimationFrame(scrubRafRef.current);
-        scrubRafRef.current = 0;
-      }
-      if (pendingScrubRef.current && gesture.hasMoved && !cancelled) {
-        // Commit final finger position before settling so target slot is always exact
-        gesture.currentIndex = getIndexFromClientX(pendingScrubRef.current.clientX);
-      }
-      pendingScrubRef.current = null;
-
-      try {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-      } catch {
-        // Ignore release errors
-      }
-
-      const wasMoved = gesture.hasMoved;
-      const wasMouse = gesture.pointerType === "mouse";
-      const heldMs = performance.now() - gesture.pressStartTime;
-      const liveActive = getLiveActiveIndex();
-      const finalIndex = cancelled
-        ? liveActive
-        : wasMoved
-          ? gesture.currentIndex
-          : gesture.pressedIndex;
-
-      gesture.active = false;
-      gesture.pointerId = -1;
-      gesture.hasMoved = false;
-
-      applyVelocityStretch(0, true);
-      hoveredIndexRef.current = null;
-      setHoveredIndex(null);
-      setScrubIndex(null);
-
-      suppressNextClickRef.current = true;
-      window.requestAnimationFrame(() => {
-        suppressNextClickRef.current = false;
-      });
-
-      if (cancelled) {
-        setExpandedState(false);
-        if (finalIndex >= 0) {
-          applyPillPosition(finalIndex, true, PILL_TAP_DURATION_MS);
-        }
-        return;
-      }
-
-      if (wasMouse && finalIndex >= 0) {
-        // Keep lens cleanly tucked after click until cursor moves to another tab or leaves the bar
-        hoverSettledSlotRef.current = finalIndex;
-      }
-
-      if (finalIndex >= 0) {
-        navigateToTab(finalIndex);
-      }
-
-      // On a quick touch tap, keep a brief ~100ms droplet swell at glide start before smoothly
-      // shrinking back down into the normal resting pill; on scrub release or mouse click, shrink now.
-      const remainingSwellMs =
-        !wasMoved && !wasMouse && !prefersReducedMotion()
-          ? Math.max(0, QUICK_TAP_SWELL_MS - heldMs)
-          : 0;
-
-      if (remainingSwellMs > 12) {
-        clearTapCollapseTimer();
-        tapCollapseTimerRef.current = window.setTimeout(() => {
-          tapCollapseTimerRef.current = 0;
-          if (!gestureRef.current.active && hoveredIndexRef.current === null) {
-            setExpandedState(false);
-          }
-        }, remainingSwellMs);
-      } else {
-        setExpandedState(false);
-      }
-    },
-    [
-      applyPillPosition,
-      applyVelocityStretch,
-      clearTapCollapseTimer,
-      getIndexFromClientX,
-      getLiveActiveIndex,
-      navigateToTab,
-      setExpandedState,
-    ],
-  );
-
-  const previewIndex = scrubIndex !== null ? scrubIndex : hoveredIndex;
-  const highlightedIndex = previewIndex !== null ? previewIndex : activeIndex;
-  const showCapsule = highlightedIndex >= 0;
-
   return (
-    <nav
-      aria-label="Primary navigation"
-      data-no-tab-swipe="true"
-      className="liquid-glass-nav fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[436px] px-3.5 pb-[max(0.875rem,calc(var(--mm-safe-bottom,env(safe-area-inset-bottom,0px))+0.375rem))] md:hidden"
-    >
-      <div
-        className="liquid-glass-dock relative mx-auto h-[66px] w-full overflow-visible rounded-full p-[5px] touch-none select-none"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={(e) => finishGesture(e, false)}
-        onPointerCancel={(e) => finishGesture(e, true)}
-        onPointerLeave={handlePointerLeave}
+    <div className="mm-nav-tab-shell" data-no-tab-swipe="true">
+      <nav
+        ref={capsuleRef}
+        aria-label="Primary navigation"
+        className="mm-nav-tab-capsule mm-nav-glass"
       >
-        {/* Separate rounded bar background layer so the expanded lens can pop cleanly above & below */}
-        <div
-          aria-hidden="true"
-          className="liquid-glass-dock-bg pointer-events-none absolute inset-0 z-0 rounded-full"
-        />
-
-        <div
-          ref={trackRef}
-          className="relative z-10 grid h-full w-full grid-cols-5 items-center overflow-visible"
-        >
-          {/* Layer 1: Outer Position Track driven EXCLUSIVELY by translate3d(x, 0, 0) */}
+        <div ref={trackRef} className="mm-nav-tab-track">
           <div
-            ref={pillRef}
+            ref={lensRef}
             aria-hidden="true"
-            className="liquid-glass-capsule pointer-events-none absolute top-0 bottom-0 left-0 z-0 rounded-full"
-            style={{
-              width: slotWidth > 0 ? `${slotWidth}px` : `${100 / TAB_COUNT}%`,
-              opacity: showCapsule ? 1 : 0,
-            }}
-          >
-            {/* Layer 2: Inner Morphing Lens (scale + opacity ONLY; pops above/below bar edge on press/hover) */}
-            <div
-              ref={lensRef}
-              data-expanded={lensExpanded ? "true" : "false"}
-              className="liquid-glass-lens"
-            >
-              <div ref={stretchRef} className="liquid-glass-lens-stretch">
-                <div className="liquid-glass-lens-rest" />
-                <div className="liquid-glass-lens-shell" />
-              </div>
-            </div>
-          </div>
-
-          {MOBILE_NAV_ITEMS.map((item, index) => {
-            const { to, icon: Icon, key } = item;
-            const isCurrentRoute = index === activeIndex;
-            const isHighlighted = index === highlightedIndex;
-            const isMagnified =
-              lensExpanded &&
-              ((previewIndex !== null && index === previewIndex) ||
-                (previewIndex === null && isCurrentRoute));
-
+            className="mm-nav-tab-lens"
+            style={{ opacity: hasMatchedTab ? 1 : 0 }}
+          />
+          {MOBILE_NAV_ITEMS.map((item, idx) => {
+            const isCurrent = hasMatchedTab && idx === activeIndex;
+            const { Icons } = item;
             return (
-              <Link
-                key={to}
-                to={to}
-                preload="intent"
-                draggable={false}
-                onTouchStart={() => preloadTab(index)}
-                aria-current={isCurrentRoute ? "page" : undefined}
-                onClick={(event) => {
-                  if (suppressNextClickRef.current) {
-                    event.preventDefault();
-                    return;
-                  }
-                  if (goToTab?.(index)) {
-                    event.preventDefault();
+              <button
+                key={item.id}
+                ref={(el) => {
+                  btnRefs.current[idx] = el;
+                }}
+                type="button"
+                aria-current={isCurrent ? "page" : undefined}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter" || ev.key === " ") {
+                    ev.preventDefault();
+                    selectTab(idx);
                   }
                 }}
-                className={`relative z-10 flex h-full min-w-0 flex-col items-center justify-center rounded-full px-1 text-center outline-none transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-primary/40 dark:focus-visible:ring-[#34D399]/60 ${
-                  isHighlighted
-                    ? "text-primary dark:text-[#34D399]"
-                    : "text-[#334155] hover:text-slate-900 dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
-                }`}
+                className={`mm-nav-tab-btn${isCurrent ? " active" : ""}`}
               >
                 <span
-                  data-magnified={isMagnified ? "true" : "false"}
-                  className="liquid-glass-tab-content flex flex-col items-center justify-center gap-[2px] py-0.5"
+                  ref={(el) => {
+                    iconWrapRefs.current[idx] = el;
+                  }}
+                  className="icon-wrap"
                 >
-                  <span className="relative grid size-[21px] shrink-0 place-items-center">
-                    <Icon
-                      className="size-[19px]"
-                      strokeWidth={isHighlighted ? 2.35 : 1.9}
-                    />
-                  </span>
-
-                  <span
-                    className={`max-w-full whitespace-nowrap text-[10px] leading-[1.12] tracking-[-0.01em] transition-colors duration-200 ease-out ${
-                      isHighlighted
-                        ? "font-semibold text-primary dark:text-[#34D399]"
-                        : "font-medium text-[#334155] dark:text-[#9AA8A0]"
-                    }`}
-                  >
-                    {t(key)}
-                  </span>
+                  <Icons active={isCurrent} />
+                  {item.id === "profile" && <span className="mm-profile-ping" aria-hidden="true" />}
                 </span>
-              </Link>
+                <span className="mm-nav-tab-lbl">{item.labels[lang]}</span>
+              </button>
             );
           })}
         </div>
-      </div>
-    </nav>
+      </nav>
+    </div>
   );
 });

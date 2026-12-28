@@ -1,57 +1,40 @@
-import { useEffect, useState } from "react";
-
 type MitraFlipCardLoaderProps = {
   /** Accessible status label for screen readers. */
   label: string;
-  /** Optional whisper-quiet muted label shown only on prolonged waits (> 1500ms). */
+  /** Optional muted phase label shown beside the subtle 3-dot wave. */
   prolongedLabel?: string;
   className?: string;
 };
 
 /**
- * Compact 3D perspective two-axis flipping emerald card loader used in Mitra AI
- * on normal/casual chat turns before the first streamed token or tool trace arrives.
- * Pure GPU-composited CSS (`transform`, `opacity`), 60fps, and `prefers-reduced-motion` safe.
+ * Clean inline Apple-style thinking indicator: soft muted phase label paired with
+ * a crisp 18px 3-dot GPU opacity/translate3d wave (ZERO stray floating green square).
  */
 export function MitraFlipCardLoader({
   label,
   prolongedLabel,
   className = "",
 }: MitraFlipCardLoaderProps) {
-  const [showProlongedLabel, setShowProlongedLabel] = useState(false);
-
-  useEffect(() => {
-    if (!prolongedLabel) return;
-    const timer = window.setTimeout(() => {
-      setShowProlongedLabel(true);
-    }, 1500);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [prolongedLabel]);
+  const text = prolongedLabel || label;
 
   return (
     <div
-      className={`mm-flip-card-loader inline-flex items-center gap-2.5 ${className}`}
+      className={`inline-flex items-center gap-2 py-0.5 ${className}`}
       role="status"
       aria-live="polite"
       aria-label={label}
     >
-      <span className="mm-flip-card-wrap" aria-hidden="true">
-        <span className="mm-flip-card-stage">
-          <span className="mm-flip-card-cube">
-            <span className="mm-flip-card-face mm-flip-card-front" />
-            <span className="mm-flip-card-face mm-flip-card-back" />
-          </span>
-        </span>
-        <span className="mm-flip-card-shadow" />
+      <span className="mm-thinking-dots" aria-hidden="true">
+        <span />
+        <span />
+        <span />
       </span>
-
-      {prolongedLabel && showProlongedLabel && (
-        <span className="mm-flip-card-label mm-thinking-shimmer text-[12px] font-medium tracking-[-0.01em]">
-          {prolongedLabel}
-        </span>
-      )}
+      <span
+        className="text-[13px] font-medium tracking-[-0.01em]"
+        style={{ color: "var(--mm-m-muted)" }}
+      >
+        {text}
+      </span>
     </div>
   );
 }

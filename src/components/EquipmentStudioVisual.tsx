@@ -44,10 +44,12 @@ export const EquipmentStudioImage = memo(function EquipmentStudioImage({
   const canTryWebp = isEquipmentAssetAvailable(asset.slug) && !failedAssetUrls.has(asset.src);
 
   const [webpFailed, setWebpFailed] = useState(!canTryWebp);
+  const [webpLoaded, setWebpLoaded] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
 
   useEffect(() => {
     setWebpFailed(!isEquipmentAssetAvailable(asset.slug) || failedAssetUrls.has(asset.src));
+    setWebpLoaded(false);
     setPhotoFailed(false);
   }, [asset.slug, asset.src, fallbackPhotoUrl]);
 
@@ -57,15 +59,23 @@ export const EquipmentStudioImage = memo(function EquipmentStudioImage({
   if (showStudioWebp) {
     return (
       <img
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth > 0 && !webpLoaded) {
+            setWebpLoaded(true);
+          }
+        }}
         src={asset.src}
         alt={customLabel || asset.label[lang]}
         loading="lazy"
         decoding="async"
+        onLoad={() => setWebpLoaded(true)}
         onError={() => {
           failedAssetUrls.add(asset.src);
           setWebpFailed(true);
         }}
-        className={`pointer-events-none select-none object-contain transition-transform duration-200 ease-out ${
+        className={`pointer-events-none select-none object-contain transition-[opacity,transform] duration-200 ease-out ${
+          webpLoaded ? "opacity-100" : "opacity-0"
+        } ${
           variant === "circle"
             ? "size-[84%] drop-shadow-[0_9px_12px_rgba(15,23,42,0.16)] group-hover:scale-[1.12] group-active:scale-[1.08] dark:drop-shadow-[0_10px_14px_rgba(0,0,0,0.68)]"
             : variant === "hero"

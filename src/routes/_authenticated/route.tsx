@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, type ComponentType } from "react";
-import { createFileRoute, Outlet, redirect, useLocation } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
 import { HomePage } from "@/components/HomePage";
@@ -11,7 +11,12 @@ import {
   TabNavContext,
   TabPanelPathContext,
 } from "@/components/app-shell";
+import { FloatingTopBar } from "@/components/navigation/FloatingTopBar";
+import { MarketsAccessoryPill } from "@/components/navigation/MarketsAccessoryPill";
+import { navBridge, useNavBridge } from "@/components/navigation/NavContext";
 import { RouteShellSkeleton } from "@/components/skeletons";
+import { useEdgeSwipeBack } from "@/hooks/useEdgeSwipeBack";
+import { usePointerSpecularSheen } from "@/hooks/usePointerSpecularSheen";
 import {
   MAIN_PAGER_TABS,
   useNativeTabPager,
@@ -148,10 +153,61 @@ export const Route = createFileRoute("/_authenticated")({
 function AuthenticatedLayout() {
   const { profile, loading: profileLoading } = useSession();
   const { pathname } = useLocation();
+  const router = useRouter();
   const hideBottomNavForSchemeDetail = /^\/schemes\/[^/]+\/?$/.test(pathname);
   usePageTracking();
+  usePointerSpecularSheen();
+
+  // Idle-preload key secondary routes so /settings, /notifications, /schemes, /weather open instantly
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const warmSecondaryRoutes = () => {
+      for (const to of ["/settings", "/notifications", "/schemes", "/weather"] as const) {
+        void router.preloadRoute({ to }).catch(() => {});
+      }
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(warmSecondaryRoutes, { timeout: 2000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warmSecondaryRoutes, 1200);
+    return () => window.clearTimeout(timer);
+  }, [router]);
   const { viewportRef, trackRef, isMainTabRoute, activeTabIndex, mountedTabs, goToTab } =
     useNativeTabPager();
+  const { tabEnterAnim } = useNavBridge();
+  const outletContainerRef = useRef<HTMLDivElement | null>(null);
+  useEdgeSwipeBack(outletContainerRef, pathname, !isMainTabRoute);
+
+  // Restore saved per-tab scroll position when returning to a main tab & play directional enter transition
+  useEffect(() => {
+    if (!isMainTabRoute || activeTabIndex === null) return;
+    const panels = document.querySelectorAll<HTMLElement>(".mm-tab-panel");
+    const panel = panels[activeTabIndex];
+    const tabPath = MAIN_PAGER_TABS[activeTabIndex];
+    if (!panel || !tabPath) return;
+
+    const savedScroll = navBridge.readTabScroll(tabPath);
+    if (savedScroll > 0 && Math.abs(panel.scrollTop - savedScroll) > 4) {
+      panel.scrollTop = savedScroll;
+    }
+
+    if (tabEnterAnim && tabEnterAnim.index === activeTabIndex) {
+      const cls = tabEnterAnim.dir === "r" ? "mm-screen-enter-r" : "mm-screen-enter-l";
+      panel.classList.remove("mm-screen-enter-r", "mm-screen-enter-l");
+      void panel.offsetWidth;
+      panel.classList.add(cls);
+      const timer = window.setTimeout(() => {
+        panel.classList.remove("mm-screen-enter-r", "mm-screen-enter-l");
+      }, 200);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [activeTabIndex, isMainTabRoute, tabEnterAnim]);
   const shellValue = useMemo(
     () => ({
       hasOuterShell: true,
@@ -258,6 +314,7 @@ function AuthenticatedLayout() {
       >
         <TabNavContext.Provider value={tabNavValue}>
           <SideNav />
+          <FloatingTopBar />
         </TabNavContext.Provider>
 
         {/* Zero-re-render GPU-composited 5-Tab Keep-Alive Horizontal Pager (WhatsApp physics) */}
@@ -285,7 +342,10 @@ function AuthenticatedLayout() {
 
         {/* Sub-routes outside the 5 main tabs render normally via Outlet */}
         {!isMainTabRoute && (
-          <div className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4">
+          <div
+            ref={outletContainerRef}
+            className="min-w-0 flex-1 bg-transparent lg:pl-[18rem] lg:py-4 lg:pr-4"
+          >
             <Suspense fallback={<RouteShellSkeleton />}>
               <Outlet />
             </Suspense>
@@ -293,12 +353,10 @@ function AuthenticatedLayout() {
         )}
 
         {!hideBottomNavForSchemeDetail && (
-          <>
-            <div aria-hidden="true" className="bottom-nav-scroll-glass" />
-            <TabNavContext.Provider value={tabNavValue}>
-              <BottomNav />
-            </TabNavContext.Provider>
-          </>
+          <TabNavContext.Provider value={tabNavValue}>
+            <MarketsAccessoryPill />
+            <BottomNav />
+          </TabNavContext.Provider>
         )}
       </div>
       <MitraAILauncher />

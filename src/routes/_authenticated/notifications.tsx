@@ -1,8 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bell, CheckCheck, ChevronRight, Settings, Trash2, Volume2 } from "lucide-react";
 import { Screen, TopBar } from "@/components/app-shell";
+import { navBridge } from "@/components/navigation/NavContext";
 import { NotificationListSkeleton } from "@/components/skeletons";
 import { buildPageHead } from "@/lib/seo";
 import { useLang, type DictKey } from "@/lib/i18n";
@@ -161,7 +162,7 @@ function NotificationsPage() {
     toast.success(t("markedAllRead"));
   }
 
-  async function clearAll() {
+  const clearAll = useCallback(async () => {
     if (!window.confirm(t("clearAllConfirm"))) return;
     queryClient.setQueryData<NotificationItem[]>(["notifications-history"], []);
     await supabase
@@ -170,12 +171,27 @@ function NotificationsPage() {
       .neq("id", "00000000-0000-0000-0000-000000000000");
     void queryClient.invalidateQueries({ queryKey: ["home-unread-alerts"] });
     toast.success(t("clearedAllNotifs"));
-  }
+  }, [queryClient, t]);
+
+  // Wire uniform top bar: [<] left, Notifications centered, [Trash] circular glass button right
+  useEffect(() => {
+    navBridge.setDetailNav({
+      pathname: "/notifications",
+      title: t("notificationsTitle"),
+      ...(items.length > 0 ? { onClearAll: () => void clearAll() } : {}),
+    });
+    return () => {
+      const current = navBridge.getSnapshot().detailNav;
+      if (current?.pathname === "/notifications") {
+        navBridge.setDetailNav(null);
+      }
+    };
+  }, [clearAll, items.length, t]);
 
   return (
     <Screen>
       <TopBar title={t("notificationsTitle")} back="/home" />
-      <main className="mx-auto w-full max-w-2xl space-y-3.5 px-0 pb-6 pt-2.5 md:space-y-4 md:px-4 md:pb-12 md:pt-4">
+      <main className="mx-auto w-full max-w-2xl space-y-3 px-0 pb-6 pt-0 md:space-y-4 md:px-4 md:pb-12">
         <div className="card-surface flex items-center justify-between gap-3 p-3.5 md:p-4">
           <div className="min-w-0">
             <p className="text-base font-extrabold md:text-lg">{t("yourUpdates")}</p>

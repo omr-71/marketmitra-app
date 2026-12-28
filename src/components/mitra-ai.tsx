@@ -54,7 +54,17 @@ import {
   vibrateLight,
   type AttachedChatImage,
 } from "@/components/MitraChatControls";
-import { MitraBrandMark } from "@/components/MitraBrandMark";
+import {
+  IosBack,
+  IosClose,
+  IosCompose,
+  IosMore,
+  IosSearch,
+  IosSend,
+  IosSidebar,
+  IosStopFill,
+  IosWaveform,
+} from "@/components/navigation/IosIcons";
 import {
   MitraFarmMemoryPill,
   readStoredFarmMemory,
@@ -85,14 +95,24 @@ import {
   deleteThread,
   deleteThreads,
   deleteThreadMessages,
+  generateInstantLocalTitle,
   isEmptyOrGreetingTitle,
   isGreetingOnlyText,
   listUserConversations,
   loadThread,
+  normalizeDisplayTitle,
   saveMessage,
   titleThread,
   type ChatSessionMeta,
 } from "@/lib/chat-history";
+import {
+  analyzeAppActivity,
+  clearAllMitraChatActivities,
+  recordMitraActivity,
+  removeMitraChatActivity,
+  subscribeMitraActivity,
+  type MitraActivitySuggestion,
+} from "@/lib/mitraActivity";
 import { CropStudioIcon } from "@/components/CropStudioIcon";
 import { consumePendingMitraPrompt } from "@/components/mitra-ai-launcher";
 import { findCrop, type Lang } from "@/lib/crops";
@@ -514,8 +534,41 @@ type DynamicSuggestion = {
   prompt: string;
 };
 
+const PRESERVED_CAMEL_TOKENS = new Set([
+  "MarketMitra",
+  "AgriStack",
+  "WhatsApp",
+  "YouTube",
+  "LinkedIn",
+  "GitHub",
+  "eNAM",
+  "iOS",
+  "iPhone",
+  "iPad",
+  "viONLY",
+  "PMFBY",
+]);
+
+function repairGluedBoldWords(text: string): string {
+  return text.replace(/\*\*([^*\n]{8,90})\*\*/g, (full, inner: string) => {
+    const trimmed = inner.trim();
+    if (!trimmed || /\s/.test(trimmed) || /https?:\/\/|www\.|@/i.test(trimmed)) {
+      return full;
+    }
+    if (PRESERVED_CAMEL_TOKENS.has(trimmed)) {
+      return full;
+    }
+    const transitions = trimmed.match(/[a-z][A-Z]/g);
+    if (!transitions || transitions.length < 2) {
+      return full;
+    }
+    const spaced = trimmed.replace(/([a-z])([A-Z])/g, "$1 $2");
+    return `**${spaced}**`;
+  });
+}
+
 function cleanStreamingMarkdown(text: string, isStreaming: boolean): string {
-  let out = text;
+  let out = repairGluedBoldWords(text);
   // Strip raw Groq browser_search bracket tokens & hallucinated inline "(Source: ...)" tags
   // so prose stays clean and ONLY verified clickable source chips appear underneath.
   out = out
@@ -537,8 +590,11 @@ function cleanStreamingMarkdown(text: string, isStreaming: boolean): string {
         .replace(/(?:\r?\n|^)[ \t]*(?:[-*+•◦▪]|\d+[.)])[ \t]*$/, "")
         .replace(/(?:\r?\n|^)[ \t]*#{1,6}[ \t]*$/, "")
         .replace(/(?:\r?\n)[ \t]*\|[\s|:-]*$/, "")
-        .replace(/[ \t]+\*{1,2}$/, "");
+        .replace(/(?:^|[ \t]+)\*{1,3}$/, "");
     } while (out !== prev);
+    if (/^\s*\*{1,3}\s*$/.test(out)) {
+      out = "";
+    }
   } else {
     out = out.replace(/(?:\r?\n)+[ \t]*(?:[-*+•◦▪])[ \t]*$/, "");
   }
@@ -728,7 +784,7 @@ function buildDynamicSuggestions({
       area ? `${area} ${cropName} rates today` : `${cropName} market rates today`,
       area
         ? `Compare today's ${cropName} APMC rates near ${area}.`
-        : `Check today's ${cropName} prices in nearby mandis.`,
+        : `Check today's ${cropName} prices in nearby markets.`,
     );
     push(
       `Sell ${cropName} today or hold?`,
@@ -802,31 +858,46 @@ function MitraEchoPromptCards({
   suggestions,
   onSelect,
 }: {
-  suggestions: DynamicSuggestionPill[];
+  suggestions: MitraActivitySuggestion[];
   onSelect: (prompt: string) => void;
 }) {
-  const iconForKind = (kind: DynamicSuggestionPill["kind"]) => {
-    if (kind === "scan") return Sprout;
-    if (kind === "weather") return CloudSun;
-    if (kind === "scheme") return FileText;
-    if (kind === "market") return TrendingUp;
-    return MessageSquare;
+  if (suggestions.length === 0) return null;
+
+  const iconConfigForKind = (kind: MitraActivitySuggestion["kind"]) => {
+    if (kind === "diagnose")
+      return { Icon: Sprout, tone: "text-emerald-600 dark:text-emerald-400" };
+    if (kind === "weather") return { Icon: CloudSun, tone: "text-sky-600 dark:text-sky-400" };
+    if (kind === "scheme") return { Icon: FileText, tone: "text-amber-600 dark:text-amber-400" };
+    if (kind === "market" || kind === "crop")
+      return { Icon: TrendingUp, tone: "text-emerald-600 dark:text-emerald-400" };
+    if (kind === "link") return { Icon: Store, tone: "text-teal-600 dark:text-teal-400" };
+    return { Icon: MessageSquare, tone: "text-slate-600 dark:text-slate-300" };
   };
 
   return (
-    <div className="mt-3 flex w-full max-w-[440px] flex-wrap items-center justify-center gap-1.5">
+    <div className="mt-4 grid w-full max-w-[420px] grid-cols-2 gap-2">
       {suggestions.slice(0, 4).map((item) => {
-        const Icon = iconForKind(item.kind);
+        const { Icon, tone } = iconConfigForKind(item.kind);
         return (
           <button
             key={item.id}
             type="button"
             data-app-control="true"
             onClick={() => onSelect(item.prompt)}
-            className="mm-mitra-pill inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11.5px] font-medium"
+            className="mm-mitra-pill flex flex-col items-start gap-1 rounded-[18px] px-3.5 py-2.5 text-left"
           >
-            <Icon className="size-3 shrink-0 opacity-70" strokeWidth={2} />
-            <span>{item.label}</span>
+            <div className="flex w-full items-center gap-1.5">
+              <Icon className={`size-3.5 shrink-0 ${tone}`} strokeWidth={2.1} />
+              <span
+                className="truncate text-[10.5px] font-semibold uppercase tracking-[0.04em]"
+                style={{ color: "var(--mm-m-dim)" }}
+              >
+                {item.recencyTag}
+              </span>
+            </div>
+            <span className="line-clamp-1 w-full text-[13px] font-semibold leading-snug">
+              {item.label}
+            </span>
           </button>
         );
       })}
@@ -854,27 +925,26 @@ function joinTextParts(parts: UIMessage["parts"]): string {
   return chunks.join("");
 }
 
-function buildTimeAwareGreeting(lang: Lang, fullName: string | null | undefined, seed = 0): string {
+function buildTimeAwareGreeting(lang: Lang, fullName: string | null | undefined): string {
   const firstName = (fullName ?? "").trim().split(/\s+/)[0] || "";
   const hour = new Date().getHours();
-  const pick = (opts: string[]) => opts[Math.abs(seed) % opts.length] ?? opts[0]!;
 
   if (lang === "mr") {
     const n = firstName ? `, ${firstName}` : "";
-    if (hour < 12) return pick([`सुप्रभात${n}.`, `तुमची तयार आहे${n}.`]);
-    if (hour < 17) return pick([`नमस्कार${n}.`, `भेटून आनंद झाला${n}.`]);
-    return pick([`शुभ संध्या${n}.`, `भेटून आनंद झाला${n}.`]);
+    if (hour < 12) return `शुभ सकाळ${n}`;
+    if (hour < 17) return `नमस्कार${n}`;
+    return `शुभ संध्याकाळ${n}`;
   }
   if (lang === "hi") {
     const n = firstName ? `, ${firstName}` : "";
-    if (hour < 12) return pick([`सुप्रभात${n}.`, `बताइए क्या मदद करूँ${n}?`]);
-    if (hour < 17) return pick([`नमस्ते${n}.`, `अच्छा लगा मिलकर${n}.`]);
-    return pick([`शुभ संध्या${n}.`, `आपका स्वागत है${n}.`]);
+    if (hour < 12) return `सुप्रभात${n}`;
+    if (hour < 17) return `नमस्ते${n}`;
+    return `शुभ संध्या${n}`;
   }
   const n = firstName ? `, ${firstName}` : "";
-  if (hour < 12) return pick([`Good morning${n}.`, `Ready when you are${n}.`]);
-  if (hour < 17) return pick([`Good afternoon${n}.`, `Good to see you${n}.`]);
-  return pick([`Good to see you${n}.`, `Good evening${n}.`, `Ready when you are${n}.`]);
+  if (hour < 12) return `Good morning${n}`;
+  if (hour < 17) return `Good afternoon${n}`;
+  return `Good evening${n}`;
 }
 
 /**
@@ -891,16 +961,13 @@ function MitraEchoComposer({
   lang,
   cropName,
   place,
-  micSupported,
-  micListening,
-  onToggleMic,
+  variant = "dock",
   onStartVoice,
   onSubmit,
   onStop,
   onQuickPrompt,
   placeholder,
   micLabel,
-  stopMicLabel,
 }: {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   text: string;
@@ -911,16 +978,17 @@ function MitraEchoComposer({
   lang: Lang;
   cropName: string;
   place: string | null;
-  micSupported: boolean;
-  micListening: boolean;
-  onToggleMic: () => void;
+  variant?: "hero" | "dock";
+  micSupported?: boolean;
+  micListening?: boolean;
+  onToggleMic?: () => void;
   onStartVoice: () => void;
   onSubmit: () => void;
   onStop: () => void;
   onQuickPrompt: (prompt: string) => void;
   placeholder: string;
   micLabel: string;
-  stopMicLabel: string;
+  stopMicLabel?: string;
 }) {
   const hasContent = text.trim().length > 0 || Boolean(attachedImage);
 
@@ -947,15 +1015,25 @@ function MitraEchoComposer({
         }}
         className="mm-mitra-composer flex min-h-[54px] w-full items-end gap-1.5 rounded-[28px] px-2.5 py-2"
       >
-        <MitraAttachMenu
-          lang={lang}
-          disabled={busy}
-          cropName={cropName}
-          place={place}
-          icon="plus"
-          onAttachImage={setAttachedImage}
-          onQuickPrompt={onQuickPrompt}
-        />
+        {variant === "hero" ? (
+          <span
+            aria-hidden="true"
+            className="grid size-9 shrink-0 place-items-center"
+            style={{ color: "var(--mm-m-dim)" }}
+          >
+            <IosSearch className="size-[17px]" />
+          </span>
+        ) : (
+          <MitraAttachMenu
+            lang={lang}
+            disabled={busy}
+            cropName={cropName}
+            place={place}
+            icon="plus"
+            onAttachImage={setAttachedImage}
+            onQuickPrompt={onQuickPrompt}
+          />
+        )}
 
         <textarea
           ref={inputRef}
@@ -983,30 +1061,7 @@ function MitraEchoComposer({
           style={{ color: "var(--mm-m-ink)" }}
         />
 
-        {/* Right-1: Mic speech-to-text dictation (fills textarea so user can edit before Send) */}
-        <button
-          type="button"
-          disabled={!micSupported || busy}
-          onClick={() => {
-            vibrateLight(6);
-            onToggleMic();
-          }}
-          aria-label={micListening ? stopMicLabel : micLabel}
-          title={micListening ? stopMicLabel : micLabel}
-          className={`press grid size-9 shrink-0 place-items-center rounded-full transition-colors disabled:opacity-35 ${
-            micListening
-              ? "animate-pulse bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
-              : "text-[#5B6B62] hover:bg-black/[0.05] hover:text-[#141C18] dark:text-[#9BAEA3] dark:hover:bg-white/[0.08] dark:hover:text-white"
-          }`}
-        >
-          {micListening ? (
-            <Square className="size-3 fill-current" />
-          ) : (
-            <Mic className="size-[18px]" strokeWidth={1.85} />
-          )}
-        </button>
-
-        {/* Right-2: Primary Emerald Circle — Start Voice (empty) ↔ Send ↑ (text) ↔ Stop ■ (streaming) */}
+        {/* Single smart right action: Stop (streaming) ↔ Send ↑ (typing) ↔ Mitra Voice (empty) */}
         {busy ? (
           <button
             type="button"
@@ -1015,18 +1070,17 @@ function MitraEchoComposer({
               onStop();
             }}
             aria-label="Stop response"
-            title="Stop response"
-            className="press grid size-9 shrink-0 place-items-center rounded-full bg-[#059669] text-white transition-transform duration-150 active:scale-[0.94] dark:bg-[#10B981] dark:text-[#03150E]"
+            className="press grid size-9 shrink-0 place-items-center rounded-full bg-[#0b6e46] text-white transition-transform duration-150 active:scale-[0.92] dark:bg-[#28d18a] dark:text-[#04160e]"
           >
-            <Square className="size-3.5 fill-current" />
+            <IosStopFill className="size-4" />
           </button>
         ) : hasContent ? (
           <button
             type="submit"
             aria-label="Send message"
-            className="press grid size-9 shrink-0 place-items-center rounded-full bg-[#059669] text-white transition-transform duration-150 hover:bg-[#047857] active:scale-[0.94] dark:bg-[#10B981] dark:text-[#03150E] dark:hover:bg-[#34D399]"
+            className="press grid size-9 shrink-0 place-items-center rounded-full bg-[#0b6e46] text-white transition-transform duration-150 hover:opacity-95 active:scale-[0.92] dark:bg-[#28d18a] dark:text-[#04160e]"
           >
-            <ArrowUp className="size-[18px] stroke-[2.25]" />
+            <IosSend className="size-[18px]" />
           </button>
         ) : (
           <button
@@ -1035,11 +1089,10 @@ function MitraEchoComposer({
               vibrateLight(6);
               onStartVoice();
             }}
-            aria-label="Start Voice"
-            title="Start Voice"
-            className="press grid size-9 shrink-0 place-items-center rounded-full bg-[#059669] text-white transition-transform duration-150 hover:bg-[#047857] active:scale-[0.94] dark:bg-[#10B981] dark:text-[#03150E] dark:hover:bg-[#34D399]"
+            aria-label={micLabel}
+            className="press grid size-9 shrink-0 place-items-center rounded-full bg-[#0b6e46] text-white transition-transform duration-150 hover:opacity-95 active:scale-[0.92] dark:bg-[#28d18a] dark:text-[#04160e]"
           >
-            <AudioLines className="size-[18px]" strokeWidth={2.15} />
+            <IosWaveform className="size-[18px]" />
           </button>
         )}
       </form>
@@ -1083,19 +1136,11 @@ function ChatHistorySidebar({
   isMobile?: boolean;
 }) {
   const { lang } = useLang();
-  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [editMode, setEditMode] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
-
-  const emptyChatIds = useMemo(
-    () =>
-      sessions
-        .filter(
-          (s) => s.id !== currentId && !pinnedSet.has(s.id) && isEmptyOrGreetingTitle(s.title),
-        )
-        .map((s) => s.id),
-    [sessions, currentId, pinnedSet],
-  );
 
   const visibleSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1111,15 +1156,13 @@ function ChatHistorySidebar({
     newChat: lang === "mr" ? "नवीन संवाद" : lang === "hi" ? "नई बातचीत" : "New Chat",
     closeSidebar:
       lang === "mr" ? "बाजूची पट्टी बंद करा" : lang === "hi" ? "साइडबार बंद करें" : "Close sidebar",
-    searchPlaceholder:
-      lang === "mr" ? "जुने संवाद शोधा..." : lang === "hi" ? "चैट खोजें..." : "Search chats...",
-    clearEmpty: lang === "mr" ? "रिकामे काढा" : lang === "hi" ? "खाली हटाएँ" : "Clear empty",
+    searchPlaceholder: lang === "mr" ? "संवाद शोधा" : lang === "hi" ? "चैट खोजें" : "Search chats",
     emptyTitle:
       lang === "mr"
         ? "मागील संवाद नाहीत"
         : lang === "hi"
           ? "कोई पिछली बातचीत नहीं"
-          : "No past conversations",
+          : "No past chats yet",
     noMatch:
       lang === "mr"
         ? "जुळणारे संवाद सापडले नाहीत"
@@ -1132,13 +1175,19 @@ function ChatHistorySidebar({
         : lang === "hi"
           ? "आपकी बातचीत यहाँ दिखेगी"
           : "Your chats will appear here",
-    untitled: lang === "mr" ? "नवीन संवाद" : lang === "hi" ? "नई बातचीत" : "New conversation",
+    untitled: lang === "mr" ? "नवीन संवाद" : lang === "hi" ? "नई बातचीत" : "New Chat",
     pinChat: lang === "mr" ? "पिन करा" : lang === "hi" ? "पिन करें" : "Pin chat",
     unpinChat: lang === "mr" ? "अनपिन करा" : lang === "hi" ? "अनपिन करें" : "Unpin chat",
     deleteChat: lang === "mr" ? "संवाद हटवा" : lang === "hi" ? "चैट हटाएँ" : "Delete chat",
-    navChat: lang === "mr" ? "मित्र संवाद" : lang === "hi" ? "मित्र चैट" : "Chat",
-    navMarkets: lang === "mr" ? "बाजारभाव" : lang === "hi" ? "बाज़ार" : "Markets",
-    navDiagnose: lang === "mr" ? "पीक तपासणी" : lang === "hi" ? "फसल जाँच" : "Diagnose",
+    clearAll: lang === "mr" ? "सर्व हटवा" : lang === "hi" ? "सभी हटाएँ" : "Clear All",
+    confirmClearAll:
+      lang === "mr" ? "खात्री करा?" : lang === "hi" ? "पुष्टि करें?" : "Confirm clear?",
+    clearMemory:
+      lang === "mr"
+        ? "चॅट स्मृती रीसेट करा"
+        : lang === "hi"
+          ? "चैट मेमोरी रीसेट करें"
+          : "Clear Memory",
   };
 
   const initials = (farmerName || "F").trim().slice(0, 1).toUpperCase();
@@ -1148,327 +1197,297 @@ function ChatHistorySidebar({
       data-no-tab-swipe="true"
       className={
         isMobile
-          ? "mm-mitra-sidebar absolute inset-y-0 left-0 z-[45] flex w-[284px] max-w-[86vw] flex-col shadow-2xl animate-in slide-in-from-left duration-200 dark:shadow-none"
-          : "mm-mitra-sidebar relative flex w-[256px] shrink-0 flex-col transition-all duration-200"
+          ? "mm-mitra-sidebar absolute inset-y-0 left-0 z-[45] flex w-[300px] max-w-[84vw] flex-col shadow-2xl animate-in slide-in-from-left duration-200 dark:shadow-none"
+          : "mm-mitra-sidebar relative flex w-[268px] shrink-0 flex-col transition-all duration-200"
       }
     >
-      {/* Top Echo-style Brand Header: Mark + Mitra AI + Search toggle + Close */}
-      <div
-        className="px-3 pt-3.5 pb-2.5"
-        style={{ borderBottom: "1px solid var(--mm-m-border-subtle)" }}
-      >
+      {/* Clean iOS Header: Bold Mitra AI (NO orb/logo) + 36x36 Liquid Glass Close */}
+      <div className="px-3.5 pt-[max(14px,var(--mm-safe-top,env(safe-area-inset-top,0px)))] pb-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <MitraBrandMark size={24} />
-            <span
-              className="truncate text-[14.5px] font-bold tracking-[-0.02em]"
-              style={{ color: "var(--mm-m-ink)" }}
-            >
-              Mitra AI
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5">
+          <span
+            className="truncate text-[19px] font-bold tracking-[-0.03em]"
+            style={{ color: "var(--mm-m-ink)" }}
+          >
+            Mitra AI
+          </span>
+          {onClose && (
             <button
               type="button"
-              onClick={() => setSearchOpen((prev) => !prev)}
-              aria-label={sidebarCopy.searchPlaceholder}
-              className="press grid size-7.5 place-items-center rounded-lg transition-colors"
-              style={{
-                backgroundColor: searchOpen ? "var(--mm-m-nav-active)" : "transparent",
-                color: searchOpen ? "var(--mm-m-accent-bright)" : "var(--mm-m-muted)",
-              }}
+              onClick={onClose}
+              aria-label={sidebarCopy.closeSidebar}
+              className="mm-mitra-lg-btn !size-9"
             >
-              <Search className="size-3.5" />
+              <IosClose className="size-4" />
             </button>
-            {onClose && (
+          )}
+        </div>
+
+        {/* Sleek Emerald Liquid Glass + New Chat Pill */}
+        <button
+          type="button"
+          onClick={onNewChat}
+          className="mm-mitra-new-chat-pill mt-3 flex w-full items-center justify-center gap-2 px-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]"
+        >
+          <IosCompose className="size-4" />
+          <span>{sidebarCopy.newChat}</span>
+        </button>
+
+        {/* Compact Rounded iOS Search Field */}
+        <div className="relative mt-2.5 flex items-center">
+          <IosSearch
+            className="pointer-events-none absolute left-3 size-3.5"
+            style={{ color: "var(--mm-m-dim)" }}
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.currentTarget.value)}
+            placeholder={sidebarCopy.searchPlaceholder}
+            className="h-9 w-full rounded-full pr-8 pl-8.5 text-[13px] focus:outline-none"
+            style={{
+              backgroundColor: "rgba(118, 118, 128, 0.12)",
+              color: "var(--mm-m-ink)",
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 grid size-4 place-items-center rounded-full"
+              style={{ color: "var(--mm-m-muted)" }}
+            >
+              <X className="size-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Inset-Grouped Chat List (Pinned / Today / Previous 7 Days / Earlier) */}
+      <div className="flex-1 overflow-y-auto px-3.5 py-1.5">
+        <div className="mb-2 flex items-center justify-between px-1">
+          <span
+            className="text-[11px] font-bold uppercase tracking-[0.06em]"
+            style={{ color: "var(--mm-m-dim)" }}
+          >
+            {lang === "mr" ? "संवाद" : lang === "hi" ? "चैट" : "Chats"}
+          </span>
+          <div className="flex items-center gap-3">
+            {editMode && sessions.length > 0 && (
               <button
                 type="button"
-                onClick={onClose}
-                aria-label={sidebarCopy.closeSidebar}
-                className="press grid size-7.5 place-items-center rounded-lg transition-colors"
-                style={{ color: "var(--mm-m-muted)" }}
+                disabled={clearingEmpty}
+                onClick={() => {
+                  if (!confirmClearAll) {
+                    setConfirmClearAll(true);
+                    return;
+                  }
+                  setConfirmClearAll(false);
+                  setEditMode(false);
+                  onClearEmpty(sessions.map((s) => s.id));
+                }}
+                className="text-[12px] font-semibold text-red-500 disabled:opacity-50"
               >
-                <X className="size-4" />
+                {confirmClearAll ? sidebarCopy.confirmClearAll : sidebarCopy.clearAll}
+              </button>
+            )}
+            {groupedSessions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearAll(false);
+                  setEditMode((prev) => !prev);
+                }}
+                className="text-[12.5px] font-semibold text-[#0b6e46] dark:text-[#28d18a]"
+              >
+                {editMode
+                  ? lang === "mr"
+                    ? "पूर्ण"
+                    : lang === "hi"
+                      ? "हो गया"
+                      : "Done"
+                  : lang === "mr"
+                    ? "संपादित"
+                    : lang === "hi"
+                      ? "एडिट"
+                      : "Edit"}
               </button>
             )}
           </div>
         </div>
 
-        {/* Outlined emerald + New Chat full-width button */}
-        <button
-          type="button"
-          onClick={onNewChat}
-          className="mm-mitra-new-chat-btn mt-3 flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-[12.5px] font-semibold"
-        >
-          <Plus className="size-3.5 stroke-[2.25]" />
-          <span>{sidebarCopy.newChat}</span>
-        </button>
-
-        {/* Expandable Search input */}
-        {searchOpen && (
-          <div className="relative mt-2.5 flex items-center">
-            <Search
-              className="pointer-events-none absolute left-2.5 size-3.5"
-              style={{ color: "var(--mm-m-dim)" }}
-            />
-            <input
-              type="search"
-              autoFocus
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.currentTarget.value)}
-              placeholder={sidebarCopy.searchPlaceholder}
-              className="h-8 w-full rounded-xl pr-7 pl-8 text-[12px] focus:outline-none"
-              style={{
-                backgroundColor: "var(--mm-m-card)",
-                border: "1px solid var(--mm-m-border)",
-                color: "var(--mm-m-ink)",
-              }}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2 grid size-4 place-items-center rounded-full"
-                style={{ color: "var(--mm-m-muted)" }}
-              >
-                <X className="size-3" />
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 3 Real MarketMitra Nav Rows (Chat | Markets | Diagnose) */}
-      <nav
-        className="space-y-0.5 px-2.5 py-2"
-        style={{ borderBottom: "1px solid var(--mm-m-border-subtle)" }}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            if (isMobile) onClose?.();
-          }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors"
-          style={{
-            backgroundColor: "var(--mm-m-nav-active)",
-            color: "var(--mm-m-accent-bright)",
-          }}
-        >
-          <MessageSquare className="size-3.5 shrink-0" />
-          <span>{sidebarCopy.navChat}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate("/markets")}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[12.5px] font-medium transition-colors"
-          style={{ color: "var(--mm-m-muted)" }}
-        >
-          <Store className="size-3.5 shrink-0" />
-          <span>{sidebarCopy.navMarkets}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate("/diagnose")}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[12.5px] font-medium transition-colors"
-          style={{ color: "var(--mm-m-muted)" }}
-        >
-          <ScanLine className="size-3.5 shrink-0" />
-          <span>{sidebarCopy.navDiagnose}</span>
-        </button>
-      </nav>
-
-      {/* Date-Grouped Session List */}
-      <div className="flex-1 overflow-y-auto px-2 py-2">
-        {emptyChatIds.length > 0 && (
-          <div className="mb-1.5 flex justify-end px-2">
-            <button
-              type="button"
-              disabled={clearingEmpty}
-              onClick={() => onClearEmpty(emptyChatIds)}
-              className="text-[10.5px] font-medium hover:underline disabled:opacity-50"
-              style={{ color: "var(--mm-m-accent-bright)" }}
-            >
-              {sidebarCopy.clearEmpty} ({emptyChatIds.length})
-            </button>
-          </div>
-        )}
-
         {loading ? (
-          <div className="space-y-2 p-2">
+          <div className="space-y-2 p-1">
             <div
-              className="h-8 animate-pulse rounded-lg"
+              className="h-10 animate-pulse rounded-2xl"
               style={{ backgroundColor: "var(--mm-m-card)" }}
             />
             <div
-              className="h-8 animate-pulse rounded-lg"
-              style={{ backgroundColor: "var(--mm-m-card)" }}
-            />
-            <div
-              className="h-8 animate-pulse rounded-lg"
+              className="h-10 animate-pulse rounded-2xl"
               style={{ backgroundColor: "var(--mm-m-card)" }}
             />
           </div>
         ) : groupedSessions.length === 0 ? (
-          <div className="px-3 py-8 text-center">
-            <MessageSquare
-              className="mx-auto size-6 stroke-[1.5]"
-              style={{ color: "var(--mm-m-dim)" }}
-            />
-            <p className="mt-2 text-xs font-medium" style={{ color: "var(--mm-m-muted)" }}>
+          <div className="px-3 py-10 text-center">
+            <p className="text-[13px] font-semibold" style={{ color: "var(--mm-m-muted)" }}>
               {searchQuery.trim() ? sidebarCopy.noMatch : sidebarCopy.emptyTitle}
             </p>
             {!searchQuery.trim() && (
-              <p className="mt-0.5 text-[11px]" style={{ color: "var(--mm-m-dim)" }}>
+              <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--mm-m-dim)" }}>
                 {sidebarCopy.emptySub}
               </p>
             )}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3.5 pb-3">
             {groupedSessions.map((group) => (
-              <div key={group.key} className="space-y-0.5">
+              <div key={group.key}>
                 <p
-                  className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em]"
+                  className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.09em]"
                   style={{ color: "var(--mm-m-dim)" }}
                 >
                   {group.label}
                 </p>
-                {group.items.map((session) => {
-                  const isActive = session.id === currentId;
-                  const isPinned = pinnedSet.has(session.id);
-                  return (
-                    <div
-                      key={session.id}
-                      onClick={() => onSelect(session.id)}
-                      className="group relative flex cursor-pointer items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-[12px] transition-colors"
-                      style={{
-                        backgroundColor: isActive ? "var(--mm-m-nav-active)" : "transparent",
-                        color: isActive ? "var(--mm-m-ink)" : "var(--mm-m-muted)",
-                        fontWeight: isActive ? 600 : 500,
-                      }}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        {isPinned ? (
-                          <Pin
-                            className="size-3 shrink-0"
-                            style={{ color: "var(--mm-m-accent-bright)" }}
-                          />
-                        ) : (
-                          <MessageSquare
-                            className="size-3.5 shrink-0"
-                            style={{
-                              color: isActive ? "var(--mm-m-accent-bright)" : "var(--mm-m-dim)",
-                            }}
+                <div className="mm-mitra-sidebar-card divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                  {group.items.map((session) => {
+                    const isActive = session.id === currentId;
+                    const isPinned = pinnedSet.has(session.id);
+                    return (
+                      <div
+                        key={session.id}
+                        onClick={() => {
+                          if (!editMode) onSelect(session.id);
+                        }}
+                        className={`relative flex cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-[14px] transition-colors ${
+                          isActive
+                            ? "bg-emerald-500/[0.09] font-semibold text-[#0b6e46] dark:bg-emerald-400/[0.12] dark:text-[#28d18a]"
+                            : "font-medium hover:bg-black/[0.025] dark:hover:bg-white/[0.035]"
+                        }`}
+                        style={isActive ? undefined : { color: "var(--mm-m-ink)" }}
+                      >
+                        {isActive && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-[#0b6e46] dark:bg-[#28d18a]"
                           />
                         )}
-                        <span className="truncate">{session.title || sidebarCopy.untitled}</span>
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          {editMode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDelete(session.id);
+                              }}
+                              aria-label={sidebarCopy.deleteChat}
+                              className="grid size-5 shrink-0 place-items-center rounded-full bg-red-500 text-white"
+                            >
+                              <span className="h-[2px] w-2.5 rounded-full bg-white" />
+                            </button>
+                          )}
+                          <span className="truncate">
+                            {normalizeDisplayTitle(session.title) || sidebarCopy.untitled}
+                          </span>
+                        </div>
+                        {editMode ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onTogglePin(session.id);
+                            }}
+                            aria-label={isPinned ? sidebarCopy.unpinChat : sidebarCopy.pinChat}
+                            className="shrink-0 rounded-full p-1"
+                            style={{
+                              color: isPinned ? "var(--mm-m-emerald)" : "var(--mm-m-dim)",
+                            }}
+                          >
+                            <Pin className="size-3.5" />
+                          </button>
+                        ) : isPinned ? (
+                          <Pin
+                            className="size-3 shrink-0 opacity-75"
+                            style={{ color: "var(--mm-m-emerald)" }}
+                          />
+                        ) : null}
                       </div>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onTogglePin(session.id);
-                          }}
-                          title={isPinned ? sidebarCopy.unpinChat : sidebarCopy.pinChat}
-                          aria-label={isPinned ? sidebarCopy.unpinChat : sidebarCopy.pinChat}
-                          className={`rounded-md p-1 transition-opacity ${
-                            isPinned
-                              ? "opacity-100"
-                              : "opacity-75 md:opacity-0 md:group-hover:opacity-100"
-                          }`}
-                          style={{
-                            color: isPinned ? "var(--mm-m-accent-bright)" : "var(--mm-m-dim)",
-                          }}
-                        >
-                          <Pin className="size-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDelete(session.id);
-                          }}
-                          title={sidebarCopy.deleteChat}
-                          aria-label={sidebarCopy.deleteChat}
-                          className="rounded-md p-1 opacity-75 transition-opacity hover:text-red-500 md:opacity-0 md:group-hover:opacity-100"
-                          style={{ color: "var(--mm-m-dim)" }}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             ))}
           </div>
         )}
       </div>
 
-      {/* Quiet memory transparency shortcut */}
-      <div className="px-3 pb-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            vibrateLight(6);
-            clearMitraMemory();
-          }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
-          style={{ color: "var(--mm-m-dim)" }}
-        >
-          <RotateCcw className="size-3 shrink-0" />
-          <span>
-            {lang === "mr"
-              ? "चॅट स्मृती रीसेट करा"
-              : lang === "hi"
-                ? "चैट मेमोरी रीसेट करें"
-                : "Clear chat memory"}
-          </span>
-        </button>
-      </div>
-
-      {/* Bottom Real Farmer Profile Row (NO "Upgrade to Pro") */}
-      <button
-        type="button"
-        onClick={() => onNavigate("/profile")}
-        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors"
-        style={{
-          borderTop: "1px solid var(--mm-m-border-subtle)",
-          color: "var(--mm-m-ink)",
-        }}
+      {/* Bottom Pinned Profile Card with tucked ••• Clear Memory popover */}
+      <div
+        className="relative px-3.5 py-2.5 pb-[max(12px,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))]"
+        style={{ borderTop: "0.5px solid rgba(128,128,128,0.18)" }}
       >
-        {farmerAvatar ? (
-          <img
-            src={farmerAvatar}
-            alt={farmerName}
-            className="size-8 shrink-0 rounded-full object-cover"
-          />
-        ) : (
-          <span
-            className="grid size-8 shrink-0 place-items-center rounded-full text-[12px] font-bold"
-            style={{
-              backgroundColor: "var(--mm-m-accent-soft)",
-              border: "1px solid var(--mm-m-accent-border)",
-              color: "var(--mm-m-accent-bright)",
-            }}
-          >
-            {initials === "F" ? <User className="size-3.5" /> : initials}
-          </span>
+        {profileMenuOpen && (
+          <div className="mm-mitra-sidebar-card absolute right-3.5 bottom-full mb-2 w-48 p-1 shadow-xl">
+            <button
+              type="button"
+              onClick={() => {
+                vibrateLight(6);
+                clearMitraMemory();
+                setProfileMenuOpen(false);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-[12.5px] font-semibold text-red-500 transition-colors hover:bg-red-500/10"
+            >
+              <RotateCcw className="size-3.5 shrink-0" />
+              <span>{sidebarCopy.clearMemory}</span>
+            </button>
+          </div>
         )}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[12.5px] font-semibold leading-tight">
-            {farmerName}
-          </span>
-          <span
-            className="block truncate text-[11px] leading-tight"
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => onNavigate("/profile")}
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            style={{ color: "var(--mm-m-ink)" }}
+          >
+            {farmerAvatar ? (
+              <img
+                src={farmerAvatar}
+                alt={farmerName}
+                className="size-9 shrink-0 rounded-full object-cover"
+              />
+            ) : (
+              <span
+                className="grid size-9 shrink-0 place-items-center rounded-full text-[13px] font-bold"
+                style={{
+                  backgroundColor: "rgba(11, 110, 70, 0.14)",
+                  color: "var(--mm-m-emerald)",
+                }}
+              >
+                {initials === "F" ? <User className="size-4" /> : initials}
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13.5px] font-semibold leading-tight">
+                {farmerName}
+              </span>
+              <span
+                className="block truncate text-[11.5px] leading-tight"
+                style={{ color: "var(--mm-m-muted)" }}
+              >
+                {farmerSubtitle}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setProfileMenuOpen((prev) => !prev)}
+            aria-label="More options"
+            className="grid size-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
             style={{ color: "var(--mm-m-muted)" }}
           >
-            {farmerSubtitle}
-          </span>
-        </span>
-      </button>
+            <IosMore className="size-4" />
+          </button>
+        </div>
+      </div>
     </aside>
   );
 }
@@ -1916,17 +1935,32 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     return parts.length > 0 ? parts.join(" · ") : null;
   }, [farmMemory.crop, farmMemory.district]);
 
-  const dynamicSuggestions = useMemo(
-    () =>
-      generateDynamicSuggestions({
-        digest: memoryDigest,
-        farmMemory,
-        lang,
-        diagnosisCrop: diagnosisCtx?.crop ?? null,
-        diagnosisCondition: diagnosisCtx?.condition ?? null,
-      }),
-    [memoryDigest, farmMemory, lang, diagnosisCtx?.crop, diagnosisCtx?.condition],
-  );
+  const [activityTick, setActivityTick] = useState(0);
+  useEffect(() => subscribeMitraActivity(() => setActivityTick((n) => n + 1)), []);
+
+  const dynamicSuggestions = useMemo(() => {
+    void activityTick;
+    return analyzeAppActivity({
+      lang,
+      locationPlace: normalizedPlaceLabel || farmMemory.district || null,
+      savedCrops: (profile?.saved_crops ?? []).map((id: string) => findCrop(id)?.name.en ?? id),
+      quintals: farmMemory.quintals,
+      diagnosisCrop: diagnosisCtx?.crop ?? null,
+      diagnosisCondition: diagnosisCtx?.condition ?? null,
+      activeSessionTitles: sessions.map((s) => normalizeDisplayTitle(s.title)).filter(Boolean),
+      max: 4,
+    });
+  }, [
+    activityTick,
+    lang,
+    normalizedPlaceLabel,
+    farmMemory.district,
+    farmMemory.quintals,
+    profile?.saved_crops,
+    diagnosisCtx?.crop,
+    diagnosisCtx?.condition,
+    sessions,
+  ]);
 
   const chatTransport = useMemo(
     () =>
@@ -2659,7 +2693,24 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     setLoadingSessions(true);
     try {
       const list = await listUserConversations(user.id);
-      setSessions(list);
+      const pinned = new Set(readPinnedThreadIds());
+      const staleEmptyIds: string[] = [];
+      const cleanList = list.filter((s) => {
+        const isEmptyLegacy =
+          s.id !== conversationIdRef.current &&
+          !pinned.has(s.id) &&
+          isEmptyOrGreetingTitle(s.title);
+        if (isEmptyLegacy) {
+          staleEmptyIds.push(s.id);
+          return false;
+        }
+        return true;
+      });
+      setSessions(cleanList);
+      if (staleEmptyIds.length > 0) {
+        // Silently prune legacy empty "New conversation" rows in background
+        void deleteThreads(staleEmptyIds, user.id).catch(() => {});
+      }
     } catch (err) {
       console.error("Unable to load chat sessions", err);
     } finally {
@@ -2779,9 +2830,19 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
 
         try {
           if (!conversationIdRef.current) {
-            conversationIdRef.current = await createThread(userId, lang);
+            const firstUserText =
+              messages
+                .find((m) => m.role === "user")
+                ?.parts.map((p) => (p.type === "text" ? p.text : ""))
+                .join("")
+                .trim() ?? "";
+            const instantTitle = generateInstantLocalTitle(firstUserText) ?? undefined;
+            conversationIdRef.current = await createThread(userId, lang, instantTitle);
             setCurrentConversationId(conversationIdRef.current);
             writeSessionChatId(userId, conversationIdRef.current);
+            if (instantTitle) {
+              void refreshSessions();
+            }
           }
 
           await saveMessage({
@@ -2939,10 +3000,12 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
   const confirmDeleteSession = useCallback(async () => {
     if (!user || !pendingDeleteSessionId || deletingSession) return;
     const sessionId = pendingDeleteSessionId;
+    const deletedTitle = sessions.find((s) => s.id === sessionId)?.title ?? null;
     setDeletingSession(true);
     try {
       await deleteThread(sessionId, user.id);
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      removeMitraChatActivity(deletedTitle);
       if (conversationIdRef.current === sessionId) {
         handleNewChat();
       }
@@ -2952,7 +3015,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
     } finally {
       setDeletingSession(false);
     }
-  }, [user, pendingDeleteSessionId, deletingSession, handleNewChat]);
+  }, [user, pendingDeleteSessionId, deletingSession, sessions, handleNewChat]);
 
   useEffect(() => {
     if (!pendingDeleteSessionId) return;
@@ -2982,13 +3045,17 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
         await deleteThreads(ids, user.id);
         const removedSet = new Set(ids);
         setSessions((prev) => prev.filter((s) => !removedSet.has(s.id)));
+        clearAllMitraChatActivities();
+        if (conversationIdRef.current && removedSet.has(conversationIdRef.current)) {
+          handleNewChat();
+        }
       } catch (err) {
         console.error("Unable to clear empty chats", err);
       } finally {
         setClearingEmptyChats(false);
       }
     },
-    [user, clearingEmptyChats],
+    [user, clearingEmptyChats, handleNewChat],
   );
 
   const handleToggleSpeak = useCallback(
@@ -3038,7 +3105,41 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       isSendingRef.current = true;
       const requestId = ++activeRequestIdRef.current;
       recordUserTopicSnippet(trimmed);
+      const instantTopic = generateInstantLocalTitle(trimmed);
+      if (instantTopic) {
+        recordMitraActivity({
+          kind: "chat",
+          key: `chat:${instantTopic}`,
+          topic: instantTopic,
+        });
+      }
       setMemoryVersion((v) => v + 1);
+
+      // Instant 2-stage titling on first substantive message (non-blocking, runs in parallel with stream)
+      if (userId && !conversationIdRef.current && instantTopic) {
+        void (async () => {
+          try {
+            const newId = await createThread(userId, lang, instantTopic);
+            if (!conversationIdRef.current) {
+              conversationIdRef.current = newId;
+              setCurrentConversationId(newId);
+              writeSessionChatId(userId, newId);
+              void refreshSessions();
+              const aiTitle = await titleThread(newId, {
+                id: `title-seed-${Date.now()}`,
+                role: "user",
+                parts: [{ type: "text", text: trimmed }],
+              });
+              if (aiTitle) {
+                titledConversationsRef.current.add(newId);
+                void refreshSessions();
+              }
+            }
+          } catch {
+            // Fall back cleanly to post-stream save effect
+          }
+        })();
+      }
 
       pendingImageRef.current = currentAttachment;
       setAttachedImage(null);
@@ -3076,6 +3177,8 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
       attachedImage,
       lang,
       busy,
+      userId,
+      refreshSessions,
       clearError,
       cancelLongPress,
       preloadResponseRenderer,
@@ -3541,7 +3644,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
             hideOrb ? "pointer-events-none scale-90 opacity-0" : "opacity-100",
           ].join(" ")}
         >
-          <MitraBrandMark size={26} />
+          <MessageSquare className="size-5 text-[#0b6e46] dark:text-[#28d18a]" strokeWidth={2} />
         </button>
       )}
 
@@ -3615,9 +3718,9 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                     style={{ color: "var(--mm-m-muted)" }}
                   >
                     {sidebarOpen ? (
-                      <PanelLeftClose className="size-[18px]" strokeWidth={1.85} />
+                      <IosSidebar className="size-[18px]" />
                     ) : (
-                      <PanelLeft className="size-[18px]" strokeWidth={1.85} />
+                      <IosSidebar className="size-[18px]" />
                     )}
                   </button>
                 )}
@@ -3650,7 +3753,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                   className="pointer-events-auto press grid size-9 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
                   style={{ color: "var(--mm-m-ink)" }}
                 >
-                  <SquarePen className="size-[18px]" strokeWidth={1.85} />
+                  <IosCompose className="size-[18px]" />
                 </button>
               ) : (
                 <span className="size-9 shrink-0" aria-hidden="true" />
@@ -3713,11 +3816,21 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                             className="flex w-full max-w-[440px] flex-col items-center"
                           >
                             <h2
-                              className="mm-mitra-hero mb-6 text-center text-[24px] font-semibold leading-[1.25] tracking-[-0.025em]"
+                              className="mm-mitra-hero mb-1.5 text-center text-[28px] font-bold leading-[1.18] tracking-[-0.03em]"
                               style={{ color: "var(--mm-m-ink)" }}
                             >
-                              {buildTimeAwareGreeting(lang, profile?.full_name, greetingIndex)}
+                              {buildTimeAwareGreeting(lang, profile?.full_name)}
                             </h2>
+                            <p
+                              className="mb-6 text-center text-[13.5px] font-medium"
+                              style={{ color: "var(--mm-m-muted)" }}
+                            >
+                              {lang === "mr"
+                                ? "बाजारभाव, फवारणी वेळ किंवा सरकारी योजनांविषयी विचारा"
+                                : lang === "hi"
+                                  ? "बाज़ार भाव, स्प्रे समय या सरकारी योजनाओं के बारे में पूछें"
+                                  : "Ask about market rates, spray timing, or schemes"}
+                            </p>
 
                             <MitraEchoComposer
                               inputRef={inputRef}
@@ -3729,22 +3842,19 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               lang={lang}
                               cropName={primaryCropName}
                               place={normalizedPlaceLabel || null}
-                              micSupported={mic.supported}
-                              micListening={mic.listening}
-                              onToggleMic={() => (mic.listening ? mic.stop() : mic.start())}
+                              variant="hero"
                               onStartVoice={() => enterLiveVoice("call")}
                               onSubmit={() => send(text)}
                               onStop={handleStopStreaming}
                               onQuickPrompt={(p) => send(p)}
                               placeholder={
                                 lang === "mr"
-                                  ? "मित्र AI ला विचारा"
+                                  ? "मित्र AI ला विचारा..."
                                   : lang === "hi"
-                                    ? "मित्र AI से पूछें"
-                                    : "Ask Mitra AI"
+                                    ? "मित्र AI से पूछें..."
+                                    : "Ask Mitra AI..."
                               }
                               micLabel={copy.mic[lang]}
-                              stopMicLabel={copy.stopMic[lang]}
                             />
 
                             <MitraEchoPromptCards
@@ -3768,7 +3878,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                     <Message
                                       from={message.role}
                                       key={id}
-                                      className={isAssistant ? "w-full max-w-full" : "max-w-[85%]"}
+                                      className="w-full max-w-full"
                                     >
                                       {isAssistant ? (
                                         <div className="w-full min-w-0">
@@ -3874,12 +3984,14 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                                           </div>
                                         </div>
                                       ) : (
-                                        <div className="group/user-msg ml-auto flex max-w-full flex-col items-end">
+                                        <div className="group/user-msg flex w-full flex-col items-end">
                                           <MessageContent
                                             data-selectable="true"
-                                            className="mm-mitra-user-msg px-4 py-2.5 font-medium"
+                                            className="mm-user-bubble"
                                           >
-                                            <MessageResponse>{body}</MessageResponse>
+                                            <p className="m-0 whitespace-pre-wrap break-words">
+                                              {body}
+                                            </p>
                                           </MessageContent>
 
                                           {!busy && (
@@ -4135,72 +4247,74 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                 : "translate-y-7 scale-[0.94] opacity-0",
             ].join(" ")}
           >
-            <div className="mm-mitra-scope mm-mitra-pure-white mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden">
-              <div
-                aria-hidden="true"
-                className={`mm-mitra-beam ${messages.length > 0 ? "mm-mitra-beam-soft" : ""}`}
-              />
-              {/* Clean Echo-adapted Top Header (Mobile) */}
-              <header
-                className="pointer-events-none absolute inset-x-0 top-0 z-30 flex select-none items-center justify-between gap-2 px-3 pb-2.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+0.625rem)]"
-                style={{
-                  background:
-                    messages.length > 0 || isDirectCall
-                      ? "linear-gradient(to bottom, var(--mm-m-header-bg) 72%, transparent 100%)"
-                      : "transparent",
-                }}
-              >
-                {/* Left: Bare `<` Back + Drawer toggle */}
-                <div className="pointer-events-auto flex items-center gap-0.5">
+            <div className="mm-mitra-scope mm-mitra-ios26 mm-mitra-ui relative flex h-full min-h-0 flex-col overflow-hidden">
+              {/* Pinned Flex Top Header (Mobile — sits cleanly ABOVE scroll area, ZERO text bleed!) */}
+              <header className="mm-mitra-header-bar relative z-30 flex shrink-0 select-none items-center justify-between gap-2 px-4 pb-2.5 pt-[max(12px,var(--mm-safe-top,env(safe-area-inset-top,0px)))]">
+                {/* Left: Circular Liquid Glass Sidebar / Back */}
+                {isDirectCall ? (
                   <button
                     type="button"
-                    onClick={isDirectCall ? exitLiveVoice : closeMitra}
+                    onClick={exitLiveVoice}
                     aria-label={copy.close[lang]}
-                    className="press group grid size-10 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
-                    style={{ color: "var(--mm-m-ink)" }}
+                    className="mm-mitra-lg-btn"
                   >
-                    <ChevronLeft className="size-5.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
-                  </button>
-                  {!isDirectCall && (
-                    <button
-                      type="button"
-                      onClick={() => setSidebarOpen((prev) => !prev)}
-                      title={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                      aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
-                      className="press grid size-10 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
-                      style={{ color: "var(--mm-m-muted)" }}
-                    >
-                      {sidebarOpen ? (
-                        <PanelLeftClose className="size-[19px]" strokeWidth={1.85} />
-                      ) : (
-                        <PanelLeft className="size-[19px]" strokeWidth={1.85} />
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {/* Center: Bare confident text "Mitra AI" — zero logo, zero pill border */}
-                <p
-                  className="pointer-events-auto mm-mitra-wordmark truncate text-[16px] font-semibold tracking-[-0.02em]"
-                  style={{ color: "var(--mm-m-ink)" }}
-                >
-                  {copy.title[lang]}
-                </p>
-
-                {/* Right: Bare SquarePen New Chat */}
-                {!isDirectCall ? (
-                  <button
-                    type="button"
-                    onClick={handleNewChat}
-                    title={copy.newChat[lang]}
-                    aria-label={copy.newChat[lang]}
-                    className="pointer-events-auto press grid size-10 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
-                    style={{ color: "var(--mm-m-ink)" }}
-                  >
-                    <SquarePen className="size-[19px]" strokeWidth={1.85} />
+                    <IosBack className="size-[19px]" />
                   </button>
                 ) : (
-                  <span className="size-10 shrink-0" aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen((prev) => !prev)}
+                    title={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                    aria-label={sidebarOpen ? "Hide chat history" : "Show chat history"}
+                    className="mm-mitra-lg-btn"
+                  >
+                    <IosSidebar className="size-[19px]" />
+                  </button>
+                )}
+
+                {/* Center: Crisp text-only Liquid Glass "Mitra AI" / "Mitra Voice" capsule pill (NO planet logo!) */}
+                <div className="mm-mitra-lg-pill !px-4">
+                  <span>
+                    {isDirectCall
+                      ? lang === "mr"
+                        ? "मित्रा व्हॉइस"
+                        : lang === "hi"
+                          ? "मित्रा वॉइस"
+                          : "Mitra Voice"
+                      : copy.title[lang]}
+                  </span>
+                </div>
+
+                {/* Right: Grouped iOS 26 Trailing Glass Capsule (Compose | Close) */}
+                {!isDirectCall ? (
+                  <div className="mm-mitra-lg-group">
+                    <button
+                      type="button"
+                      onClick={handleNewChat}
+                      title={copy.newChat[lang]}
+                      aria-label={copy.newChat[lang]}
+                    >
+                      <IosCompose className="size-[17px]" />
+                    </button>
+                    <span className="mm-mitra-lg-div" aria-hidden="true" />
+                    <button
+                      type="button"
+                      onClick={closeMitra}
+                      title={copy.close[lang]}
+                      aria-label={copy.close[lang]}
+                    >
+                      <IosClose className="size-[17px]" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={closeMitra}
+                    aria-label={copy.close[lang]}
+                    className="mm-mitra-lg-btn"
+                  >
+                    <IosClose className="size-[18px]" />
+                  </button>
                 )}
               </header>
 
@@ -4234,7 +4348,7 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                         <>
                           <div
                             onClick={() => setSidebarOpen(false)}
-                            className="absolute inset-0 z-[44] bg-black/25 backdrop-blur-[2px] transition-opacity dark:bg-[#050807]/72"
+                            className="absolute inset-0 z-[44] bg-black/32 transition-opacity dark:bg-black/68"
                           />
                           <ChatHistorySidebar
                             sessions={sessions}
@@ -4258,20 +4372,31 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                       )}
 
                       {messages.length === 0 ? (
-                        <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+3.5rem)] pb-10">
+                        <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-5 pb-10">
                           <motion.div
                             initial={reducedMotion ? false : { opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                            className="flex w-full max-w-[440px] flex-col items-center"
+                            className="flex w-full max-w-[420px] flex-col items-center"
                           >
                             <h2
-                              className="mm-mitra-hero mb-6 text-center text-[24px] font-semibold leading-[1.25] tracking-[-0.025em]"
+                              className="mm-mitra-hero mb-1.5 text-center text-[29px] font-bold leading-[1.16] tracking-[-0.03em]"
                               style={{ color: "var(--mm-m-ink)" }}
                             >
-                              {buildTimeAwareGreeting(lang, profile?.full_name, greetingIndex)}
+                              {buildTimeAwareGreeting(lang, profile?.full_name)}
                             </h2>
+                            <p
+                              className="mb-5 text-center text-[13.5px] font-medium"
+                              style={{ color: "var(--mm-m-muted)" }}
+                            >
+                              {lang === "mr"
+                                ? "बाजारभाव, फवारणी वेळ किंवा सरकारी योजनांविषयी विचारा"
+                                : lang === "hi"
+                                  ? "बाज़ार भाव, स्प्रे समय या सरकारी योजनाओं के बारे में पूछें"
+                                  : "Ask about market rates, spray timing, or schemes"}
+                            </p>
 
+                            {/* Middle-Centered Liquid Glass Search / Ask Capsule */}
                             <MitraEchoComposer
                               inputRef={inputRef}
                               text={text}
@@ -4282,24 +4407,22 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                               lang={lang}
                               cropName={primaryCropName}
                               place={normalizedPlaceLabel || null}
-                              micSupported={mic.supported}
-                              micListening={mic.listening}
-                              onToggleMic={() => (mic.listening ? mic.stop() : mic.start())}
+                              variant="hero"
                               onStartVoice={() => enterLiveVoice("call")}
                               onSubmit={() => send(text)}
                               onStop={handleStopStreaming}
                               onQuickPrompt={(p) => send(p)}
                               placeholder={
                                 lang === "mr"
-                                  ? "मित्र AI ला विचारा"
+                                  ? "मित्र AI ला विचारा..."
                                   : lang === "hi"
-                                    ? "मित्र AI से पूछें"
-                                    : "Ask Mitra AI"
+                                    ? "मित्र AI से पूछें..."
+                                    : "Ask Mitra AI..."
                               }
                               micLabel={copy.mic[lang]}
-                              stopMicLabel={copy.stopMic[lang]}
                             />
 
+                            {/* Real Latest-Activity Suggestion Cards */}
                             <MitraEchoPromptCards
                               suggestions={dynamicSuggestions}
                               onSelect={(p) => send(p)}
@@ -4307,347 +4430,326 @@ export function MitraAI({ initialOpen = false }: { initialOpen?: boolean }) {
                           </motion.div>
                         </div>
                       ) : (
-                        <>
-                          <Conversation
-                            onClick={() => {
-                              if (revealedUserActionsId) {
-                                dismissRevealedActions();
-                              }
-                            }}
-                            className="min-h-0 flex-1 bg-transparent"
-                          >
-                            <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-transparent px-4 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+4.75rem)] pb-24 sm:px-6 md:gap-5 md:pt-20">
-                              {renderedMessages.map(
-                                ({ message, id, body, precedingUserPrompt }) => {
-                                  const isAssistant = message.role === "assistant";
-                                  const isStreamingMessage =
-                                    status === "streaming" && isAssistant && id === lastAssistantId;
-                                  const isLatestAssistant = isAssistant && id === lastAssistantId;
-                                  const isMobileActionsVisible =
-                                    !isAssistant && revealedUserActionsId === id;
+                        <Conversation
+                          onClick={() => {
+                            if (revealedUserActionsId) {
+                              dismissRevealedActions();
+                            }
+                          }}
+                          className="min-h-0 flex-1 bg-transparent"
+                        >
+                          <ConversationContent className="mx-auto w-full max-w-3xl gap-4 bg-transparent px-4 pt-2 pb-6 sm:px-6 md:gap-5">
+                            {renderedMessages.map(({ message, id, body, precedingUserPrompt }) => {
+                              const isAssistant = message.role === "assistant";
+                              const isStreamingMessage =
+                                status === "streaming" && isAssistant && id === lastAssistantId;
+                              const isLatestAssistant = isAssistant && id === lastAssistantId;
+                              const isMobileActionsVisible =
+                                !isAssistant && revealedUserActionsId === id;
 
-                                  return (
-                                    <Message
-                                      from={message.role}
-                                      key={id}
-                                      className={isAssistant ? "w-full max-w-full" : "max-w-[85%]"}
-                                    >
-                                      {isAssistant ? (
-                                        <div className="w-full min-w-0">
-                                          <div className="min-w-0 w-full">
-                                            <MitraThinkingTrace
+                              return (
+                                <Message from={message.role} key={id} className="w-full max-w-full">
+                                  {isAssistant ? (
+                                    <div className="w-full min-w-0">
+                                      <div className="min-w-0 w-full">
+                                        <MitraThinkingTrace
+                                          parts={message.parts}
+                                          isStreaming={busy && isLatestAssistant}
+                                          hasBody={body.length > 0}
+                                          lang={lang}
+                                          profileSummary={profileSummary}
+                                        />
+                                        {body.length > 0 && (
+                                          <MessageContent
+                                            data-selectable="true"
+                                            data-streaming={isStreamingMessage ? "true" : undefined}
+                                            className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
+                                          >
+                                            <MessageResponse isAnimating={isStreamingMessage}>
+                                              {body}
+                                            </MessageResponse>
+                                          </MessageContent>
+                                        )}
+
+                                        {!isStreamingMessage && body.length > 0 && (
+                                          <MitraInlineCards
+                                            parts={message.parts}
+                                            userPrompt={precedingUserPrompt}
+                                            assistantText={body}
+                                            lang={lang}
+                                            defaultQuintals={farmMemory.quintals}
+                                            userId={userId}
+                                          />
+                                        )}
+
+                                        {!busy && body.length > 0 && (
+                                          <>
+                                            <MitraReplyActionBar
+                                              messageId={id}
+                                              body={body}
                                               parts={message.parts}
-                                              isStreaming={busy && isLatestAssistant}
-                                              hasBody={body.length > 0}
+                                              isLatestAssistant={isLatestAssistant}
                                               lang={lang}
-                                              profileSummary={profileSummary}
+                                              copied={copiedMessageId === id}
+                                              isSpeakingThis={
+                                                speakingMessageId === id && speech.speaking
+                                              }
+                                              onCopy={() => handleCopyMessage(id, body)}
+                                              onToggleSpeak={(spokenText) =>
+                                                handleToggleSpeak(id, spokenText)
+                                              }
+                                              onRetry={() => retry(id)}
+                                              onRefine={(instruction) => send(instruction)}
                                             />
-                                            {body.length > 0 && (
-                                              <MessageContent
-                                                data-selectable="true"
-                                                data-streaming={
-                                                  isStreamingMessage ? "true" : undefined
-                                                }
-                                                className="mm-mitra-prose w-full min-w-0 max-w-full overflow-visible bg-transparent p-0"
-                                              >
-                                                <MessageResponse isAnimating={isStreamingMessage}>
-                                                  {body}
-                                                </MessageResponse>
-                                              </MessageContent>
-                                            )}
-
-                                            {!isStreamingMessage && body.length > 0 && (
-                                              <MitraInlineCards
+                                            {isLatestAssistant && (
+                                              <MitraFollowUpChips
                                                 parts={message.parts}
-                                                userPrompt={precedingUserPrompt}
                                                 assistantText={body}
                                                 lang={lang}
-                                                defaultQuintals={farmMemory.quintals}
-                                                userId={userId}
+                                                disabled={busy}
+                                                onSelect={(prompt) => send(prompt)}
                                               />
                                             )}
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ) : editingMessageId === id ? (
+                                    <div
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="ml-auto w-full max-w-[94%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm dark:border-[#22C55E]/40 dark:bg-[#141A17] dark:shadow-none"
+                                    >
+                                      <textarea
+                                        value={editingText}
+                                        rows={3}
+                                        autoFocus
+                                        onChange={(e) => setEditingText(e.currentTarget.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Escape") {
+                                            e.preventDefault();
+                                            cancelEditingMessage();
+                                          } else if (e.key === "Enter" && !e.shiftKey) {
+                                            e.preventDefault();
+                                            saveAndRegenerateEditedMessage();
+                                          }
+                                        }}
+                                        className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0 dark:text-[#F2F5F3]"
+                                      />
+                                      <div className="mt-2 flex items-center justify-end gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={cancelEditingMessage}
+                                          className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors active:bg-[#F8FAFC] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:active:bg-[#25302B]"
+                                        >
+                                          {copy.cancelMic[lang]}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={!editingText.trim() || busy}
+                                          onClick={saveAndRegenerateEditedMessage}
+                                          className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
+                                        >
+                                          {copy.saveAndRegenerate[lang]}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div
+                                      onClick={(e) => {
+                                        if (revealedUserActionsId === id) {
+                                          e.stopPropagation();
+                                        }
+                                      }}
+                                      className="group/user-msg flex w-full flex-col items-end"
+                                    >
+                                      <MessageContent
+                                        onPointerDown={(e) => handleLatestUserPointerDown(e, id)}
+                                        onPointerMove={handleLatestUserPointerMove}
+                                        onPointerUp={cancelLongPress}
+                                        onPointerCancel={cancelLongPress}
+                                        onPointerLeave={cancelLongPress}
+                                        onContextMenu={(e) => {
+                                          e.preventDefault();
+                                        }}
+                                        className="mm-user-bubble select-none [-webkit-touch-callout:none] md:select-text"
+                                      >
+                                        <p className="m-0 whitespace-pre-wrap break-words">
+                                          {body}
+                                        </p>
+                                      </MessageContent>
 
-                                            {!busy && body.length > 0 && (
-                                              <>
-                                                <MitraReplyActionBar
-                                                  messageId={id}
-                                                  body={body}
-                                                  parts={message.parts}
-                                                  isLatestAssistant={isLatestAssistant}
-                                                  lang={lang}
-                                                  copied={copiedMessageId === id}
-                                                  isSpeakingThis={
-                                                    speakingMessageId === id && speech.speaking
-                                                  }
-                                                  onCopy={() => handleCopyMessage(id, body)}
-                                                  onToggleSpeak={(spokenText) =>
-                                                    handleToggleSpeak(id, spokenText)
-                                                  }
-                                                  onRetry={() => retry(id)}
-                                                  onRefine={(instruction) => send(instruction)}
-                                                />
-                                                {isLatestAssistant && (
-                                                  <MitraFollowUpChips
-                                                    parts={message.parts}
-                                                    assistantText={body}
-                                                    lang={lang}
-                                                    disabled={busy}
-                                                    onSelect={(prompt) => send(prompt)}
-                                                  />
-                                                )}
-                                              </>
-                                            )}
-                                          </div>
-                                        </div>
-                                      ) : editingMessageId === id ? (
+                                      {!busy && (
                                         <div
-                                          onClick={(e) => e.stopPropagation()}
-                                          className="ml-auto w-full max-w-[94%] rounded-2xl border border-[#14532D]/35 bg-white p-3 shadow-sm dark:border-[#22C55E]/40 dark:bg-[#141A17] dark:shadow-none"
+                                          className={[
+                                            "mm-mitra-control flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12px] font-medium text-[#6B7280] transition-opacity duration-150 dark:text-[#9AA8A0]",
+                                            isMobileActionsVisible
+                                              ? "pointer-events-auto opacity-100"
+                                              : "pointer-events-none max-h-0 overflow-hidden pt-0 opacity-0 md:max-h-10 md:overflow-visible md:pt-1.5 md:group-hover/user-msg:pointer-events-auto md:group-hover/user-msg:opacity-100 md:group-focus-within/user-msg:pointer-events-auto md:group-focus-within/user-msg:opacity-100",
+                                          ].join(" ")}
                                         >
-                                          <textarea
-                                            value={editingText}
-                                            rows={3}
-                                            autoFocus
-                                            onChange={(e) => setEditingText(e.currentTarget.value)}
-                                            onKeyDown={(e) => {
-                                              if (e.key === "Escape") {
-                                                e.preventDefault();
-                                                cancelEditingMessage();
-                                              } else if (e.key === "Enter" && !e.shiftKey) {
-                                                e.preventDefault();
-                                                saveAndRegenerateEditedMessage();
-                                              }
-                                            }}
-                                            className="mm-mitra-user-msg w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-[#111827] focus:outline-none focus:ring-0 dark:text-[#F2F5F3]"
-                                          />
-                                          <div className="mt-2 flex items-center justify-end gap-2">
-                                            <button
-                                              type="button"
-                                              onClick={cancelEditingMessage}
-                                              className="press rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[12px] font-medium text-[#374151] transition-colors active:bg-[#F8FAFC] dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3] dark:active:bg-[#25302B]"
-                                            >
-                                              {copy.cancelMic[lang]}
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={!editingText.trim() || busy}
-                                              onClick={saveAndRegenerateEditedMessage}
-                                              className="press rounded-full bg-[#14532D] px-3.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#114425] disabled:opacity-50 dark:bg-[#0D7A43] dark:text-[#F2F5F3] dark:hover:bg-[#0B6B3A]"
-                                            >
-                                              {copy.saveAndRegenerate[lang]}
-                                            </button>
-                                          </div>
-                                        </div>
-                                      ) : (
-                                        <div
-                                          onClick={(e) => {
-                                            if (revealedUserActionsId === id) {
-                                              e.stopPropagation();
-                                            }
-                                          }}
-                                          className="group/user-msg ml-auto flex max-w-full flex-col items-end"
-                                        >
-                                          <MessageContent
-                                            onPointerDown={(e) =>
-                                              handleLatestUserPointerDown(e, id)
-                                            }
-                                            onPointerMove={handleLatestUserPointerMove}
-                                            onPointerUp={cancelLongPress}
-                                            onPointerCancel={cancelLongPress}
-                                            onPointerLeave={cancelLongPress}
-                                            onContextMenu={(e) => {
-                                              e.preventDefault();
-                                            }}
-                                            className="mm-mitra-user-msg select-none px-4 py-2.5 font-medium [-webkit-touch-callout:none] md:select-text"
+                                          <button
+                                            type="button"
+                                            onClick={() => startEditingMessage(id, body)}
+                                            aria-label={copy.edit[lang]}
+                                            className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
                                           >
-                                            <MessageResponse>{body}</MessageResponse>
-                                          </MessageContent>
-
-                                          {!busy && (
-                                            <div
-                                              className={[
-                                                "mm-mitra-control flex items-center justify-end gap-3 pt-1.5 pr-1 text-[12px] font-medium text-[#6B7280] transition-opacity duration-150 dark:text-[#9AA8A0]",
-                                                isMobileActionsVisible
-                                                  ? "pointer-events-auto opacity-100"
-                                                  : "pointer-events-none max-h-0 overflow-hidden pt-0 opacity-0 md:max-h-10 md:overflow-visible md:pt-1.5 md:group-hover/user-msg:pointer-events-auto md:group-hover/user-msg:opacity-100 md:group-focus-within/user-msg:pointer-events-auto md:group-focus-within/user-msg:opacity-100",
-                                              ].join(" ")}
-                                            >
-                                              <button
-                                                type="button"
-                                                onClick={() => startEditingMessage(id, body)}
-                                                aria-label={copy.edit[lang]}
-                                                className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-[#14532D] dark:text-[#9AA8A0] dark:hover:text-[#34D399]"
-                                              >
-                                                <Pencil className="size-3" />
-                                                <span>{copy.edit[lang]}</span>
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() => deleteUserMessageFromHere(id)}
-                                                aria-label={copy.delete[lang]}
-                                                className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600 dark:text-[#9AA8A0] dark:hover:text-red-400"
-                                              >
-                                                <Trash2 className="size-3" />
-                                                <span>{copy.delete[lang]}</span>
-                                              </button>
-                                            </div>
-                                          )}
+                                            <Pencil className="size-3" />
+                                            <span>{copy.edit[lang]}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => deleteUserMessageFromHere(id)}
+                                            aria-label={copy.delete[lang]}
+                                            className="press inline-flex items-center gap-1 rounded-md py-0.5 text-[#6B7280] transition-colors hover:text-red-600 dark:text-[#9AA8A0] dark:hover:text-red-400"
+                                          >
+                                            <Trash2 className="size-3" />
+                                            <span>{copy.delete[lang]}</span>
+                                          </button>
                                         </div>
                                       )}
-                                    </Message>
-                                  );
-                                },
-                              )}
-
-                              <AnimatePresence initial={false}>
-                                {showWaitingLoader && (
-                                  <motion.div
-                                    key="mitra-flip-card-loader"
-                                    initial={
-                                      reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }
-                                    }
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={
-                                      reducedMotion
-                                        ? { opacity: 0 }
-                                        : { opacity: 0, scale: 0.84, height: 0 }
-                                    }
-                                    transition={{
-                                      duration: 0.12,
-                                      ease: [0.22, 1, 0.36, 1],
-                                    }}
-                                    className="w-full overflow-hidden"
-                                  >
-                                    <div className="flex items-center py-1.5">
-                                      <MitraFlipCardLoader
-                                        label={copy.thinking[lang]}
-                                        prolongedLabel={copy.thinking[lang]}
-                                      />
                                     </div>
-                                  </motion.div>
-                                )}
-                              </AnimatePresence>
-
-                              {isPopupVoice &&
-                                liveInterimTurns.map((turn) => (
-                                  <Message
-                                    key={`mobile-live-interim-${turn.id}`}
-                                    from={turn.speaker === "user" ? "user" : "assistant"}
-                                  >
-                                    {turn.speaker === "user" ? (
-                                      <div className="ml-auto flex max-w-full flex-col items-end">
-                                        <MessageContent className="mm-mitra-user-msg opacity-80 group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]">
-                                          <p className="text-[15px] leading-relaxed">{turn.text}</p>
-                                        </MessageContent>
-                                      </div>
-                                    ) : (
-                                      <div className="w-full max-w-full">
-                                        <MessageContent className="mm-mitra-prose opacity-90 group-[.is-assistant]:w-full group-[.is-assistant]:rounded-none group-[.is-assistant]:bg-transparent group-[.is-assistant]:p-0 group-[.is-assistant]:text-[#111827] dark:group-[.is-assistant]:text-[#F2F5F3]">
-                                          <p className="text-[15px] leading-relaxed">{turn.text}</p>
-                                        </MessageContent>
-                                      </div>
-                                    )}
-                                  </Message>
-                                ))}
-
-                              {showErrorCard && (
-                                <div className="rounded-2xl border border-red-200/80 bg-red-50/60 px-4 py-3 dark:border-red-500/30 dark:bg-red-950/35">
-                                  <p className="text-[13.5px] leading-relaxed text-red-700 dark:text-red-200">
-                                    {formatMitraError(error, lang)}
-                                  </p>
-
-                                  {renderedMessages.length > 0 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => retry()}
-                                      className="press mt-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-700/20 bg-white px-3 py-1 text-xs font-semibold text-[#14532D] transition-colors hover:bg-emerald-50 dark:border-emerald-400/25 dark:bg-white/[0.06] dark:text-[#34D399] dark:hover:bg-white/[0.1]"
-                                    >
-                                      <RefreshCw className="size-3" />
-                                      {copy.retry[lang]}
-                                    </button>
                                   )}
-                                </div>
+                                </Message>
+                              );
+                            })}
+
+                            <AnimatePresence initial={false}>
+                              {showWaitingLoader && (
+                                <motion.div
+                                  key="mitra-flip-card-loader"
+                                  initial={
+                                    reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }
+                                  }
+                                  animate={{ opacity: 1, scale: 1 }}
+                                  exit={
+                                    reducedMotion
+                                      ? { opacity: 0 }
+                                      : { opacity: 0, scale: 0.84, height: 0 }
+                                  }
+                                  transition={{
+                                    duration: 0.12,
+                                    ease: [0.22, 1, 0.36, 1],
+                                  }}
+                                  className="w-full overflow-hidden"
+                                >
+                                  <div className="flex items-center py-1.5">
+                                    <MitraFlipCardLoader
+                                      label={copy.thinking[lang]}
+                                      prolongedLabel={copy.thinking[lang]}
+                                    />
+                                  </div>
+                                </motion.div>
                               )}
-                              {isPopupVoice && <div aria-hidden="true" className="h-44 shrink-0" />}
-                            </ConversationContent>
+                            </AnimatePresence>
 
-                            {!isPopupVoice && <ConversationScrollButton />}
-                          </Conversation>
+                            {isPopupVoice &&
+                              liveInterimTurns.map((turn) => (
+                                <Message
+                                  key={`mobile-live-interim-${turn.id}`}
+                                  from={turn.speaker === "user" ? "user" : "assistant"}
+                                >
+                                  {turn.speaker === "user" ? (
+                                    <div className="ml-auto flex max-w-full flex-col items-end">
+                                      <MessageContent className="mm-mitra-user-msg opacity-80 group-[.is-user]:rounded-2xl group-[.is-user]:rounded-br-md group-[.is-user]:bg-[#E8F3EC] group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-[#111827] dark:group-[.is-user]:border dark:group-[.is-user]:border-[#22C55E]/30 dark:group-[.is-user]:bg-[#0D7A43] dark:group-[.is-user]:text-[#F2F5F3]">
+                                        <p className="text-[15px] leading-relaxed">{turn.text}</p>
+                                      </MessageContent>
+                                    </div>
+                                  ) : (
+                                    <div className="w-full max-w-full">
+                                      <MessageContent className="mm-mitra-prose opacity-90 group-[.is-assistant]:w-full group-[.is-assistant]:rounded-none group-[.is-assistant]:bg-transparent group-[.is-assistant]:p-0 group-[.is-assistant]:text-[#111827] dark:group-[.is-assistant]:text-[#F2F5F3]">
+                                        <p className="text-[15px] leading-relaxed">{turn.text}</p>
+                                      </MessageContent>
+                                    </div>
+                                  )}
+                                </Message>
+                              ))}
 
-                          <AnimatePresence initial={false}>
-                            {isPopupVoice ? (
-                              <motion.div
-                                key="mobile-live-popup"
-                                initial={
-                                  reducedMotion
-                                    ? { opacity: 0 }
-                                    : { opacity: 0, y: 18, scale: 0.92 }
-                                }
-                                animate={{ opacity: 1, y: 0, scale: 1 }}
-                                exit={
-                                  reducedMotion
-                                    ? { opacity: 0 }
-                                    : { opacity: 0, y: 16, scale: 0.92 }
-                                }
-                                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                                className="pointer-events-none absolute inset-x-0 bottom-0 z-30 will-change-[transform,opacity]"
-                              >
-                                <MitraLiveVoicePanel
-                                  mode="popup"
-                                  onExit={exitLiveVoice}
-                                  onExpand={() => setLiveVoiceMode("call")}
-                                  onNavigateClose={closeMitra}
-                                  onSyncTurns={handleSyncPopupTurns}
-                                  onFlushTurns={handleFlushPopupTurns}
-                                />
-                              </motion.div>
-                            ) : (
-                              <motion.div
-                                key="mobile-text-composer"
-                                initial={{ opacity: 0 }}
-                                animate={{ opacity: 1 }}
-                                exit={{ opacity: 0 }}
-                                transition={{ duration: 0.16, ease: "easeOut" }}
-                                className="shrink-0 px-3.5 pt-2 pb-[max(0.75rem,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:px-8 md:py-3.5"
-                                style={{
-                                  borderTop: "1px solid var(--mm-m-border-subtle)",
-                                  backgroundColor: "var(--mm-m-header-bg)",
-                                }}
-                              >
-                                <div className="mx-auto w-full max-w-3xl">
-                                  <MitraEchoComposer
-                                    inputRef={inputRef}
-                                    text={text}
-                                    setText={setText}
-                                    busy={busy}
-                                    attachedImage={attachedImage}
-                                    setAttachedImage={setAttachedImage}
-                                    lang={lang}
-                                    cropName={primaryCropName}
-                                    place={normalizedPlaceLabel || null}
-                                    micSupported={mic.supported}
-                                    micListening={mic.listening}
-                                    onToggleMic={() => (mic.listening ? mic.stop() : mic.start())}
-                                    onStartVoice={() => enterLiveVoice("popup")}
-                                    onSubmit={() => send(text)}
-                                    onStop={handleStopStreaming}
-                                    onQuickPrompt={(p) => send(p)}
-                                    placeholder={
-                                      lang === "mr"
-                                        ? "मित्र AI ला विचारा"
-                                        : lang === "hi"
-                                          ? "मित्र AI से पूछें"
-                                          : "Ask Mitra AI"
-                                    }
-                                    micLabel={copy.mic[lang]}
-                                    stopMicLabel={copy.stopMic[lang]}
-                                  />
-                                </div>
-                              </motion.div>
+                            {showErrorCard && (
+                              <div className="rounded-2xl border border-red-200/80 bg-red-50/60 px-4 py-3 dark:border-red-500/30 dark:bg-red-950/35">
+                                <p className="text-[13.5px] leading-relaxed text-red-700 dark:text-red-200">
+                                  {formatMitraError(error, lang)}
+                                </p>
+
+                                {renderedMessages.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => retry()}
+                                    className="press mt-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-700/20 bg-white px-3 py-1 text-xs font-semibold text-[#14532D] transition-colors hover:bg-emerald-50 dark:border-emerald-400/25 dark:bg-white/[0.06] dark:text-[#34D399] dark:hover:bg-white/[0.1]"
+                                  >
+                                    <RefreshCw className="size-3" />
+                                    {copy.retry[lang]}
+                                  </button>
+                                )}
+                              </div>
                             )}
-                          </AnimatePresence>
-                        </>
+                            {isPopupVoice && <div aria-hidden="true" className="h-44 shrink-0" />}
+                          </ConversationContent>
+
+                          {!isPopupVoice && <ConversationScrollButton />}
+                        </Conversation>
                       )}
+
+                      {/* Docked Bottom Composer — appears smoothly when active chat starts */}
+                      <AnimatePresence initial={false}>
+                        {isPopupVoice ? (
+                          <motion.div
+                            key="mobile-live-popup"
+                            initial={
+                              reducedMotion ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.92 }
+                            }
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={
+                              reducedMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.92 }
+                            }
+                            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                            className="pointer-events-none absolute inset-x-0 bottom-0 z-30 will-change-[transform,opacity]"
+                          >
+                            <MitraLiveVoicePanel
+                              mode="popup"
+                              onExit={exitLiveVoice}
+                              onExpand={() => setLiveVoiceMode("call")}
+                              onNavigateClose={closeMitra}
+                              onSyncTurns={handleSyncPopupTurns}
+                              onFlushTurns={handleFlushPopupTurns}
+                            />
+                          </motion.div>
+                        ) : messages.length > 0 ? (
+                          <motion.div
+                            key="mobile-docked-composer"
+                            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 18 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                            className="shrink-0 px-3 pt-2 pb-[max(12px,var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] md:px-8 md:py-3.5"
+                          >
+                            <div className="mx-auto w-full max-w-3xl">
+                              <MitraEchoComposer
+                                inputRef={inputRef}
+                                text={text}
+                                setText={setText}
+                                busy={busy}
+                                attachedImage={attachedImage}
+                                setAttachedImage={setAttachedImage}
+                                lang={lang}
+                                cropName={primaryCropName}
+                                place={normalizedPlaceLabel || null}
+                                variant="dock"
+                                onStartVoice={() => enterLiveVoice("popup")}
+                                onSubmit={() => send(text)}
+                                onStop={handleStopStreaming}
+                                onQuickPrompt={(p) => send(p)}
+                                placeholder={
+                                  lang === "mr"
+                                    ? "मित्र AI ला विचारा..."
+                                    : lang === "hi"
+                                      ? "मित्र AI से पूछें..."
+                                      : "Ask Mitra AI..."
+                                }
+                                micLabel={copy.mic[lang]}
+                              />
+                            </div>
+                          </motion.div>
+                        ) : null}
+                      </AnimatePresence>
                     </motion.div>
                   )}
                 </AnimatePresence>

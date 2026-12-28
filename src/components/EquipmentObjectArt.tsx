@@ -551,6 +551,25 @@ export const EquipmentObjectArt = memo(function EquipmentObjectArt({
           </g>
         );
 
+      case "neem_oil":
+      case "neem":
+      case "pesticide":
+        return (
+          <g>
+            {/* Bottle cap */}
+            <rect x="19" y="8" width="10" height="4.5" rx="1.5" fill="#1E293B" />
+            <rect x="20.5" y="12.5" width="7" height="3" fill="#334155" />
+            {/* Emerald organic bottle body */}
+            <rect x="14" y="15.5" width="20" height="22.5" rx="4.5" fill="#059669" />
+            <rect x="16.5" y="19" width="15" height="14" rx="2.5" fill="#ECFDF5" />
+            {/* Leaf droplet emblem on label */}
+            <path
+              d="M24 21.5C21.5 24 20.5 26 20.5 27.5a3.5 3.5 0 0 0 7 0c0-1.5-1-3.5-3.5-6Z"
+              fill="#10B981"
+            />
+            <path d="M24 23.5v5.5" stroke="#ECFDF5" strokeWidth="1.2" strokeLinecap="round" />
+          </g>
+        );
       case "other_resource":
         return (
           <g>

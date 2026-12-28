@@ -1,16 +1,18 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { buildPageHead, canonicalUrl, SITE_URL } from "@/lib/seo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { Screen, TopBar } from "@/components/app-shell";
+import { navBridge } from "@/components/navigation/NavContext";
 import { UnavailableState } from "@/components/market-meta";
 import { ChartSkeleton, Shimmer } from "@/components/skeletons";
 import { useLang } from "@/lib/i18n";
 import { crops, findCrop, type Lang } from "@/lib/crops";
 import { useLocationContext } from "@/lib/location";
 import { useSyncedFarmMemory } from "@/lib/farm-memory";
+import { recordMitraActivity } from "@/lib/mitraActivity";
 import { noRecentMarketPricesMessage } from "@/lib/market-district";
 import { locateMarket, locateMarketSync } from "@/lib/market-geo";
 import {
@@ -191,6 +193,17 @@ function MarketDetailPage() {
   useEffect(() => {
     if (searchCommission != null) setCommission(searchCommission);
   }, [searchCommission]);
+
+  useEffect(() => {
+    if (!marketId) return;
+    recordMitraActivity({
+      kind: "market",
+      key: `market-detail:${marketId}:${crop.name.en}`,
+      market: marketId,
+      crop: crop.name.en,
+      place: effectiveDistrict || undefined,
+    });
+  }, [marketId, crop.name.en, effectiveDistrict]);
 
   // Always keep mileage synchronized with the active vehicle's default whenever vehicle changes.
   useEffect(() => {
@@ -614,6 +627,24 @@ function MarketDetailPage() {
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`, "_blank");
   };
 
+  const shareWhatsAppRef = useRef(handleShareWhatsApp);
+  shareWhatsAppRef.current = handleShareWhatsApp;
+  const detailPathname = `/market/${marketId}`;
+
+  useEffect(() => {
+    navBridge.setDetailNav({
+      pathname: detailPathname,
+      title: localizedMarket,
+      onShare: () => shareWhatsAppRef.current(),
+    });
+    return () => {
+      const current = navBridge.getSnapshot().detailNav;
+      if (current?.pathname === detailPathname) {
+        navBridge.setDetailNav(null);
+      }
+    };
+  }, [detailPathname, localizedMarket]);
+
   return (
     <Screen>
       <div className="relative isolate min-h-full">
@@ -660,7 +691,7 @@ function MarketDetailPage() {
           }
         />
 
-        <div className="relative mx-auto max-w-3xl px-0 pt-3 lg:pt-6 pb-12 space-y-4">
+        <div className="relative mx-auto max-w-3xl px-0 pt-0 pb-12 space-y-4">
           {/* =====================================================
               1. SIMPLE PRICE CARD (Modal + 24h Change, Min & Max)
           ===================================================== */}
@@ -986,19 +1017,27 @@ function MarketDetailPage() {
 
             <div className="pt-2">
               {historyQuery.isPending ? (
-                <ChartSkeleton variant="bar" />
+                <div className="mt-2 flex h-36 items-center justify-center rounded-2xl border border-border/50 bg-muted/25 text-xs font-medium text-muted-foreground">
+                  {t("loading")}
+                </div>
               ) : chartData.length < 2 ? (
-                <div className="mt-2 rounded-2xl border border-dashed border-border/70 p-6 text-center text-xs text-muted-foreground">
-                  <BarChart3 className="mx-auto mb-2 size-7 text-muted-foreground/60" />
-                  <p className="font-medium text-foreground">{t("historyBuildingTitle")}</p>
+                <div className="mt-2 rounded-2xl border border-dashed border-border/70 p-5 text-center text-xs text-muted-foreground">
+                  <BarChart3 className="mx-auto mb-1.5 size-6 text-muted-foreground/60" />
+                  <p className="font-semibold text-foreground">
+                    {lang === "mr"
+                      ? "अजून पुरेशी भाव नोंद उपलब्ध नाही"
+                      : lang === "hi"
+                        ? "अभी पर्याप्त भाव इतिहास उपलब्ध नहीं है"
+                        : "Not enough price history yet"}
+                  </p>
                   <p className="mt-1">
                     {recentHistoryPoints.length === 0
                       ? noRecentMarketPricesMessage(localizedDistrict, lang)
                       : lang === "mr"
-                        ? `${localizedMarket} चे मागील 21 दिवसांचे भाव जमा होत आहेत. आत्तापर्यंत ${recentHistoryPoints.length} दिवसाची नोंद आहे.`
+                        ? `${localizedMarket} साठी आत्तापर्यंत ${recentHistoryPoints.length} दिवसाची नोंद उपलब्ध आहे.`
                         : lang === "hi"
-                          ? `${localizedMarket} के पिछले 21 दिनों के भाव जुड़ रहे हैं। अभी तक ${recentHistoryPoints.length} दिन का रिकॉर्ड है।`
-                          : `History is accumulating over the last 21 days for ${localizedMarket}. ${recentHistoryPoints.length} day recorded so far.`}
+                          ? `${localizedMarket} के लिए अभी तक ${recentHistoryPoints.length} दिन का रिकॉर्ड उपलब्ध है।`
+                          : `${recentHistoryPoints.length} day recorded so far for ${localizedMarket}.`}
                   </p>
                 </div>
               ) : (

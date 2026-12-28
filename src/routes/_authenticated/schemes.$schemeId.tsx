@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import {
   ArrowUpRight,
   BadgeCheck,
@@ -32,6 +32,7 @@ import { track } from "@/lib/analytics";
 import type { Lang } from "@/lib/crops";
 import { useLang } from "@/lib/i18n";
 import { useLocationContext } from "@/lib/location";
+import { recordMitraActivity } from "@/lib/mitraActivity";
 import { buildPageHead } from "@/lib/seo";
 import { useSession } from "@/lib/session";
 import {
@@ -232,7 +233,11 @@ function getReasonPillClasses(tone: RelatedSchemeItem["reasonTone"]): string {
 
 function summarizeWhoBrief(raw: string, lang: Lang): string {
   const lower = raw.toLowerCase();
-  if (/any farmer with (?:agricultural )?land|all farmers? with land|every farmer with land/i.test(lower)) {
+  if (
+    /any farmer with (?:agricultural )?land|all farmers? with land|every farmer with land/i.test(
+      lower,
+    )
+  ) {
     return lang === "mr"
       ? "जमीन असलेले सर्व शेतकरी"
       : lang === "hi"
@@ -292,6 +297,15 @@ function SchemeDetailsPage() {
   const { isSaved, toggleSaved } = useSavedSchemes();
   const { checkedIds, toggleDoc, resetDocs } = useSchemeDocChecklist(scheme?.slug ?? schemeId);
 
+  useEffect(() => {
+    if (!scheme) return;
+    recordMitraActivity({
+      kind: "scheme",
+      key: `scheme:${scheme.slug}`,
+      scheme: scheme.shortTitle.en || scheme.title.en,
+    });
+  }, [scheme]);
+
   const hasAgristackInCatalog = useMemo(
     () => allSchemes.some((s) => s.slug.toLowerCase() === "agristack-farmer-id"),
     [allSchemes],
@@ -327,9 +341,7 @@ function SchemeDetailsPage() {
   const isMacro = isMacroPackageScheme(scheme);
 
   const originLabel =
-    scheme.level === "central"
-      ? copy.centralLabel
-      : getStateNameByCode(scheme.stateCode, lang);
+    scheme.level === "central" ? copy.centralLabel : getStateNameByCode(scheme.stateCode, lang);
 
   const shortHeading = scheme.shortTitle[lang] || scheme.title[lang];
   const fullOfficialName = scheme.title[lang];
@@ -463,50 +475,50 @@ function SchemeDetailsPage() {
             excludedList.length > 0 ||
             (eligibleList[0]?.trim().length ?? 0) >
               summarizeWhoBrief(eligibleList[0] ?? "", lang).length + 10) && (
-          <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
-            <h2 className="text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
-              {copy.amIEligible}
-            </h2>
+            <section className="rounded-2xl border border-border/75 bg-card p-4 dark:border-white/[0.08] dark:bg-[#141A17]">
+              <h2 className="text-[14.5px] font-bold text-foreground dark:text-[#F2F5F3]">
+                {copy.amIEligible}
+              </h2>
 
-            <div className="mt-2.5 space-y-2">
-              <p className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-[#15803D] dark:text-[#34D399]">
-                <CheckCircle2 className="size-3.5" />
-                <span>{copy.canApply}</span>
-              </p>
-              <ul className="space-y-1.5 pl-0.5">
-                {eligibleList.map((point, idx) => (
-                  <li
-                    key={idx}
-                    className="flex items-start gap-2 text-[13px] leading-snug text-foreground/90 dark:text-[#F2F5F3]/90"
-                  >
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
-                    <span>{point}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {excludedList.length > 0 && (
-              <div className="mt-3.5 space-y-2 border-t border-border/65 pt-3 dark:border-white/[0.08]">
-                <p className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-rose-700 dark:text-rose-400">
-                  <XCircle className="size-3.5" />
-                  <span>{copy.notEligible}</span>
+              <div className="mt-2.5 space-y-2">
+                <p className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-[#15803D] dark:text-[#34D399]">
+                  <CheckCircle2 className="size-3.5" />
+                  <span>{copy.canApply}</span>
                 </p>
                 <ul className="space-y-1.5 pl-0.5">
-                  {excludedList.map((point, idx) => (
+                  {eligibleList.map((point, idx) => (
                     <li
                       key={idx}
-                      className="flex items-start gap-2 text-[13px] leading-snug text-foreground/85 dark:text-[#F2F5F3]/85"
+                      className="flex items-start gap-2 text-[13px] leading-snug text-foreground/90 dark:text-[#F2F5F3]/90"
                     >
-                      <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-rose-500" />
+                      <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
                       <span>{point}</span>
                     </li>
                   ))}
                 </ul>
               </div>
-            )}
-          </section>
-        )}
+
+              {excludedList.length > 0 && (
+                <div className="mt-3.5 space-y-2 border-t border-border/65 pt-3 dark:border-white/[0.08]">
+                  <p className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-rose-700 dark:text-rose-400">
+                    <XCircle className="size-3.5" />
+                    <span>{copy.notEligible}</span>
+                  </p>
+                  <ul className="space-y-1.5 pl-0.5">
+                    {excludedList.map((point, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-2 text-[13px] leading-snug text-foreground/85 dark:text-[#F2F5F3]/85"
+                      >
+                        <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-rose-500" />
+                        <span>{point}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
 
         {/* 4. STAR FEATURE: Upgraded Documents Checklist (Micro-tips + AgriStack Link + Share Missing + Reset) */}
         {totalDocs > 0 && (
@@ -617,7 +629,9 @@ function SchemeDetailsPage() {
                 href={missingDocsShareUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => track("scheme_portal_clicked", { label: `${scheme.slug}:missing-docs` })}
+                onClick={() =>
+                  track("scheme_portal_clicked", { label: `${scheme.slug}:missing-docs` })
+                }
                 className="inline-flex h-8.5 items-center gap-1.5 rounded-xl border border-[#15803D]/30 bg-[#15803D]/[0.06] px-3 text-[12px] font-semibold text-[#15803D] transition-transform duration-150 active:scale-[0.97] dark:border-[#22C55E]/30 dark:bg-[#10261B] dark:text-[#34D399]"
                 style={{ WebkitTapHighlightColor: "transparent" }}
               >

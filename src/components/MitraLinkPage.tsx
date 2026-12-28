@@ -22,9 +22,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Screen, TopBar } from "@/components/app-shell";
+import { navBridge } from "@/components/navigation/NavContext";
 import { MitraLinkLiveTripCard } from "@/components/MitraLinkLiveTrip";
 import { EquipmentStudioImage } from "@/components/EquipmentStudioVisual";
 import { vibrateLight } from "@/components/MitraChatControls";
+import { recordMitraActivity } from "@/lib/mitraActivity";
 import {
   UberHaveSheet,
   UberNeedSheet,
@@ -540,6 +542,15 @@ export function LinkPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchCompact, setSearchCompact] = useState(false);
   const [selectedEquipmentFilter, setSelectedEquipmentFilter] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedEquipmentFilter) return;
+    recordMitraActivity({
+      kind: "link",
+      key: `link:${selectedEquipmentFilter}`,
+      topic: selectedEquipmentFilter,
+    });
+  }, [selectedEquipmentFilter]);
   const [quickFilter, setQuickFilter] = useState<NearbyQuickFilter>("all");
   const [recentPicks, setRecentPicks] = useState<string[]>(() => readRecentPicks());
   const [seeAllOpen, setSeeAllOpen] = useState(false);
@@ -1082,6 +1093,11 @@ export function LinkPage() {
     [notifications],
   );
 
+  // Sync Mitra Link's real unread count into the global FloatingTopBar
+  useEffect(() => {
+    navBridge.setLinkUnreadCount(unreadNotifCount);
+  }, [unreadNotifCount]);
+
   const openNeedForChip = (override?: { category?: LinkCategory; resourceType?: string }) => {
     if (override) {
       setSheet({ mode: "need", ...override });
@@ -1095,19 +1111,43 @@ export function LinkPage() {
     );
   };
 
-  const openHaveForChip = (override?: { category?: LinkCategory; resourceType?: string }) => {
-    setEditingListing(null);
-    if (override) {
-      setSheet({ mode: "have", ...override });
-      return;
-    }
-    const asset = selectedEquipmentFilter ? getEquipmentAsset(selectedEquipmentFilter) : null;
-    setSheet(
-      asset
-        ? { mode: "have", category: asset.category, resourceType: asset.type }
-        : { mode: "have" },
-    );
-  };
+  const openHaveForChip = useCallback(
+    (override?: { category?: LinkCategory; resourceType?: string }) => {
+      setEditingListing(null);
+      if (override) {
+        setSheet({ mode: "have", ...override });
+        return;
+      }
+      const asset = selectedEquipmentFilter ? getEquipmentAsset(selectedEquipmentFilter) : null;
+      setSheet(
+        asset
+          ? { mode: "have", category: asset.category, resourceType: asset.type }
+          : { mode: "have" },
+      );
+    },
+    [selectedEquipmentFilter],
+  );
+
+  const openHaveForChipRef = useRef(openHaveForChip);
+  openHaveForChipRef.current = openHaveForChip;
+  const overviewRefetchRef = useRef(overview.refetch);
+  overviewRefetchRef.current = overview.refetch;
+
+  useEffect(() => {
+    navBridge.setHandler("linkCreateListing", () => {
+      vibrateLight(6);
+      openHaveForChipRef.current();
+    });
+    navBridge.setHandler("linkOpenAlerts", () => {
+      vibrateLight(6);
+      setNotifOpen(true);
+      void overviewRefetchRef.current();
+    });
+    return () => {
+      navBridge.setHandler("linkCreateListing", undefined);
+      navBridge.setHandler("linkOpenAlerts", undefined);
+    };
+  }, []);
 
   const handleCategoryQuickConfirm = useCallback(
     (input: {
@@ -1235,7 +1275,7 @@ export function LinkPage() {
             }
           />
 
-          <div className="mx-auto w-full max-w-4xl space-y-3.5 px-0 pb-28 pt-1 md:space-y-5 md:pb-12 md:pt-3">
+          <div className="mx-auto w-full max-w-4xl space-y-3.5 px-0 pb-28 pt-0 md:space-y-5 md:pb-12">
             {/* BOTANICAL EMERALD 2-TAB SWITCHER WITH SNAPPY SPRING layoutId INDICATOR */}
             <div
               className="relative grid grid-cols-2 rounded-full bg-[#F1F5F2] p-1 dark:bg-[#141A17]"

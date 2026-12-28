@@ -1,11 +1,13 @@
 import type { UIMessage } from "ai";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowLeftRight,
   Camera,
   Check,
   CloudSun,
   Copy,
   FileSpreadsheet,
+  Image as ImageIcon,
   Plus,
   RotateCcw,
   Share2,
@@ -19,8 +21,10 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { buildWhatsAppShareText } from "@/components/MitraInlineCards";
+import { IosRefresh, IosShare, IosSpeaker } from "@/components/navigation/IosIcons";
 import { track } from "@/lib/analytics";
 import type { Lang } from "@/lib/crops";
 import { recordFeedback } from "@/lib/mitra-memory";
@@ -193,7 +197,14 @@ export function MitraReplyActionBar({
     }
   };
 
-  const isShortCasual = body.trim().split(/\s+/).filter(Boolean).length < 15;
+  const wordCount = body.trim().split(/\s+/).filter(Boolean).length;
+  const isShortCasual = wordCount < 15;
+  // Skip cluttered action rows on trivial short greetings (e.g. "Hey Om!", "Namaste!")
+  const hasToolParts =
+    Array.isArray(parts) && parts.some((p) => p.type !== "text" && p.type !== "reasoning");
+  if (wordCount <= 8 && !hasToolParts && !isSpeakingThis) {
+    return null;
+  }
   const regenOptions: RegenerateOption[] = isShortCasual
     ? [
         {
@@ -238,7 +249,7 @@ export function MitraReplyActionBar({
       ];
 
   const iconBtn =
-    "press grid size-8 shrink-0 place-items-center rounded-full text-[#6B7280] transition-colors hover:bg-black/[0.05] hover:text-[#14532D] active:scale-[0.94] dark:text-[#8E9B94] dark:hover:bg-white/[0.08] dark:hover:text-[#34D399]";
+    "press grid size-8.5 shrink-0 place-items-center rounded-full text-[#5b6460] transition-transform duration-150 hover:bg-black/[0.05] hover:text-[#0b6e46] active:scale-[0.92] dark:text-[#a1a1a6] dark:hover:bg-white/[0.08] dark:hover:text-[#28d18a]";
 
   return (
     <div className="mm-mitra-control mt-2 flex flex-nowrap items-center gap-0.5">
@@ -249,7 +260,6 @@ export function MitraReplyActionBar({
           vibrateLight(6);
           onCopy();
         }}
-        title={copied ? "Copied" : "Copy"}
         aria-label={copied ? "Copied" : "Copy"}
         className={iconBtn}
       >
@@ -267,7 +277,6 @@ export function MitraReplyActionBar({
           vibrateLight(6);
           onToggleSpeak(buildSpokenSummary(body));
         }}
-        title={isSpeakingThis ? "Stop reading" : "Listen"}
         aria-label={isSpeakingThis ? "Stop reading" : "Listen"}
         className={`${iconBtn} ${
           isSpeakingThis
@@ -276,9 +285,9 @@ export function MitraReplyActionBar({
         }`}
       >
         {isSpeakingThis ? (
-          <VolumeX className="size-[15px] animate-pulse" strokeWidth={2} />
+          <VolumeX className="size-[16px] animate-pulse" strokeWidth={1.9} />
         ) : (
-          <Volume2 className="size-[15px]" strokeWidth={1.85} />
+          <IosSpeaker className="size-[16px]" />
         )}
       </button>
 
@@ -286,14 +295,13 @@ export function MitraReplyActionBar({
       <button
         type="button"
         onClick={() => void handleShare()}
-        title={shared ? "Shared" : "Share"}
         aria-label={shared ? "Shared" : "Share"}
         className={iconBtn}
       >
         {shared ? (
           <Check className="size-4 text-emerald-700 dark:text-emerald-400" strokeWidth={2.2} />
         ) : (
-          <Share2 className="size-[15px]" strokeWidth={1.85} />
+          <IosShare className="size-[16px]" />
         )}
       </button>
 
@@ -304,15 +312,14 @@ export function MitraReplyActionBar({
             type="button"
             onClick={() => setRegenOpen((prev) => !prev)}
             aria-expanded={regenOpen}
-            title="Regenerate"
             aria-label="Regenerate options"
             className={`${iconBtn} ${
               regenOpen
-                ? "bg-black/[0.06] text-[#14532D] dark:bg-white/[0.1] dark:text-[#34D399]"
+                ? "bg-black/[0.06] text-[#0b6e46] dark:bg-white/[0.1] dark:text-[#28d18a]"
                 : ""
             }`}
           >
-            <RotateCcw className="size-[15px]" strokeWidth={1.85} />
+            <IosRefresh className="size-[15px]" />
           </button>
 
           <AnimatePresence>
@@ -353,7 +360,6 @@ export function MitraReplyActionBar({
       <button
         type="button"
         onClick={() => handleFeedback("up")}
-        title="Helpful"
         aria-label="Helpful"
         aria-pressed={feedback === "up"}
         className={`${iconBtn} ${
@@ -367,7 +373,6 @@ export function MitraReplyActionBar({
       <button
         type="button"
         onClick={() => handleFeedback("down")}
-        title="Not helpful"
         aria-label="Not helpful"
         aria-pressed={feedback === "down"}
         className={`${iconBtn} ${
@@ -402,7 +407,8 @@ export function MitraAttachMenu({
   const reducedMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const cropFileRef = useRef<HTMLInputElement | null>(null);
+  const cameraFileRef = useRef<HTMLInputElement | null>(null);
+  const galleryFileRef = useRef<HTMLInputElement | null>(null);
   const receiptFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -431,21 +437,71 @@ export function MitraAttachMenu({
     event.target.value = "";
     if (!file) return;
     setOpen(false);
+
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error(
+        lang === "mr"
+          ? "फाइल 10 MB पेक्षा लहान असावी"
+          : lang === "hi"
+            ? "फ़ाइल 10 MB से छोटी होनी चाहिए"
+            : "File must be under 10 MB",
+      );
+      return;
+    }
+
+    if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+      toast.info(
+        lang === "mr"
+          ? "कृपया बाजार पावतीचा फोटो (JPG/PNG) अपलोड करा"
+          : lang === "hi"
+            ? "कृपया बाज़ार रसीद की साफ़ फ़ोटो (JPG/PNG) चुनें"
+            : "Please attach a clear photo (JPG/PNG) of your market bill",
+      );
+      return;
+    }
+
+    if (!file.type.startsWith("image/")) {
+      toast.error(
+        lang === "mr"
+          ? "फक्त फोटो फाइल समर्थित आहे"
+          : lang === "hi"
+            ? "केवल इमेज फ़ाइल समर्थित है"
+            : "Please select an image file",
+      );
+      return;
+    }
+
     try {
       const dataUrl = await compressImageFileToDataUrl(file);
       onAttachImage({ dataUrl, kind, name: file.name });
       vibrateLight(6);
     } catch (err) {
       console.error("Failed to read attached image", err);
+      toast.error(
+        lang === "mr"
+          ? "फोटो वाचता आला नाही"
+          : lang === "hi"
+            ? "फ़ोटो पढ़ा नहीं जा सका"
+            : "Could not read that photo",
+      );
     }
   };
 
-  const area = place || "";
+  const cleanArea =
+    place && !/^(?:none|null|undefined|n\/a)$/i.test(place.trim()) ? place.trim() : "";
 
   return (
     <div ref={menuRef} className="relative shrink-0">
       <input
-        ref={cropFileRef}
+        ref={cameraFileRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => void handleFilePicked(e, "crop")}
+      />
+      <input
+        ref={galleryFileRef}
         type="file"
         accept="image/*"
         className="hidden"
@@ -454,7 +510,7 @@ export function MitraAttachMenu({
       <input
         ref={receiptFileRef}
         type="file"
-        accept="image/*"
+        accept="image/*,application/pdf"
         className="hidden"
         onChange={(e) => void handleFilePicked(e, "receipt")}
       />
@@ -462,7 +518,10 @@ export function MitraAttachMenu({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          vibrateLight(6);
+          setOpen((prev) => !prev);
+        }}
         aria-expanded={open}
         aria-label={
           lang === "mr"
@@ -471,17 +530,18 @@ export function MitraAttachMenu({
               ? "फ़ोटो या त्वरित विकल्प"
               : "Attach or quick actions"
         }
-        className={`press grid size-8 place-items-center rounded-full transition-colors disabled:opacity-40 ${
+        className={`press grid size-9 place-items-center rounded-full transition-all duration-150 active:scale-[0.92] disabled:opacity-40 ${
           open
-            ? "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
-            : "text-[#4F6257] hover:bg-black/[0.05] hover:text-[#0B120E] dark:text-[#9BAEA3] dark:hover:bg-white/[0.08] dark:hover:text-white"
+            ? "bg-[#0b6e46]/14 text-[#0b6e46] dark:bg-[#28d18a]/20 dark:text-[#28d18a]"
+            : "text-[#4F6257] hover:bg-black/[0.05] hover:text-[#0c120e] dark:text-[#a1a1a6] dark:hover:bg-white/[0.08] dark:hover:text-white"
         }`}
       >
         {icon === "sliders" ? (
           <SlidersHorizontal className="size-[16px]" strokeWidth={1.9} />
         ) : (
           <Plus
-            className={`size-4.5 transition-transform duration-150 ${open ? "rotate-45" : ""}`}
+            className={`size-[19px] transition-transform duration-200 ${open ? "rotate-45" : ""}`}
+            strokeWidth={2.1}
           />
         )}
       </button>
@@ -489,109 +549,142 @@ export function MitraAttachMenu({
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }}
-            transition={{ duration: 0.17, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute bottom-full left-0 z-40 mb-2.5 w-60 overflow-hidden rounded-2xl border border-black/[0.09] bg-white/95 p-1.5 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.22)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#111614]/95 dark:shadow-none"
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.94 }}
+            transition={{ duration: 0.24, ease: [0.32, 1.24, 0.45, 1] }}
+            className="mm-attach-popover absolute bottom-full left-0 z-40 mb-2.5"
           >
-            <button
-              type="button"
-              onClick={() => cropFileRef.current?.click()}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[#111827] transition-colors hover:bg-emerald-500/[0.08] dark:text-[#F3F4F6] dark:hover:bg-emerald-400/15"
-            >
-              <Camera className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>
-                {lang === "mr"
-                  ? "पीक / पानाचा फोटो तपासणी"
-                  : lang === "hi"
-                    ? "फसल / पत्ती की फ़ोटो जाँच"
-                    : "Crop leaf photo"}
-              </span>
-            </button>
+            {/* Group 1: Attach Media */}
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => cameraFileRef.current?.click()}
+                className="flex w-full items-center gap-3 rounded-[18px] px-2.5 py-2 text-left text-[13.5px] font-medium text-[#0c120e] transition-colors hover:bg-black/[0.04] active:scale-[0.98] dark:text-white dark:hover:bg-white/[0.06]"
+              >
+                <span className="grid size-[30px] shrink-0 place-items-center rounded-[10px] bg-emerald-500/14 text-[#0b6e46] dark:bg-emerald-400/18 dark:text-[#28d18a]">
+                  <Camera className="size-[16px]" strokeWidth={2} />
+                </span>
+                <span className="truncate">
+                  {lang === "mr"
+                    ? "पानाचा फोटो घ्या"
+                    : lang === "hi"
+                      ? "पत्ती की फ़ोटो लें"
+                      : "Take Leaf Photo"}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => receiptFileRef.current?.click()}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[#111827] transition-colors hover:bg-emerald-500/[0.08] dark:text-[#F3F4F6] dark:hover:bg-emerald-400/15"
-            >
-              <FileSpreadsheet className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>
-                {lang === "mr"
-                  ? "बाजार पावती / बिल वाचा"
-                  : lang === "hi"
-                    ? "बाज़ार रसीद / बिल पढ़ें"
-                    : "Market bill / receipt"}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => galleryFileRef.current?.click()}
+                className="flex w-full items-center gap-3 rounded-[18px] px-2.5 py-2 text-left text-[13.5px] font-medium text-[#0c120e] transition-colors hover:bg-black/[0.04] active:scale-[0.98] dark:text-white dark:hover:bg-white/[0.06]"
+              >
+                <span className="grid size-[30px] shrink-0 place-items-center rounded-[10px] bg-sky-500/14 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
+                  <ImageIcon className="size-[16px]" strokeWidth={2} />
+                </span>
+                <span className="truncate">
+                  {lang === "mr"
+                    ? "फोटो गॅलरी"
+                    : lang === "hi"
+                      ? "फ़ोटो लाइब्रेरी"
+                      : "Photo Library"}
+                </span>
+              </button>
 
-            <div className="my-1 border-t border-black/[0.06] dark:border-white/[0.08]" />
+              <button
+                type="button"
+                onClick={() => receiptFileRef.current?.click()}
+                className="flex w-full items-center gap-3 rounded-[18px] px-2.5 py-2 text-left text-[13.5px] font-medium text-[#0c120e] transition-colors hover:bg-black/[0.04] active:scale-[0.98] dark:text-white dark:hover:bg-white/[0.06]"
+              >
+                <span className="grid size-[30px] shrink-0 place-items-center rounded-[10px] bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
+                  <FileSpreadsheet className="size-[16px]" strokeWidth={2} />
+                </span>
+                <span className="truncate">
+                  {lang === "mr"
+                    ? "बाजार पावती / बिल"
+                    : lang === "hi"
+                      ? "बाज़ार रसीद / बिल"
+                      : "Market Bill / Receipt"}
+                </span>
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onQuickPrompt(
-                  area
-                    ? `Check today's ${cropName} APMC market rates in and around ${area}, and tell me where I can net more.`
-                    : `Check today's ${cropName} market rates in nearby APMC markets.`,
-                );
-              }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] font-medium text-[#374151] transition-colors hover:bg-black/[0.04] dark:text-[#D1D5DB] dark:hover:bg-white/[0.06]"
-            >
-              <Sprout className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>
-                {lang === "mr"
-                  ? "माझे पीक आणि बाजारभाव"
-                  : lang === "hi"
-                    ? "मेरी फसल और बाज़ार भाव"
-                    : "My Crop & Market"}
-              </span>
-            </button>
+            <div className="my-1.5 h-[0.5px] bg-black/[0.08] dark:bg-white/[0.11]" />
 
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onQuickPrompt(
-                  area
-                    ? `What is today's weather forecast, rain chance, and safest spraying window in ${area}?`
-                    : "What is today's weather forecast, rain chance, and safest spraying window?",
-                );
-              }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] font-medium text-[#374151] transition-colors hover:bg-black/[0.04] dark:text-[#D1D5DB] dark:hover:bg-white/[0.06]"
-            >
-              <CloudSun className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>
-                {lang === "mr"
-                  ? "आज फवारणी योग्य का?"
-                  : lang === "hi"
-                    ? "आज छिड़काव जाँच"
-                    : "Spray Check"}
-              </span>
-            </button>
+            {/* Group 2: Quick Actions */}
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onQuickPrompt(
+                    cleanArea
+                      ? `Check today's ${cropName} APMC market rates in and around ${cleanArea}, and tell me where I can net more.`
+                      : `Check today's ${cropName} market rates in nearby APMC markets.`,
+                  );
+                }}
+                className="flex w-full items-center gap-3 rounded-[18px] px-2.5 py-2 text-left text-[13.5px] font-medium text-[#0c120e] transition-colors hover:bg-black/[0.04] active:scale-[0.98] dark:text-white dark:hover:bg-white/[0.06]"
+              >
+                <span className="grid size-[30px] shrink-0 place-items-center rounded-[10px] bg-emerald-500/12 text-[#0b6e46] dark:bg-emerald-400/15 dark:text-[#28d18a]">
+                  <TrendingUp className="size-[15px]" strokeWidth={2} />
+                </span>
+                <span className="truncate">
+                  {lang === "mr"
+                    ? "माझे पीक आणि बाजारभाव"
+                    : lang === "hi"
+                      ? "मेरी फसल और बाज़ार भाव"
+                      : "My Crop & Market"}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onQuickPrompt(
-                  area
-                    ? `Compare ${cropName} net profit across nearby markets around ${area} for 20 quintals.`
-                    : `Compare ${cropName} net profit across top nearby APMC markets for 20 quintals.`,
-                );
-              }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] font-medium text-[#374151] transition-colors hover:bg-black/[0.04] dark:text-[#D1D5DB] dark:hover:bg-white/[0.06]"
-            >
-              <TrendingUp className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>
-                {lang === "mr"
-                  ? "बाजार तुलना करा"
-                  : lang === "hi"
-                    ? "बाज़ार तुलना करें"
-                    : "Compare Markets"}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onQuickPrompt(
+                    cleanArea
+                      ? `What is today's weather forecast, rain chance, and safest spraying window in ${cleanArea}?`
+                      : "What is today's weather forecast, rain chance, and safest spraying window?",
+                  );
+                }}
+                className="flex w-full items-center gap-3 rounded-[18px] px-2.5 py-2 text-left text-[13.5px] font-medium text-[#0c120e] transition-colors hover:bg-black/[0.04] active:scale-[0.98] dark:text-white dark:hover:bg-white/[0.06]"
+              >
+                <span className="grid size-[30px] shrink-0 place-items-center rounded-[10px] bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
+                  <CloudSun className="size-[15px]" strokeWidth={2} />
+                </span>
+                <span className="truncate">
+                  {lang === "mr"
+                    ? "आज फवारणी योग्य का?"
+                    : lang === "hi"
+                      ? "आज छिड़काव जाँच"
+                      : "Spray Check"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onQuickPrompt(
+                    cleanArea
+                      ? `Compare ${cropName} net profit across nearby markets around ${cleanArea} for 20 quintals.`
+                      : `Compare ${cropName} net profit across top nearby APMC markets for 20 quintals.`,
+                  );
+                }}
+                className="flex w-full items-center gap-3 rounded-[18px] px-2.5 py-2 text-left text-[13.5px] font-medium text-[#0c120e] transition-colors hover:bg-black/[0.04] active:scale-[0.98] dark:text-white dark:hover:bg-white/[0.06]"
+              >
+                <span className="grid size-[30px] shrink-0 place-items-center rounded-[10px] bg-black/[0.06] text-[#374151] dark:bg-white/[0.10] dark:text-[#e5e7eb]">
+                  <ArrowLeftRight className="size-[15px]" strokeWidth={2} />
+                </span>
+                <span className="truncate">
+                  {lang === "mr"
+                    ? "बाजार तुलना करा"
+                    : lang === "hi"
+                      ? "बाज़ार तुलना करें"
+                      : "Compare Markets"}
+                </span>
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -609,28 +702,33 @@ export function AttachedImagePreviewPill({
   onRemove: () => void;
 }) {
   return (
-    <div className="mb-2 inline-flex items-center gap-2 rounded-2xl border border-emerald-600/20 bg-emerald-500/[0.06] py-1 pr-2 pl-1.5 text-[12px] text-[#111827] dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-[#F3F4F6]">
-      <img src={image.dataUrl} alt={image.name} className="size-8 rounded-xl object-cover" />
-      <span className="max-w-[170px] truncate font-medium">
-        {image.kind === "receipt"
-          ? lang === "mr"
-            ? "बाजार बिल फोटो"
-            : lang === "hi"
-              ? "बाज़ार बिल फ़ोटो"
-              : "Market receipt photo"
-          : lang === "mr"
-            ? "पीक / पान फोटो"
-            : lang === "hi"
-              ? "फसल / पत्ती फ़ोटो"
-              : "Crop leaf photo"}
-      </span>
+    <div className="mb-2 inline-flex items-center gap-2.5 rounded-[18px] border border-black/[0.08] bg-white/88 py-1.5 pr-2.5 pl-1.5 text-[12.5px] text-[#0c120e] shadow-[inset_0_1px_0_#ffffff,0_6px_18px_-6px_rgba(12,18,14,0.14)] backdrop-blur-md dark:border-white/[0.14] dark:bg-[#222226]/90 dark:text-white">
+      <div className="relative size-12 shrink-0 overflow-hidden rounded-[12px] bg-black/5 dark:bg-white/10">
+        <img src={image.dataUrl} alt={image.name} className="size-full object-cover" />
+      </div>
+      <div className="min-w-0 max-w-[170px]">
+        <p className="truncate font-semibold leading-tight">
+          {image.kind === "receipt"
+            ? lang === "mr"
+              ? "बाजार बिल फोटो"
+              : lang === "hi"
+                ? "बाज़ार बिल फ़ोटो"
+                : "Market bill photo"
+            : lang === "mr"
+              ? "पीक / पान फोटो"
+              : lang === "hi"
+                ? "फसल / पत्ती फ़ोटो"
+                : "Crop leaf photo"}
+        </p>
+        <p className="mt-0.5 truncate text-[11px] opacity-60">{image.name}</p>
+      </div>
       <button
         type="button"
         onClick={onRemove}
         aria-label="Remove attached photo"
-        className="grid size-5 place-items-center rounded-full bg-black/10 text-[#374151] transition-colors hover:bg-black/20 dark:bg-white/15 dark:text-white dark:hover:bg-white/25"
+        className="grid size-[20px] shrink-0 place-items-center rounded-full bg-black/10 text-[#0c120e] transition-transform hover:bg-black/20 active:scale-[0.9] dark:bg-white/15 dark:text-white dark:hover:bg-white/25"
       >
-        <X className="size-3" />
+        <X className="size-3" strokeWidth={2.4} />
       </button>
     </div>
   );

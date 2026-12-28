@@ -12,12 +12,13 @@ import {
   Settings,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { createContext, useContext, memo } from "react";
+import { createContext, useContext, useEffect, memo } from "react";
 import { useLang } from "@/lib/i18n";
 import { usePageTracking } from "@/lib/analytics";
 import { featureKeyForPath, MaintenanceNotice, useFeature } from "@/lib/features";
 import { BrandLockup, LogoMark, Wordmark } from "./brand";
 import { LiquidGlassBottomNav } from "./liquid-glass-nav";
+import { navBridge } from "./navigation/NavContext";
 
 type ShellContextValue = {
   hasOuterShell: boolean;
@@ -259,7 +260,30 @@ export function TopBar({
 }) {
   const router = useRouter();
   const canGoBack = useCanGoBack();
-  const { goToTab } = useShell();
+  const { goToTab, hasOuterShell } = useShell();
+  const panelPath = useContext(TabPanelPathContext);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  // Sync sub-route title into the unified FloatingTopBar inline title when inside the authenticated shell
+  useEffect(() => {
+    if (!hasOuterShell || panelPath) return;
+    const prev = navBridge.getSnapshot().detailNav;
+    navBridge.setDetailNav(
+      prev && prev.pathname === pathname ? { ...prev, title } : { pathname, title },
+    );
+    return () => {
+      const current = navBridge.getSnapshot().detailNav;
+      if (current?.pathname === pathname) {
+        navBridge.setDetailNav(null);
+      }
+    };
+  }, [hasOuterShell, panelPath, pathname, title]);
+
+  // Inside _authenticated/route.tsx, FloatingTopBar owns ALL top chrome & actions.
+  // Always render ONLY the single-source-of-truth top clearance block (exact 12px gap).
+  if (hasOuterShell) {
+    return <div aria-hidden="true" className="mm-nav-large-header" />;
+  }
 
   const handleBack = () => {
     if (back === "/home" && goToTab?.(0)) {

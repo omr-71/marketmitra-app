@@ -1,0 +1,628 @@
+/* ============================================================================
+   Mitra AI — Apple iOS 26 / Apple Intelligence Liquid Glass Design System
+   Strictly scoped under .mm-mitra-scope. Zero global resets.
+   ============================================================================ */
+
+.mm-mitra-scope.mm-mitra-ios26 {
+  --mm-m-ink: #0c120e;
+  --mm-m-muted: #5b6460;
+  --mm-m-dim: #868f8b;
+  --mm-m-emerald: #0b6e46;
+  --mm-m-header-bg: rgba(242, 242, 247, 0.92);
+
+  background-color: #f2f2f7 !important;
+  background-image:
+    radial-gradient(64% 44% at 12% 6%, rgba(16, 185, 129, 0.11) 0%, transparent 65%),
+    radial-gradient(58% 42% at 92% 10%, rgba(56, 189, 248, 0.10) 0%, transparent 62%),
+    radial-gradient(50% 38% at 50% 96%, rgba(16, 185, 129, 0.08) 0%, transparent 68%) !important;
+  color: var(--mm-m-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dark .mm-mitra-scope.mm-mitra-ios26,
+[data-theme="dark"] .mm-mitra-scope.mm-mitra-ios26,
+[data-theme="midnight"] .mm-mitra-scope.mm-mitra-ios26 {
+  --mm-m-ink: #ffffff;
+  --mm-m-muted: #a1a1a6;
+  --mm-m-dim: #71717a;
+  --mm-m-emerald: #28d18a;
+  --mm-m-header-bg: rgba(0, 0, 0, 0.90);
+
+  background-color: #000000 !important;
+  background-image:
+    radial-gradient(64% 44% at 14% 6%, rgba(40, 209, 138, 0.11) 0%, transparent 65%),
+    radial-gradient(56% 40% at 90% 10%, rgba(56, 189, 248, 0.08) 0%, transparent 62%),
+    radial-gradient(52% 36% at 50% 96%, rgba(40, 209, 138, 0.07) 0%, transparent 68%) !important;
+}
+
+/* Optical Liquid Glass Top Bar Controls (40px height, specular top rim) */
+.mm-mitra-scope .mm-mitra-header-bar {
+  transition: background-color 180ms ease, border-color 180ms ease;
+  border-bottom: 0.5px solid transparent;
+}
+.mm-mitra-scope .mm-mitra-header-bar.mm-mitra-header-scrolled {
+  background-color: var(--mm-m-header-bg);
+  border-bottom-color: rgba(12, 18, 14, 0.08);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+}
+.dark .mm-mitra-scope .mm-mitra-header-bar.mm-mitra-header-scrolled,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-header-bar.mm-mitra-header-scrolled {
+  border-bottom-color: rgba(255, 255, 255, 0.11);
+}
+
+.mm-mitra-scope .mm-mitra-lg-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mm-m-ink);
+  background: rgba(255, 255, 255, 0.88);
+  border: 0.5px solid rgba(12, 18, 14, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 4px 12px -4px rgba(12, 18, 14, 0.12);
+  -webkit-backdrop-filter: blur(14px) saturate(175%);
+  backdrop-filter: blur(14px) saturate(175%);
+  transition: transform 140ms cubic-bezier(0.32, 1.24, 0.45, 1);
+}
+.mm-mitra-scope .mm-mitra-lg-btn:active {
+  transform: scale(0.92);
+}
+
+.mm-mitra-scope .mm-mitra-lg-pill {
+  height: 40px;
+  padding: 0 14px 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--mm-m-ink);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  background: rgba(255, 255, 255, 0.88);
+  border: 0.5px solid rgba(12, 18, 14, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 4px 12px -4px rgba(12, 18, 14, 0.12);
+  -webkit-backdrop-filter: blur(14px) saturate(175%);
+  backdrop-filter: blur(14px) saturate(175%);
+}
+
+.mm-mitra-scope .mm-mitra-lg-group {
+  height: 40px;
+  padding: 0 3px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.88);
+  border: 0.5px solid rgba(12, 18, 14, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 4px 12px -4px rgba(12, 18, 14, 0.12);
+  -webkit-backdrop-filter: blur(14px) saturate(175%);
+  backdrop-filter: blur(14px) saturate(175%);
+}
+.mm-mitra-scope .mm-mitra-lg-group button {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mm-m-ink);
+  transition: transform 140ms cubic-bezier(0.32, 1.24, 0.45, 1), background 140ms ease;
+}
+.mm-mitra-scope .mm-mitra-lg-group button:active {
+  transform: scale(0.92);
+  background: rgba(12, 18, 14, 0.06);
+}
+.mm-mitra-scope .mm-mitra-lg-div {
+  width: 0.5px;
+  height: 18px;
+  background: rgba(60, 60, 67, 0.14);
+  margin: 0 1px;
+}
+
+/* Dark Mode Top Bar Liquid Glass */
+.dark .mm-mitra-scope .mm-mitra-lg-btn,
+.dark .mm-mitra-scope .mm-mitra-lg-pill,
+.dark .mm-mitra-scope .mm-mitra-lg-group,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-lg-btn,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-lg-pill,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-lg-group {
+  background: rgba(40, 40, 44, 0.84);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.28),
+    0 6px 16px -4px rgba(0, 0, 0, 0.6);
+}
+.dark .mm-mitra-scope .mm-mitra-lg-div,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-lg-div {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Signature iOS 26 Floating Liquid Glass Composer Dock */
+.mm-mitra-scope .mm-mitra-composer {
+  background: rgba(255, 255, 255, 0.90) !important;
+  border: 0.5px solid rgba(12, 18, 14, 0.09) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 10px 30px -10px rgba(12, 18, 14, 0.16),
+    0 2px 6px rgba(12, 18, 14, 0.05) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(175%);
+  backdrop-filter: blur(14px) saturate(175%);
+}
+.dark .mm-mitra-scope .mm-mitra-composer,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-composer {
+  background: rgba(28, 28, 32, 0.90) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow:
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.24),
+    0 12px 32px -10px rgba(0, 0, 0, 0.72) !important;
+}
+
+/* Solid Opaque iOS Inset-Grouped History Sidebar (Zero Android WebView flicker!) */
+.mm-mitra-scope .mm-mitra-sidebar {
+  background: #f2f2f7 !important;
+  border-right: 0.5px solid rgba(12, 18, 14, 0.10) !important;
+  border-radius: 0 28px 28px 0;
+}
+.dark .mm-mitra-scope .mm-mitra-sidebar,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-sidebar {
+  background: #000000 !important;
+  border-right-color: rgba(255, 255, 255, 0.12) !important;
+}
+.mm-mitra-scope .mm-mitra-sidebar-card {
+  background: #ffffff;
+  border-radius: 16px;
+  border: 0.5px solid rgba(12, 18, 14, 0.08);
+  overflow: hidden;
+}
+.dark .mm-mitra-scope .mm-mitra-sidebar-card,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-sidebar-card {
+  background: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.10);
+}
+.mm-mitra-scope .mm-mitra-new-chat-pill {
+  height: 44px;
+  border-radius: 999px;
+  background: #0b6e46;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  transition: transform 140ms cubic-bezier(0.32, 1.24, 0.45, 1);
+}
+.mm-mitra-scope .mm-mitra-new-chat-pill:active {
+  transform: scale(0.96);
+}
+.dark .mm-mitra-scope .mm-mitra-new-chat-pill,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-new-chat-pill {
+  background: #28d18a;
+  color: #04160e;
+}
+
+/* Suggestion Cards (Recent Activity Liquid Glass Capsules) */
+.mm-mitra-scope .mm-mitra-pill {
+  background: rgba(255, 255, 255, 0.86) !important;
+  color: var(--mm-m-ink) !important;
+  border: 0.5px solid rgba(12, 18, 14, 0.08) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 12px -4px rgba(12, 18, 14, 0.10) !important;
+  transition: transform 140ms cubic-bezier(0.32, 1.24, 0.45, 1), background 140ms ease;
+}
+.mm-mitra-scope .mm-mitra-pill:active {
+  transform: scale(0.95);
+}
+.dark .mm-mitra-scope .mm-mitra-pill,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-pill {
+  background: rgba(28, 28, 32, 0.86) !important;
+  border-color: rgba(255, 255, 255, 0.13) !important;
+  box-shadow:
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.22),
+    0 6px 16px -6px rgba(0, 0, 0, 0.60) !important;
+}
+
+/* iOS 26 Segmented Glass Language Control (Mitra Voice) */
+.mm-mitra-scope .mm-mitra-seg {
+  background: rgba(255, 255, 255, 0.78);
+  border: 0.5px solid rgba(12, 18, 14, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 12px -4px rgba(12, 18, 14, 0.10);
+  -webkit-backdrop-filter: blur(14px) saturate(175%);
+  backdrop-filter: blur(14px) saturate(175%);
+}
+.dark .mm-mitra-scope .mm-mitra-seg,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-seg {
+  background: rgba(34, 34, 38, 0.82);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0.75px 0 rgba(255, 255, 255, 0.22), 0 6px 16px -4px rgba(0, 0, 0, 0.6);
+}
+.mm-mitra-scope .mm-mitra-seg-active {
+  background: #ffffff;
+  color: #0b6e46;
+  box-shadow: 0 2px 6px -1px rgba(12, 18, 14, 0.14), 0 0 0 0.5px rgba(12, 18, 14, 0.06);
+}
+.dark .mm-mitra-scope .mm-mitra-seg-active,
+[data-theme="midnight"] .mm-mitra-scope .mm-mitra-seg-active {
+  background: rgba(82, 82, 88, 0.92);
+  color: #28d18a;
+  box-shadow: inset 0 0.75px 0 rgba(255, 255, 255, 0.26), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* Acoustic Waveform Bars (GPU scaleY only, zero glowing orb!) */
+@keyframes mmVoiceWaveIdle {
+  0%, 100% { transform: scaleY(0.26); opacity: 0.55; }
+  50% { transform: scaleY(0.42); opacity: 0.85; }
+}
+@keyframes mmVoiceWaveActive {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+.mm-voice-bar {
+  transform-origin: center;
+  will-change: transform;
+}
+.mm-voice-bar-idle {
+  animation: mmVoiceWaveIdle 2.2s ease-in-out infinite;
+}
+.mm-voice-bar-active {
+  animation: mmVoiceWaveActive 0.68s cubic-bezier(0.32, 1.12, 0.45, 1) infinite;
+}
+
+/* Clean User Bubble (fixes 82%-of-shrinkwrap bug — short messages ALWAYS stay on 1 line!) */
+.mm-mitra-scope .mm-user-bubble {
+  align-self: flex-end;
+  width: fit-content !important;
+  max-width: 82% !important;
+  min-width: 0;
+  flex-shrink: 0;
+  padding: 10px 14px !important;
+  border-radius: 20px 20px 6px 20px !important;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal !important;
+  line-height: 1.42;
+  font-size: 15px;
+  font-weight: 500;
+  background: #0b6e46 !important;
+  border: none !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px -6px rgba(11, 110, 70, 0.35);
+}
+.dark .mm-mitra-scope .mm-user-bubble,
+[data-theme="midnight"] .mm-mitra-scope .mm-user-bubble {
+  background: #168f5c !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px -6px rgba(0, 0, 0, 0.5);
+}
+.mm-mitra-scope .mm-user-bubble * {
+  color: #ffffff !important;
+}
+
+/* Subtle 3-dot GPU Thinking Wave (18px wide total — zero stray green square!) */
+@keyframes mmDotBounce {
+  0%, 80%, 100% { transform: translate3d(0, 0, 0); opacity: 0.32; }
+  40% { transform: translate3d(0, -3px, 0); opacity: 1; }
+}
+.mm-thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 18px;
+  height: 10px;
+}
+.mm-thinking-dots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #0b6e46;
+  animation: mmDotBounce 1.15s cubic-bezier(0.32, 1.12, 0.45, 1) infinite;
+}
+.dark .mm-thinking-dots span,
+[data-theme="midnight"] .mm-thinking-dots span {
+  background: #28d18a;
+}
+.mm-thinking-dots span:nth-child(2) {
+  animation-delay: 140ms;
+}
+.mm-thinking-dots span:nth-child(3) {
+  animation-delay: 280ms;
+}
+
+/* iOS 26 Liquid Glass Attachment Popover */
+.mm-attach-popover {
+  border-radius: 24px;
+  padding: 6px;
+  min-width: 252px;
+  background: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(20px) saturate(185%);
+  backdrop-filter: blur(20px) saturate(185%);
+  border: 0.5px solid rgba(12, 18, 14, 0.09);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 16px 40px -10px rgba(12, 18, 14, 0.22),
+    0 2px 6px rgba(12, 18, 14, 0.06);
+  transform-origin: bottom left;
+}
+.dark .mm-attach-popover,
+[data-theme="midnight"] .mm-attach-popover {
+  background: rgba(34, 34, 38, 0.94);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.24),
+    0 18px 44px -10px rgba(0, 0, 0, 0.75);
+}
+
+/* Mitra Voice — Dedicated Centered Live Captions Edge Mask & Halo */
+.mm-voice-caption-scroll {
+  mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 88%, transparent 100%);
+}
+@keyframes mmVoiceAuraPulse {
+  0%, 100% { transform: scale(0.94); opacity: 0.55; }
+  50% { transform: scale(1.08); opacity: 0.95; }
+}
+.mm-voice-aura {
+  animation: mmVoiceAuraPulse 2.4s ease-in-out infinite;
+}
+
+/* ============================================================================
+   iOS 26 Liquid Glass Rich Reply Engine (.mm-mitra-reply)
+   ============================================================================ */
+.mm-mitra-scope .mm-mitra-reply {
+  font-size: 15px;
+  line-height: 1.56;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--mm-m-ink);
+}
+.mm-mitra-scope .mm-mitra-reply > * + * {
+  margin-top: 10px;
+}
+.mm-mitra-scope .mm-mitra-reply h3,
+.mm-mitra-scope .mm-mitra-reply h4 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  margin-top: 14px;
+  margin-bottom: 4px;
+  color: var(--mm-m-ink);
+}
+.mm-mitra-scope .mm-mitra-reply strong {
+  font-weight: 650;
+  color: var(--mm-m-ink);
+}
+
+/* Inline Frosted Micro-Capsule for code / units / rates */
+.mm-mitra-scope .mm-reply-code-pill {
+  display: inline-block;
+  border-radius: 7px;
+  padding: 1px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  background: rgba(11, 110, 70, 0.10);
+  color: #0b6e46;
+}
+.dark .mm-mitra-scope .mm-reply-code-pill,
+[data-theme="midnight"] .mm-mitra-scope .mm-reply-code-pill {
+  background: rgba(40, 209, 138, 0.16);
+  color: #28d18a;
+}
+
+/* Signature iOS 26 Liquid Glass Interactive Table */
+@keyframes mmTableEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+.mm-mitra-scope .mm-glass-table {
+  background: rgba(255, 255, 255, 0.88);
+  border: 0.5px solid rgba(12, 18, 14, 0.08);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 8px 24px -10px rgba(12, 18, 14, 0.14);
+  animation: mmTableEnter 260ms cubic-bezier(0.32, 1.24, 0.45, 1) both;
+}
+.dark .mm-mitra-scope .mm-glass-table,
+[data-theme="midnight"] .mm-mitra-scope .mm-glass-table {
+  background: rgba(28, 28, 32, 0.88);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.22),
+    0 10px 28px -10px rgba(0, 0, 0, 0.65);
+}
+.mm-mitra-scope .mm-glass-table-bar {
+  border-bottom: 0.5px solid rgba(12, 18, 14, 0.07);
+}
+.dark .mm-mitra-scope .mm-glass-table-bar,
+[data-theme="midnight"] .mm-mitra-scope .mm-glass-table-bar {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+.mm-mitra-scope .mm-glass-table-head th {
+  background: rgba(12, 18, 14, 0.03);
+  color: var(--mm-m-muted);
+  border-bottom: 0.5px solid rgba(12, 18, 14, 0.08);
+}
+.dark .mm-mitra-scope .mm-glass-table-head th,
+[data-theme="midnight"] .mm-mitra-scope .mm-glass-table-head th {
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom-color: rgba(255, 255, 255, 0.10);
+}
+.mm-mitra-scope .mm-glass-table-row + .mm-glass-table-row td {
+  border-top: 0.5px solid rgba(12, 18, 14, 0.07);
+}
+.dark .mm-mitra-scope .mm-glass-table-row + .mm-glass-table-row td,
+[data-theme="midnight"] .mm-mitra-scope .mm-glass-table-row + .mm-glass-table-row td {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+/* iOS Numbered Steps (22x22 Circular Emerald Badges; respects <ol start={N}> via inline counterReset!) */
+.mm-mitra-scope .mm-reply-ol {
+  list-style: none !important;
+  padding-left: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.mm-mitra-scope .mm-reply-ol > li {
+  counter-increment: mm-step;
+  position: relative;
+  padding-left: 32px;
+  margin: 0 !important;
+}
+.mm-mitra-scope .mm-reply-ol > li::before {
+  content: counter(mm-step);
+  position: absolute;
+  left: 0;
+  top: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(11, 110, 70, 0.12);
+  color: #0b6e46;
+}
+.dark .mm-mitra-scope .mm-reply-ol > li::before,
+[data-theme="midnight"] .mm-mitra-scope .mm-reply-ol > li::before {
+  background: rgba(40, 209, 138, 0.16);
+  color: #28d18a;
+}
+
+/* iOS Crisp 5px Emerald Dot Bullets */
+.mm-mitra-scope .mm-reply-ul {
+  list-style: none !important;
+  padding-left: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.mm-mitra-scope .mm-reply-ul > li:not(.mm-mitra-check-item) {
+  position: relative;
+  padding-left: 16px;
+  margin: 0 !important;
+}
+.mm-mitra-scope .mm-reply-ul > li:not(.mm-mitra-check-item)::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 9.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #0b6e46;
+}
+.dark .mm-mitra-scope .mm-reply-ul > li:not(.mm-mitra-check-item)::before,
+[data-theme="midnight"] .mm-mitra-scope .mm-reply-ul > li:not(.mm-mitra-check-item)::before {
+  background: #28d18a;
+}
+
+/* iOS Liquid Glass Callout Cards (blockquote) */
+.mm-mitra-scope .mm-reply-callout {
+  margin: 10px 0 !important;
+  border-radius: 16px;
+  padding: 11px 13px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  background: rgba(255, 255, 255, 0.84);
+  border: 0.5px solid rgba(12, 18, 14, 0.08);
+  border-left-width: 3px;
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 14px -6px rgba(12, 18, 14, 0.10);
+}
+.dark .mm-mitra-scope .mm-reply-callout,
+[data-theme="midnight"] .mm-mitra-scope .mm-reply-callout {
+  background: rgba(28, 28, 32, 0.84);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0.75px 0 rgba(255, 255, 255, 0.18);
+}
+.mm-mitra-scope .mm-reply-callout-emerald {
+  border-left-color: #0b6e46 !important;
+}
+.dark .mm-mitra-scope .mm-reply-callout-emerald {
+  border-left-color: #28d18a !important;
+}
+.mm-mitra-scope .mm-reply-callout-amber {
+  border-left-color: #d97706 !important;
+}
+.dark .mm-mitra-scope .mm-reply-callout-amber {
+  border-left-color: #fbbf24 !important;
+}
+.mm-mitra-scope .mm-reply-callout-sky {
+  border-left-color: #0284c7 !important;
+}
+.dark .mm-mitra-scope .mm-reply-callout-sky {
+  border-left-color: #38bdf8 !important;
+}
+.mm-mitra-scope .mm-reply-callout p {
+  margin: 0 !important;
+}
+
+/* Compact Inline Source Domain Chip */
+.mm-mitra-scope .mm-reply-source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  background: rgba(11, 110, 70, 0.09);
+  color: #0b6e46;
+  transition: transform 140ms ease, background 140ms ease;
+}
+.mm-mitra-scope .mm-reply-source-chip:active {
+  transform: scale(0.94);
+}
+.dark .mm-mitra-scope .mm-reply-source-chip,
+[data-theme="midnight"] .mm-mitra-scope .mm-reply-source-chip {
+  background: rgba(40, 209, 138, 0.15);
+  color: #28d18a;
+}
+
+/* Smooth GPU-only Streaming Block Reveal */
+@keyframes mmReplyBlockReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.mm-mitra-scope .mm-mitra-streaming > p,
+.mm-mitra-scope .mm-mitra-streaming > ul,
+.mm-mitra-scope .mm-mitra-streaming > ol,
+.mm-mitra-scope .mm-mitra-streaming > blockquote {
+  animation: mmReplyBlockReveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-voice-bar-idle,
+  .mm-voice-bar-active,
+  .mm-thinking-dots span,
+  .mm-voice-aura,
+  .mm-mitra-scope .mm-glass-table,
+  .mm-mitra-scope .mm-mitra-streaming > * {
+    animation: none !important;
+  }
+}

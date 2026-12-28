@@ -39,10 +39,10 @@ import {
 } from "lucide-react";
 
 import { SideNav, BottomNav, useShell } from "@/components/app-shell";
+import { navBridge } from "@/components/navigation/NavContext";
 import { MARKETMITRA_LOGO_SRC } from "@/components/brand";
 import { CropStudioIcon } from "@/components/CropStudioIcon";
 import { openMitraAI, preloadMitraAI } from "@/components/mitra-ai-launcher";
-import { MitraBrandMark } from "@/components/MitraBrandMark";
 import { supabase } from "@/integrations/supabase/client";
 import { shouldShowMobileChromeApkBanner } from "@/lib/android-app-download-policy";
 import { getCacheBustedDownloadUrl, useAndroidRelease } from "@/lib/android-release";
@@ -55,6 +55,7 @@ import {
   type ReadinessTone,
 } from "@/lib/farm-insights";
 import { useSyncedFarmMemory } from "@/lib/farm-memory";
+import { getMitraActivitySuggestions, subscribeMitraActivity } from "@/lib/mitraActivity";
 import { featureKeyForPath, MaintenanceNotice, useFeature } from "@/lib/features";
 import { inr } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
@@ -138,9 +139,9 @@ function getMitraPlaceholders(lang: Lang, cropName: string, qty: number): readon
     return [`उत्तम ${safeQty}q ${safeCrop} बाजार?`, "फवारणी वेळ?", "PM-KISAN स्थिती?"];
   }
   if (lang === "hi") {
-    return [`बेस्ट ${safeQty}q ${safeCrop} मंडी?`, "स्प्रे समय?", "PM-KISAN स्थिति?"];
+    return [`बेस्ट ${safeQty}q ${safeCrop} मार्केट?`, "स्प्रे समय?", "PM-KISAN स्थिति?"];
   }
-  return [`Best ${safeQty}q ${safeCrop} mandi?`, "Spray window today?", "PM-KISAN status?"];
+  return [`Best ${safeQty}q ${safeCrop} market?`, "Spray window today?", "PM-KISAN status?"];
 }
 
 type ChartRange = "7D" | "1M";
@@ -222,8 +223,8 @@ const HOME_COPY: Record<Lang, HomeCopy> = {
     alertsAria: "Price alerts & notifications",
     selectDistrict: "Select district",
     pickDistrictHint: "Set your district to view nearby APMC rates",
-    noMarketData: "No verified mandi prices yet",
-    trendBuilding: "Trend builds as mandi prices arrive",
+    noMarketData: "No verified market prices yet",
+    trendBuilding: "Trend builds as market prices arrive",
     singlePointNote: "Latest verified quote",
     vs7dAvg: "vs 7d avg",
     vs30dAvg: "vs 30d avg",
@@ -249,8 +250,8 @@ const HOME_COPY: Record<Lang, HomeCopy> = {
     mitraStarterChips: (crop, qty) => [
       {
         icon: "trend",
-        label: `Best mandi · ${qty}q ${crop}`,
-        prompt: `Which nearby APMC mandi gives the highest net in hand for ${qty}q ${crop} today?`,
+        label: `Best market · ${qty}q ${crop}`,
+        prompt: `Which nearby APMC market gives the highest net in hand for ${qty}q ${crop} today?`,
       },
       {
         icon: "spray",
@@ -279,7 +280,7 @@ const HOME_COPY: Record<Lang, HomeCopy> = {
     payoutFee: (pct) => `Market fee (${pct}%)`,
     payoutTransport: (vehicle, kmLabel) => `${vehicle}${kmLabel ? ` · ${kmLabel}` : ""}`,
     payoutNet: "Estimated net in hand",
-    payoutRunnerUps: "Next best mandis",
+    payoutRunnerUps: "Next best markets",
     payoutOpenMarket: "Open market details",
     briefingToday: "Today:",
     briefingPeaks: (crop, mandi, net) => `${crop} peaks at ${mandi} (${net} net)`,
@@ -1135,13 +1136,34 @@ export function HomePage() {
   }, [updateFarmMemory, activeCrop.name.en, currentDistrict, syncedQty]);
 
   /* ----- Greeting, Rotating Placeholders, Starter Chips & Synced Spray Summary ----- */
+  const [activityTick, setActivityTick] = useState(0);
+  useEffect(() => subscribeMitraActivity(() => setActivityTick((n) => n + 1)), []);
+
   const hour24 = getIstHour24();
   const greetingPrefix = hour24 < 12 ? copy.morning : hour24 < 17 ? copy.afternoon : copy.evening;
   const firstName = profile?.full_name?.trim().split(/\s+/)[0] || copy.farmerFallback;
-  const placeholders = useMemo(
-    () => getMitraPlaceholders(lang, activeCrop.name[lang], syncedQty),
-    [lang, activeCrop.name, syncedQty],
-  );
+  const placeholders = useMemo(() => {
+    void activityTick;
+    const actSuggestions = getMitraActivitySuggestions({
+      lang,
+      locationPlace: currentDistrict || location?.place || null,
+      savedCrops: pinnedCrops.map((c) => c.name[lang]),
+      quintals: syncedQty,
+      max: 3,
+    });
+    if (actSuggestions.length > 0) {
+      return actSuggestions.map((s) => `${s.label}?`);
+    }
+    return getMitraPlaceholders(lang, activeCrop.name[lang], syncedQty);
+  }, [
+    activityTick,
+    lang,
+    currentDistrict,
+    location?.place,
+    pinnedCrops,
+    syncedQty,
+    activeCrop.name,
+  ]);
 
   // Single unified spray status for BOTH the Weather pill AND the Spray quick tile
   const spraySummary = useMemo(() => {
@@ -1225,6 +1247,30 @@ export function HomePage() {
     setPullPx(0);
   }, [pullPx, scopedQuery, weatherQuery, unreadAlertsQuery]);
 
+  // Wire Home's real refresh handler, dynamic greeting, and unread alerts count into FloatingTopBar
+  useEffect(() => {
+    navBridge.setHomeGreeting(`${greetingPrefix}, ${firstName}`);
+  }, [greetingPrefix, firstName]);
+
+  useEffect(() => {
+    navBridge.setHomeUnreadCount(unreadAlertsCount);
+  }, [unreadAlertsCount]);
+
+  useEffect(() => {
+    navBridge.setHandler("homeRefresh", async () => {
+      setIsRefreshing(true);
+      await Promise.allSettled([
+        scopedQuery.refetch(),
+        weatherQuery.refetch(),
+        unreadAlertsQuery.refetch(),
+      ]);
+      setIsRefreshing(false);
+    });
+    return () => {
+      navBridge.setHandler("homeRefresh", undefined);
+    };
+  }, [scopedQuery, weatherQuery, unreadAlertsQuery]);
+
   /* ----- Actions ----- */
   const handleCropSelect = useCallback(
     (cropId: string) => {
@@ -1272,8 +1318,8 @@ export function HomePage() {
       lang === "mr"
         ? `आज ${syncedQty}q ${activeCrop.name[lang]} साठी सर्वोत्तम बाजार परतावा कोणता?`
         : lang === "hi"
-          ? `आज ${syncedQty}q ${activeCrop.name[lang]} के लिए सबसे अच्छा मंडी भुगतान क्या है?`
-          : `Best mandi payout for ${syncedQty}q ${activeCrop.name.en} today?`,
+          ? `आज ${syncedQty}q ${activeCrop.name[lang]} के लिए सबसे अच्छा बाज़ार भुगतान क्या है?`
+          : `Best market payout for ${syncedQty}q ${activeCrop.name.en} today?`,
     );
   }, [handleOpenMitraChat, lang, syncedQty, activeCrop.name]);
 
@@ -1350,43 +1396,6 @@ export function HomePage() {
       }}
       className={`mm-home-scope relative min-h-[100dvh] w-full ${isIndic ? "lang-indic" : ""}`}
     >
-      {/* 1. Crisp Rounded Top Pill — Strictly In-Flow & Scrollable (ZERO fixed gap, ZERO overlap, ZERO ticker ghost!) */}
-      <header className="relative z-20 w-full px-3.5 pt-[calc(var(--mm-safe-top,env(safe-area-inset-top,0px))+10px)] pb-1">
-        <div className="mx-auto flex h-[54px] w-full max-w-lg items-center justify-between gap-2.5 rounded-full border border-[var(--hairline-strong)] bg-white pl-2 pr-2 shadow-[0_2px_10px_-4px_rgba(11,18,14,0.10)] dark:bg-[#121815] dark:shadow-none">
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-white shadow-[0_1px_4px_rgba(11,18,14,0.08)] dark:bg-white/[0.08]">
-              <img
-                src={MARKETMITRA_LOGO_SRC}
-                alt="MarketMitra"
-                width={36}
-                height={36}
-                loading="eager"
-                decoding="sync"
-                className="size-9 scale-[1.16] object-contain"
-              />
-            </span>
-            <p className="min-w-0 flex-1 truncate pr-1 text-[16.5px] font-bold leading-[1.35] tracking-[-0.02em] text-[var(--ink)]">
-              {greetingPrefix}, {firstName}
-            </p>
-          </div>
-
-          <Link
-            to="/notifications"
-            aria-label={copy.alertsAria}
-            onClick={hapticTap}
-            className="mm-well tap relative grid size-9.5 shrink-0 place-items-center rounded-full border border-[var(--hairline)] text-[var(--ink)]"
-          >
-            <Bell className="size-[18px]" strokeWidth={2} />
-            {unreadAlertsCount > 0 && (
-              <span
-                aria-hidden="true"
-                className="absolute right-2 top-2 size-2 rounded-full bg-[#10b981] ring-2 ring-[var(--surface)]"
-              />
-            )}
-          </Link>
-        </div>
-      </header>
-
       {/* Subtle GPU Pull-to-Refresh Indicator */}
       {(pullPx > 4 || isRefreshing) && (
         <div
@@ -1410,9 +1419,9 @@ export function HomePage() {
         </div>
       )}
 
-      {/* ===== SCROLLABLE MAIN CONTENT (STRICT TOP-TO-BOTTOM ORDER) ===== */}
+      {/* ===== SCROLLABLE MAIN CONTENT (Exact 12px gap via --mm-top-content-offset) ===== */}
       <main
-        className="mx-auto w-full max-w-lg space-y-3 px-3.5 pt-3 pb-[calc(148px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))]"
+        className="mx-auto w-full max-w-lg space-y-3 px-3.5 pt-[var(--mm-top-content-offset)] pb-[calc(148px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))]"
         style={
           pullPx > 0
             ? { transform: `translate3d(0, ${pullPx * 0.35}px, 0)`, transition: "none" }
@@ -3015,23 +3024,18 @@ const MitraAIStage = memo(function MitraAIStage({
         />
       </svg>
 
-      {/* Row 1 — Brand Identity Header */}
+      {/* Row 1 — Clean Brand Identity Header (NO planet/orb logo) */}
       <div className="relative z-10 mb-3.5 flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <MitraBrandMark size={40} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="shrink-0 text-[17px] font-extrabold leading-tight tracking-[-0.02em] text-[#F4F7F5]">
-                {title}
-              </h2>
-              <span className="mm-mitra-lang-badge shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[9.5px] font-semibold tracking-wide">
-                MR · HI · EN
-              </span>
-            </div>
-            <p className="mm-mitra-subtitle mt-0.5 truncate text-[11.5px] font-medium">
-              {subtitle}
-            </p>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h2 className="shrink-0 text-[18px] font-extrabold leading-tight tracking-[-0.02em] text-[#F4F7F5]">
+              {title}
+            </h2>
+            <span className="mm-mitra-lang-badge shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[9.5px] font-semibold tracking-wide">
+              MR · HI · EN
+            </span>
           </div>
+          <p className="mm-mitra-subtitle mt-0.5 truncate text-[11.5px] font-medium">{subtitle}</p>
         </div>
 
         <button
@@ -3091,7 +3095,7 @@ const MitraAIStage = memo(function MitraAIStage({
             aria-hidden="true"
           />
           <span className="truncate">
-            {lang === "mr" ? "सर्वोत्तम दर" : lang === "hi" ? "बेस्ट मंडी" : "Best mandi"}
+            {lang === "mr" ? "सर्वोत्तम दर" : lang === "hi" ? "बेस्ट मार्केट" : "Best market"}
           </span>
         </button>
 

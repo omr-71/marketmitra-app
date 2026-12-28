@@ -7,6 +7,11 @@ import type { ComponentProps, ReactNode } from "react";
 import { memo, useEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 
+import {
+  MitraCalloutCard,
+  MitraGlassTable,
+  MitraSourceLink,
+} from "@/components/mitra/MitraRichReply";
 import { cn } from "@/lib/utils";
 import { isNetOrTotalColumnLabel, isPlausiblePerQuintalRate } from "@/lib/market-math";
 
@@ -585,64 +590,51 @@ const markdownComponents: MessageResponseRendererProps["components"] = {
       </li>
     );
   },
+  blockquote: ({ children, className, node: _node }) => (
+    <MitraCalloutCard className={className}>{children}</MitraCalloutCard>
+  ),
+  a: ({ href, children, node: _node }) => <MitraSourceLink href={href}>{children}</MitraSourceLink>,
+  code: ({ children, className, node: _node, ...props }) => {
+    const isBlock = Boolean(className && /language-/.test(className));
+    if (isBlock) {
+      return (
+        <code className={cn("text-[13px] leading-relaxed", className)} {...props}>
+          {children}
+        </code>
+      );
+    }
+    return (
+      <code className={cn("mm-reply-code-pill", className)} {...props}>
+        {children}
+      </code>
+    );
+  },
+  ol: ({ children, className, start, style, node: _node, ...props }) => {
+    const startVal = typeof start === "number" && Number.isFinite(start) && start > 1 ? start : 1;
+    return (
+      <ol
+        className={cn("mm-reply-ol", className)}
+        start={start}
+        style={{ counterReset: `mm-step ${startVal - 1}`, ...style }}
+        {...props}
+      >
+        {children}
+      </ol>
+    );
+  },
+  ul: ({ children, className, node: _node, ...props }) => (
+    <ul className={cn("mm-reply-ul", className)} {...props}>
+      {children}
+    </ul>
+  ),
   table: ({ children, className, node, ...props }) => {
     const extracted = extractTableData(node);
     if (extracted) {
-      return (
-        <>
-          <MobileStackedTableCards data={extracted} />
-          <div className="my-3 hidden w-full overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:block dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
-            <table
-              className={cn(
-                "mm-mitra-table w-full border-collapse text-left tabular-nums",
-                className,
-              )}
-              {...props}
-            >
-              <thead>
-                <tr className="bg-[#F8FAFC] dark:bg-[#1C2420]">
-                  {extracted.headers.map((h, i) => (
-                    <th
-                      key={`th-${i}`}
-                      className="border-b border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-left align-top text-[12.5px] font-semibold leading-snug tracking-[-0.01em] text-[#111827] whitespace-normal break-words dark:border-white/[0.08] dark:bg-[#1C2420] dark:text-[#F2F5F3]"
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E7EB] bg-white dark:divide-white/[0.08] dark:bg-[#141A17]">
-                {extracted.rows.map((row, rIdx) => (
-                  <tr
-                    key={`tr-${rIdx}`}
-                    className="odd:bg-white even:bg-[#FAFBFB] transition-colors hover:bg-[#F5F8F6] dark:odd:bg-[#141A17] dark:even:bg-[#18201C] dark:hover:bg-[#1C2420]"
-                  >
-                    {row.map((cell, cIdx) => {
-                      const numeric = isMetricLikeValue(cell);
-                      return (
-                        <td
-                          key={`td-${rIdx}-${cIdx}`}
-                          className={cn(
-                            "border-b border-[#E5E7EB] px-3.5 py-2.5 align-top text-[13.5px] leading-[1.58] text-[#1F2937] whitespace-normal break-words tabular-nums dark:border-white/[0.08] dark:text-[#D5DFDA]",
-                            numeric &&
-                              "mm-mitra-mono-num text-[13px] font-medium text-[#111827] dark:text-[#F2F5F3]",
-                          )}
-                        >
-                          {cell}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      );
+      return <MitraGlassTable data={extracted} />;
     }
 
     return (
-      <div className="my-3 w-full overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none">
+      <div className="mm-glass-table my-3 w-full overflow-x-auto rounded-[20px]">
         <table
           className={cn("mm-mitra-table w-full border-collapse text-left tabular-nums", className)}
           {...props}
@@ -724,7 +716,7 @@ export const MessageResponseRenderer = memo(
     return (
       <Streamdown
         className={cn(
-          "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+          "mm-mitra-reply size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
           isTyping && "mm-mitra-streaming",
           className,
         )}

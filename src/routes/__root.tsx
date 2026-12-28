@@ -21,6 +21,7 @@ import { LangProvider } from "../lib/i18n";
 import { SessionProvider } from "../lib/session";
 import { LocationProvider } from "../lib/location";
 import { ThemeProvider } from "../lib/theme";
+import { GlassStyleProvider } from "../components/navigation/NavContext";
 import { AuthProvider } from "../lib/auth";
 import { SettingsProvider } from "../lib/settings";
 import { GlobalMaintenanceGate } from "../lib/features";
@@ -48,6 +49,7 @@ import {
 } from "../lib/seo";
 
 import { LogoMark, MARKETMITRA_LOGO_SRC, Wordmark } from "@/components/brand";
+import { IosToastHost } from "@/components/ui/IosToast";
 import { Toaster } from "@/components/ui/sonner";
 
 const LazySystemNotices = lazy(() =>
@@ -56,7 +58,7 @@ const LazySystemNotices = lazy(() =>
   })),
 );
 
-const APK_EARLY_DETECT_SCRIPT = `(function(){try{try{var savedTheme=window.localStorage.getItem("mm.theme");var prefersDark=!savedTheme&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var isDarkTheme=savedTheme==="midnight"||prefersDark;if(savedTheme){document.documentElement.setAttribute("data-theme",savedTheme);}if(isDarkTheme){document.documentElement.classList.add("dark");document.documentElement.style.backgroundColor="#000000";}else{document.documentElement.style.backgroundColor="#FFFFFF";}}catch(e){}var isApk=Boolean(window.MarketMitraAndroidNotifications||window.MarketMitraAndroidSurface||window.MarketMitraAndroidAuth||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1));if(isApk){document.documentElement.setAttribute("data-apk","true");}var search=window.location.search||"";var hash=window.location.hash||"";if(!isApk){var params=new URLSearchParams(search);var oauthStart=params.get("apk_oauth_start");if(oauthStart){try{var target=new URL(oauthStart);if(target.protocol==="https:"&&target.hostname.endsWith(".supabase.co")&&target.pathname.indexOf("/auth/v1/authorize")===0){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.setItem("mm_apk_oauth_pending",String(Date.now()));}catch(e){}document.cookie="mm_apk_oauth_pending=1; Path=/; Max-Age=300; SameSite=Lax; Secure";window.location.replace(target.toString());return;}}catch(e){}}var hasPending=false;try{var ts=Number(window.sessionStorage.getItem("mm_apk_oauth_pending")||"0");if(ts&&Date.now()-ts<600000){hasPending=true;}}catch(e){}if(!hasPending&&document.cookie&&document.cookie.indexOf("mm_apk_oauth_pending=1")!==-1){hasPending=true;}var hasAuthPayload=hash.indexOf("access_token=")!==-1||search.indexOf("code=")!==-1||hash.indexOf("error=")!==-1||search.indexOf("error=")!==-1;if(hasPending&&hasAuthPayload){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.removeItem("mm_apk_oauth_pending");}catch(e){}document.cookie="mm_apk_oauth_pending=; Path=/; Max-Age=0; SameSite=Lax; Secure";var deepLink="marketmitra://auth-callback"+search+hash;window.__mmApkOAuthReturnUrl=deepLink;window.location.replace(deepLink);return;}}var path=(window.location.pathname||"/").replace(/\\/+$/,"")||"/";var isDarkPath=path==="/"||path==="/reset-password"||path.indexOf("/reset-password/")===0;if(isDarkPath){document.documentElement.setAttribute("data-auth-surface","dark");}else{document.documentElement.removeAttribute("data-auth-surface");}if(window.MarketMitraAndroidSurface&&typeof window.MarketMitraAndroidSurface.setSurface==="function"){window.MarketMitraAndroidSurface.setSurface(isDarkPath?"auth":"app");}}catch(e){}})();`;
+const APK_EARLY_DETECT_SCRIPT = `(function(){try{try{var savedGlass=window.localStorage.getItem("mm_nav_glass");document.documentElement.setAttribute("data-glass",savedGlass==="tinted"?"tinted":"clear");}catch(e){}try{var savedTheme=window.localStorage.getItem("mm.theme");var prefersDark=!savedTheme&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var isDarkTheme=savedTheme==="midnight"||prefersDark;if(savedTheme){document.documentElement.setAttribute("data-theme",savedTheme);}if(isDarkTheme){document.documentElement.classList.add("dark");document.documentElement.style.backgroundColor="#000000";}else{document.documentElement.style.backgroundColor="#FFFFFF";}}catch(e){}var isApk=Boolean(window.MarketMitraAndroidNotifications||window.MarketMitraAndroidSurface||window.MarketMitraAndroidAuth||(navigator.userAgent&&navigator.userAgent.indexOf("MarketMitraAPK")!==-1));if(isApk){document.documentElement.setAttribute("data-apk","true");}var search=window.location.search||"";var hash=window.location.hash||"";if(!isApk){var params=new URLSearchParams(search);var oauthStart=params.get("apk_oauth_start");if(oauthStart){try{var target=new URL(oauthStart);if(target.protocol==="https:"&&target.hostname.endsWith(".supabase.co")&&target.pathname.indexOf("/auth/v1/authorize")===0){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.setItem("mm_apk_oauth_pending",String(Date.now()));}catch(e){}document.cookie="mm_apk_oauth_pending=1; Path=/; Max-Age=300; SameSite=Lax; Secure";window.location.replace(target.toString());return;}}catch(e){}}var hasPending=false;try{var ts=Number(window.sessionStorage.getItem("mm_apk_oauth_pending")||"0");if(ts&&Date.now()-ts<600000){hasPending=true;}}catch(e){}if(!hasPending&&document.cookie&&document.cookie.indexOf("mm_apk_oauth_pending=1")!==-1){hasPending=true;}var hasAuthPayload=hash.indexOf("access_token=")!==-1||search.indexOf("code=")!==-1||hash.indexOf("error=")!==-1||search.indexOf("error=")!==-1;if(hasPending&&hasAuthPayload){document.documentElement.setAttribute("data-apk-oauth-handoff","true");try{window.sessionStorage.removeItem("mm_apk_oauth_pending");}catch(e){}document.cookie="mm_apk_oauth_pending=; Path=/; Max-Age=0; SameSite=Lax; Secure";var deepLink="marketmitra://auth-callback"+search+hash;window.__mmApkOAuthReturnUrl=deepLink;window.location.replace(deepLink);return;}}var path=(window.location.pathname||"/").replace(/\\/+$/,"")||"/";var isDarkPath=path==="/"||path==="/reset-password"||path.indexOf("/reset-password/")===0;if(isDarkPath){document.documentElement.setAttribute("data-auth-surface","dark");}else{document.documentElement.removeAttribute("data-auth-surface");}if(window.MarketMitraAndroidSurface&&typeof window.MarketMitraAndroidSurface.setSurface==="function"){window.MarketMitraAndroidSurface.setSurface(isDarkPath?"auth":"app");}}catch(e){}})();`;
 
 const BOOT_SPLASH_CSS = `
 :root {
@@ -541,6 +543,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preload", as: "image", href: MARKETMITRA_LOGO_SRC },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "icon", type: "image/png", href: "/favicon.png" },
+      { rel: "shortcut icon", href: "/favicon.png" },
       { rel: "apple-touch-icon", href: "/icon-192.png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
@@ -866,32 +869,35 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
-          <SessionProvider>
-            <LocationProvider>
-              <LangProvider>
-                <SettingsProvider>
-                  <GlobalMaintenanceGate>
-                    {isOffline && (
-                      <div
-                        role="status"
-                        className="fixed inset-x-0 top-0 z-[95] flex items-center justify-center bg-amber-600/95 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-sm"
-                      >
-                        You’re offline — showing saved data. Auto-retrying when connected.
-                      </div>
-                    )}
-                    {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-                    <Outlet />
-                    <Suspense fallback={null}>
-                      <LazySystemNotices />
-                    </Suspense>
-                  </GlobalMaintenanceGate>
-                  <Toaster position="top-center" richColors />
-                </SettingsProvider>
-              </LangProvider>
-            </LocationProvider>
-          </SessionProvider>
-        </AuthProvider>
+        <GlassStyleProvider>
+          <AuthProvider>
+            <SessionProvider>
+              <LocationProvider>
+                <LangProvider>
+                  <SettingsProvider>
+                    <GlobalMaintenanceGate>
+                      {isOffline && (
+                        <div
+                          role="status"
+                          className="fixed inset-x-0 top-0 z-[95] flex items-center justify-center bg-amber-600/95 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-sm"
+                        >
+                          You’re offline — showing saved data. Auto-retrying when connected.
+                        </div>
+                      )}
+                      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+                      <Outlet />
+                      <Suspense fallback={null}>
+                        <LazySystemNotices />
+                      </Suspense>
+                    </GlobalMaintenanceGate>
+                    <Toaster />
+                    <IosToastHost />
+                  </SettingsProvider>
+                </LangProvider>
+              </LocationProvider>
+            </SessionProvider>
+          </AuthProvider>
+        </GlassStyleProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

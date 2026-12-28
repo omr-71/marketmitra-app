@@ -32,9 +32,11 @@ import { useSettings } from "@/lib/settings";
 import { supabase } from "@/integrations/supabase/client";
 import { useMitraSpeech } from "@/lib/mitra-speech";
 import { useTheme } from "@/lib/theme";
+import { useGlassStyle } from "@/components/navigation/NavContext";
 import { langNames, useLang } from "@/lib/i18n";
 import type { Lang } from "@/lib/crops";
 import { toast } from "sonner";
+import { showIosToast } from "@/components/ui/IosToast";
 import {
   canUseApkNotifications,
   fetchNotificationPreferences,
@@ -81,9 +83,24 @@ const uiCopy = {
     hi: "लाइट",
   },
   darkTheme: {
-    en: "Dark",
-    mr: "डार्क",
-    hi: "डार्क",
+    en: "Matte Black",
+    mr: "मॅट ब्लॅक",
+    hi: "मैट ब्लैक",
+  },
+  liquidGlass: {
+    en: "Liquid Glass",
+    mr: "ग्लास शैली",
+    hi: "ग्लास स्टाइल",
+  },
+  glassClear: {
+    en: "Clear",
+    mr: "क्लिअर",
+    hi: "क्लियर",
+  },
+  glassTinted: {
+    en: "Tinted",
+    mr: "टिंटेड",
+    hi: "टिंटेड",
   },
   moreDisplayOptions: {
     en: "More display options",
@@ -231,6 +248,7 @@ export function SettingsPage() {
   const { user, session, signOut } = useAuth();
   const { t, lang, setLang } = useLang();
   const { theme, setTheme } = useTheme();
+  const { glass, setGlass } = useGlassStyle();
 
   const { settings, setNotifications, setAppearance, setVoice, reset } = useSettings();
   const { profile, updateProfile } = useSession();
@@ -530,22 +548,19 @@ export function SettingsPage() {
   const changeLanguage = async (next: Lang) => {
     const reqId = ++langSwitchReqRef.current;
     setLang(next);
-    // Immediately replace any prior language toast so quick switching never leaves a stale language name on screen
-    toast.success(langNames[next], {
-      id: "marketmitra-lang-switch",
-      duration: 1800,
-    });
+    // Unified dead-center iOS frosted toast capsule
+    showIosToast(langNames[next], { variant: "success", durationMs: 1800 });
     try {
       await updateProfile({ language: next });
     } catch {
       if (reqId !== langSwitchReqRef.current) return;
-      toast.error(
+      showIosToast(
         next === "mr"
           ? "भाषा सेटिंग सेव्ह होऊ शकली नाही."
           : next === "hi"
             ? "भाषा सेटिंग सेव नहीं हो सकी।"
             : "Language preference could not be saved.",
-        { id: "marketmitra-lang-switch" },
+        { variant: "error", durationMs: 2400 },
       );
     }
   };
@@ -613,7 +628,7 @@ export function SettingsPage() {
     <Screen>
       <TopBar title={t("settings")} back="/profile" settings={false} />
 
-      <div className="mx-auto w-full max-w-3xl space-y-4 px-0 pb-28 pt-3 md:space-y-5 md:pb-12 md:pt-5">
+      <div className="mx-auto w-full max-w-3xl space-y-4 px-0 pb-28 pt-0 md:space-y-5 md:pb-12">
         {/* 1. LANGUAGE (मराठी / हिंदी / English) */}
         <Section icon={Globe} title={t("language")}>
           <div className="grid grid-cols-3 gap-2">
@@ -842,6 +857,37 @@ export function SettingsPage() {
                 <Moon className="size-4" />
                 <span>{uiCopy.darkTheme[lang]}</span>
               </button>
+            </div>
+
+            {/* Liquid Glass Style (Clear / Tinted) */}
+            <div className="space-y-2 border-t border-border/50 pt-3">
+              <span className="block font-sans text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {uiCopy.liquidGlass[lang]}
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGlass("clear")}
+                  className={`press flex items-center justify-center rounded-xl border px-3.5 py-2 font-sans text-sm font-semibold transition-all ${
+                    glass === "clear"
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
+                      : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                  }`}
+                >
+                  {uiCopy.glassClear[lang]}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGlass("tinted")}
+                  className={`press flex items-center justify-center rounded-xl border px-3.5 py-2 font-sans text-sm font-semibold transition-all ${
+                    glass === "tinted"
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
+                      : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                  }`}
+                >
+                  {uiCopy.glassTinted[lang]}
+                </button>
+              </div>
             </div>
 
             <div className="border-t border-border/50 pt-3">

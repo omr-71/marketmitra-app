@@ -36,7 +36,7 @@ export const generateThreadTitle = createServerFn({ method: "POST" })
               {
                 role: "system",
                 content:
-                  "Generate a crisp 3 to 5 word topic title for this Indian farming conversation (e.g. 'Nashik Onion Market Rates', 'Spray Window Today', 'Onion Sell vs Hold'). Never output 'Greeting', 'WhatsApp Greeting', 'Untitled', quotes, punctuation, markdown, or emojis. Output ONLY the title.",
+                  "Generate a crisp 2 to 5 word plain-text topic summary for this conversation in the exact same language script as the user's message (English, Marathi, or Hindi). Always say 'Market' instead of 'Mandi' (and 'बाजार'/'बाज़ार' instead of 'मंडी'). Never output quotes, trailing periods, punctuation, markdown, emojis, 'Chat about', 'Greeting', 'Untitled', or 'New Chat'. Output ONLY the title.",
               },
               {
                 role: "user",
@@ -44,8 +44,8 @@ export const generateThreadTitle = createServerFn({ method: "POST" })
               },
             ],
             reasoning_effort: "low",
-            temperature: 0.25,
-            max_tokens: 80,
+            temperature: 0.2,
+            max_tokens: 32,
           }),
         });
 
@@ -54,7 +54,13 @@ export const generateThreadTitle = createServerFn({ method: "POST" })
             choices?: Array<{ message?: { content?: string } }>;
           };
           const raw = json.choices?.[0]?.message?.content?.trim() || "";
-          const cleaned = raw.replace(/["'*_#`.,!?:;]/g, "").trim();
+          const cleaned = raw
+            .replace(/^chat\s+about\s+/i, "")
+            .replace(/\bmandis\b/gi, "Markets")
+            .replace(/\bmandi\b/gi, "Market")
+            .replace(/मंडी/g, "बाज़ार")
+            .replace(/["'*_#`.,!?:;]/g, "")
+            .trim();
           if (cleaned && !JUNK_GENERATED_TITLE_RE.test(cleaned)) {
             const words = cleaned.split(/\s+/).slice(0, 5).join(" ");
             if (words.length >= 3) {
