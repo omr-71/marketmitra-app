@@ -1,20 +1,37 @@
-import { Link } from "@tanstack/react-router";
+import { useCanGoBack, useRouter } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import {
+  ArrowRight,
   Banknote,
   Bookmark,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Droplets,
+  Ellipsis,
+  Globe,
   IndianRupee,
   Leaf,
   MapPin,
   PawPrint,
   Phone,
+  RotateCcw,
   Search,
   Shield,
+  SlidersHorizontal,
   Store,
   Sun,
   Tractor,
@@ -22,9 +39,12 @@ import {
   X,
 } from "lucide-react";
 
-import { Screen, TopBar } from "@/components/app-shell";
+import "@/styles/schemes-liquid-glass.css";
+import { useShell } from "@/components/app-shell";
+import { LogoMark } from "@/components/brand";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { track } from "@/lib/analytics";
+import { ANDROID_BACK_EVENT } from "@/lib/apk-back-navigation";
 import type { Lang } from "@/lib/crops";
 import { useLang } from "@/lib/i18n";
 import { useLocationContext } from "@/lib/location";
@@ -49,14 +69,21 @@ import {
   useSavedSchemes,
   useUnreadSchemeUpdates,
 } from "@/lib/schemes-client";
+import { EligibilityFinderSheet } from "./schemes/EligibilityFinderSheet";
+import { SchemeEmblem } from "./schemes/SchemeEmblems";
+import { SchemeGuideSheetStack } from "./schemes/SchemeGuideSheet";
+import { StatePortalCrest } from "./schemes/StatePortalCrests";
+import { SCHEMES_GLASS_COPY } from "./schemes/schemes-i18n";
 
 type ScopeMode = "all" | "central" | "state";
 type CategoryFilter = "all" | "saved" | SchemeCategoryId;
 
-const PAGE_SIZE = 14;
+const MAX_SHEET_STACK = 3;
+const SCOPE_ORDER: readonly ScopeMode[] = ["all", "central", "state"];
+const SEARCH_SUGGESTIONS = ["PM-KISAN", "KCC", "Drip", "Solar", "Pension"] as const;
 
-function CategoryIcon({ id, className }: { id: SchemeCategoryId; className?: string }) {
-  const cls = className ?? "size-4";
+function CategoryGlyph({ id, className }: { id: SchemeCategoryId; className?: string }) {
+  const cls = className ?? "size-3.5";
   switch (id) {
     case "cash":
       return <IndianRupee className={cls} />;
@@ -81,254 +108,95 @@ function CategoryIcon({ id, className }: { id: SchemeCategoryId; className?: str
   }
 }
 
-function getCategoryIconTint(id: SchemeCategoryId): string {
-  switch (id) {
-    case "cash":
-      return "bg-[#15803D]/10 text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]";
-    case "insurance":
-      return "bg-sky-500/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300";
-    case "loans":
-      return "bg-indigo-500/10 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300";
-    case "solar":
-      return "bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300";
-    case "irrigation":
-      return "bg-cyan-500/10 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300";
-    case "machinery":
-      return "bg-orange-500/10 text-orange-700 dark:bg-orange-400/15 dark:text-orange-300";
-    case "organic":
-      return "bg-lime-600/10 text-lime-700 dark:bg-lime-400/15 dark:text-lime-300";
-    case "livestock":
-      return "bg-rose-500/10 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300";
-    case "storage":
-      return "bg-violet-500/10 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300";
-    case "market":
-      return "bg-teal-500/10 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300";
-  }
+function isCentralScheme(s: FarmerScheme): boolean {
+  return (
+    String(s.level || "")
+      .trim()
+      .toLowerCase() === "central"
+  );
 }
 
-const UI_COPY: Record<
-  Lang,
-  {
-    title: string;
-    liveMeta: (count: number, syncLabel: string) => string;
-    searchPlaceholder: string;
-    allScope: string;
-    centralScope: string;
-    changeStateLabel: string;
-    selectStateTitle: string;
-    searchStatePlaceholder: string;
-    statesHeading: string;
-    utsHeading: string;
-    allCat: string;
-    savedCat: string;
-    centralMeta: string;
-    newWord: string;
-    seasonalWord: string;
-    saveAria: string;
-    unsaveAria: string;
-    loadMore: (remaining: number) => string;
-    moreStatePortals: (count: number) => string;
-    noMatchesTitle: string;
-    noMatchesBody: string;
-    noSavedTitle: string;
-    noSavedBody: string;
-    resetFilters: string;
-    helplinePrompt: string;
-    helplineCta: string;
-  }
-> = {
-  en: {
-    title: "Schemes",
-    liveMeta: (count, sync) => `${count} live · ${sync}`,
-    searchPlaceholder: "Search scheme, crop, subsidy...",
-    allScope: "All",
-    centralScope: "Central",
-    changeStateLabel: "Change state",
-    selectStateTitle: "Choose State or UT",
-    searchStatePlaceholder: "Search state or UT...",
-    statesHeading: "States (28)",
-    utsHeading: "Union Territories (8)",
-    allCat: "All",
-    savedCat: "Saved",
-    centralMeta: "Central",
-    newWord: "New",
-    seasonalWord: "Seasonal",
-    saveAria: "Save scheme",
-    unsaveAria: "Remove from saved",
-    loadMore: (rem) => `Show ${rem} more`,
-    moreStatePortals: (count) => `More state portals (${count})`,
-    noMatchesTitle: "No matching schemes",
-    noMatchesBody: "Try another keyword or switch to All to see Central schemes too.",
-    noSavedTitle: "No saved schemes yet",
-    noSavedBody: "Tap the bookmark icon on any scheme to keep it ready for CSC or bank visits.",
-    resetFilters: "Reset filters",
-    helplinePrompt: "Kisan Helpline",
-    helplineCta: "Call 1800-180-1551",
-  },
-  mr: {
-    title: "सरकारी योजना",
-    liveMeta: (count, sync) => `${count} योजना · ${sync}`,
-    searchPlaceholder: "योजना, पीक किंवा अनुदान शोधा...",
-    allScope: "सर्व",
-    centralScope: "केंद्र",
-    changeStateLabel: "राज्य बदला",
-    selectStateTitle: "राज्य किंवा केंद्रशासित प्रदेश निवडा",
-    searchStatePlaceholder: "राज्य शोधा...",
-    statesHeading: "राज्ये (28)",
-    utsHeading: "केंद्रशासित प्रदेश (8)",
-    allCat: "सर्व",
-    savedCat: "जतन",
-    centralMeta: "केंद्र",
-    newWord: "नवीन",
-    seasonalWord: "हंगामी",
-    saveAria: "योजना जतन करा",
-    unsaveAria: "जतन मधून काढा",
-    loadMore: (rem) => `आणखी ${rem} पहा`,
-    moreStatePortals: (count) => `इतर राज्य पोर्टल्स (${count})`,
-    noMatchesTitle: "कोणतीही योजना सापडली नाही",
-    noMatchesBody: "दुसरा शब्द शोधा किंवा 'सर्व' निवडून केंद्राच्या योजना पहा.",
-    noSavedTitle: "जतन केलेल्या योजना नाहीत",
-    noSavedBody: "CSC किंवा बँकेसाठी कोणत्याही योजनेवर बुकमार्क चिन्ह दाबून ठेवा.",
-    resetFilters: "फिल्टर काढा",
-    helplinePrompt: "किसान हेल्पलाइन",
-    helplineCta: "कॉल 1800-180-1551",
-  },
-  hi: {
-    title: "सरकारी योजनाएँ",
-    liveMeta: (count, sync) => `${count} लाइव · ${sync}`,
-    searchPlaceholder: "योजना, फसल या सब्सिडी खोजें...",
-    allScope: "सभी",
-    centralScope: "केंद्र",
-    changeStateLabel: "राज्य बदलें",
-    selectStateTitle: "राज्य या केंद्रशासित प्रदेश चुनें",
-    searchStatePlaceholder: "राज्य खोजें...",
-    statesHeading: "राज्य (28)",
-    utsHeading: "केंद्रशासित प्रदेश (8)",
-    allCat: "सभी",
-    savedCat: "सेव",
-    centralMeta: "केंद्र",
-    newWord: "नई",
-    seasonalWord: "मौसमी",
-    saveAria: "योजना सेव करें",
-    unsaveAria: "सेव से हटाएँ",
-    loadMore: (rem) => `${rem} और देखें`,
-    moreStatePortals: (count) => `अन्य राज्य पोर्टल (${count})`,
-    noMatchesTitle: "कोई योजना नहीं मिली",
-    noMatchesBody: "कोई और शब्द खोजें या 'सभी' चुनकर केंद्र की योजनाएँ देखें।",
-    noSavedTitle: "कोई सेव योजना नहीं है",
-    noSavedBody: "CSC या बैंक जाने के लिए किसी भी योजना का बुकमार्क आइकन दबाएँ।",
-    resetFilters: "फ़िल्टर हटाएँ",
-    helplinePrompt: "किसान हेल्पलाइन",
-    helplineCta: "कॉल 1800-180-1551",
-  },
-};
+function isStateSchemeFor(s: FarmerScheme, targetStateCode: string): boolean {
+  if (isCentralScheme(s)) return false;
+  return (
+    String(s.stateCode || "")
+      .trim()
+      .toUpperCase() === targetStateCode
+  );
+}
 
-const CompactSchemeCard = memo(function CompactSchemeCard({
+function supportsFineHover(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia?.("(hover: hover) and (pointer: fine)").matches ?? false;
+}
+
+const SchemeListRow = memo(function SchemeListRow({
   scheme,
   lang,
   saved,
-  highlighted,
+  onOpen,
   onToggleSave,
 }: {
   scheme: FarmerScheme;
   lang: Lang;
   saved: boolean;
-  highlighted?: boolean;
+  onOpen: (scheme: FarmerScheme) => void;
   onToggleSave: (slug: string) => void;
 }) {
-  const copy = UI_COPY[lang];
+  const copy = SCHEMES_GLASS_COPY[lang];
   const isNew = scheme.status === "new" || isRecentlyAddedScheme(scheme.publishedAt);
   const isSeasonal = !isNew && scheme.status === "seasonal";
   const displayTitle = formatCompactCardTitle(scheme, lang);
   const shortMetric = extractSchemeShortMetric(scheme, lang);
-  const originLabel =
-    scheme.level === "central" ? copy.centralMeta : getStateNameByCode(scheme.stateCode, lang);
-  const plainLine = scheme.summary[lang] || scheme.benefitHeadline[lang];
-  const emphasize = isNew || Boolean(highlighted);
+  const originLabel = isCentralScheme(scheme)
+    ? copy.centralScope
+    : getStateNameByCode(scheme.stateCode, lang);
+  const subtitle = scheme.summary?.[lang] || scheme.benefitHeadline?.[lang] || "";
 
   return (
     <div
-      className={`group relative rounded-2xl border transition-transform duration-150 ease-out active:scale-[0.985] ${
-        emphasize
-          ? "border-[#15803D]/25 bg-[#15803D]/[0.025] dark:border-[#22C55E]/25 dark:bg-[#10261B]/45"
-          : "border-border/75 bg-card dark:border-white/[0.08] dark:bg-[#141A17]"
-      }`}
-      style={{ WebkitTapHighlightColor: "transparent" }}
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(scheme)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(scheme);
+        }
+      }}
+      className="scheme-row focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/40"
     >
-      <Link
-        to="/schemes/$schemeId"
-        params={{ schemeId: scheme.slug }}
-        onClick={() => track("scheme_viewed", { label: scheme.slug })}
-        className="flex items-start gap-3 px-3.5 py-3 pr-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/50 rounded-2xl"
-        style={{ WebkitTapHighlightColor: "transparent" }}
-      >
-        {/* 36px tinted category icon */}
-        <div
-          className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl ${getCategoryIconTint(scheme.category)}`}
-        >
-          <CategoryIcon id={scheme.category} className="size-4" />
+      <div className="emblem-box">
+        <SchemeEmblem slug={scheme.slug} category={scheme.category} size={44} />
+      </div>
+
+      <div className="row-main">
+        <div className="row-title">{displayTitle}</div>
+        <div className="row-meta-line">
+          <span className="tiny-tag">{originLabel}</span>
+          {isNew && <span className="tiny-tag new">{copy.newWord}</span>}
+          {isSeasonal && <span className="tiny-tag seasonal">{copy.seasonalWord}</span>}
         </div>
+        <div className="row-desc">{subtitle}</div>
+      </div>
 
-        {/* Center content */}
-        <div className="min-w-0 flex-1">
-          {/* Top line: short title + crisp emerald metric badge */}
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="min-w-0 truncate text-[15px] font-semibold leading-snug text-foreground dark:text-[#F2F5F3]">
-              {displayTitle}
-            </h3>
-            <span className="shrink-0 whitespace-nowrap rounded-md bg-[#15803D]/10 px-2 py-0.5 text-[11.5px] font-bold tabular-nums text-[#15803D] dark:bg-emerald-500/15 dark:text-[#34D399]">
-              {shortMetric}
-            </span>
-          </div>
-
-          {/* Quiet meta line: Origin · Status */}
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
-            <span className="truncate">{originLabel}</span>
-            {isNew && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-[#15803D] dark:text-[#34D399]">
-                  <span className="size-1.5 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
-                  {copy.newWord}
-                </span>
-              </>
-            )}
-            {isSeasonal && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-amber-700 dark:text-amber-300">{copy.seasonalWord}</span>
-              </>
-            )}
-          </div>
-
-          {/* One crisp summary line */}
-          <p className="mt-1 line-clamp-1 text-[12.5px] leading-snug text-muted-foreground dark:text-[#9AA8A0]">
-            {plainLine}
-          </p>
+      <div className="row-tail">
+        <span className="benefit-pill tabular">{shortMetric}</span>
+        <div className="row-actions-inline">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSave(scheme.slug);
+            }}
+            aria-label={saved ? copy.unsaveAria : copy.saveAria}
+            aria-pressed={saved}
+            className={`bm-btn${saved ? " saved" : ""}`}
+          >
+            <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} />
+          </button>
+          <ChevronRight className="size-3.5" style={{ color: "var(--ink-tertiary)" }} />
         </div>
-      </Link>
-
-      {/* Right single-tap bookmark + subtle chevron */}
-      <div className="pointer-events-none absolute right-2.5 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onToggleSave(scheme.slug);
-          }}
-          aria-label={saved ? copy.unsaveAria : copy.saveAria}
-          aria-pressed={saved}
-          className={`pointer-events-auto flex size-8 items-center justify-center rounded-full transition-transform duration-150 active:scale-90 ${
-            saved
-              ? "bg-[#15803D]/12 text-[#15803D] dark:bg-emerald-500/18 dark:text-[#34D399]"
-              : "text-muted-foreground/70 hover:bg-muted/70 dark:text-[#9AA8A0] dark:hover:bg-white/[0.06]"
-          }`}
-          style={{ WebkitTapHighlightColor: "transparent" }}
-        >
-          <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} />
-        </button>
-        <ChevronRight className="size-3.5 text-muted-foreground/45 dark:text-[#9AA8A0]/50" />
       </div>
     </div>
   );
@@ -338,7 +206,10 @@ export function SchemesPage() {
   const { lang } = useLang();
   const { profile } = useSession();
   const { location } = useLocationContext();
-  const copy = UI_COPY[lang];
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const { goToTab } = useShell();
+  const copy = SCHEMES_GLASS_COPY[lang];
 
   const defaultStateCode = useMemo(() => {
     const raw = profile?.state || location?.state || "Maharashtra";
@@ -347,23 +218,55 @@ export function SchemesPage() {
   }, [profile?.state, location?.state]);
 
   const schemesQuery = useQuery(publishedSchemesQueryOptions());
-  const rawSchemes = schemesQuery.data?.schemes ?? [...ALL_SEED_SCHEMES];
   const lastSyncedAt = schemesQuery.data?.lastSyncedAt ?? null;
 
-  // Exclude helpline-only entries from the scheme catalog (rendered as sleek 1-line call strip at bottom)
-  const catalogSchemes = useMemo(() => rawSchemes.filter((s) => !isHelplineEntry(s)), [rawSchemes]);
+  const catalogSchemes = useMemo(() => {
+    const rawList = Array.isArray(schemesQuery.data?.schemes)
+      ? schemesQuery.data.schemes
+      : ALL_SEED_SCHEMES;
+    return rawList.filter((s): s is FarmerScheme => Boolean(s && s.slug && !isHelplineEntry(s)));
+  }, [schemesQuery.data?.schemes]);
 
   const { savedSlugs, isSaved, toggleSaved } = useSavedSchemes();
   const { hasUnread, markSeen } = useUnreadSchemeUpdates(catalogSchemes);
 
   const [query, setQuery] = useState("");
+  const [searchExpanded, setSearchExpanded] = useState(false);
   const [scope, setScope] = useState<ScopeMode>("all");
   const [selectedStateCode, setSelectedStateCode] = useState<string>(defaultStateCode);
   const [category, setCategory] = useState<CategoryFilter>("all");
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [showStubs, setShowStubs] = useState(false);
+  const [showStatePortals, setShowStatePortals] = useState(false);
   const [stateDialogOpen, setStateDialogOpen] = useState(false);
   const [stateSearch, setStateSearch] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
+  const [sheetStack, setSheetStack] = useState<FarmerScheme[]>([]);
+  const [showTopMask, setShowTopMask] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [compactHeaderVisible, setCompactHeaderVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [keyboardLiftPx, setKeyboardLiftPx] = useState(0);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const portalsSectionRef = useRef<HTMLDivElement | null>(null);
+  const helplineSectionRef = useRef<HTMLDivElement | null>(null);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const toastTimerRef = useRef<number>(0);
+
+  const segTrackRef = useRef<HTMLDivElement | null>(null);
+  const [thumbDragX, setThumbDragX] = useState<number | null>(null);
+  const [segDragging, setSegDragging] = useState(false);
+  const segDragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    moved: boolean;
+  }>({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    moved: false,
+  });
 
   useEffect(() => {
     if (!hasUnread) return;
@@ -371,39 +274,303 @@ export function SchemesPage() {
     return () => window.clearTimeout(timer);
   }, [hasUnread, markSeen]);
 
-  const selectedStateName = getStateNameByCode(selectedStateCode, lang);
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = 0;
+      setToastMessage(null);
+    }, 2000);
+  }, []);
 
-  // Single source of truth for filtered schemes + smart ranking (concrete & matching state first)
-  const { primarySchemes, stubSchemes } = useMemo(() => {
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Optional `?scheme=<slug>` deep-link hydration on mount
+  useEffect(() => {
+    if (typeof window === "undefined" || catalogSchemes.length === 0) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const initialSlug = params.get("scheme")?.trim().toLowerCase();
+      if (!initialSlug) return;
+      const match = catalogSchemes.find(
+        (s) => s.slug.toLowerCase() === initialSlug || s.id.toLowerCase() === initialSlug,
+      );
+      if (match) {
+        setSheetStack([match]);
+      }
+    } catch {
+      // Ignore malformed query string
+    }
+  }, [catalogSchemes]);
+
+  // Sync top sheet slug into `?scheme=`
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      const top = sheetStack[sheetStack.length - 1];
+      if (top) {
+        url.searchParams.set("scheme", top.slug);
+      } else {
+        url.searchParams.delete("scheme");
+      }
+      window.history.replaceState(window.history.state, "", url.toString());
+    } catch {
+      // Ignore history errors
+    }
+  }, [sheetStack]);
+
+  // Close `···` popover on outside tap
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [menuOpen]);
+
+  // Mobile virtual keyboard awareness via visualViewport
+  useEffect(() => {
+    if (!searchExpanded || typeof window === "undefined" || !window.visualViewport) {
+      setKeyboardLiftPx(0);
+      return;
+    }
+    const vv = window.visualViewport;
+    const update = () => {
+      const diff = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardLiftPx(diff > 60 ? diff : 0);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      setKeyboardLiftPx(0);
+    };
+  }, [searchExpanded]);
+
+  const hasBlockingSheet = sheetStack.length > 0 || finderOpen;
+  useEffect(() => {
+    if (!hasBlockingSheet || typeof document === "undefined") return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [hasBlockingSheet]);
+
+  const popTopOverlay = useCallback((): boolean => {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return true;
+    }
+    if (stateDialogOpen) {
+      setStateDialogOpen(false);
+      return true;
+    }
+    if (finderOpen) {
+      setFinderOpen(false);
+      return true;
+    }
+    if (sheetStack.length > 0) {
+      setSheetStack((prev) => prev.slice(0, -1));
+      return true;
+    }
+    if (searchExpanded) {
+      setSearchExpanded(false);
+      return true;
+    }
+    return false;
+  }, [finderOpen, menuOpen, searchExpanded, sheetStack.length, stateDialogOpen]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && popTopOverlay()) {
+        e.preventDefault();
+      }
+    };
+    const onAndroidBack = (e: Event) => {
+      if (popTopOverlay()) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener(ANDROID_BACK_EVENT, onAndroidBack);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(ANDROID_BACK_EVENT, onAndroidBack);
+    };
+  }, [popTopOverlay]);
+
+  const handleSegmentPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    segDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      moved: false,
+    };
+  };
+
+  const handleSegmentPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const st = segDragRef.current;
+    if (!st.active || st.pointerId !== e.pointerId) return;
+    if (!st.moved && Math.abs(e.clientX - st.startX) < 5) return;
+    st.moved = true;
+    setSegDragging(true);
+
+    const trackEl = segTrackRef.current;
+    if (!trackEl) return;
+    const rect = trackEl.getBoundingClientRect();
+    const innerW = Math.max(1, rect.width - 8);
+    const thumbW = innerW / 3;
+    const relX = e.clientX - rect.left - 4;
+    const bestIdx = Math.min(2, Math.max(0, Math.floor((relX / innerW) * 3)));
+    const nextScope = SCOPE_ORDER[bestIdx]!;
+    if (nextScope !== scope) {
+      setScope(nextScope);
+    }
+    const clampedX = Math.min(Math.max(0, relX - thumbW / 2), Math.max(0, innerW - thumbW));
+    setThumbDragX(clampedX);
+  };
+
+  const handleSegmentPointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const st = segDragRef.current;
+    if (!st.active || st.pointerId !== e.pointerId) return;
+    st.active = false;
+    st.pointerId = -1;
+    setSegDragging(false);
+    setThumbDragX(null);
+  };
+
+  const handleSegmentKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const idx = SCOPE_ORDER.indexOf(scope);
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setScope(SCOPE_ORDER[(idx + 1) % 3]!);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setScope(SCOPE_ORDER[(idx + 2) % 3]!);
+    }
+  };
+
+  const handleSheenMove = useCallback((e: ReactMouseEvent<HTMLElement>) => {
+    if (!supportsFineHover()) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
+    e.currentTarget.style.setProperty("--so", "1");
+  }, []);
+
+  const handleSheenLeave = useCallback((e: ReactMouseEvent<HTMLElement>) => {
+    e.currentTarget.style.setProperty("--so", "0");
+  }, []);
+
+  const handleBack = () => {
+    if (goToTab?.(0)) return;
+    if (canGoBack) {
+      router.history.back();
+      return;
+    }
+    void router.navigate({ to: "/home" });
+  };
+
+  const handleOpenScheme = useCallback((scheme: FarmerScheme) => {
+    track("scheme_viewed", { label: scheme.slug });
+    setSheetStack([scheme]);
+  }, []);
+
+  const handlePushScheme = useCallback((next: FarmerScheme) => {
+    setSheetStack((prev) => {
+      if (prev.length >= MAX_SHEET_STACK) {
+        return [...prev.slice(0, MAX_SHEET_STACK - 1), next];
+      }
+      return [...prev, next];
+    });
+  }, []);
+
+  const handleToggleSave = useCallback(
+    (slug: string) => {
+      const wasSaved = isSaved(slug);
+      toggleSaved(slug);
+      showToast(wasSaved ? copy.toastRemoved : copy.toastSaved);
+    },
+    [copy.toastRemoved, copy.toastSaved, isSaved, showToast, toggleSaved],
+  );
+
+  const handleResetSaved = useCallback(() => {
+    for (const slug of savedSlugs) {
+      toggleSaved(slug);
+    }
+    showToast(copy.toastSavedReset);
+  }, [copy.toastSavedReset, savedSlugs, showToast, toggleSaved]);
+
+  const normalizedSelectedState = selectedStateCode.trim().toUpperCase();
+  const selectedStateName = getStateNameByCode(normalizedSelectedState, lang);
+
+  // Single canonical partition using the EXACT same predicates for BOTH pill badges & filtered list
+  const canonicalPartition = useMemo(() => {
+    const central = catalogSchemes.filter(isCentralScheme);
+    const selectedState = catalogSchemes.filter((s) =>
+      isStateSchemeFor(s, normalizedSelectedState),
+    );
+    const otherPortals = catalogSchemes.filter(
+      (s) => !isCentralScheme(s) && !isStateSchemeFor(s, normalizedSelectedState),
+    );
+    return {
+      central,
+      selectedState,
+      otherPortals,
+      primaryTotal: central.length + selectedState.length,
+    };
+  }, [catalogSchemes, normalizedSelectedState]);
+
+  const activeCategories = useMemo(() => {
+    const present = new Set(catalogSchemes.map((s) => s.category));
+    return SCHEME_CATEGORIES.filter((c) => present.has(c.id));
+  }, [catalogSchemes]);
+
+  const savedFilterSlugs = category === "saved" ? savedSlugs : null;
+
+  const { primarySchemes, otherStatePortals } = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const savedLookup = new Set(savedSlugs);
+    const savedLookup = new Set(savedFilterSlugs ?? []);
 
-    const matched = catalogSchemes.filter((scheme) => {
+    const matchesFilter = (scheme: FarmerScheme): boolean => {
       if (category === "saved" && !savedLookup.has(scheme.slug)) return false;
       if (category !== "all" && category !== "saved" && scheme.category !== category) return false;
 
-      if (scope === "central" && scheme.level !== "central") return false;
-      if (
-        scope === "state" &&
-        !(scheme.level === "state" && scheme.stateCode === selectedStateCode)
-      ) {
-        return false;
-      }
-
       if (needle) {
         const hay = [
-          scheme.title.en,
-          scheme.title.mr,
-          scheme.title.hi,
-          scheme.shortTitle.en,
-          scheme.shortTitle.mr,
-          scheme.shortTitle.hi,
-          scheme.benefitHeadline.en,
-          scheme.benefitHeadline.mr,
-          scheme.benefitHeadline.hi,
-          scheme.summary.en,
-          scheme.summary.mr,
-          scheme.summary.hi,
+          scheme.slug,
+          scheme.title?.en ?? "",
+          scheme.title?.mr ?? "",
+          scheme.title?.hi ?? "",
+          scheme.shortTitle?.en ?? "",
+          scheme.shortTitle?.mr ?? "",
+          scheme.shortTitle?.hi ?? "",
+          scheme.dept?.en ?? "",
+          scheme.dept?.mr ?? "",
+          scheme.dept?.hi ?? "",
+          scheme.benefitHeadline?.en ?? "",
+          scheme.benefitHeadline?.mr ?? "",
+          scheme.benefitHeadline?.hi ?? "",
+          scheme.summary?.en ?? "",
+          scheme.summary?.mr ?? "",
+          scheme.summary?.hi ?? "",
           getStateNameByCode(scheme.stateCode, "en"),
           getStateNameByCode(scheme.stateCode, lang),
         ]
@@ -412,76 +579,52 @@ export function SchemesPage() {
         if (!hay.includes(needle)) return false;
       }
       return true;
-    });
+    };
 
-    const primary: FarmerScheme[] = [];
-    const stubs: FarmerScheme[] = [];
-    const showStubsInline = scope === "state" || Boolean(needle) || category === "saved";
+    const basePrimary =
+      scope === "central"
+        ? canonicalPartition.central
+        : scope === "state"
+          ? canonicalPartition.selectedState
+          : [...canonicalPartition.central, ...canonicalPartition.selectedState];
 
-    for (const s of matched) {
-      const isOutOfStateStub =
-        isStubStateScheme(s) && !showStubsInline && s.stateCode !== selectedStateCode;
-      if (isOutOfStateStub) {
-        stubs.push(s);
-      } else {
-        primary.push(s);
-      }
-    }
+    const primary = basePrimary.filter(matchesFilter);
+    const portals =
+      scope === "all"
+        ? canonicalPartition.otherPortals.filter((s) => {
+            if (isStubStateScheme(s) && !needle && category !== "saved") return true;
+            return matchesFilter(s);
+          })
+        : [];
 
     const scoreScheme = (s: FarmerScheme) => {
       let score = 0;
-      if (s.level === "state" && s.stateCode === selectedStateCode) score += 40;
-      if (s.level === "central") score += 25;
-      if (s.status === "new" || isRecentlyAddedScheme(s.publishedAt)) score += 18;
+      if (isStateSchemeFor(s, normalizedSelectedState)) score += 42;
+      if (isCentralScheme(s)) score += 26;
+      if (s.status === "new" || isRecentlyAddedScheme(s.publishedAt)) score += 16;
       if (
         s.slug === "pm-kisan" ||
         s.slug === "namo-shetkari-mahasanman" ||
         s.slug === "pmfby" ||
         s.slug === "kcc"
       ) {
-        score += 30;
+        score += 32;
       }
       return score;
     };
 
-    // Deterministic tie-breaker so bookmarking/unbookmarking NEVER reorders cards
-    primary.sort((a, b) => {
-      const diff = scoreScheme(b) - scoreScheme(a);
-      if (diff !== 0) return diff;
-      return a.slug.localeCompare(b.slug);
-    });
+    primary.sort((a, b) => scoreScheme(b) - scoreScheme(a) || a.slug.localeCompare(b.slug));
+    portals.sort((a, b) => a.stateCode.localeCompare(b.stateCode) || a.slug.localeCompare(b.slug));
 
-    return { primarySchemes: primary, stubSchemes: stubs };
-  }, [
-    catalogSchemes,
-    category,
-    lang,
-    query,
-    scope,
-    selectedStateCode,
-    // Only re-filter when viewing Saved tab so bookmarking on other tabs keeps card order rock-solid
-    category === "saved" ? savedSlugs : null,
-  ]);
+    return { primarySchemes: primary, otherStatePortals: portals };
+  }, [canonicalPartition, category, lang, normalizedSelectedState, query, savedFilterSlugs, scope]);
 
-  const totalFilteredCount = primarySchemes.length + stubSchemes.length;
-  const visiblePrimary = useMemo(
-    () => primarySchemes.slice(0, visibleCount),
-    [primarySchemes, visibleCount],
-  );
-  const remainingPrimary = Math.max(0, primarySchemes.length - visiblePrimary.length);
-
-  const handleToggleSave = useCallback(
-    (slug: string) => {
-      toggleSaved(slug);
-    },
-    [toggleSaved],
-  );
+  const hasActiveFilter = scope !== "all" || category !== "all" || query.trim().length > 0;
 
   const handleResetFilters = () => {
     setQuery("");
     setScope("all");
     setCategory("all");
-    setVisibleCount(PAGE_SIZE);
   };
 
   const filteredStates = useMemo(() => {
@@ -500,402 +643,682 @@ export function SchemesPage() {
 
   const statesList = filteredStates.filter((s) => !s.isUt);
   const utsList = filteredStates.filter((s) => Boolean(s.isUt));
-  const compactSync = formatCompactSyncLabel(lastSyncedAt, lang);
-  const hasActiveFilter = scope !== "all" || category !== "all" || query.trim().length > 0;
+
+  const statusPillText = lastSyncedAt
+    ? copy.updatedPrefix(formatCompactSyncLabel(lastSyncedAt, lang))
+    : copy.officialPortalsPill;
 
   return (
-    <Screen className="bg-background dark:bg-[#0B0F0D]">
-      <TopBar
-        title={copy.title}
-        back="/home"
-        action={
-          <span className="whitespace-nowrap text-[11.5px] font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-            {copy.liveMeta(catalogSchemes.length, compactSync)}
-          </span>
-        }
-      />
+    <div className={`mm-schemes-root${hasBlockingSheet ? " sheet-depth-1" : ""}`} data-lang={lang}>
+      {/* Main Receding App Viewport */}
+      <div className="app-viewport">
+        {/* Ambient Cool Tonal Washes Behind Glass */}
+        <div className="ambient-layer" aria-hidden="true">
+          <div className="ambient-blob b1" />
+          <div className="ambient-blob b2" />
+          <div className="ambient-blob b3" />
+        </div>
 
-      <div className="space-y-3 pb-6">
-        {/* Compact Slim Control Block: Search + 3-Way Scope Toggle + Single-Row Category Strip */}
-        <div className="space-y-2.5">
-          {/* Search Input */}
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground dark:text-[#9AA8A0]" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setVisibleCount(PAGE_SIZE);
-              }}
-              placeholder={copy.searchPlaceholder}
-              className="h-10 w-full rounded-xl border border-border/80 bg-card pl-10 pr-9 text-[13.5px] text-foreground placeholder:text-muted-foreground/75 focus:border-[#15803D] focus:outline-none dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3] dark:placeholder:text-[#9AA8A0] dark:focus:border-[#34D399]"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted dark:text-[#9AA8A0]"
-              >
-                <X className="size-3.5" />
-              </button>
-            )}
+        <div className={`edge-mask-top${showTopMask ? " show" : ""}`} aria-hidden="true" />
+        <div className="edge-mask-bottom" aria-hidden="true" />
+
+        {/* Floating Transparent Top Bar */}
+        <header className="top-bar">
+          <button
+            type="button"
+            onClick={handleBack}
+            onMouseMove={handleSheenMove}
+            onMouseLeave={handleSheenLeave}
+            className="circle-btn lg sheen"
+            aria-label="Back"
+          >
+            <ChevronLeft className="size-5" />
+          </button>
+
+          <div className={`top-center-title${compactHeaderVisible ? " show" : ""}`}>
+            {copy.title}
           </div>
 
-          {/* 3-Way Scope Toggle + Unclipped State Picker Pill (fits cleanly on 320px–360px!) */}
-          <div className="flex w-full items-center gap-1.5">
-            <div
-              role="tablist"
-              aria-label="Scheme scope"
-              className="flex min-w-0 flex-1 items-center gap-0.5 rounded-xl border border-border/75 bg-muted/55 p-0.5 dark:border-white/[0.08] dark:bg-[#141A17]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={scope === "all"}
-                onClick={() => {
-                  setScope("all");
-                  setVisibleCount(PAGE_SIZE);
-                }}
-                className={`h-8 shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
-                  scope === "all"
-                    ? "bg-card text-foreground shadow-xs dark:bg-[#1C2420] dark:text-[#F2F5F3]"
-                    : "text-muted-foreground dark:text-[#9AA8A0]"
-                }`}
-                style={{ WebkitTapHighlightColor: "transparent" }}
-              >
-                {copy.allScope}
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={scope === "central"}
-                onClick={() => {
-                  setScope("central");
-                  setVisibleCount(PAGE_SIZE);
-                }}
-                className={`h-8 shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
-                  scope === "central"
-                    ? "bg-card text-foreground shadow-xs dark:bg-[#1C2420] dark:text-[#F2F5F3]"
-                    : "text-muted-foreground dark:text-[#9AA8A0]"
-                }`}
-                style={{ WebkitTapHighlightColor: "transparent" }}
-              >
-                {copy.centralScope}
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={scope === "state"}
-                onClick={() => {
-                  setScope("state");
-                  setVisibleCount(PAGE_SIZE);
-                }}
-                className={`h-8 min-w-0 flex-1 truncate rounded-lg px-2 text-[12px] font-semibold transition-transform duration-150 active:scale-[0.98] ${
-                  scope === "state"
-                    ? "bg-[#15803D] text-white dark:bg-[#10B981] dark:text-[#04140B]"
-                    : "text-muted-foreground dark:text-[#9AA8A0]"
-                }`}
-                style={{ WebkitTapHighlightColor: "transparent" }}
-              >
-                {selectedStateName}
-              </button>
+          <div className="top-right-group">
+            <div className={`live-badge lg tabular${isScrolled ? " compact-hide" : ""}`}>
+              {lastSyncedAt && <span className="live-pulse" aria-hidden="true" />}
+              <span>{statusPillText}</span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setStateDialogOpen(true)}
-              aria-label={copy.changeStateLabel}
-              title={copy.changeStateLabel}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-0.5 rounded-xl border border-border/80 bg-card px-2 text-muted-foreground transition-transform duration-150 active:scale-95 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#9AA8A0]"
-              style={{ WebkitTapHighlightColor: "transparent" }}
-            >
-              <MapPin className="size-3.5 text-[#15803D] dark:text-[#34D399]" />
-              <ChevronDown className="size-3" />
-            </button>
-          </div>
-
-          {/* Single-Line Horizontal Scrollable Category Chip Strip with subtle right-edge fade */}
-          <div className="relative -mx-4">
-            <div
-              data-no-tab-swipe
-              className="flex items-center gap-1.5 overflow-x-auto px-4 pr-10 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
+            <div ref={menuWrapRef} className="relative">
               <button
                 type="button"
-                onClick={() => {
-                  setCategory("all");
-                  setVisibleCount(PAGE_SIZE);
-                }}
-                className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
-                  category === "all"
-                    ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
-                    : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-                }`}
-                style={{ WebkitTapHighlightColor: "transparent" }}
+                onClick={() => setMenuOpen((v) => !v)}
+                onMouseMove={handleSheenMove}
+                onMouseLeave={handleSheenLeave}
+                className="circle-btn lg sheen"
+                aria-label="More options"
+                aria-expanded={menuOpen}
+              >
+                <Ellipsis className="size-5" />
+              </button>
+
+              {/* Floating Context Popover (Scheme Utilities ONLY — ZERO Theme/Language Switchers) */}
+              <div role="menu" className={`popover${menuOpen ? " open" : ""}`}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setFinderOpen(true);
+                  }}
+                  className="pop-item"
+                >
+                  <span className="flex items-center gap-2">
+                    <SlidersHorizontal className="size-4" style={{ color: "var(--emerald)" }} />
+                    <span>{copy.menuCheckEligibility}</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setCategory("saved");
+                    setScope("all");
+                  }}
+                  className="pop-item"
+                >
+                  <span className="flex items-center gap-2">
+                    <Bookmark className="size-4" style={{ color: "var(--emerald)" }} />
+                    <span>{copy.savedCat}</span>
+                  </span>
+                  {savedSlugs.length > 0 && (
+                    <span className="tiny-tag new tabular">{savedSlugs.length}</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setScope("all");
+                    setShowStatePortals(true);
+                    window.setTimeout(() => {
+                      portalsSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+                    }, 80);
+                  }}
+                  className="pop-item"
+                >
+                  <span className="flex items-center gap-2">
+                    <Globe className="size-4" style={{ color: "var(--emerald)" }} />
+                    <span>{copy.otherStatePortalsTitle}</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    helplineSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  className="pop-item"
+                >
+                  <span className="flex items-center gap-2">
+                    <Phone className="size-4" style={{ color: "var(--emerald)" }} />
+                    <span>{copy.kisanHelplineTitle}</span>
+                  </span>
+                </button>
+
+                <div className="pop-div" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleResetSaved();
+                  }}
+                  className="pop-item"
+                  style={{ color: "var(--ink-secondary)" }}
+                >
+                  <span className="flex items-center gap-2">
+                    <RotateCcw className="size-4" />
+                    <span>{copy.menuResetSaved}</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Real Scrollable Viewport Container */}
+        <main
+          className="scroll-area no-scrollbar"
+          onScroll={(e) => {
+            const y = e.currentTarget.scrollTop;
+            setShowTopMask(y > 12);
+            setIsScrolled(y > 20);
+            setCompactHeaderVisible(y > 44);
+          }}
+        >
+          <div className="scroll-inner">
+            {/* Large Header (1 clean line subtitle, no side badge wrap) */}
+            <div className="large-header">
+              <h1 className="large-title">{copy.title}</h1>
+              <p className="large-sub">{copy.subtitle(selectedStateName)}</p>
+            </div>
+
+            {/* Deep Forest Emerald Hero Wallet Card */}
+            <section
+              className="hero-card sheen"
+              onMouseMove={handleSheenMove}
+              onMouseLeave={handleSheenLeave}
+              aria-label="Eligibility Finder"
+            >
+              <div className="hero-top">
+                <div className="min-w-0">
+                  <div className="hero-brand-line">
+                    <LogoMark className="size-5 rounded-[5px]" priority />
+                    <span>{copy.heroBrand}</span>
+                  </div>
+                  <h2 className="hero-title">{copy.heroTitle}</h2>
+                  <p className="hero-desc">{copy.heroDesc(canonicalPartition.primaryTotal)}</p>
+                </div>
+
+                <div className="emblem-stack" aria-hidden="true">
+                  <div>
+                    <SchemeEmblem slug="pm-kisan" category="cash" size={36} />
+                  </div>
+                  <div>
+                    <SchemeEmblem slug="namo-shetkari" category="cash" size={36} />
+                  </div>
+                  <div>
+                    <SchemeEmblem slug="kcc" category="loans" size={36} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="hero-footer">
+                <span className="hero-meta tabular">
+                  {copy.heroMeta(
+                    canonicalPartition.primaryTotal,
+                    canonicalPartition.otherPortals.length,
+                  )}
+                </span>
+                <button type="button" onClick={() => setFinderOpen(true)} className="hero-cta">
+                  <span>{copy.heroCta}</span>
+                  <ArrowRight className="size-3.5 stroke-[2.5]" />
+                </button>
+              </div>
+            </section>
+
+            {/* Sticky Scope Segmented Control */}
+            <div className="sticky-scope-wrap">
+              <div className="flex items-center gap-2">
+                <div
+                  ref={segTrackRef}
+                  role="tablist"
+                  aria-label="Scheme scope"
+                  onPointerDown={handleSegmentPointerDown}
+                  onPointerMove={handleSegmentPointerMove}
+                  onPointerUp={handleSegmentPointerEnd}
+                  onPointerCancel={handleSegmentPointerEnd}
+                  onKeyDown={handleSegmentKeyDown}
+                  className="scope-pill flex-1"
+                >
+                  <div
+                    aria-hidden="true"
+                    className={`seg-thumb${segDragging ? " dragging" : ""}`}
+                    style={{
+                      transform:
+                        thumbDragX !== null
+                          ? `translate3d(${thumbDragX}px, 0, 0)`
+                          : `translate3d(${SCOPE_ORDER.indexOf(scope) * 100}%, 0, 0)`,
+                    }}
+                  />
+                  {(
+                    [
+                      {
+                        id: "all" as const,
+                        label: copy.allScope,
+                        count: canonicalPartition.primaryTotal,
+                      },
+                      {
+                        id: "central" as const,
+                        label: copy.centralScope,
+                        count: canonicalPartition.central.length,
+                      },
+                      {
+                        id: "state" as const,
+                        label: selectedStateName,
+                        count: canonicalPartition.selectedState.length,
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={scope === item.id}
+                      onClick={() => setScope(item.id)}
+                      className={`seg-btn${scope === item.id ? " active" : ""}`}
+                    >
+                      <span>{item.label}</span>
+                      <span className="seg-count tabular">{item.count}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setStateDialogOpen(true)}
+                  aria-label={copy.changeState}
+                  title={copy.changeState}
+                  className="circle-btn lg"
+                  style={{ width: 44, height: 44, color: "var(--emerald)" }}
+                >
+                  <MapPin className="size-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Unstuck Horizontal Category Pill Strip */}
+            <div className="cat-strip no-scrollbar" data-no-tab-swipe role="tablist">
+              <button
+                type="button"
+                role="tab"
+                onClick={() => setCategory("all")}
+                className={`cat-pill${category === "all" ? " active" : ""}`}
               >
                 {copy.allCat}
               </button>
 
               <button
                 type="button"
-                onClick={() => {
-                  setCategory("saved");
-                  setVisibleCount(PAGE_SIZE);
-                }}
-                className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
-                  category === "saved"
-                    ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
-                    : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-                }`}
-                style={{ WebkitTapHighlightColor: "transparent" }}
+                role="tab"
+                onClick={() => setCategory("saved")}
+                className={`cat-pill tabular${category === "saved" ? " active" : ""}`}
               >
-                <Bookmark className={`size-3 ${category === "saved" ? "fill-current" : ""}`} />
+                <Bookmark className={`size-3.5 ${category === "saved" ? "fill-current" : ""}`} />
                 <span>
                   {savedSlugs.length > 0
-                    ? `${copy.savedCat} · ${savedSlugs.length}`
+                    ? `${copy.savedCat} (${savedSlugs.length})`
                     : copy.savedCat}
                 </span>
               </button>
 
-              {SCHEME_CATEGORIES.map((cat) => {
-                const active = category === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setCategory(cat.id);
-                      setVisibleCount(PAGE_SIZE);
-                    }}
-                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-transform duration-150 active:scale-95 ${
-                      active
-                        ? "border-[#15803D] bg-[#15803D] text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#04140B]"
-                        : "border-border/75 bg-card text-foreground/85 dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-                    }`}
-                    style={{ WebkitTapHighlightColor: "transparent" }}
-                  >
-                    <CategoryIcon id={cat.id} className="size-3.5" />
-                    <span>{cat.label[lang]}</span>
-                  </button>
-                );
-              })}
+              {activeCategories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  onClick={() => setCategory(cat.id)}
+                  className={`cat-pill${category === cat.id ? " active" : ""}`}
+                >
+                  <CategoryGlyph id={cat.id} />
+                  <span>{cat.label[lang]}</span>
+                </button>
+              ))}
             </div>
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 right-0 bottom-0 w-9 bg-gradient-to-l from-background via-background/80 to-transparent dark:from-[#0B0F0D] dark:via-[#0B0F0D]/80"
-            />
-          </div>
-        </div>
 
-        {/* Filter count bar showing accurate "X of Y schemes" when filtered */}
-        {hasActiveFilter && (
-          <div className="flex items-center justify-between px-0.5 text-[12px]">
-            <span className="font-medium tabular-nums text-muted-foreground dark:text-[#9AA8A0]">
-              {lang === "mr"
-                ? `${catalogSchemes.length} पैकी ${totalFilteredCount} योजना`
-                : lang === "hi"
-                  ? `${catalogSchemes.length} में से ${totalFilteredCount} योजनाएँ`
-                  : `${totalFilteredCount} of ${catalogSchemes.length} schemes`}
-            </span>
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="font-semibold text-[#15803D] dark:text-[#34D399]"
-            >
-              {copy.resetFilters}
-            </button>
-          </div>
-        )}
-
-        {/* Primary Scheme Feed (Immediately Above the Fold!) */}
-        {primarySchemes.length === 0 && stubSchemes.length === 0 ? (
-          <div className="rounded-2xl border border-border/75 bg-card px-5 py-9 text-center dark:border-white/[0.08] dark:bg-[#141A17]">
-            <p className="text-[15px] font-semibold text-foreground dark:text-[#F2F5F3]">
-              {category === "saved" ? copy.noSavedTitle : copy.noMatchesTitle}
-            </p>
-            <p className="mt-1 text-[13px] text-muted-foreground dark:text-[#9AA8A0]">
-              {category === "saved" ? copy.noSavedBody : copy.noMatchesBody}
-            </p>
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="mt-4 inline-flex h-9 items-center rounded-xl bg-[#15803D] px-4 text-[13px] font-semibold text-white transition-transform duration-150 active:scale-[0.98] dark:bg-[#10B981] dark:text-[#04140B]"
-            >
-              {copy.resetFilters}
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {visiblePrimary.map((scheme) => (
-              <CompactSchemeCard
-                key={scheme.slug}
-                scheme={scheme}
-                lang={lang}
-                saved={isSaved(scheme.slug)}
-                highlighted={
-                  scheme.slug === "pm-kisan" ||
-                  (scheme.level === "state" &&
-                    scheme.stateCode === selectedStateCode &&
-                    scheme.slug === "namo-shetkari-mahasanman")
-                }
-                onToggleSave={handleToggleSave}
-              />
-            ))}
-
-            {remainingPrimary > 0 && (
-              <button
-                type="button"
-                onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                className="flex h-10 w-full items-center justify-center rounded-xl border border-border/80 bg-card text-[13px] font-semibold text-foreground transition-transform duration-150 active:scale-[0.985] dark:border-white/[0.10] dark:bg-[#141A17] dark:text-[#F2F5F3]"
-                style={{ WebkitTapHighlightColor: "transparent" }}
-              >
-                {copy.loadMore(remainingPrimary)}
-              </button>
-            )}
-
-            {/* Collapsible "More state portals (N)" section for stub/check-portal state rows */}
-            {stubSchemes.length > 0 && (
-              <div className="pt-1">
+            {/* Active Filter Count & Reset Bar */}
+            {hasActiveFilter && (
+              <div className="sec-head" style={{ paddingBottom: 10 }}>
+                <span className="tabular">
+                  {copy.filteredCount(primarySchemes.length, canonicalPartition.primaryTotal)}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setShowStubs((prev) => !prev)}
-                  className="flex h-10 w-full items-center justify-between rounded-xl border border-border/70 bg-muted/45 px-3.5 text-[12.5px] font-semibold text-muted-foreground dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#9AA8A0]"
-                  style={{ WebkitTapHighlightColor: "transparent" }}
+                  onClick={handleResetFilters}
+                  style={{ color: "var(--emerald)", fontWeight: 700 }}
                 >
-                  <span>{copy.moreStatePortals(stubSchemes.length)}</span>
-                  <ChevronDown
-                    className={`size-4 transition-transform duration-150 ${showStubs ? "rotate-180" : ""}`}
-                  />
+                  {copy.resetFilters}
                 </button>
-                {showStubs && (
-                  <div className="mt-2 space-y-2">
-                    {stubSchemes.map((scheme) => (
-                      <CompactSchemeCard
-                        key={scheme.slug}
-                        scheme={scheme}
-                        lang={lang}
-                        saved={isSaved(scheme.slug)}
-                        onToggleSave={handleToggleSave}
-                      />
-                    ))}
-                  </div>
-                )}
               </div>
             )}
-          </div>
-        )}
 
-        {/* Sleek 1-Line Kisan Helpline Call Strip (Never disguised as a scheme card!) */}
-        <a
-          href="tel:18001801551"
-          onClick={() => track("scheme_portal_clicked", { label: "kisan-helpline-18001801551" })}
-          className="flex items-center justify-between gap-2 rounded-xl border border-border/75 bg-card px-3.5 py-2.5 text-[12.5px] transition-transform duration-150 active:scale-[0.985] dark:border-white/[0.08] dark:bg-[#141A17]"
-          style={{ WebkitTapHighlightColor: "transparent" }}
-        >
-          <span className="truncate text-muted-foreground dark:text-[#9AA8A0]">
-            {copy.helplinePrompt}
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1 font-semibold tabular-nums text-[#15803D] dark:text-[#34D399]">
-            <Phone className="size-3.5" />
-            {copy.helplineCta}
-          </span>
-        </a>
+            {/* Dynamic Lists */}
+            {primarySchemes.length === 0 && otherStatePortals.length === 0 ? (
+              <div className="glass-group" style={{ padding: "32px 20px", textAlign: "center" }}>
+                <div style={{ fontSize: 15.5, fontWeight: 700 }}>
+                  {category === "saved" ? copy.noSavedTitle : copy.noMatchesTitle}
+                </div>
+                <div
+                  style={{
+                    fontSize: 13,
+                    color: "var(--ink-secondary)",
+                    margin: "4px 0 14px",
+                  }}
+                >
+                  {category === "saved" ? copy.noSavedBody : copy.noMatchesBody}
+                </div>
+                <button type="button" onClick={handleResetFilters} className="call-pill">
+                  {copy.resetFilters}
+                </button>
+              </div>
+            ) : (
+              <>
+                {primarySchemes.length > 0 && (
+                  <>
+                    <div className="sec-head">
+                      <span>{category === "saved" ? copy.savedCat : copy.title}</span>
+                      <span className="tabular">{primarySchemes.length}</span>
+                    </div>
+                    <div className="glass-group">
+                      {primarySchemes.map((scheme) => (
+                        <SchemeListRow
+                          key={scheme.slug}
+                          scheme={scheme}
+                          lang={lang}
+                          saved={isSaved(scheme.slug)}
+                          onOpen={handleOpenScheme}
+                          onToggleSave={handleToggleSave}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {/* Collapsible Other State Portals */}
+                {otherStatePortals.length > 0 && (
+                  <div ref={portalsSectionRef}>
+                    <div className="sec-head">
+                      <span>{copy.otherStatePortalsTitle}</span>
+                      <span className="tabular">{otherStatePortals.length}</span>
+                    </div>
+                    <div className="glass-group">
+                      <button
+                        type="button"
+                        aria-expanded={showStatePortals}
+                        onClick={() => setShowStatePortals((v) => !v)}
+                        className="flex w-full items-center justify-between gap-2.5 px-4 py-3.5 text-left"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex items-center" aria-hidden="true">
+                            {[
+                              { code: "OD", bg: "#0f766e" },
+                              { code: "WB", bg: "#2563eb" },
+                              { code: "KA", bg: "#d97706" },
+                              { code: "TN", bg: "#0891b2" },
+                            ].map((st, idx) => (
+                              <span
+                                key={st.code}
+                                className="inline-flex size-6 items-center justify-center rounded-full text-[9px] font-extrabold text-white"
+                                style={{
+                                  background: st.bg,
+                                  marginLeft: idx === 0 ? 0 : -6,
+                                  border: "2px solid var(--bg-surface)",
+                                }}
+                              >
+                                {st.code}
+                              </span>
+                            ))}
+                          </div>
+                          <span className="truncate text-[14.5px] font-bold">
+                            {copy.otherStatePortalsTitle}
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="tiny-tag tabular">{otherStatePortals.length}</span>
+                          <ChevronDown
+                            className="size-4 transition-transform duration-200"
+                            style={{
+                              color: "var(--ink-tertiary)",
+                              transform: showStatePortals ? "rotate(180deg)" : "rotate(0deg)",
+                            }}
+                          />
+                        </div>
+                      </button>
+
+                      <div className={`acc-grid${showStatePortals ? " open" : ""}`}>
+                        <div className="acc-inner">
+                          {otherStatePortals.map((portal) => (
+                            <button
+                              key={portal.slug}
+                              type="button"
+                              onClick={() => handleOpenScheme(portal)}
+                              className="portal-row"
+                            >
+                              <StatePortalCrest stateCode={portal.stateCode} size={36} />
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[14px] font-semibold">
+                                  {formatCompactCardTitle(portal, lang)}
+                                </div>
+                              </div>
+                              <span className="official-pill">{copy.officialPortalBadge}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Kisan Helpline Card */}
+                <div ref={helplineSectionRef} className="glass-group helpline-card">
+                  <div className="min-w-0">
+                    <div className="text-[14.5px] font-bold">{copy.kisanHelplineTitle}</div>
+                    <div
+                      className="tabular mt-0.5 text-[12px]"
+                      style={{ color: "var(--ink-secondary)" }}
+                    >
+                      {copy.kisanHelplineSub}
+                    </div>
+                  </div>
+                  <a
+                    href="tel:18001801551"
+                    onClick={() =>
+                      track("scheme_portal_clicked", { label: "kisan-helpline-18001801551" })
+                    }
+                    className="call-pill"
+                  >
+                    {copy.callBtn}
+                  </a>
+                </div>
+              </>
+            )}
+          </div>
+        </main>
       </div>
 
-      {/* All-India 28 States + 8 UTs Picker Sheet */}
+      {/* Portalled Floating Action Toast Pill */}
+      {toastMessage &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="mm-schemes-portal" data-lang={lang}>
+            <div role="status" aria-live="polite" className="mm-action-toast lg">
+              <span
+                className="flex size-4.5 items-center justify-center rounded-full"
+                style={{ background: "var(--emerald)", color: "var(--emerald-ink)" }}
+              >
+                <Check className="size-3 stroke-[3]" />
+              </span>
+              <span>{toastMessage}</span>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Portalled Floating Search Island + Morphing Search Bar (ABOVE real BottomNav!) */}
+      {!hasBlockingSheet &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="mm-schemes-portal" data-lang={lang}>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchExpanded(true);
+                window.setTimeout(() => searchInputRef.current?.focus(), 80);
+              }}
+              aria-label={copy.searchPlaceholder}
+              className={`search-island lg${searchExpanded ? " hidden-search" : ""}`}
+            >
+              <Search className="size-5" />
+            </button>
+
+            <div
+              className={`search-bar-overlay${searchExpanded ? " open" : ""}`}
+              aria-hidden={!searchExpanded}
+              style={keyboardLiftPx > 0 ? { bottom: `${keyboardLiftPx + 12}px` } : undefined}
+            >
+              <div className="suggest-chips no-scrollbar">
+                {SEARCH_SUGGESTIONS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setQuery(chip)}
+                    className="suggest-chip lg"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+
+              <div className="search-row">
+                <div className="search-field lg">
+                  <Search className="size-4.5 shrink-0" style={{ color: "var(--ink-tertiary)" }} />
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={copy.searchPlaceholder}
+                    autoComplete="off"
+                  />
+                  {query.trim() && (
+                    <span className="search-count tabular">{primarySchemes.length}</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (query) {
+                      setQuery("");
+                    } else {
+                      setSearchExpanded(false);
+                    }
+                  }}
+                  aria-label={copy.cancel}
+                  className="search-cancel lg"
+                >
+                  <X className="size-5" />
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Portalled Floating Multi-Sheet Scheme Guide Stack (ABOVE BottomNav!) */}
+      <SchemeGuideSheetStack
+        stack={sheetStack}
+        allSchemes={catalogSchemes}
+        userStateCode={normalizedSelectedState}
+        lang={lang}
+        isSaved={isSaved}
+        onToggleSave={handleToggleSave}
+        onPushScheme={handlePushScheme}
+        onPop={() => setSheetStack((prev) => prev.slice(0, -1))}
+        onCloseAll={() => setSheetStack([])}
+        onToast={showToast}
+      />
+
+      {/* Portalled 2-Step Eligibility Finder Sheet (ABOVE BottomNav!) */}
+      <EligibilityFinderSheet
+        open={finderOpen}
+        lang={lang}
+        defaultStateCode={normalizedSelectedState}
+        schemes={catalogSchemes}
+        onClose={() => setFinderOpen(false)}
+        onSelectScheme={handleOpenScheme}
+      />
+
+      {/* State & UT Picker Dialog */}
       <Dialog open={stateDialogOpen} onOpenChange={setStateDialogOpen}>
-        <DialogContent className="max-h-[82vh] max-w-md overflow-hidden rounded-2xl border-border/80 bg-card p-0 dark:border-white/[0.10] dark:bg-[#141A17]">
-          <DialogHeader className="border-b border-border/70 px-4 py-3.5 dark:border-white/[0.08]">
-            <DialogTitle className="text-left text-[15px] font-bold text-foreground dark:text-[#F2F5F3]">
-              {copy.selectStateTitle}
-            </DialogTitle>
-            <div className="relative mt-2.5">
+        <DialogContent className="max-h-[82vh] max-w-md overflow-hidden rounded-3xl p-0">
+          <DialogHeader className="border-b border-border/70 px-4 py-3.5">
+            <DialogTitle className="text-[16px] font-bold">{copy.selectStateTitle}</DialogTitle>
+          </DialogHeader>
+          <div className="p-3.5">
+            <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="search"
                 value={stateSearch}
                 onChange={(e) => setStateSearch(e.target.value)}
                 placeholder={copy.searchStatePlaceholder}
-                className="h-9 w-full rounded-xl border border-border/80 bg-background pl-9 pr-3 text-[13px] text-foreground focus:border-[#15803D] focus:outline-none dark:border-white/[0.10] dark:bg-[#1C2420] dark:text-[#F2F5F3]"
+                className="h-10 w-full rounded-xl border border-border/80 bg-muted/35 pl-9 pr-3 text-[13.5px] focus:border-emerald-600 focus:outline-none"
               />
             </div>
-          </DialogHeader>
 
-          <div className="max-h-[58vh] space-y-4 overflow-y-auto px-4 py-3">
-            {statesList.length > 0 && (
-              <div>
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-                  {copy.statesHeading}
-                </p>
-                <div className="grid grid-cols-1 gap-1">
-                  {statesList.map((st) => {
-                    const active = st.code === selectedStateCode;
-                    return (
-                      <button
-                        key={st.code}
-                        type="button"
-                        onClick={() => {
-                          setSelectedStateCode(st.code);
-                          setScope("state");
-                          setVisibleCount(PAGE_SIZE);
-                          setStateDialogOpen(false);
-                          setStateSearch("");
-                        }}
-                        className={`flex items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-medium transition-colors ${
-                          active
-                            ? "bg-[#15803D]/12 font-semibold text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]"
-                            : "text-foreground hover:bg-muted/60 dark:text-[#F2F5F3] dark:hover:bg-[#1C2420]"
-                        }`}
-                      >
-                        <span>{st.name[lang]}</span>
-                        {active && <Check className="size-4 shrink-0" />}
-                      </button>
-                    );
-                  })}
+            <div className="mt-3 max-h-[54vh] space-y-3 overflow-y-auto pr-1">
+              {statesList.length > 0 && (
+                <div>
+                  <p className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    {copy.statesHeading}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {statesList.map((st) => {
+                      const active = normalizedSelectedState === st.code;
+                      return (
+                        <button
+                          key={st.code}
+                          type="button"
+                          onClick={() => {
+                            setSelectedStateCode(st.code);
+                            setScope("state");
+                            setStateDialogOpen(false);
+                          }}
+                          className={`flex items-center justify-between gap-1.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium ${
+                            active
+                              ? "bg-emerald-600/15 font-semibold text-emerald-700 dark:text-emerald-300"
+                              : "hover:bg-muted"
+                          }`}
+                        >
+                          <span className="truncate">{st.name[lang]}</span>
+                          {active && <Check className="size-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {utsList.length > 0 && (
-              <div>
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-                  {copy.utsHeading}
-                </p>
-                <div className="grid grid-cols-1 gap-1">
-                  {utsList.map((ut) => {
-                    const active = ut.code === selectedStateCode;
-                    return (
-                      <button
-                        key={ut.code}
-                        type="button"
-                        onClick={() => {
-                          setSelectedStateCode(ut.code);
-                          setScope("state");
-                          setVisibleCount(PAGE_SIZE);
-                          setStateDialogOpen(false);
-                          setStateSearch("");
-                        }}
-                        className={`flex items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-medium transition-colors ${
-                          active
-                            ? "bg-[#15803D]/12 font-semibold text-[#15803D] dark:bg-[#10261B] dark:text-[#34D399]"
-                            : "text-foreground hover:bg-muted/60 dark:text-[#F2F5F3] dark:hover:bg-[#1C2420]"
-                        }`}
-                      >
-                        <span>{ut.name[lang]}</span>
-                        {active && <Check className="size-4 shrink-0" />}
-                      </button>
-                    );
-                  })}
+              {utsList.length > 0 && (
+                <div>
+                  <p className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    {copy.utsHeading}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {utsList.map((st) => {
+                      const active = normalizedSelectedState === st.code;
+                      return (
+                        <button
+                          key={st.code}
+                          type="button"
+                          onClick={() => {
+                            setSelectedStateCode(st.code);
+                            setScope("state");
+                            setStateDialogOpen(false);
+                          }}
+                          className={`flex items-center justify-between gap-1.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium ${
+                            active
+                              ? "bg-emerald-600/15 font-semibold text-emerald-700 dark:text-emerald-300"
+                              : "hover:bg-muted"
+                          }`}
+                        >
+                          <span className="truncate">{st.name[lang]}</span>
+                          {active && <Check className="size-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </DialogContent>
       </Dialog>
-    </Screen>
+    </div>
   );
 }
