@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useEffect, useMemo, useRef, type ComponentType } 
 import { createFileRoute, Outlet, redirect, useLocation } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 
+import { HomePage } from "@/components/HomePage";
 import { MitraAILauncher } from "@/components/mitra-ai-launcher";
 import {
   SideNav,
@@ -23,12 +24,6 @@ import { notifyNativeReady, syncNativeSurface } from "@/lib/native-surface";
 import { useSession } from "@/lib/session";
 import { readDeviceAlertPreferences } from "@/lib/web-push";
 
-const loadHomePage = () => import("@/components/HomePage").then((m) => ({ default: m.HomePage }));
-const LazyHomeTab = lazy(loadHomePage);
-if (typeof window !== "undefined") {
-  // Eagerly warm HomePage chunk so Capacitor/Android splash never fades into a blank white frame.
-  void loadHomePage().catch(() => undefined);
-}
 const LazyMarketsTab = lazy(() =>
   import("@/components/CropsPage").then((m) => ({ default: m.CropsPage })),
 );
@@ -43,7 +38,7 @@ const LazyProfileTab = lazy(() =>
 );
 
 const PAGER_PANELS = [
-  { path: MAIN_PAGER_TABS[0], Component: LazyHomeTab },
+  { path: MAIN_PAGER_TABS[0], Component: HomePage },
   { path: MAIN_PAGER_TABS[1], Component: LazyMarketsTab },
   { path: MAIN_PAGER_TABS[2], Component: LazyDiagnoseTab },
   { path: MAIN_PAGER_TABS[3], Component: LazyLinkTab },

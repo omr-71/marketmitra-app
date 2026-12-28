@@ -5,6 +5,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -56,7 +57,6 @@ import {
   SCHEME_CATEGORIES,
   extractSchemeShortMetric,
   formatCompactCardTitle,
-  formatCompactSyncLabel,
   getStateNameByCode,
   isHelplineEntry,
   isRecentlyAddedScheme,
@@ -82,6 +82,7 @@ type CategoryFilter = "all" | "saved" | SchemeCategoryId;
 const MAX_SHEET_STACK = 3;
 const SCOPE_ORDER: readonly ScopeMode[] = ["all", "central", "state"];
 const SEARCH_SUGGESTIONS = ["PM-KISAN", "KCC", "Drip", "Solar", "Pension"] as const;
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 function CategoryGlyph({ id, className }: { id: SchemeCategoryId; className?: string }) {
   const cls = className ?? "size-3.5";
@@ -219,7 +220,6 @@ export function SchemesPage() {
   }, [profile?.state, location?.state]);
 
   const schemesQuery = useQuery(publishedSchemesQueryOptions());
-  const lastSyncedAt = schemesQuery.data?.lastSyncedAt ?? null;
 
   const catalogSchemes = useMemo(() => {
     const rawList = Array.isArray(schemesQuery.data?.schemes)
@@ -247,7 +247,8 @@ export function SchemesPage() {
   const [keyboardLiftPx, setKeyboardLiftPx] = useState(0);
 
   const scrollAreaRef = useRef<HTMLElement | null>(null);
-  const edgeMaskTopRef = useRef<HTMLDivElement | null>(null);
+  const topBarRef = useRef<HTMLElement | null>(null);
+  const stickyScopeRef = useRef<HTMLDivElement | null>(null);
   const topTitleRef = useRef<HTMLDivElement | null>(null);
   const liveBadgeRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -258,6 +259,8 @@ export function SchemesPage() {
 
   const segTrackRef = useRef<HTMLDivElement | null>(null);
   const segThumbRef = useRef<HTMLDivElement | null>(null);
+  const segBtnRefs = useRef<(HTMLButtonElement | null)[]>([null, null, null]);
+  const segThumbWidthRef = useRef<number>(96);
   const segDragRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -270,17 +273,41 @@ export function SchemesPage() {
     moved: false,
   });
 
-  // Zero-re-render passive rAF scroll listener for top mask, compact title, and mobile live-badge fade
+  // Zero-re-render passive rAF scroll listener — updates DOM classes ONLY when threshold booleans flip
   useEffect(() => {
     const el = scrollAreaRef.current;
     if (!el) return;
     let rafId = 0;
+    let prevScrolled = false;
+    let prevHideBadge = false;
+    let prevShowTitle = false;
+    let prevStuck = false;
+
     const applyScroll = () => {
       rafId = 0;
       const y = el.scrollTop;
-      edgeMaskTopRef.current?.classList.toggle("show", y > 12);
-      liveBadgeRef.current?.classList.toggle("compact-hide", y > 20);
-      topTitleRef.current?.classList.toggle("show", y > 44);
+      const stuckThreshold = stickyScopeRef.current ? stickyScopeRef.current.offsetTop : 220;
+      const nextStuck = y >= stuckThreshold && stuckThreshold > 0;
+      const nextScrolled = y > 8 && !nextStuck;
+      const nextHideBadge = y > 20;
+      const nextShowTitle = y > 36;
+
+      if (nextScrolled !== prevScrolled) {
+        prevScrolled = nextScrolled;
+        topBarRef.current?.classList.toggle("scrolled", nextScrolled);
+      }
+      if (nextStuck !== prevStuck) {
+        prevStuck = nextStuck;
+        stickyScopeRef.current?.classList.toggle("stuck", nextStuck);
+      }
+      if (nextHideBadge !== prevHideBadge) {
+        prevHideBadge = nextHideBadge;
+        liveBadgeRef.current?.classList.toggle("compact-hide", nextHideBadge);
+      }
+      if (nextShowTitle !== prevShowTitle) {
+        prevShowTitle = nextShowTitle;
+        topTitleRef.current?.classList.toggle("show", nextShowTitle);
+      }
     };
     const onScroll = () => {
       if (!rafId) rafId = window.requestAnimationFrame(applyScroll);
@@ -439,6 +466,25 @@ export function SchemesPage() {
     };
   }, [popTopOverlay]);
 
+  const measureScopeThumb = useCallback(() => {
+    const idx = SCOPE_ORDER.indexOf(scope);
+    const btn = segBtnRefs.current[idx];
+    const thumb = segThumbRef.current;
+    if (!btn || !thumb) return;
+    segThumbWidthRef.current = btn.offsetWidth;
+    thumb.style.width = `${btn.offsetWidth}px`;
+    thumb.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0)`;
+  }, [scope]);
+
+  useIsomorphicLayoutEffect(() => {
+    measureScopeThumb();
+    const trackEl = segTrackRef.current;
+    if (!trackEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measureScopeThumb);
+    ro.observe(trackEl);
+    return () => ro.disconnect();
+  }, [measureScopeThumb, lang, selectedStateCode]);
+
   const handleSegmentPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     segDragRef.current = {
@@ -461,15 +507,25 @@ export function SchemesPage() {
     const trackEl = segTrackRef.current;
     if (!trackEl) return;
     const rect = trackEl.getBoundingClientRect();
-    const innerW = Math.max(1, rect.width - 8);
-    const thumbW = innerW / 3;
-    const relX = e.clientX - rect.left - 4;
-    const bestIdx = Math.min(2, Math.max(0, Math.floor((relX / innerW) * 3)));
+    const relX = e.clientX - rect.left;
+
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < SCOPE_ORDER.length; i += 1) {
+      const btn = segBtnRefs.current[i];
+      if (!btn) continue;
+      const dist = Math.abs(relX - (btn.offsetLeft + btn.offsetWidth / 2));
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
     const nextScope = SCOPE_ORDER[bestIdx]!;
     if (nextScope !== scope) {
       setScope(nextScope);
     }
-    const clampedX = Math.min(Math.max(0, relX - thumbW / 2), Math.max(0, innerW - thumbW));
+    const thumbW = segThumbWidthRef.current;
+    const clampedX = Math.min(Math.max(4, relX - thumbW / 2), Math.max(4, rect.width - thumbW - 4));
     if (segThumbRef.current) {
       segThumbRef.current.style.transform = `translate3d(${clampedX}px, 0, 0)`;
     }
@@ -480,10 +536,8 @@ export function SchemesPage() {
     if (!st.active || st.pointerId !== e.pointerId) return;
     st.active = false;
     st.pointerId = -1;
-    if (segThumbRef.current) {
-      segThumbRef.current.classList.remove("dragging");
-      segThumbRef.current.style.transform = `translate3d(${SCOPE_ORDER.indexOf(scope) * 100}%, 0, 0)`;
-    }
+    segThumbRef.current?.classList.remove("dragging");
+    measureScopeThumb();
   };
 
   const handleSegmentKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -682,22 +736,16 @@ export function SchemesPage() {
   const statesList = filteredStates.filter((s) => !s.isUt);
   const utsList = filteredStates.filter((s) => Boolean(s.isUt));
 
-  const statusPillText = lastSyncedAt
-    ? copy.updatedPrefix(formatCompactSyncLabel(lastSyncedAt, lang))
-    : copy.officialPortalsPill;
+  // Deterministic top-right badge label (zero post-hydration text swap or layout jump)
+  const statusPillText = copy.officialPortalsPill;
 
   return (
-    <div className={`mm-schemes-root${hasBlockingSheet ? " sheet-depth-1" : ""}`} data-lang={lang}>
-      {/* Main Receding App Viewport */}
+    <div className="mm-schemes-root" data-lang={lang}>
       <div className="app-viewport">
-        {/* Static Radial-Gradient Ambient Washes (zero GPU blur cost) */}
-        <div className="ambient-layer" aria-hidden="true" />
-
-        <div ref={edgeMaskTopRef} className="edge-mask-top" aria-hidden="true" />
         <div className="edge-mask-bottom" aria-hidden="true" />
 
-        {/* Floating Transparent Top Bar */}
-        <header className="top-bar">
+        {/* Solid Pinned Top Bar (outside scroll container — zero row bleed or overlap) */}
+        <header ref={topBarRef} className="top-bar">
           <button
             type="button"
             onClick={handleBack}
@@ -715,7 +763,7 @@ export function SchemesPage() {
 
           <div className="top-right-group">
             <div ref={liveBadgeRef} className="live-badge lg tabular">
-              {lastSyncedAt && <span className="live-pulse" aria-hidden="true" />}
+              <span className="live-pulse" aria-hidden="true" />
               <span>{statusPillText}</span>
             </div>
 
@@ -877,8 +925,8 @@ export function SchemesPage() {
               </div>
             </section>
 
-            {/* Sticky Scope Segmented Control */}
-            <div className="sticky-scope-wrap">
+            {/* Sticky Scope Segmented Control (solid backing plate flush under pinned top-bar) */}
+            <div ref={stickyScopeRef} className="sticky-scope-wrap">
               <div className="flex items-center gap-2">
                 <div
                   ref={segTrackRef}
@@ -891,14 +939,7 @@ export function SchemesPage() {
                   onKeyDown={handleSegmentKeyDown}
                   className="scope-pill flex-1"
                 >
-                  <div
-                    ref={segThumbRef}
-                    aria-hidden="true"
-                    className="seg-thumb"
-                    style={{
-                      transform: `translate3d(${SCOPE_ORDER.indexOf(scope) * 100}%, 0, 0)`,
-                    }}
-                  />
+                  <div ref={segThumbRef} aria-hidden="true" className="seg-thumb" />
                   {(
                     [
                       {
@@ -917,9 +958,12 @@ export function SchemesPage() {
                         count: canonicalPartition.selectedState.length,
                       },
                     ] as const
-                  ).map((item) => (
+                  ).map((item, idx) => (
                     <button
                       key={item.id}
+                      ref={(el) => {
+                        segBtnRefs.current[idx] = el;
+                      }}
                       type="button"
                       role="tab"
                       aria-selected={scope === item.id}

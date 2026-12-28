@@ -148,6 +148,14 @@ function SingleGuideSheet({
 
   const [activeTab, setActiveTab] = useState<SheetTab>("overview");
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [entered, setEntered] = useState(false);
+
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      setEntered(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
 
   const sheetRef = useRef<HTMLElement | null>(null);
   const headerMidRef = useRef<HTMLDivElement | null>(null);
@@ -185,16 +193,21 @@ function SingleGuideSheet({
     }
   }, [scheme.slug]);
 
-  // Passive rAF scroll listener for sticky sheet header title (zero React re-renders!)
+  // Passive rAF scroll listener for sticky sheet header title (DOM updates only on threshold flip!)
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     let rafId = 0;
+    let prevShow = false;
     const onScroll = () => {
       if (rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        headerMidRef.current?.classList.toggle("show", el.scrollTop > 100);
+        const nextShow = el.scrollTop > 100;
+        if (nextShow !== prevShow) {
+          prevShow = nextShow;
+          headerMidRef.current?.classList.toggle("show", nextShow);
+        }
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
@@ -392,7 +405,7 @@ function SingleGuideSheet({
       sheetRef.current?.classList.add("dragging");
     }
     if (dy > 8 && sheetRef.current) {
-      sheetRef.current.style.transform = `translateY(${dy}px)`;
+      sheetRef.current.style.transform = `translate3d(0, ${dy}px, 0)`;
     }
   }, []);
 
@@ -428,7 +441,7 @@ function SingleGuideSheet({
       role="dialog"
       aria-modal="true"
       aria-label={cleanTitle}
-      className={`floating-sheet${isReceded ? " receded" : ""}`}
+      className={`floating-sheet${entered ? " open" : ""}${isReceded ? " receded" : ""}`}
       style={{
         zIndex: 120 + stackIndex * 4,
         pointerEvents: isTop ? "auto" : "none",
@@ -513,8 +526,11 @@ function SingleGuideSheet({
           </div>
 
           <div
-            className="grid grid-cols-3 gap-2 pt-3"
-            style={{ borderTop: "0.5px solid var(--divider)" }}
+            className="grid gap-2 pt-3"
+            style={{
+              borderTop: "0.5px solid var(--divider)",
+              gridTemplateColumns: "0.85fr 1fr 1.3fr",
+            }}
           >
             <div className="min-w-0">
               <div
@@ -544,7 +560,7 @@ function SingleGuideSheet({
                 {copy.metaPortal}
               </div>
               <div
-                className="mt-0.5 line-clamp-2 break-words text-[12px] font-bold leading-snug"
+                className="mt-0.5 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-bold leading-snug"
                 style={{ color: "var(--emerald)" }}
               >
                 {cleanDomain}
@@ -1017,11 +1033,24 @@ export function SchemeGuideSheetStack({
   onCloseAll: () => void;
   onToast: (message: string) => void;
 }) {
+  const [scrimOpen, setScrimOpen] = useState(false);
+
+  useEffect(() => {
+    if (stack.length === 0) {
+      setScrimOpen(false);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      setScrimOpen(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [stack.length]);
+
   if (stack.length === 0 || typeof document === "undefined") return null;
 
   return createPortal(
     <div className="mm-schemes-portal" data-lang={lang}>
-      <div aria-hidden="true" className="scrim open" onClick={onPop} />
+      <div aria-hidden="true" className={`scrim${scrimOpen ? " open" : ""}`} onClick={onPop} />
       {stack.map((scheme, idx) => (
         <SingleGuideSheet
           key={`${scheme.slug}-${idx}`}

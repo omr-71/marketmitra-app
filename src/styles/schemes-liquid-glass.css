@@ -29,27 +29,27 @@
   --ambient-2: rgba(227, 241, 251, 0.85);
   --ambient-3: rgba(224, 245, 236, 0.68);
 
-  --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.6) 100%);
-  --glass-card-bg: rgba(255, 255, 255, 0.94);
-  --cat-pill-bg: rgba(255, 255, 255, 0.88);
+  --glass-bg: #ffffff;
+  --glass-card-bg: #ffffff;
+  --cat-pill-bg: #ffffff;
   --glass-solid: #ffffff;
-  --glass-rim:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -0.75px 0 rgba(0, 0, 0, 0.05),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.72);
+  --sheet-bg: #f2f2f7;
+  --sheet-chrome-bg: rgba(242, 242, 247, 0.98);
+  --header-hairline: rgba(60, 60, 67, 0.14);
+  --glass-rim: inset 0 0 0 0.5px rgba(60, 60, 67, 0.12);
   --glass-shadow:
     var(--glass-rim),
-    0 10px 32px -8px rgba(12, 18, 14, 0.12),
-    0 2px 6px rgba(12, 18, 14, 0.04);
-  --track-bg: rgba(118, 118, 128, 0.12);
-  --thumb-bg: linear-gradient(180deg, #ffffff 0%, #f5f6f6 100%);
+    0 2px 8px -2px rgba(12, 18, 14, 0.08),
+    0 1px 2px rgba(12, 18, 14, 0.04);
+  --track-bg: rgba(118, 118, 128, 0.14);
+  --thumb-bg: #ffffff;
   --thumb-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 3px 10px -2px rgba(12, 18, 14, 0.14),
-    0 1px 2px rgba(12, 18, 14, 0.06);
-  --popover-bg: rgba(250, 251, 251, 0.86);
-  --scrim: rgba(12, 18, 14, 0.28);
-  --edge-top-a: rgba(242, 242, 247, 0.92);
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.05),
+    0 2px 6px -1px rgba(12, 18, 14, 0.12),
+    0 1px 2px rgba(12, 18, 14, 0.05);
+  --popover-bg: #ffffff;
+  --scrim: rgba(0, 0, 0, 0.42);
+  --edge-top-a: rgba(242, 242, 247, 0.96);
   --edge-top-b: rgba(242, 242, 247, 0.55);
 
   --mm-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
@@ -91,25 +91,25 @@
   --ambient-2: rgba(20, 62, 86, 0.22);
   --ambient-3: rgba(10, 60, 42, 0.18);
 
-  --glass-bg: linear-gradient(180deg, rgba(46, 46, 50, 0.76) 0%, rgba(28, 28, 30, 0.66) 100%);
-  --glass-card-bg: rgba(28, 28, 30, 0.94);
-  --cat-pill-bg: rgba(38, 38, 42, 0.88);
+  --glass-bg: #1c1c1e;
+  --glass-card-bg: #1c1c1e;
+  --cat-pill-bg: #1c1c1e;
   --glass-solid: #1c1c1e;
-  --glass-rim:
-    inset 0 0.75px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.06),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  --sheet-bg: #000000;
+  --sheet-chrome-bg: rgba(12, 12, 14, 0.98);
+  --header-hairline: rgba(255, 255, 255, 0.12);
+  --glass-rim: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
   --glass-shadow:
     var(--glass-rim),
-    0 14px 36px -10px rgba(0, 0, 0, 0.65);
+    0 4px 16px -6px rgba(0, 0, 0, 0.55);
   --track-bg: rgba(118, 118, 128, 0.24);
-  --thumb-bg: linear-gradient(180deg, rgba(84, 84, 88, 0.94) 0%, rgba(62, 62, 66, 0.94) 100%);
+  --thumb-bg: #3a3a3e;
   --thumb-shadow:
-    inset 0 0.75px 0 rgba(255, 255, 255, 0.3),
-    0 3px 10px -2px rgba(0, 0, 0, 0.5);
-  --popover-bg: rgba(34, 34, 38, 0.88);
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 2px 8px -2px rgba(0, 0, 0, 0.45);
+  --popover-bg: #1c1c1e;
   --scrim: rgba(0, 0, 0, 0.56);
-  --edge-top-a: rgba(0, 0, 0, 0.9);
+  --edge-top-a: rgba(0, 0, 0, 0.94);
   --edge-top-b: rgba(0, 0, 0, 0.52);
 }
 
@@ -137,25 +137,10 @@
   display: none;
 }
 
-/* Static soft radial-gradient ambient washes (zero GPU blur cost) */
-.mm-schemes-root .ambient-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  z-index: 0;
-  background:
-    radial-gradient(280px 280px at 8% 4%, var(--ambient-1) 0%, transparent 68%),
-    radial-gradient(300px 300px at 96% 26%, var(--ambient-2) 0%, transparent 68%),
-    radial-gradient(300px 260px at 42% 96%, var(--ambient-3) 0%, transparent 68%);
-}
-
-/* Lightweight Liquid Glass for compact floating chrome (capped at 14px for 60fps Android WebView) */
+/* Crisp solid pure-CSS surface for floating chrome (zero backdrop-filter for 60fps Android WebView) */
 .mm-schemes-root .lg,
 .mm-schemes-portal .lg {
   background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  backdrop-filter: blur(14px) saturate(160%);
   box-shadow: var(--glass-shadow);
   position: relative;
 }
@@ -184,9 +169,11 @@
   }
 }
 
-/* Viewport architecture — critical for REAL scroll-under blur! */
+/* Flex-column viewport architecture: pinned solid header ABOVE scroll container (zero bleed/peek!) */
 .mm-schemes-root {
   position: relative;
+  display: flex;
+  flex-direction: column;
   height: 100dvh;
   background: var(--bg-canvas);
   overflow: hidden;
@@ -194,36 +181,15 @@
 
 .mm-schemes-root .app-viewport {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
   overflow: hidden;
   background: var(--bg-canvas);
-  transform-origin: center top;
-  transition:
-    transform 400ms var(--spring-soft),
-    border-radius 400ms var(--spring-soft);
-}
-
-.mm-schemes-root.sheet-depth-1 .app-viewport {
-  transform: scale(0.925) translateY(-6px);
-  border-radius: 36px;
-}
-
-.mm-schemes-root .edge-mask-top {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(env(safe-area-inset-top) + 104px);
-  z-index: 28;
-  pointer-events: none;
-  background: linear-gradient(180deg, var(--edge-top-a) 0%, var(--edge-top-b) 55%, transparent 100%);
-  opacity: 0;
-  transition: opacity 200ms ease;
-}
-
-.mm-schemes-root .edge-mask-top.show {
-  opacity: 1;
+  transform: none;
+  filter: none;
+  border-radius: 0;
 }
 
 .mm-schemes-root .edge-mask-bottom {
@@ -237,24 +203,23 @@
   background: linear-gradient(0deg, var(--edge-top-a) 0%, var(--edge-top-b) 48%, transparent 100%);
 }
 
-/* Floating Transparent Top Bar */
+/* Solid Pinned Top Bar (sits OUTSIDE .scroll-area so rows can NEVER bleed behind Schemes) */
 .mm-schemes-root .top-bar {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) + 12px);
-  left: 14px;
-  right: 14px;
-  height: 44px;
+  position: relative;
+  flex-shrink: 0;
+  padding: calc(var(--mm-safe-top, env(safe-area-inset-top, 0px)) + 8px) 14px 8px;
+  min-height: calc(var(--mm-safe-top, env(safe-area-inset-top, 0px)) + 56px);
   z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  pointer-events: none;
-  background: transparent;
-  border: 0;
+  background-color: var(--bg-canvas);
+  border-bottom: 0.5px solid transparent;
+  transition: border-color 180ms ease;
 }
 
-.mm-schemes-root .top-bar > * {
-  pointer-events: auto;
+.mm-schemes-root .top-bar.scrolled {
+  border-bottom-color: var(--header-hairline);
 }
 
 .mm-schemes-root .top-right-group {
@@ -337,14 +302,15 @@
   100% { box-shadow: 0 0 0 0 rgba(18, 161, 101, 0); }
 }
 
-/* Scrollable body — no z-index stacking context so .sticky-scope-wrap (z:32) layers above .edge-mask-top (z:28) */
+/* Scrollable body strictly below pinned .top-bar */
 .mm-schemes-root .scroll-area {
   position: relative;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  padding: calc(env(safe-area-inset-top) + 64px) 16px
+  padding: 6px 16px
     calc(var(--mm-bottom-nav-h, 76px) + env(safe-area-inset-bottom, 0px) + 92px);
 }
 
@@ -518,13 +484,17 @@
 .mm-schemes-root .sticky-scope-wrap {
   position: sticky;
   top: 0;
-  z-index: 32;
-  padding: 4px 0 8px;
-  background: transparent;
-  border: 0;
+  z-index: 20;
+  padding: 6px 16px 8px;
+  margin: 0 -16px 4px;
+  background-color: var(--bg-canvas);
+  border-bottom: 0.5px solid transparent;
   box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  transition: border-color 180ms ease;
+}
+
+.mm-schemes-root .sticky-scope-wrap.stuck {
+  border-bottom-color: var(--header-hairline);
 }
 
 .mm-schemes-root .scope-pill {
@@ -532,11 +502,9 @@
   height: 44px;
   border-radius: 999px;
   padding: 4px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  align-items: center;
   background: var(--track-bg);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  backdrop-filter: blur(14px) saturate(160%);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
   touch-action: none;
   user-select: none;
@@ -546,12 +514,14 @@
   position: absolute;
   top: 4px;
   bottom: 4px;
-  left: 4px;
-  width: calc((100% - 8px) / 3);
+  left: 0;
+  width: 0;
   border-radius: 999px;
   background: var(--thumb-bg);
   box-shadow: var(--thumb-shadow);
-  transition: transform 380ms cubic-bezier(0.32, 1.22, 0.45, 1);
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 300ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
 }
 
@@ -562,7 +532,10 @@
 .mm-schemes-root .seg-btn {
   position: relative;
   z-index: 2;
-  font-size: 13px;
+  flex: 1 1 auto;
+  height: 100%;
+  padding: 0 8px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-secondary);
   white-space: nowrap;
@@ -578,7 +551,7 @@
 }
 
 .mm-schemes-root .seg-count {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   opacity: 0.65;
 }
@@ -914,7 +887,7 @@
   color: var(--ink);
 }
 
-/* Popover menu (exact prototype values, ZERO theme/language toggles!) */
+/* Popover menu (crisp opaque surface, ZERO theme/language toggles!) */
 .mm-schemes-root .popover {
   position: absolute;
   top: 48px;
@@ -923,17 +896,14 @@
   padding: 8px;
   border-radius: 22px;
   background: var(--popover-bg);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  backdrop-filter: blur(14px) saturate(160%);
   box-shadow:
-    inset 0 0.75px 0 rgba(255, 255, 255, 0.52),
     0 0 0 0.5px var(--divider),
-    0 18px 38px -10px rgba(0, 0, 0, 0.22);
+    0 14px 32px -10px rgba(0, 0, 0, 0.2);
   transform-origin: top right;
-  transform: scale(0.86) translateY(-6px);
+  transform: scale(0.9) translateY(-6px);
   opacity: 0;
   pointer-events: none;
-  transition: transform 240ms var(--spring), opacity 180ms ease;
+  transition: transform 220ms var(--spring-soft), opacity 160ms ease;
   z-index: 60;
 }
 
@@ -965,7 +935,7 @@
   background: var(--bg-row-active);
 }
 
-/* Portaled Floating Sheet Stack (ABOVE BottomNav!) */
+/* Portaled Floating Sheet Stack (ABOVE BottomNav! 100% solid opaque, zero WebView ghost glitch!) */
 .mm-schemes-portal .scrim {
   position: fixed;
   inset: 0;
@@ -973,7 +943,7 @@
   background: var(--scrim);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 300ms ease;
+  transition: opacity 240ms ease;
 }
 
 .mm-schemes-portal .scrim.open {
@@ -990,23 +960,25 @@
   max-width: 580px;
   margin: 0 auto;
   border-radius: 34px 34px 0 0;
-  background: var(--bg-canvas);
+  background-color: var(--sheet-bg);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 -8px 42px rgba(0, 0, 0, 0.24);
+    0 0 0 0.5px var(--divider),
+    0 -8px 36px rgba(0, 0, 0, 0.22);
   z-index: 120;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transform: translateY(0);
+  isolation: isolate;
+  contain: layout paint style;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translate3d(0, 100%, 0);
   transform-origin: center top;
-  transition: transform 400ms var(--spring-soft);
-  animation: mmSheetRise 360ms var(--spring-soft);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes mmSheetRise {
-  from { transform: translateY(104%); }
-  to { transform: translateY(0); }
+.mm-schemes-portal .floating-sheet.open {
+  transform: translate3d(0, 0, 0);
 }
 
 @media (min-width: 600px) {
@@ -1024,8 +996,8 @@
   max-height: 78dvh;
 }
 
-.mm-schemes-portal .floating-sheet.receded {
-  transform: translateY(8px) scale(0.94);
+.mm-schemes-portal .floating-sheet.open.receded {
+  transform: translate3d(0, 8px, 0) scale(0.95);
 }
 
 .mm-schemes-portal .floating-sheet.dragging {
@@ -1040,6 +1012,7 @@
   touch-action: none;
   cursor: grab;
   flex-shrink: 0;
+  background-color: var(--sheet-chrome-bg);
   z-index: 10;
 }
 
@@ -1058,6 +1031,8 @@
   justify-content: space-between;
   gap: 10px;
   flex-shrink: 0;
+  background-color: var(--sheet-chrome-bg);
+  border-bottom: 0.5px solid var(--hairline);
   z-index: 10;
 }
 
@@ -1067,19 +1042,21 @@
   gap: 7px;
   min-width: 0;
   opacity: 0;
-  transform: translateY(4px);
+  transform: translate3d(0, 4px, 0);
   transition: opacity 200ms ease, transform 240ms var(--spring-soft);
 }
 
 .mm-schemes-portal .sheet-topbar-mid.show {
   opacity: 1;
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0);
 }
 
 .mm-schemes-portal .sheet-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 0 14px 104px;
+  background-color: var(--sheet-bg);
+  padding: 10px 14px 104px;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -1089,9 +1066,12 @@
 
 .mm-schemes-portal .sheet-dock {
   position: absolute;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
-  left: 14px;
-  right: 14px;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 10px 14px calc(env(safe-area-inset-bottom, 0px) + 14px);
+  background-color: var(--sheet-chrome-bg);
+  border-top: 0.5px solid var(--divider);
   display: flex;
   align-items: center;
   gap: 9px;

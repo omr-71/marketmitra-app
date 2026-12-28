@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Banknote,
@@ -91,6 +91,18 @@ export function EligibilityFinderSheet({
   const [showStatePicker, setShowStatePicker] = useState(false);
   const [profile, setProfile] = useState<FarmerProfileOption>("all");
   const [goal, setGoal] = useState<GoalOption>("all");
+  const [entered, setEntered] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setEntered(false);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      setEntered(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open]);
 
   const matchedSchemes = useMemo(() => {
     const allowedCats = GOAL_CATEGORIES[goal];
@@ -130,12 +142,12 @@ export function EligibilityFinderSheet({
 
   return createPortal(
     <div className="mm-schemes-portal" data-lang={lang}>
-      <div aria-hidden="true" className="scrim open" onClick={onClose} />
+      <div aria-hidden="true" className={`scrim${entered ? " open" : ""}`} onClick={onClose} />
       <section
         role="dialog"
         aria-modal="true"
         aria-label={copy.finderTitle}
-        className="floating-sheet half"
+        className={`floating-sheet half${entered ? " open" : ""}`}
         style={{ zIndex: 125 }}
       >
         <div className="grab-zone">
