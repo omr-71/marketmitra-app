@@ -102,7 +102,7 @@ const MemoCropTile = memo(function MemoCropTile({
     >
       {active && (
         <span className="absolute right-1.5 top-1.5 z-10 grid size-5 place-items-center rounded-full bg-[#059669] dark:bg-[#10B981]">
-          <Check className="size-3 text-white dark:text-[#04130C]" strokeWidth={3} />
+          <Check className="size-3 text-white dark:text-[#04130C]" strokeWidth={2.2} />
         </span>
       )}
       <span className="grid size-[52px] place-items-center rounded-full bg-[#F1F5F2] dark:bg-[#1C2520]">
@@ -128,12 +128,18 @@ export function CropsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { location } = useLocationContext();
-  const { quintals: qty, updateMemory: updateFarmMemory } = useSyncedFarmMemory();
+  const { quintals: syncedQty, updateMemory: updateFarmMemory } = useSyncedFarmMemory();
+  const [qty, setDraftQty] = useState(syncedQty);
   const [selected, setSelectedState] = useState(() => cachedCropState.selected);
   const [category, setCategory] = useState<CropCategory>("all");
 
+  useEffect(() => {
+    setDraftQty(syncedQty);
+  }, [syncedQty]);
+
   const setQty = (val: number | ((prev: number) => number)) => {
     const next = typeof val === "function" ? val(qty) : val;
+    setDraftQty(next);
     updateFarmMemory({ quintals: next });
   };
 
@@ -306,7 +312,7 @@ export function CropsPage() {
                 className="press grid size-9 place-items-center rounded-full bg-muted md:size-10 dark:bg-[#1C2420]"
                 aria-label="Decrease"
               >
-                <Minus className="size-4" />
+                <Minus className="size-4" strokeWidth={1.9} />
               </button>
               <input
                 type="number"
@@ -334,7 +340,7 @@ export function CropsPage() {
                 className="press grid size-9 place-items-center rounded-full bg-primary text-primary-foreground md:size-10"
                 aria-label="Increase"
               >
-                <Plus className="size-4" />
+                <Plus className="size-4" strokeWidth={1.9} />
               </button>
             </div>
           </div>
@@ -369,7 +375,8 @@ export function CropsPage() {
             max={200}
             step={1}
             value={Math.min(qty, 200)}
-            onChange={setQty}
+            onChange={setDraftQty}
+            onCommit={setQty}
             ariaLabel={t("quantity")}
             className="mt-2.5 md:mt-4"
           />
@@ -417,7 +424,7 @@ export function CropsPage() {
           >
             <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
               {t("compareMarkets")}
-              <ArrowRight className="size-5 lg:size-4" />
+              <ArrowRight className="size-5 lg:size-4" strokeWidth={1.9} />
             </span>
           </button>
         </div>

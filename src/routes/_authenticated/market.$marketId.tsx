@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { buildPageHead, canonicalUrl, SITE_URL } from "@/lib/seo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { Screen, TopBar } from "@/components/app-shell";
+import { Screen } from "@/components/app-shell";
+import { MarketAdviceCard } from "@/components/MarketAdviceCard";
 import { navBridge } from "@/components/navigation/NavContext";
 import { UnavailableState } from "@/components/market-meta";
 import { ChartSkeleton, Shimmer } from "@/components/skeletons";
@@ -19,7 +20,6 @@ import {
   DEFAULT_DIESEL_PRICE_PER_LITRE,
   DEFAULT_MARKET_FEE_PERCENT,
   DEFAULT_PETROL_PRICE_PER_LITRE,
-  autoSelectVehicleForLoad,
   calculateMarketNet,
   normalizeRouteDistanceKm,
 } from "@/lib/market-math";
@@ -38,7 +38,6 @@ import {
   writeCachedRoadRoutes,
 } from "@/lib/market-queries";
 import {
-  TRANSPORT_VEHICLES,
   getTransportVehicle,
   roadDistanceKm,
   type Coords,
@@ -54,37 +53,93 @@ import {
   localizeUnit,
   localizeUnitShort,
   localizeVariety,
-  localizeVehicle,
 } from "@/lib/market-locale";
-import { toast } from "sonner";
-import {
-  ArrowRight,
-  BarChart3,
-  ChevronDown,
-  Minus,
-  Plus,
-  RefreshCw,
-  TrendingUp,
-} from "lucide-react";
+import { ArrowRight, BarChart3, Check, TrendingUp, X } from "lucide-react";
 
-function WhatsAppIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L0 24l6.335-1.662c1.746.953 3.71 1.456 5.711 1.457h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-    </svg>
-  );
+const QTY_PRESETS = [5, 10, 20, 50, 100] as const;
+
+function recommendVehicleForQuintals(quintals: number): VehicleTypeId {
+  const safeQty = Math.max(1, Number.isFinite(quintals) ? quintals : 20);
+  if (safeQty <= 12) return "pickup";
+  if (safeQty <= 35) return "tractor";
+  return "truck";
 }
 
-const recentPricesTitles: Record<Lang, string> = {
-  en: "Recent Prices",
-  mr: "अलीकडील भाव",
-  hi: "हाल के भाव",
-};
-
-const editFuelFeeLabels: Record<Lang, string> = {
-  en: "Edit fuel / fee",
-  mr: "इंधन / फी बदला",
-  hi: "ईंधन / शुल्क बदलें",
+const DETAIL_COPY: Record<
+  Lang,
+  {
+    back: string;
+    goodTimeToSell: string;
+    holdRising: string;
+    arrivals: string;
+    netCashCalculator: string;
+    quantity: string;
+    grossRevenue: string;
+    transportCost: string;
+    hamaliWeighing: string;
+    netCashInHand: string;
+    editFee: string;
+    editFeeTitle: string;
+    done: string;
+    historyTitle: string;
+    forecastCta: string;
+    copiedToast: string;
+  }
+> = {
+  en: {
+    back: "Back",
+    goodTimeToSell: "Good Time to Sell",
+    holdRising: "Hold · Rising",
+    arrivals: "Arrivals",
+    netCashCalculator: "Net Cash Calculator",
+    quantity: "Quantity",
+    grossRevenue: "Gross Revenue",
+    transportCost: "Transport",
+    hamaliWeighing: "Mandi Hamali / Weighing",
+    netCashInHand: "Net Cash in Hand",
+    editFee: "Edit Fee",
+    editFeeTitle: "Edit Transport & Mandi Fee",
+    done: "Done",
+    historyTitle: "7-Day Price History",
+    forecastCta: "View 7D / 14D / 30D Price Forecast",
+    copiedToast: "Summary copied · Opening WhatsApp",
+  },
+  mr: {
+    back: "मागे",
+    goodTimeToSell: "विक्रीसाठी योग्य वेळ",
+    holdRising: "थांबा · भाव वाढत आहेत",
+    arrivals: "आवक",
+    netCashCalculator: "निव्वळ रोख कॅल्क्युलेटर",
+    quantity: "प्रमाण",
+    grossRevenue: "एकूण रक्कम",
+    transportCost: "वाहतूक",
+    hamaliWeighing: "बाजार हमाली / तोलाई",
+    netCashInHand: "हातात निव्वळ रोख",
+    editFee: "फी बदला",
+    editFeeTitle: "वाहतूक व बाजार फी बदला",
+    done: "पूर्ण झाले",
+    historyTitle: "7 दिवसांचा भाव इतिहास",
+    forecastCta: "7D / 14D / 30D भाव अंदाज पहा",
+    copiedToast: "रिपोर्ट कॉपी झाला · WhatsApp उघडत आहे",
+  },
+  hi: {
+    back: "पीछे",
+    goodTimeToSell: "बेचने का अच्छा समय",
+    holdRising: "रुकें · भाव बढ़ रहे हैं",
+    arrivals: "आवक",
+    netCashCalculator: "शुद्ध नकद कैलकुलेटर",
+    quantity: "मात्रा",
+    grossRevenue: "कुल बिक्री",
+    transportCost: "परिवहन",
+    hamaliWeighing: "मंडी हमाली / तुलाई",
+    netCashInHand: "हाथ में शुद्ध नकद",
+    editFee: "शुल्क बदलें",
+    editFeeTitle: "परिवहन और मंडी शुल्क बदलें",
+    done: "हो गया",
+    historyTitle: "7 दिन का भाव इतिहास",
+    forecastCta: "7D / 14D / 30D भाव पूर्वानुमान देखें",
+    copiedToast: "रिपोर्ट कॉपी हुई · WhatsApp खुल रहा है",
+  },
 };
 
 const MarketHistoryBarChart = lazy(() => import("@/components/charts/market-history-bar-chart"));
@@ -135,8 +190,265 @@ function formatSignedInr(diff: number): string {
   return inr(0);
 }
 
+/**
+ * Isolated 60fps Net Cash Calculator.
+ * Keeps local `qty` state + native `<input type="range">` with zero CSS transitions
+ * so dragging NEVER re-renders the Hero card, 7-day bar chart, or router.
+ */
+const MarketNetCalculator = memo(function MarketNetCalculator({
+  initialQty,
+  modalPrice,
+  roadKm,
+  durationMin,
+  isExactRoute,
+  transportPending,
+  dieselPrice,
+  petrolPrice,
+  customFuelPrice,
+  customMileage,
+  commission,
+  unitLabel,
+  unitShort,
+  copy,
+  localComparisonHint,
+  onOpenEditFee,
+  onCommitQty,
+}: {
+  initialQty: number;
+  modalPrice: number;
+  roadKm: number | null;
+  durationMin: number | null;
+  isExactRoute: boolean;
+  transportPending: boolean;
+  dieselPrice: number;
+  petrolPrice: number;
+  customFuelPrice: number | null;
+  customMileage: number | null;
+  commission: number;
+  unitLabel: string;
+  unitShort: string;
+  copy: (typeof DETAIL_COPY)[Lang];
+  localComparisonHint: string | null;
+  onOpenEditFee: () => void;
+  onCommitQty: (finalQty: number) => void;
+}) {
+  const [qty, setQty] = useState(initialQty);
+  const [isGliding, setIsGliding] = useState(false);
+  const glideTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setQty(initialQty);
+  }, [initialQty]);
+
+  useEffect(() => {
+    return () => {
+      if (glideTimerRef.current) window.clearTimeout(glideTimerRef.current);
+    };
+  }, []);
+
+  const triggerPresetGlide = (preset: number) => {
+    if (glideTimerRef.current) window.clearTimeout(glideTimerRef.current);
+    setIsGliding(true);
+    setQty(preset);
+    onCommitQty(preset);
+    glideTimerRef.current = window.setTimeout(() => setIsGliding(false), 240);
+  };
+
+  const stopGlideForDrag = () => {
+    if (glideTimerRef.current) window.clearTimeout(glideTimerRef.current);
+    if (isGliding) setIsGliding(false);
+  };
+
+  const vehicleId = recommendVehicleForQuintals(qty);
+  const activeVehicle = getTransportVehicle(vehicleId);
+  const baseFuel = activeVehicle.fuelType === "petrol" ? petrolPrice : dieselPrice;
+  const effectiveFuelPrice = customFuelPrice ?? baseFuel;
+  const effectiveMileage = customMileage ?? activeVehicle.defaultMileageKmL;
+
+  const netResult = useMemo(
+    () =>
+      calculateMarketNet({
+        modalPrice,
+        quintals: qty,
+        distanceKm: roadKm,
+        vehicleId,
+        fuelPricePerLitre: effectiveFuelPrice,
+        mileageKmPerLitre: effectiveMileage,
+        feePercent: commission,
+        durationMin,
+        isExactRoute,
+      }),
+    [
+      modalPrice,
+      qty,
+      roadKm,
+      vehicleId,
+      effectiveFuelPrice,
+      effectiveMileage,
+      commission,
+      durationMin,
+      isExactRoute,
+    ],
+  );
+
+  const ratio = (Math.max(1, Math.min(100, qty)) - 1) / 99;
+
+  return (
+    <section className="mm-markets-card space-y-4 p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="whitespace-nowrap font-display text-base font-bold text-foreground">
+          {copy.netCashCalculator}
+        </h2>
+
+        <button
+          type="button"
+          onClick={onOpenEditFee}
+          className="press whitespace-nowrap rounded-full bg-black/[0.05] px-3 py-1 font-sans text-xs font-semibold text-[#0B6E46] transition-colors hover:bg-black/[0.08] dark:bg-white/[0.08] dark:text-[#30D158]"
+        >
+          {copy.editFee}
+        </button>
+      </div>
+
+      {/* Quantity Row + Native 60fps iOS Slider (glides on preset tap, instant on finger drag) */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-sans text-xs font-semibold text-muted-foreground">
+            {copy.quantity}
+          </span>
+          <span className="rounded-full bg-[#0B6E46]/12 px-2.5 py-0.5 font-sans text-xs font-bold text-[#0B6E46] tabular-nums dark:bg-[#30D158]/16 dark:text-[#30D158]">
+            {qty} {unitShort}
+          </span>
+        </div>
+
+        <div className="mm-markets-slider-wrap" data-glide={isGliding}>
+          <div className="mm-markets-slider-track" aria-hidden="true">
+            <div className="mm-markets-slider-fill" style={{ transform: `scaleX(${ratio})` }} />
+          </div>
+          <input
+            type="range"
+            min={1}
+            max={100}
+            step={1}
+            value={qty}
+            aria-label={copy.quantity}
+            data-no-tab-swipe
+            onPointerDown={stopGlideForDrag}
+            onTouchStart={stopGlideForDrag}
+            onInput={(e) => setQty(Number((e.target as HTMLInputElement).value))}
+            onChange={(e) => setQty(Number(e.target.value))}
+            onPointerUp={() => onCommitQty(qty)}
+            onTouchEnd={() => onCommitQty(qty)}
+            onBlur={() => onCommitQty(qty)}
+            className="mm-markets-range"
+          />
+        </div>
+
+        <div className="grid grid-cols-5 gap-1.5">
+          {QTY_PRESETS.map((preset) => {
+            const active = qty === preset;
+            return (
+              <button
+                key={preset}
+                type="button"
+                aria-pressed={active}
+                onClick={() => triggerPresetGlide(preset)}
+                className={`press h-8 rounded-full font-sans text-[11.5px] font-semibold tabular-nums transition-colors ${
+                  active
+                    ? "bg-[#0B6E46] text-white dark:bg-[#30D158] dark:text-[#04130C]"
+                    : "bg-black/[0.05] text-foreground/80 hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-[#D5DFD9]"
+                }`}
+              >
+                {preset}
+                {unitShort}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Hairline Divider + Clean 3-Row Ledger */}
+      <dl className="divide-y divide-border/50 border-t border-border/50 text-sm">
+        <div className="flex items-center justify-between gap-3 py-2.5">
+          <dt className="min-w-0 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
+            {copy.grossRevenue}{" "}
+            <span className="tabular-nums opacity-80">
+              ({qty} {unitShort} × {inr(modalPrice)})
+            </span>
+          </dt>
+          <dd className="shrink-0 font-display font-bold text-foreground tabular-nums">
+            {inr(netResult.grossValue)}
+          </dd>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 py-2.5">
+          <dt className="min-w-0 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
+            {copy.transportCost}
+            {netResult.transport ? (
+              <span className="ml-1 tabular-nums opacity-80">
+                ({netResult.transport.isExactRoute ? "" : "~"}
+                {netResult.transport.distanceKm} km)
+              </span>
+            ) : null}
+          </dt>
+          <dd className="shrink-0 font-display font-bold text-muted-foreground tabular-nums">
+            {transportPending ? (
+              <span
+                className="inline-block h-4 w-14 animate-pulse rounded bg-muted"
+                aria-hidden="true"
+              />
+            ) : netResult.transport ? (
+              `−${inr(netResult.transportCost)}`
+            ) : (
+              "—"
+            )}
+          </dd>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 py-2.5">
+          <dt className="min-w-0 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
+            {copy.hamaliWeighing} <span className="tabular-nums opacity-80">({commission}%)</span>
+          </dt>
+          <dd className="shrink-0 font-display font-bold text-muted-foreground tabular-nums">
+            −{inr(netResult.marketFee)}
+          </dd>
+        </div>
+      </dl>
+
+      {/* Unmistakable High-Contrast Emerald Net Cash in Hand Box */}
+      <div className="flex items-center justify-between gap-3 rounded-[18px] bg-[#0B6E46] px-4 py-4 text-white shadow-xs dark:bg-[#30D158] dark:text-[#04130C]">
+        <div className="min-w-0">
+          <p className="font-sans text-xs font-semibold opacity-90">{copy.netCashInHand}</p>
+          <p className="mt-0.5 font-sans text-xs font-medium opacity-80 tabular-nums">
+            {inr(netResult.netPerQuintal)} / {unitLabel}
+          </p>
+        </div>
+
+        {transportPending ? (
+          <Shimmer className="h-9 w-28 shrink-0 rounded-xl opacity-30" />
+        ) : (
+          <p className="shrink-0 font-display text-[28px] font-extrabold leading-none tracking-tight tabular-nums">
+            {inr(netResult.netInHand)}
+          </p>
+        )}
+      </div>
+
+      {/* Clean 1-line comparison note */}
+      {localComparisonHint && (
+        <p className="flex items-center gap-1.5 font-sans text-xs font-medium text-muted-foreground">
+          <TrendingUp
+            className="size-3.5 shrink-0 text-[#0B6E46] dark:text-[#30D158]"
+            strokeWidth={1.85}
+          />
+          <span className="truncate">{localComparisonHint}</span>
+        </p>
+      )}
+    </section>
+  );
+});
+
 function MarketDetailPage() {
   const { t, lang } = useLang();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { marketId } = Route.useParams();
   const {
@@ -153,6 +465,7 @@ function MarketDetailPage() {
   const effectiveState = searchState || location?.state || "Maharashtra";
 
   const crop = findCrop(cropId) ?? crops[0]!;
+  const copy = DETAIL_COPY[lang];
   const cropDisplayName = crop.name[lang];
   const localizedMarket = localizeMarketName(marketId, lang);
   const localizedDistrict = localizeDistrict(effectiveDistrict, lang);
@@ -163,36 +476,39 @@ function MarketDetailPage() {
   const loadRoadRoutes = useServerFn(getRoadRoutes);
   const loadFuelRates = useServerFn(getLiveFuelRates);
 
-  const {
-    quintals: syncedQuintals,
-    memory: farmMem,
-    updateMemory: updateFarmMemory,
-  } = useSyncedFarmMemory();
-  const [batchQty, setBatchQty] = useState(searchQty ?? syncedQuintals);
-  const [vehicleId, setVehicleId] = useState<VehicleTypeId>(
-    () =>
-      (farmMem.vehicleId as VehicleTypeId | undefined) ??
-      autoSelectVehicleForLoad(searchQty ?? syncedQuintals),
-  );
-  const [mileageKmL, setMileageKmL] = useState<number>(
-    () => getTransportVehicle(vehicleId).defaultMileageKmL,
-  );
+  const { quintals: syncedQuintals, updateMemory: updateFarmMemory } = useSyncedFarmMemory();
+  const initialQty = Math.max(1, Math.min(100, Math.round(searchQty ?? syncedQuintals)));
+  const [committedQty, setCommittedQty] = useState(initialQty);
   const [customFuelPrice, setCustomFuelPrice] = useState<number | null>(null);
+  const [customMileage, setCustomMileage] = useState<number | null>(null);
   const [commission, setCommission] = useState(searchCommission ?? DEFAULT_MARKET_FEE_PERCENT);
-  const [showEditFuelFee, setShowEditFuelFee] = useState(false);
+  const [showFeeSheet, setShowFeeSheet] = useState(false);
   const [resolvedMarketCoords, setResolvedMarketCoords] = useState<Coords | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (searchQty != null) {
-      setBatchQty(searchQty);
-    } else {
-      setBatchQty(syncedQuintals);
-    }
+    setCommittedQty(Math.max(1, Math.min(100, Math.round(searchQty ?? syncedQuintals))));
   }, [searchQty, syncedQuintals]);
 
   useEffect(() => {
     if (searchCommission != null) setCommission(searchCommission);
   }, [searchCommission]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showFeeSheet) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowFeeSheet(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showFeeSheet]);
 
   useEffect(() => {
     if (!marketId) return;
@@ -205,25 +521,26 @@ function MarketDetailPage() {
     });
   }, [marketId, crop.name.en, effectiveDistrict]);
 
-  // Always keep mileage synchronized with the active vehicle's default whenever vehicle changes.
-  useEffect(() => {
-    setMileageKmL(getTransportVehicle(vehicleId).defaultMileageKmL);
-  }, [vehicleId]);
+  const handleCommitQty = useCallback(
+    (finalQty: number) => {
+      const clamped = Math.max(1, Math.min(100, Math.round(finalQty)));
+      setCommittedQty(clamped);
+      updateFarmMemory({ quintals: clamped });
+      void navigate({
+        to: "/market/$marketId",
+        params: { marketId },
+        search: (prev) => ({ ...prev, qty: clamped }),
+        replace: true,
+      });
+    },
+    [updateFarmMemory, navigate, marketId],
+  );
 
-  const handleSetBatchQty = (nextQty: number) => {
-    const clamped = Math.max(1, Math.min(500, Math.round(nextQty)));
-    setBatchQty(clamped);
-    updateFarmMemory({ quintals: clamped });
-  };
+  const handleOpenEditFee = useCallback(() => {
+    setShowFeeSheet(true);
+  }, []);
 
-  const handleSelectVehicle = (nextId: VehicleTypeId) => {
-    const nextVehicle = getTransportVehicle(nextId);
-    setVehicleId(nextId);
-    setMileageKmL(nextVehicle.defaultMileageKmL);
-    setCustomFuelPrice(null);
-    updateFarmMemory({ vehicleId: nextId });
-  };
-
+  const vehicleId = recommendVehicleForQuintals(committedQty);
   const activeVehicle = useMemo(() => getTransportVehicle(vehicleId), [vehicleId]);
 
   const cachedFuel = useMemo(
@@ -250,12 +567,11 @@ function MarketDetailPage() {
     retry: false,
   });
 
-  const baseFuelPrice =
-    activeVehicle.fuelType === "petrol"
-      ? (fuelQuery.data?.petrol ?? DEFAULT_PETROL_PRICE_PER_LITRE)
-      : (fuelQuery.data?.diesel ?? DEFAULT_DIESEL_PRICE_PER_LITRE);
-  const effectiveFuelPrice = customFuelPrice ?? baseFuelPrice;
-  const effectiveMileage = mileageKmL;
+  const dieselPrice = fuelQuery.data?.diesel ?? DEFAULT_DIESEL_PRICE_PER_LITRE;
+  const petrolPrice = fuelQuery.data?.petrol ?? DEFAULT_PETROL_PRICE_PER_LITRE;
+  const effectiveFuelPrice =
+    customFuelPrice ?? (activeVehicle.fuelType === "petrol" ? petrolPrice : dieselPrice);
+  const effectiveMileage = customMileage ?? activeVehicle.defaultMileageKmL;
 
   const origin = useMemo<Coords | null>(
     () =>
@@ -292,7 +608,6 @@ function MarketDetailPage() {
   }, [marketId, effectiveDistrict, effectiveState, syncMarketCoords]);
 
   const marketCoords = syncMarketCoords ?? resolvedMarketCoords;
-
   const cachedRoute = useMemo(() => readCachedRoadRoute(origin, marketId), [origin, marketId]);
 
   const routeSignature =
@@ -349,8 +664,6 @@ function MarketDetailPage() {
     staleTime: 10 * 60 * 1000,
   });
 
-  // Synchronously seed from the already-loaded district Markets cache so tapping a mandi
-  // opens on the exact same validated crop/variety/mandi row with ZERO ₹2,400 -> ₹1,950 jump.
   const cachedDistrictRecord = useMemo(
     () =>
       findCachedDistrictMarketRecord(queryClient, {
@@ -368,16 +681,12 @@ function MarketDetailPage() {
     [todayQuery.data?.records, marketId, searchVariety],
   );
 
-  // Never fabricate default/benchmark prices; show skeleton while loading or unavailable if none exist.
   const activeRecord = liveRecord ?? cachedDistrictRecord;
   const priceLoading = !activeRecord && todayQuery.isPending;
 
-  const points = historyQuery.data?.points ?? [];
-
-  // Shared 21-day official history window (synced 1:1 with Forecast screen)
   const historyWindow = useMemo(
-    () => buildRecentPriceHistoryWindow(points, activeRecord, 21),
-    [points, activeRecord],
+    () => buildRecentPriceHistoryWindow(historyQuery.data?.points ?? [], activeRecord, 21),
+    [historyQuery.data?.points, activeRecord],
   );
   const recentHistoryPoints = historyWindow.points;
 
@@ -390,8 +699,6 @@ function MarketDetailPage() {
     [recentHistoryPoints, lang],
   );
 
-  // Unified single-source-of-truth math: matches Compare Markets & Mitra AI down to ₹0!
-  // Never block Net-in-hand behind live fuel-rate fetch; use cached/default fuel immediately and refine seamlessly.
   const exactRoute = cachedRoute ?? roadRouteQuery.data?.routes?.[0] ?? null;
   const transportPending = Boolean(
     origin && marketCoords && !exactRoute && roadRouteQuery.isPending && !syncMarketCoords,
@@ -400,14 +707,13 @@ function MarketDetailPage() {
   const rawRoadKm = exactRoute?.distanceKm ?? fallbackKm;
   const roadKm = normalizeRouteDistanceKm(rawRoadKm);
 
-  const netResult = useMemo(
+  const shareNetResult = useMemo(
     () =>
       calculateMarketNet({
         modalPrice: activeRecord?.modalPrice ?? 0,
-        quintals: batchQty,
+        quintals: committedQty,
         distanceKm: roadKm,
         vehicleId,
-        trips: 1,
         fuelPricePerLitre: effectiveFuelPrice,
         mileageKmPerLitre: effectiveMileage,
         feePercent: commission,
@@ -416,7 +722,7 @@ function MarketDetailPage() {
       }),
     [
       activeRecord?.modalPrice,
-      batchQty,
+      committedQty,
       roadKm,
       vehicleId,
       effectiveFuelPrice,
@@ -427,14 +733,6 @@ function MarketDetailPage() {
     ],
   );
 
-  const transport = netResult.transport;
-  const grossValue = netResult.grossValue;
-  const transportDeduction = netResult.transportCost;
-  const commissionCost = netResult.marketFee;
-  const netProfit = netResult.netInHand;
-  const netPerQuintal = netResult.netPerQuintal;
-
-  // Smart next-best action: compare net vs nearest local mandi in the cached scoped pool
   const localComparisonHint = useMemo(() => {
     if (!activeRecord || !origin) return null;
     const cachedScoped = queryClient.getQueryData(
@@ -457,10 +755,9 @@ function MarketDetailPage() {
         if (dKm == null) return null;
         const calc = calculateMarketNet({
           modalPrice: rec.modalPrice,
-          quintals: batchQty,
+          quintals: committedQty,
           distanceKm: dKm,
           vehicleId,
-          trips: 1,
           fuelPricePerLitre: effectiveFuelPrice,
           mileageKmPerLitre: effectiveMileage,
           feePercent: commission,
@@ -471,14 +768,14 @@ function MarketDetailPage() {
     if (withDist.length === 0) return null;
     withDist.sort((a, b) => a.dKm - b.dKm);
     const nearest = withDist[0]!;
-    const delta = netProfit - nearest.net;
+    const delta = shareNetResult.netInHand - nearest.net;
     if (delta <= 100) return null;
     const nearestName = localizeMarketName(nearest.rec.market, lang);
     return lang === "mr"
-      ? `${localizedMarket} मध्ये ${nearestName} पेक्षा ${inr(delta)} जास्त निव्वळ कमाई (इंधन व फी वजा)`
+      ? `${localizedMarket} मध्ये ${nearestName} पेक्षा +${inr(delta)} जास्त निव्वळ कमाई`
       : lang === "hi"
-        ? `${localizedMarket} में ${nearestName} से ${inr(delta)} ज़्यादा शुद्ध कमाई (ईंधन व शुल्क बाद)`
-        : `${localizedMarket} earns +${inr(delta)} more than ${nearestName} local after fuel & fee`;
+        ? `${localizedMarket} में ${nearestName} से +${inr(delta)} ज़्यादा शुद्ध कमाई`
+        : `${localizedMarket} earns +${inr(delta)} more than ${nearestName}`;
   }, [
     activeRecord,
     origin,
@@ -486,17 +783,16 @@ function MarketDetailPage() {
     crop.commodity,
     effectiveState,
     effectiveDistrict,
-    batchQty,
+    committedQty,
     vehicleId,
     effectiveFuelPrice,
     effectiveMileage,
     commission,
-    netProfit,
+    shareNetResult.netInHand,
     localizedMarket,
     lang,
   ]);
 
-  // 24h price change: render badge ONLY once real trend data is available (no empty placeholder pill)
   const trend = useMemo(() => {
     if (historyQuery.isPending || priceLoading || !activeRecord || recentHistoryPoints.length < 2) {
       return null;
@@ -511,16 +807,32 @@ function MarketDetailPage() {
     };
   }, [historyQuery.isPending, priceLoading, recentHistoryPoints, activeRecord]);
 
-  const avgHistoryModal = historyWindow.avgModal ?? activeRecord?.modalPrice ?? 0;
-
   const maxHistoryModal = historyWindow.highModal ?? activeRecord?.maxPrice ?? 0;
+
+  const isHoldRising = Boolean(
+    trend?.direction === "up" && activeRecord && maxHistoryModal > activeRecord.modalPrice,
+  );
+
+  const spreadPct = useMemo(() => {
+    if (!activeRecord) return 50;
+    const span = activeRecord.maxPrice - activeRecord.minPrice;
+    if (span <= 0) return 50;
+    return Math.max(
+      4,
+      Math.min(96, ((activeRecord.modalPrice - activeRecord.minPrice) / span) * 100),
+    );
+  }, [activeRecord]);
+
+  const showIosToast = (message: string) => {
+    setToastMsg(message);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+    }, 2400);
+  };
 
   const handleShareWhatsApp = () => {
     if (!activeRecord) return;
-    const cropShare =
-      cropDisplayName.toLowerCase() === crop.commodity.toLowerCase()
-        ? cropDisplayName
-        : `${cropDisplayName} (${crop.commodity})`;
     const varietyDisplay = activeRecord.variety
       ? localizeVariety(activeRecord.variety, lang)
       : lang === "mr"
@@ -535,92 +847,27 @@ function MarketDetailPage() {
 
     let trendDescription = lang === "mr" ? "स्थिर" : lang === "hi" ? "स्थिर" : "Stable";
     if (trend?.direction === "up") {
-      trendDescription = `${formatSignedInr(trend.diff)} ↗ ${lang === "mr" ? "भाव वाढला" : lang === "hi" ? "भाव बढ़ा" : "Up"}`;
+      trendDescription = `${formatSignedInr(trend.diff)} ↗`;
     } else if (trend?.direction === "down") {
-      trendDescription = `${formatSignedInr(trend.diff)} ↘ ${lang === "mr" ? "भाव घसरला" : lang === "hi" ? "भाव गिरा" : "Down"}`;
+      trendDescription = `${formatSignedInr(trend.diff)} ↘`;
     }
 
-    let message = "";
+    const message = [
+      `📊 *MarketMitra — ${localizedMarket}*`,
+      `${cropDisplayName} (${varietyDisplay}) · ${localizedDistrict}, ${localizedState}`,
+      ``,
+      `• Modal: ${inr(activeRecord.modalPrice)}/${unitShort} (${trendDescription})`,
+      `• Range: ${inr(activeRecord.minPrice)} – ${inr(activeRecord.maxPrice)}`,
+      `• Est. Net (${committedQty} ${unitShort}): ${inr(shareNetResult.netInHand)} (${inr(shareNetResult.netPerQuintal)}/${unitShort})`,
+      ``,
+      shareUrl,
+    ].join("\n");
 
-    if (lang === "mr") {
-      message = [
-        `📊 *MarketMitra - बाजार समिती भाव रिपोर्ट*`,
-        `──────────────────────`,
-        `📍 *बाजार समिती:* ${localizedMarket} (${localizedDistrict}, ${localizedState})`,
-        `🌾 *पीक:* ${cropDisplayName}`,
-        `🏷️ *वाण:* ${varietyDisplay}`,
-        ``,
-        `💰 *बाजारभाव (₹/क्विंटल):*`,
-        `• *सर्वसाधारण भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
-        `• *किमान भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
-        `• *कमाल भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
-        ``,
-        `📈 *भावाचा कल:*`,
-        `• 24 तासांचा बदल: ${trendDescription}`,
-        `• सरासरी: ₹${avgHistoryModal.toLocaleString("en-IN")}/क्विंटल`,
-        `• कमाल: ₹${maxHistoryModal.toLocaleString("en-IN")}/क्विंटल`,
-        ``,
-        `🔗 *ताजे बाजारभाव पहा:*`,
-        `${shareUrl}`,
-        `──────────────────────`,
-        `_MarketMitra — शेतकऱ्यांसाठी ताजे बाजार समिती भाव_`,
-      ].join("\n");
-    } else if (lang === "hi") {
-      message = [
-        `📊 *MarketMitra - कृषि उपज मंडी भाव रिपोर्ट*`,
-        `──────────────────────`,
-        `📍 *मंडी:* ${localizedMarket} (${localizedDistrict}, ${localizedState})`,
-        `🌾 *फसल:* ${cropDisplayName}`,
-        `🏷️ *किस्म:* ${varietyDisplay}`,
-        ``,
-        `💰 *मंडी भाव (₹/क्विंटल):*`,
-        `• *मॉडल भाव:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
-        `• *न्यूनतम भाव:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
-        `• *अधिकतम भाव:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
-        ``,
-        `📈 *भाव का रुझान:*`,
-        `• 24 घंटे का बदलाव: ${trendDescription}`,
-        `• औसत: ₹${avgHistoryModal.toLocaleString("en-IN")}/क्विंटल`,
-        `• अधिकतम: ₹${maxHistoryModal.toLocaleString("en-IN")}/क्विंटल`,
-        ``,
-        `🔗 *ताज़ा मंडी भाव देखें:*`,
-        `${shareUrl}`,
-        `──────────────────────`,
-        `_MarketMitra — किसानों के लिए ताज़ा मंडी भाव_`,
-      ].join("\n");
-    } else {
-      message = [
-        `📊 *MarketMitra APMC Market Rate Report*`,
-        `──────────────────────`,
-        `📍 *Market:* ${localizedMarket} (${localizedDistrict}, ${localizedState})`,
-        `🌾 *Crop:* ${cropShare}`,
-        `🏷️ *Variety:* ${varietyDisplay}`,
-        ``,
-        `💰 *Auction Rates (₹/quintal):*`,
-        `• *Modal Price:* ₹${activeRecord.modalPrice.toLocaleString("en-IN")}`,
-        `• *Min Rate:* ₹${activeRecord.minPrice.toLocaleString("en-IN")}`,
-        `• *Max Rate:* ₹${activeRecord.maxPrice.toLocaleString("en-IN")}`,
-        ``,
-        `📈 *Price Trend:*`,
-        `• 24h Change: ${trendDescription}`,
-        `• Avg: ₹${avgHistoryModal.toLocaleString("en-IN")}/quintal`,
-        `• High: ₹${maxHistoryModal.toLocaleString("en-IN")}/quintal`,
-        ``,
-        `🔗 *View live rates on MarketMitra:*`,
-        `${shareUrl}`,
-        `──────────────────────`,
-        `_MarketMitra — Transparent APMC market rates_`,
-      ].join("\n");
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(message).catch(() => {});
     }
 
-    toast.success(
-      lang === "mr"
-        ? "WhatsApp वर बाजारभाव रिपोर्ट उघडत आहे..."
-        : lang === "hi"
-          ? "WhatsApp पर मंडी रिपोर्ट खुल रही है..."
-          : "Opening WhatsApp with APMC market report...",
-    );
-
+    showIosToast(copy.copiedToast);
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`, "_blank");
   };
 
@@ -644,469 +891,178 @@ function MarketDetailPage() {
 
   return (
     <Screen>
-      <div className="relative isolate min-h-full">
-        {/* Ambient background lighting glow */}
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-96 overflow-hidden"
-          aria-hidden="true"
-        >
-          <div className="absolute -top-24 left-1/4 size-96 rounded-full bg-primary/10 blur-3xl opacity-60" />
-          <div className="absolute top-12 right-1/4 size-80 rounded-full bg-emerald-500/10 blur-3xl opacity-50" />
-        </div>
-
-        <TopBar
-          title={localizedMarket}
-          subtitle={`${cropDisplayName} · ${localizedDistrict}`}
-          back="/markets"
-          action={
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleShareWhatsApp}
-                className="press inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 font-sans text-xs font-medium text-emerald-700 dark:text-emerald-400 backdrop-blur-md hover:bg-emerald-500/20 shadow-2xs transition-all"
-                title="Share via WhatsApp"
-                aria-label="Share via WhatsApp"
-              >
-                <WhatsAppIcon className="size-3.5 fill-current" />
-                <span className="hidden sm:inline">WhatsApp</span>
-              </button>
-              <button
-                onClick={() => {
-                  void todayQuery.refetch();
-                  void historyQuery.refetch();
-                }}
-                className="press grid size-9 place-items-center rounded-full bg-muted/80 backdrop-blur-md transition-all hover:bg-muted"
-                aria-label={t("retry")}
-              >
-                <RefreshCw
-                  className={`size-4 ${
-                    todayQuery.isFetching || historyQuery.isFetching ? "animate-spin" : ""
-                  }`}
-                />
-              </button>
-            </div>
-          }
-        />
-
-        {/* Desktop-only breadcrumb header row (>= 1024px) */}
-        <header className="mb-5 hidden items-center justify-between gap-4 border-b border-border/60 pb-4 dark:border-white/[0.08] lg:flex">
-          <div className="min-w-0">
-            <nav
-              aria-label="Breadcrumb"
-              className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
-            >
-              <Link
-                to="/markets"
-                search={{ crop: crop.id, qty: batchQty }}
-                className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
-              >
-                <span>← {t("markets")}</span>
-              </Link>
-              <span aria-hidden="true">/</span>
-              <span className="truncate font-semibold text-foreground">{localizedMarket}</span>
-            </nav>
-            <h1 className="mt-1 truncate font-display text-2xl font-extrabold tracking-tight text-foreground">
-              {localizedMarket}
-            </h1>
-            <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
-              {cropDisplayName} · {localizedDistrict}
-            </p>
+      <div className="mm-markets-scope mm-markets-page-top relative isolate min-h-full">
+        {/* Centered iOS Toast */}
+        {toastMsg && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mm-markets-toast inline-flex items-center gap-2 rounded-full px-4 py-2 font-sans text-xs font-semibold"
+          >
+            <Check className="size-3.5 text-[#30D158]" strokeWidth={1.85} />
+            <span>{toastMsg}</span>
           </div>
+        )}
 
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={handleShareWhatsApp}
-              disabled={!activeRecord}
-              className="press inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 font-sans text-xs font-semibold text-emerald-700 transition-all hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300"
-              title="Share via WhatsApp"
-              aria-label="Share via WhatsApp"
-            >
-              <WhatsAppIcon className="size-3.5 fill-current" />
-              <span>WhatsApp</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void todayQuery.refetch();
-                void historyQuery.refetch();
-              }}
-              className="press grid size-10 place-items-center rounded-xl border border-slate-200/90 bg-white text-foreground shadow-2xs transition-all hover:border-emerald-500/35 hover:bg-emerald-50/50 dark:border-white/10 dark:bg-[#141A17] dark:hover:bg-[#1C2420]"
-              aria-label={t("retry")}
-            >
-              <RefreshCw
-                className={`size-4 ${
-                  todayQuery.isFetching || historyQuery.isFetching ? "animate-spin" : ""
-                }`}
-              />
-            </button>
-          </div>
-        </header>
-
-        <div className="relative mx-auto max-w-3xl px-0 pt-0 pb-12 space-y-4 lg:max-w-none lg:space-y-5">
-          {/* =====================================================
-              1. SIMPLE PRICE CARD (Modal + 24h Change, Min & Max)
-          ===================================================== */}
+        <div className="mx-auto max-w-3xl space-y-4 pb-28 md:pb-12 lg:max-w-none">
+          {/* 1. HERO PRICE CARD */}
           {priceLoading ? (
-            <section
-              className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6"
-              role="status"
-              aria-busy="true"
-            >
-              <span className="sr-only">Loading market rate</span>
-              <div className="flex items-baseline gap-3">
-                <Shimmer className="h-11 w-40 rounded-xl" />
-                <Shimmer className="h-5 w-20 rounded-lg" />
+            <section className="mm-markets-card p-5" role="status" aria-busy="true">
+              <Shimmer className="h-6 w-32 rounded-full" />
+              <div className="mt-4 flex items-baseline gap-2">
+                <Shimmer className="h-11 w-36 rounded-xl" />
+                <Shimmer className="h-4 w-16 rounded-md" />
               </div>
-              <div className="mt-4 grid grid-cols-2 gap-4 border-t border-border/50 pt-4">
-                <Shimmer className="h-6 w-28 rounded-lg" />
-                <Shimmer className="h-6 w-28 rounded-lg" />
-              </div>
+              <Shimmer className="mt-5 h-2.5 w-full rounded-full" />
             </section>
           ) : !activeRecord ? (
-            <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6">
+            <section className="mm-markets-card p-5">
               <UnavailableState onRetry={() => void todayQuery.refetch()} />
             </section>
           ) : (
             <>
-              <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
-                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-2 lg:gap-x-3.5">
-                  <span className="font-display text-4xl font-black tracking-tight text-foreground dark:text-[#34D399] tabular-nums sm:text-5xl">
-                    {inr(activeRecord.modalPrice)}
-                  </span>
-                  <span className="font-sans text-sm font-medium text-muted-foreground lg:text-[15px]">
-                    / {unitLabel}
+              <section className="mm-markets-card p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center rounded-full px-3 py-1 font-sans text-[11.5px] font-bold ${
+                      isHoldRising
+                        ? "bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300"
+                        : "bg-[#0B6E46]/12 text-[#0B6E46] dark:bg-[#30D158]/16 dark:text-[#30D158]"
+                    }`}
+                  >
+                    {isHoldRising ? copy.holdRising : copy.goodTimeToSell}
                   </span>
 
-                  {trend ? (
-                    trend.direction === "up" ? (
-                      <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-400 lg:ml-1 lg:px-3 lg:py-1 lg:font-semibold">
-                        {formatSignedInr(trend.diff)}
-                      </span>
-                    ) : trend.direction === "down" ? (
-                      <span className="inline-flex items-center rounded-full bg-rose-500/12 px-2.5 py-0.5 font-sans text-xs font-medium text-rose-700 tabular-nums dark:text-rose-400 lg:ml-1 lg:px-3 lg:py-1 lg:font-semibold">
-                        {formatSignedInr(trend.diff)}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground lg:ml-1 lg:px-3 lg:py-1">
-                        {t("benchmarkStable")}
-                      </span>
-                    )
+                  {activeRecord.arrival != null && activeRecord.arrival > 0 ? (
+                    <span className="font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                      {copy.arrivals}:{" "}
+                      <strong className="font-semibold text-foreground">
+                        {activeRecord.arrival.toLocaleString("en-IN")} {unitShort}
+                      </strong>
+                    </span>
                   ) : null}
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-4 border-t border-border/50 pt-4">
-                  <div className="flex items-baseline justify-between sm:justify-start sm:gap-2">
-                    <span className="font-sans text-xs font-medium text-muted-foreground">
-                      {t("minPrice")}
-                    </span>
-                    <span className="font-display text-base font-bold text-foreground tabular-nums sm:text-lg">
-                      {inr(activeRecord.minPrice)}
-                    </span>
+                <div className="mt-3.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className="font-display text-4xl font-black tracking-tight text-foreground tabular-nums sm:text-5xl">
+                    {inr(activeRecord.modalPrice)}
+                  </span>
+                  <span className="font-sans text-sm font-medium text-muted-foreground">
+                    / {unitLabel}
+                  </span>
+                </div>
+
+                <div className="mt-5">
+                  <div className="relative h-2 w-full rounded-full bg-black/[0.06] dark:bg-white/10">
+                    <div
+                      className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#0B6E46]/45 to-[#0B6E46] dark:from-[#30D158]/45 dark:to-[#30D158]"
+                      style={{ width: `${spreadPct}%` }}
+                    />
+                    <span
+                      className="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#0B6E46] shadow-sm ring-4 ring-[#0B6E46]/18 dark:border-[#1C1C1E] dark:bg-[#30D158] dark:ring-[#30D158]/20"
+                      style={{ left: `${spreadPct}%` }}
+                      aria-hidden="true"
+                    />
                   </div>
 
-                  <div className="flex items-baseline justify-between border-l border-border/50 pl-4 sm:justify-start sm:gap-2">
-                    <span className="font-sans text-xs font-medium text-muted-foreground">
-                      {t("maxPrice")}
+                  <div className="mt-2.5 flex items-center justify-between font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                    <span>
+                      {t("minPrice")}{" "}
+                      <strong className="font-bold text-foreground">
+                        {inr(activeRecord.minPrice)}
+                      </strong>
                     </span>
-                    <span className="font-display text-base font-bold text-foreground tabular-nums sm:text-lg">
-                      {inr(activeRecord.maxPrice)}
+                    <span>
+                      {t("maxPrice")}{" "}
+                      <strong className="font-bold text-foreground">
+                        {inr(activeRecord.maxPrice)}
+                      </strong>
                     </span>
                   </div>
                 </div>
               </section>
 
-              {/* =====================================================
-                  2. CLEAN PROFIT CALCULATOR CARD (No Nested Boxes, No Sliders)
-              ===================================================== */}
-              <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
-                {/* Net in Hand Top Strip */}
-                <div className="flex items-center justify-between gap-3 border-b border-emerald-500/20 bg-emerald-500/10 px-5 py-4 dark:border-[#22C55E]/25 dark:bg-[#10261B] sm:px-6">
-                  <div className="min-w-0">
-                    <p className="font-sans text-xs font-medium text-emerald-800 dark:text-[#9AA8A0] lg:text-xs lg:font-semibold lg:leading-snug lg:text-emerald-950 dark:lg:text-emerald-200">
-                      {t("netInHand")}
-                    </p>
-                    {transportPending ? (
-                      <Shimmer className="mt-1 h-4 w-24 rounded-md" />
-                    ) : (
-                      <p className="mt-0.5 font-sans text-xs font-medium text-emerald-700/80 tabular-nums dark:text-[#34D399]/85 lg:mt-1 lg:text-[13px] lg:font-semibold lg:leading-snug lg:text-emerald-900 dark:lg:text-emerald-300">
-                        {inr(netPerQuintal)} / {unitLabel}
-                      </p>
-                    )}
-                  </div>
-                  {transportPending ? (
-                    <Shimmer className="h-9 w-28 shrink-0 rounded-xl" />
-                  ) : (
-                    <p className="shrink-0 font-display text-3xl font-black tracking-tight text-emerald-700 tabular-nums dark:text-[#34D399] sm:text-4xl">
-                      {inr(netProfit)}
-                    </p>
-                  )}
-                </div>
+              {/* 2. GROQ-POWERED SELL OR HOLD ADVISOR */}
+              <MarketAdviceCard
+                crop={crop.commodity}
+                mandiName={localizedMarket}
+                district={effectiveDistrict}
+                state={effectiveState}
+                modalPrice={activeRecord.modalPrice}
+                minPrice={activeRecord.minPrice}
+                maxPrice={activeRecord.maxPrice}
+                arrivals={activeRecord.arrival}
+                history7d={chartData}
+                currentDate={activeRecord.date}
+                lang={lang}
+              />
 
-                <div className="space-y-4 p-5 sm:p-6">
-                  {/* Compact Quantity Stepper */}
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-sans text-sm font-medium text-foreground">
-                      {t("batchLabel")}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSetBatchQty(batchQty - 5)}
-                        className="press grid size-8 place-items-center rounded-xl border border-border/70 bg-background text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
-                        aria-label="Decrease quantity"
-                      >
-                        <Minus className="size-3.5" />
-                      </button>
-                      <input
-                        type="number"
-                        min={1}
-                        max={500}
-                        value={batchQty}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          if (Number.isFinite(val)) {
-                            handleSetBatchQty(val);
-                          }
-                        }}
-                        aria-label={`${t("batchLabel")} in ${crop.unit}`}
-                        className="h-8 w-14 rounded-xl border border-border/70 bg-background text-center font-sans text-sm font-semibold tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSetBatchQty(batchQty + 5)}
-                        className="press grid size-8 place-items-center rounded-xl border border-border/70 bg-background text-foreground hover:bg-muted dark:border-white/10 dark:bg-[#1C2420]"
-                        aria-label="Increase quantity"
-                      >
-                        <Plus className="size-3.5" />
-                      </button>
-                      <span className="pl-0.5 font-sans text-xs font-medium text-muted-foreground">
-                        {unitLabel}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Slim 4-Pill Vehicle Selector */}
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {TRANSPORT_VEHICLES.map((vehicle) => {
-                      const active = vehicle.id === vehicleId;
-                      return (
-                        <button
-                          key={vehicle.id}
-                          type="button"
-                          onClick={() => handleSelectVehicle(vehicle.id)}
-                          className={`press rounded-xl border px-2 py-2 text-center font-sans text-xs font-medium transition-all ${
-                            active
-                              ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#22C55E] dark:bg-[#10261B] dark:text-[#F2F5F3] dark:shadow-none"
-                              : "border-border/60 bg-background/80 text-foreground hover:border-primary/40 dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
-                          }`}
-                        >
-                          {localizeVehicle(vehicle.id, lang)}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Clean 3-Line Summary Table */}
-                  <dl className="divide-y divide-border/50 border-t border-border/50 pt-1 text-sm">
-                    <div className="flex items-center justify-between gap-3 py-3">
-                      <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                        {t("grossValue")}{" "}
-                        <span className="tabular-nums">
-                          ({batchQty} {unitShort} × {inr(activeRecord.modalPrice)})
-                        </span>
-                      </dt>
-                      <dd className="shrink-0 font-display font-bold text-foreground tabular-nums">
-                        {inr(grossValue)}
-                      </dd>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 py-3">
-                      <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                        {t("transport")}{" "}
-                        <span className="tabular-nums">
-                          (
-                          {transportPending
-                            ? localizeVehicle(activeVehicle.id, lang)
-                            : transport
-                              ? `${transport.isExactRoute ? "" : "~"}${transport.distanceKm} km · ${localizeVehicle(activeVehicle.id, lang)}`
-                              : localizeVehicle(activeVehicle.id, lang)}
-                          )
-                        </span>
-                      </dt>
-                      <dd className="shrink-0 font-display font-bold text-amber-600 tabular-nums dark:text-amber-400">
-                        {transportPending ? (
-                          <span
-                            className="inline-block h-4 w-14 animate-pulse rounded-md bg-muted align-middle dark:bg-[#1C2420]"
-                            aria-hidden="true"
-                          />
-                        ) : transport ? (
-                          `-${inr(transportDeduction)}`
-                        ) : (
-                          "—"
-                        )}
-                      </dd>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 py-3">
-                      <dt className="min-w-0 font-sans font-normal text-muted-foreground">
-                        {t("mandiFee")} <span className="tabular-nums">({commission}%)</span>
-                      </dt>
-                      <dd className="shrink-0 font-display font-bold text-muted-foreground tabular-nums">
-                        -{inr(commissionCost)}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  {/* Smart Next-Best Action Hint */}
-                  {localComparisonHint && (
-                    <div className="flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2 text-xs font-medium text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-200">
-                      <TrendingUp className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                      <span>{localComparisonHint}</span>
-                    </div>
-                  )}
-
-                  {/* Tiny Edit Fuel / Fee Toggle + 3 Side-by-Side Number Inputs */}
-                  <div className="border-t border-border/50 pt-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowEditFuelFee((open) => !open)}
-                      aria-expanded={showEditFuelFee}
-                      className="press inline-flex items-center gap-1 font-sans text-xs font-medium text-primary hover:underline dark:text-[#34D399]"
-                    >
-                      <span>{editFuelFeeLabels[lang]}</span>
-                      <ChevronDown
-                        className={`size-3.5 transition-transform duration-200 ${
-                          showEditFuelFee ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-
-                    {showEditFuelFee && (
-                      <div className="mt-3 grid grid-cols-3 gap-2.5">
-                        <label className="block min-w-0">
-                          <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                            {t("fuelPerLitre")}
-                          </span>
-                          <input
-                            type="number"
-                            min={50}
-                            max={200}
-                            step={0.5}
-                            value={effectiveFuelPrice}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              if (Number.isFinite(val) && val > 0) {
-                                setCustomFuelPrice(val);
-                              }
-                            }}
-                            className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
-                          />
-                        </label>
-
-                        <label className="block min-w-0">
-                          <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                            {t("mileageKmL")}
-                          </span>
-                          <input
-                            key={vehicleId}
-                            type="number"
-                            min={1}
-                            max={100}
-                            step={1}
-                            value={effectiveMileage}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              if (Number.isFinite(val) && val >= 1) {
-                                setMileageKmL(val);
-                              }
-                            }}
-                            className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
-                          />
-                        </label>
-
-                        <label className="block min-w-0">
-                          <span className="block font-sans text-[11px] font-medium text-muted-foreground">
-                            {t("feePercent")}
-                          </span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={10}
-                            step={0.5}
-                            value={commission}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              if (Number.isFinite(val) && val >= 0 && val <= 10) {
-                                setCommission(val);
-                              }
-                            }}
-                            className="mt-1 h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-medium tabular-nums outline-none focus:border-primary dark:border-white/10 dark:bg-[#1C2420] dark:text-[#F2F5F3]"
-                          />
-                        </label>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </section>
+              {/* 3. ISOLATED 60FPS NET CASH CALCULATOR */}
+              <MarketNetCalculator
+                initialQty={committedQty}
+                modalPrice={activeRecord.modalPrice}
+                roadKm={roadKm}
+                durationMin={exactRoute?.durationMin ?? null}
+                isExactRoute={Boolean(exactRoute?.exact)}
+                transportPending={transportPending}
+                dieselPrice={dieselPrice}
+                petrolPrice={petrolPrice}
+                customFuelPrice={customFuelPrice}
+                customMileage={customMileage}
+                commission={commission}
+                unitLabel={unitLabel}
+                unitShort={unitShort}
+                copy={copy}
+                localComparisonHint={localComparisonHint}
+                onOpenEditFee={handleOpenEditFee}
+                onCommitQty={handleCommitQty}
+              />
             </>
           )}
 
-          {/* =====================================================
-              3. READABLE PRICE HISTORY CHART
-          ===================================================== */}
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:p-6 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
-            <div>
-              <h3 className="font-display text-base font-bold text-foreground sm:text-lg">
-                {recentPricesTitles[lang]}
-              </h3>
-              {!historyQuery.isPending && recentHistoryPoints.length >= 2 && (
-                <p className="mt-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums">
-                  {t("avgShort")} {inr(avgHistoryModal)} · {t("highShort")} {inr(maxHistoryModal)}
-                </p>
-              )}
-            </div>
+          {/* 3. 7-DAY PRICE HISTORY BAR CHART */}
+          <section className="mm-markets-card p-5">
+            <h3 className="font-display text-base font-bold text-foreground">
+              {copy.historyTitle}
+            </h3>
 
-            <div className="pt-2">
-              {historyQuery.isPending ? (
-                <div className="mt-2 flex h-36 items-center justify-center rounded-2xl border border-border/50 bg-muted/25 text-xs font-medium text-muted-foreground">
-                  {t("loading")}
-                </div>
-              ) : chartData.length < 2 ? (
-                <div className="mt-2 rounded-2xl border border-dashed border-border/70 p-5 text-center text-xs text-muted-foreground">
-                  <BarChart3 className="mx-auto mb-1.5 size-6 text-muted-foreground/60" />
-                  <p className="font-semibold text-foreground">
-                    {lang === "mr"
-                      ? "अजून पुरेशी भाव नोंद उपलब्ध नाही"
-                      : lang === "hi"
-                        ? "अभी पर्याप्त भाव इतिहास उपलब्ध नहीं है"
-                        : "Not enough price history yet"}
-                  </p>
-                  <p className="mt-1">
-                    {recentHistoryPoints.length === 0
-                      ? noRecentMarketPricesMessage(localizedDistrict, lang)
-                      : lang === "mr"
-                        ? `${localizedMarket} साठी आत्तापर्यंत ${recentHistoryPoints.length} दिवसाची नोंद उपलब्ध आहे.`
-                        : lang === "hi"
-                          ? `${localizedMarket} के लिए अभी तक ${recentHistoryPoints.length} दिन का रिकॉर्ड उपलब्ध है।`
-                          : `${recentHistoryPoints.length} day recorded so far for ${localizedMarket}.`}
-                  </p>
-                </div>
-              ) : (
-                <Suspense fallback={<ChartSkeleton variant="bar" />}>
-                  <MarketHistoryBarChart
-                    data={chartData}
-                    tooltipLabel={t("modalPrice")}
-                    formatPrice={inr}
-                  />
-                </Suspense>
-              )}
-            </div>
+            {historyQuery.isPending ? (
+              <div className="mt-3 flex h-40 items-center justify-center rounded-2xl bg-muted/30 text-xs font-medium text-muted-foreground">
+                {t("loading")}
+              </div>
+            ) : chartData.length < 2 ? (
+              <div className="mt-3 rounded-2xl border border-dashed border-border/70 p-5 text-center text-xs text-muted-foreground">
+                <BarChart3
+                  className="mx-auto mb-1.5 size-6 text-muted-foreground/60"
+                  strokeWidth={1.85}
+                />
+                <p className="font-semibold text-foreground">
+                  {lang === "mr"
+                    ? "अजून पुरेशी भाव नोंद उपलब्ध नाही"
+                    : lang === "hi"
+                      ? "अभी पर्याप्त भाव इतिहास उपलब्ध नहीं है"
+                      : "Not enough price history yet"}
+                </p>
+                <p className="mt-1">
+                  {recentHistoryPoints.length === 0
+                    ? noRecentMarketPricesMessage(localizedDistrict, lang)
+                    : `${recentHistoryPoints.length} day recorded so far for ${localizedMarket}.`}
+                </p>
+              </div>
+            ) : (
+              <Suspense fallback={<ChartSkeleton variant="bar" />}>
+                <MarketHistoryBarChart
+                  data={chartData}
+                  tooltipLabel={t("modalPrice")}
+                  formatPrice={inr}
+                  avgLabel={t("avgShort")}
+                  highLabel={t("highShort")}
+                />
+              </Suspense>
+            )}
           </section>
 
-          {/* =====================================================
-              4. COMPACT FORECAST BANNER (1–2 lines + arrow button)
-          ===================================================== */}
+          {/* 4. BOTTOM PRIMARY CTA */}
           <Link
             to="/predict"
             search={{
@@ -1115,25 +1071,111 @@ function MarketDetailPage() {
               state: effectiveState,
               district: effectiveDistrict,
             }}
-            className="group flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-emerald-700 via-teal-700 to-primary px-5 py-4 text-white shadow-md transition-all hover:opacity-95"
+            className="press flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#0B6E46] px-5 font-display text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#095a39] dark:bg-[#30D158] dark:text-[#04130C] dark:hover:bg-[#34d399]"
           >
-            <div className="flex min-w-0 items-center gap-3">
-              <TrendingUp className="size-5 shrink-0 text-emerald-200" />
-              <div className="min-w-0">
-                <p className="font-display text-sm font-bold text-white sm:text-base">
-                  {t("pricePrediction")}
-                </p>
-                <p className="truncate font-sans text-xs font-medium text-white/80">
-                  {t("predictNext7DaysFor")} {localizedMarket}
-                </p>
-              </div>
-            </div>
-
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-primary shadow-xs transition-transform group-hover:translate-x-0.5">
-              <ArrowRight className="size-4" />
-            </span>
+            <span>{copy.forecastCta}</span>
+            <ArrowRight className="size-4 shrink-0" strokeWidth={1.85} />
           </Link>
         </div>
+
+        {/* Opaque Frosted Edit Fee Bottom Sheet */}
+        {showFeeSheet && (
+          <div
+            className="mm-markets-sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-fee-sheet-title"
+            onClick={() => setShowFeeSheet(false)}
+          >
+            <div
+              className="mm-markets-sheet w-full max-w-md rounded-t-[26px] p-5 pb-[calc(24px+var(--mm-safe-bottom,env(safe-area-inset-bottom,0px)))] sm:rounded-[26px] sm:pb-5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" />
+
+              <div className="flex items-center justify-between gap-3">
+                <h2
+                  id="edit-fee-sheet-title"
+                  className="font-display text-base font-extrabold text-foreground"
+                >
+                  {copy.editFeeTitle}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowFeeSheet(false)}
+                  className="press grid size-8 place-items-center rounded-full bg-muted/80 text-muted-foreground hover:text-foreground dark:bg-white/10"
+                  aria-label="Close"
+                >
+                  <X className="size-4" strokeWidth={1.85} />
+                </button>
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-3">
+                <label className="block min-w-0">
+                  <span className="block truncate font-sans text-[11px] font-medium text-muted-foreground">
+                    {t("fuelPerLitre")}
+                  </span>
+                  <input
+                    type="number"
+                    min={50}
+                    max={200}
+                    step={0.5}
+                    value={effectiveFuelPrice}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val) && val > 0) setCustomFuelPrice(val);
+                    }}
+                    className="mt-1.5 h-10 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-semibold tabular-nums outline-none focus:border-[#0B6E46] dark:border-white/10 dark:bg-[#2C2C2E]"
+                  />
+                </label>
+
+                <label className="block min-w-0">
+                  <span className="block truncate font-sans text-[11px] font-medium text-muted-foreground">
+                    {t("mileageKmL")}
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={effectiveMileage}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val) && val >= 1) setCustomMileage(val);
+                    }}
+                    className="mt-1.5 h-10 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-semibold tabular-nums outline-none focus:border-[#0B6E46] dark:border-white/10 dark:bg-[#2C2C2E]"
+                  />
+                </label>
+
+                <label className="block min-w-0">
+                  <span className="block truncate font-sans text-[11px] font-medium text-muted-foreground">
+                    {t("feePercent")}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    step={0.5}
+                    value={commission}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val) && val >= 0 && val <= 10) setCommission(val);
+                    }}
+                    className="mt-1.5 h-10 w-full rounded-xl border border-border/80 bg-background px-2.5 font-sans text-sm font-semibold tabular-nums outline-none focus:border-[#0B6E46] dark:border-white/10 dark:bg-[#2C2C2E]"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowFeeSheet(false)}
+                className="press mt-5 h-11 w-full rounded-2xl bg-[#0B6E46] font-display text-sm font-bold text-white dark:bg-[#30D158] dark:text-[#04130C]"
+              >
+                {copy.done}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </Screen>
   );

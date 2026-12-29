@@ -6,18 +6,18 @@ type SafeRangeSliderProps = {
   step?: number;
   value: number;
   onChange: (next: number) => void;
+  /** Fired once when a drag or keyboard adjustment completes (for deferred persistence/URL sync). */
+  onCommit?: (finalValue: number) => void;
   ariaLabel: string;
   className?: string;
 };
 
 /**
- * Scroll-safe horizontal range slider.
+ * Scroll-safe 60fps horizontal range slider.
  *
- * On mouse pointers, clicking or dragging anywhere on the track updates immediately.
- * On touch/pen pointers, `pointerdown` NEVER jumps the value — it waits for clear
- * horizontal drag intent (`|dx| > 10px` and `|dx| > |dy| * 1.4`) before capturing
- * the pointer. If the user scrolls vertically over the slider, the gesture passes
- * through to the page scroll container with zero accidental value jumps.
+ * Uses GPU `scaleX` for the active track fill and `touch-action: pan-y` so dragging
+ * never fights vertical scroll. Defers external persistence via `onCommit` on
+ * pointerup / pointercancel / keyup.
  */
 export function SafeRangeSlider({
   min,
@@ -25,6 +25,7 @@ export function SafeRangeSlider({
   step = 1,
   value,
   onChange,
+  onCommit,
   ariaLabel,
   className = "",
 }: SafeRangeSliderProps) {
@@ -37,16 +38,18 @@ export function SafeRangeSlider({
     engaged: boolean;
     cancelled: boolean;
     rect: DOMRect | null;
+    lastValue: number;
   } | null>(null);
 
   const clamped = Math.max(min, Math.min(max, value));
-  const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
+  const ratio = max > min ? (clamped - min) / (max - min) : 0;
+  const pct = ratio * 100;
 
   const valueFromClientX = useCallback(
     (clientX: number, rect: DOMRect): number => {
       if (rect.width <= 0) return clamped;
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const raw = min + ratio * (max - min);
+      const r = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const raw = min + r * (max - min);
       const stepped = Math.round((raw - min) / step) * step + min;
       const decimals = step < 1 ? 2 : 0;
       const rounded = decimals > 0 ? Number(stepped.toFixed(decimals)) : Math.round(stepped);
@@ -60,6 +63,7 @@ export function SafeRangeSlider({
     if (!rect) return;
 
     const isMouse = e.pointerType === "mouse";
+    const initialNext = isMouse ? valueFromClientX(e.clientX, rect) : clamped;
     dragRef.current = {
       pointerId: e.pointerId,
       pointerType: e.pointerType,
@@ -68,12 +72,12 @@ export function SafeRangeSlider({
       engaged: isMouse,
       cancelled: false,
       rect,
+      lastValue: initialNext,
     };
 
     if (isMouse) {
       e.currentTarget.setPointerCapture(e.pointerId);
-      const next = valueFromClientX(e.clientX, rect);
-      if (next !== value) onChange(next);
+      if (initialNext !== value) onChange(initialNext);
     }
   };
 
@@ -88,7 +92,7 @@ export function SafeRangeSlider({
         state.cancelled = true;
         return;
       }
-      if (dx > 10 && dx > dy * 1.4) {
+      if (dx > 8 && dx > dy * 1.25) {
         state.engaged = true;
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -101,13 +105,18 @@ export function SafeRangeSlider({
     }
 
     const next = valueFromClientX(e.clientX, state.rect);
-    if (next !== value) onChange(next);
+    if (next !== state.lastValue) {
+      state.lastValue = next;
+      onChange(next);
+    }
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     const state = dragRef.current;
     if (!state || state.pointerId !== e.pointerId) return;
-    if (state.engaged) {
+    const finalValue = state.lastValue;
+    const wasEngaged = state.engaged;
+    if (wasEngaged) {
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
@@ -115,23 +124,39 @@ export function SafeRangeSlider({
       } catch {
         // ignore
       }
+      onCommit?.(finalValue);
     }
     dragRef.current = null;
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    let next: number | null = null;
     if (e.key === "ArrowRight" || e.key === "ArrowUp") {
       e.preventDefault();
-      onChange(Math.min(max, Number((clamped + step).toFixed(2))));
+      next = Math.min(max, Number((clamped + step).toFixed(2)));
     } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
       e.preventDefault();
-      onChange(Math.max(min, Number((clamped - step).toFixed(2))));
+      next = Math.max(min, Number((clamped - step).toFixed(2)));
     } else if (e.key === "Home") {
       e.preventDefault();
-      onChange(min);
+      next = min;
     } else if (e.key === "End") {
       e.preventDefault();
-      onChange(max);
+      next = max;
+    }
+    if (next !== null) onChange(next);
+  };
+
+  const handleKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      e.key === "ArrowRight" ||
+      e.key === "ArrowUp" ||
+      e.key === "ArrowLeft" ||
+      e.key === "ArrowDown" ||
+      e.key === "Home" ||
+      e.key === "End"
+    ) {
+      onCommit?.(clamped);
     }
   };
 
@@ -150,17 +175,18 @@ export function SafeRangeSlider({
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
       onKeyDown={handleKeyDown}
+      onKeyUp={handleKeyUp}
       style={{ touchAction: "pan-y" }}
-      className={`relative flex h-7 w-full cursor-pointer select-none items-center outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:rounded-full ${className}`}
+      className={`relative flex h-8 w-full cursor-pointer select-none items-center outline-none focus-visible:rounded-full focus-visible:ring-2 focus-visible:ring-primary/40 ${className}`}
     >
-      <div className="relative h-1.5 w-full rounded-full bg-muted dark:bg-[#1C2420]">
+      <div className="relative h-1.5 w-full rounded-full bg-black/[0.08] dark:bg-white/[0.12]">
         <div
-          className="absolute inset-y-0 left-0 rounded-full bg-primary dark:bg-[#10B981]"
-          style={{ width: `${pct}%` }}
+          className="absolute inset-0 origin-left rounded-full bg-[#0B6E46] will-change-transform dark:bg-[#30D158]"
+          style={{ transform: `scaleX(${ratio})` }}
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-background shadow-xs dark:border-[#10B981] dark:bg-[#141A17]"
+          className="pointer-events-none absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/10 bg-white shadow-[0_2px_6px_rgba(0,0,0,0.2)] will-change-transform dark:border-white/20 dark:bg-white"
           style={{ left: `${pct}%` }}
         />
       </div>

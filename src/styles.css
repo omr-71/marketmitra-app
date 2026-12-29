@@ -4,6 +4,7 @@
 @import "./styles/weather-premium.css";
 @import "./styles/ios26-nav.css";
 @import "./styles/mitra-ios26-glass.css";
+@import "./styles/markets-liquid-glass.css";
 @import "./styles/festival-themes.css";
 
 @custom-variant dark (&:is(.dark *));

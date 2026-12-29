@@ -1,6 +1,20 @@
-import { memo, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { isDiagnoseAssetAvailable } from "@/lib/diagnose-assets";
 import { resolveCropStudioSlug } from "@/lib/crop-assets";
+
+/** Verified static `.webp` crop cutouts physically present in `public/assets/diagnose/`. */
+const VERIFIED_STUDIO_SLUGS: ReadonlySet<string> = new Set([
+  "crop-cotton",
+  "crop-grapes",
+  "crop-onion",
+  "crop-potato",
+  "crop-soybean",
+  "crop-tomato",
+  "crop-wheat",
+]);
+
+/** Runtime circuit-breaker so any failed image never re-requests and logs a 404. */
+const failedStudioSlugs = new Set<string>();
 
 /**
  * Rich, plump, multi-stop shaded 3D-style studio vector illustrations used ONLY when
@@ -834,9 +848,17 @@ export function CropStudioIcon({
   emoji,
 }: CropStudioIconProps) {
   const slug = resolveCropStudioSlug(id);
+  const [imgFailed, setImgFailed] = useState(false);
   const shadowClass =
     "drop-shadow-[0_6px_12px_rgba(0,0,0,0.12)] dark:drop-shadow-[0_6px_14px_rgba(0,0,0,0.48)]";
-  if (slug && isDiagnoseAssetAvailable(slug)) {
+  const canLoadWebp =
+    Boolean(slug) &&
+    !imgFailed &&
+    !failedStudioSlugs.has(slug!) &&
+    VERIFIED_STUDIO_SLUGS.has(slug!) &&
+    isDiagnoseAssetAvailable(slug!);
+
+  if (canLoadWebp && slug) {
     return (
       <img
         src={`/assets/diagnose/${slug}.webp`}
@@ -846,6 +868,10 @@ export function CropStudioIcon({
         loading={eager ? "eager" : "lazy"}
         decoding="async"
         draggable={false}
+        onError={() => {
+          failedStudioSlugs.add(slug);
+          setImgFailed(true);
+        }}
         className={`${className} pointer-events-none select-none object-contain ${shadowClass}`}
       />
     );

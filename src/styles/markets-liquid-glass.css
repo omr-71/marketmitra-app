@@ -1,0 +1,468 @@
+/* ==========================================================================
+   MarketMitra — Apple iOS 26 Liquid Glass Styles for Markets Section
+   Strictly scoped to .mm-markets-* (zero global leakage, pure GPU motion).
+   ========================================================================== */
+
+.mm-markets-scope {
+  --mm-mk-bg: #f2f2f7;
+  --mm-mk-surface: #ffffff;
+  --mm-mk-surface-elevated: rgba(255, 255, 255, 0.88);
+  --mm-mk-well: #e5e5ea;
+  --mm-mk-surface-muted: rgba(15, 23, 42, 0.05);
+  --mm-mk-border: rgba(15, 23, 42, 0.075);
+  --mm-mk-hairline: rgba(60, 60, 67, 0.12);
+  --mm-mk-ink: #0f172a;
+  --mm-mk-ink-muted: #6c6c70;
+  --mm-mk-emerald: #0b6e46;
+  --mm-mk-emerald-bright: #0d8a57;
+  --mm-mk-emerald-soft: rgba(11, 110, 70, 0.1);
+  --mm-mk-emerald-border: rgba(11, 110, 70, 0.22);
+  --mm-mk-amber: #b45309;
+  --mm-mk-amber-soft: rgba(217, 119, 6, 0.12);
+  --mm-mk-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 24px -18px rgba(0, 0, 0, 0.12);
+  --mm-mk-glass-bg: rgba(255, 255, 255, 0.82);
+  --mm-mk-glass-border: rgba(255, 255, 255, 0.72);
+  --mm-mk-sheet-bg: rgba(255, 255, 255, 0.97);
+  --mm-mk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .mm-markets-scope {
+  --mm-mk-bg: #000000;
+  --mm-mk-surface: #1c1c1e;
+  --mm-mk-surface-elevated: rgba(28, 28, 30, 0.92);
+  --mm-mk-well: #2c2c2e;
+  --mm-mk-surface-muted: rgba(255, 255, 255, 0.075);
+  --mm-mk-border: rgba(255, 255, 255, 0.09);
+  --mm-mk-hairline: rgba(84, 84, 88, 0.45);
+  --mm-mk-ink: #ffffff;
+  --mm-mk-ink-muted: #8e8e93;
+  --mm-mk-emerald: #30d158;
+  --mm-mk-emerald-bright: #34d399;
+  --mm-mk-emerald-soft: rgba(48, 209, 88, 0.15);
+  --mm-mk-emerald-border: rgba(48, 209, 88, 0.28);
+  --mm-mk-amber: #fbbf24;
+  --mm-mk-amber-soft: rgba(251, 191, 36, 0.16);
+  --mm-mk-shadow: none;
+  --mm-mk-glass-bg: rgba(28, 28, 30, 0.86);
+  --mm-mk-glass-border: rgba(255, 255, 255, 0.12);
+  --mm-mk-sheet-bg: rgba(28, 28, 30, 0.98);
+}
+
+/* Consistent top clearance cleanly below FloatingTopBar on mobile, clean offset on desktop */
+.mm-markets-page-top {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 72px);
+}
+
+@media (min-width: 1024px) {
+  .mm-markets-page-top {
+    padding-top: 12px;
+  }
+}
+
+/* Pure iOS 26 individual mandi card (content-visibility for 60fps long-list scrolling) */
+.mm-markets-item-card {
+  position: relative;
+  display: block;
+  border-radius: 18px;
+  background-color: #ffffff;
+  border: 0.5px solid rgba(15, 23, 42, 0.075);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
+  transition: transform 160ms var(--mm-mk-ease);
+}
+
+.dark .mm-markets-item-card {
+  background-color: #1c1c1e;
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: none;
+}
+
+.mm-markets-item-card:active {
+  transform: scale(0.985);
+}
+
+/* Native 60fps iOS range slider (ZERO CSS transitions during drag; optional glide on preset tap) */
+.mm-markets-slider-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  width: 100%;
+}
+
+.mm-markets-slider-track {
+  position: absolute;
+  inset-inline: 0;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--mm-mk-well);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mm-markets-slider-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background-color: var(--mm-mk-emerald);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.mm-markets-slider-wrap[data-glide="true"] .mm-markets-slider-fill {
+  transition: transform 220ms var(--mm-mk-ease);
+}
+
+.mm-markets-range {
+  position: relative;
+  z-index: 2;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 30px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  outline: none;
+  margin: 0;
+}
+
+.mm-markets-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.mm-markets-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.22),
+    0 0.5px 1px rgba(0, 0, 0, 0.12);
+}
+
+.mm-markets-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.mm-markets-range::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.22),
+    0 0.5px 1px rgba(0, 0, 0, 0.12);
+}
+
+/* Pure iOS inset-grouped card surface */
+.mm-markets-card {
+  background-color: var(--mm-mk-surface);
+  border: 0.5px solid var(--mm-mk-border);
+  border-radius: 20px;
+  box-shadow: var(--mm-mk-shadow);
+}
+
+/* Frosted pill / search / button */
+.mm-markets-glass {
+  background-color: var(--mm-mk-glass-bg);
+  border: 1px solid var(--mm-mk-border);
+  box-shadow: inset 0 1px 0 var(--mm-mk-glass-border);
+}
+
+@media (min-width: 768px) {
+  .mm-markets-glass {
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+  }
+}
+
+/* iOS 26 Liquid Glass Hero Spotlight Card (crisp, zero tacky gradients) */
+.mm-markets-spotlight {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  background-color: #ffffff;
+  border: 0.5px solid rgba(11, 110, 70, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 10px rgba(0, 0, 0, 0.04);
+  transition: transform 200ms var(--mm-mk-ease);
+}
+
+.dark .mm-markets-spotlight {
+  background-color: #1c1c1e;
+  border-color: rgba(48, 209, 88, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.mm-markets-spotlight:active {
+  transform: scale(0.985);
+}
+
+/* True Apple iOS sliding spring segmented control (GPU translate3d only) */
+.mm-markets-scope .mm-markets-segmented {
+  position: relative;
+  display: grid;
+  padding: 3px;
+  border-radius: 12px;
+  background-color: #e5e5ea;
+  box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.06);
+  user-select: none;
+  isolation: isolate;
+}
+
+.dark .mm-markets-scope .mm-markets-segmented {
+  background-color: #2c2c2e;
+  box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.35);
+}
+
+.mm-markets-scope .mm-markets-segmented-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  border-radius: 9px;
+  background-color: #ffffff;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.12),
+    0 1px 1px rgba(0, 0, 0, 0.06);
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 260ms var(--mm-mk-ease);
+  z-index: 0;
+}
+
+.dark .mm-markets-scope .mm-markets-segmented-thumb {
+  background-color: #636366;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.mm-markets-segmented-btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  border-radius: 9px;
+  color: var(--mm-mk-ink-muted);
+  transition:
+    color 180ms var(--mm-mk-ease),
+    transform 140ms var(--mm-mk-ease);
+}
+
+.mm-markets-segmented-btn[data-active="true"] {
+  color: var(--mm-mk-ink);
+}
+
+.dark .mm-markets-segmented-btn[data-active="true"] {
+  color: #ffffff;
+}
+
+.mm-markets-segmented-btn:active {
+  transform: scale(0.97);
+}
+
+/* Inset-grouped mandi list row + hairline divider + GPU scaleX profit bar */
+.mm-markets-row {
+  position: relative;
+  display: block;
+  transition:
+    background-color 150ms ease,
+    transform 160ms var(--mm-mk-ease);
+}
+
+.mm-markets-row + .mm-markets-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 0.5px;
+  background-color: var(--mm-mk-hairline);
+  pointer-events: none;
+}
+
+.mm-markets-row:active {
+  background-color: var(--mm-mk-surface-muted);
+  transform: scale(0.985);
+}
+
+.mm-markets-profit-track {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 9999px;
+  background-color: var(--mm-mk-surface-muted);
+}
+
+.mm-markets-profit-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #0d8a57 0%, #0b6e46 100%);
+  transform-origin: left center;
+  will-change: transform;
+  transition: transform 380ms var(--mm-mk-ease);
+}
+
+.dark .mm-markets-profit-fill {
+  background: linear-gradient(90deg, #16a34a 0%, #30d158 100%);
+}
+
+/* Net Cash in Hand pop animation (pure GPU transform + opacity) */
+@keyframes mmMarketsPop {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.84;
+  }
+  60% {
+    transform: scale(1.025);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.mm-markets-pop {
+  animation: mmMarketsPop 240ms var(--mm-mk-ease);
+  transform-origin: right center;
+  will-change: transform, opacity;
+}
+
+/* 7-day interactive GPU scaleY bar */
+.mm-markets-bar-fill {
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  transition:
+    transform 360ms var(--mm-mk-ease),
+    opacity 180ms ease;
+}
+
+/* SVG forecast curve draw-in */
+@keyframes mmMarketsLineDraw {
+  from {
+    stroke-dashoffset: 620;
+    opacity: 0.3;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.mm-markets-line-draw {
+  stroke-dasharray: 620;
+  stroke-dashoffset: 0;
+  animation: mmMarketsLineDraw 520ms var(--mm-mk-ease);
+}
+
+/* Centered iOS toast pill */
+@keyframes mmMarketsToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, 10px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+.mm-markets-toast {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  z-index: 70;
+  transform: translate3d(-50%, 0, 0);
+  animation: mmMarketsToastIn 220ms var(--mm-mk-ease);
+  background-color: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.dark .mm-markets-toast {
+  background-color: rgba(44, 44, 46, 0.96);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Opaque frosted bottom sheet */
+@keyframes mmMarketsSheetIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mmMarketsBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mm-markets-sheet-backdrop {
+  animation: mmMarketsBackdropIn 200ms ease;
+}
+
+.mm-markets-sheet {
+  background-color: var(--mm-mk-sheet-bg);
+  border-top: 1px solid var(--mm-mk-border);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  animation: mmMarketsSheetIn 280ms var(--mm-mk-ease);
+  will-change: transform, opacity;
+}
+
+/* Hide scrollbars cleanly */
+.mm-markets-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.mm-markets-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Reduced-motion safety */
+@media (prefers-reduced-motion: reduce) {
+  .mm-markets-spotlight,
+  .mm-markets-segmented-thumb,
+  .mm-markets-segmented-btn,
+  .mm-markets-row,
+  .mm-markets-profit-fill,
+  .mm-markets-bar-fill {
+    transition: none !important;
+  }
+
+  .mm-markets-pop,
+  .mm-markets-line-draw,
+  .mm-markets-toast,
+  .mm-markets-sheet-backdrop,
+  .mm-markets-sheet {
+    animation: none !important;
+  }
+}

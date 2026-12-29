@@ -2,13 +2,11 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { motion, AnimatePresence } from "motion/react";
-import { Screen, TopBar } from "@/components/app-shell";
+import { Screen } from "@/components/app-shell";
 import { navBridge } from "@/components/navigation/NavContext";
-import { SafeRangeSlider } from "@/components/safe-range-slider";
 import { buildPageHead } from "@/lib/seo";
 import { Reveal } from "@/components/reveal";
-import { useLang, type DictKey } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { crops, findCrop, type Crop, type Lang } from "@/lib/crops";
 import { useSyncedFarmMemory } from "@/lib/farm-memory";
@@ -25,7 +23,6 @@ import {
 } from "@/lib/market-math";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
-  canonicalVarietyKey,
   latestRollingPerMarket,
   prefetchCommonCrops,
   readCachedFuelRates,
@@ -51,26 +48,22 @@ import {
 import { getLiveFuelRates, getRoadRoutes } from "@/lib/transport.functions";
 import { inr } from "@/lib/format";
 import {
-  formatApmcCount,
   formatCompactMandiName,
   formatShortChartDate,
   localizeDistrict,
   localizeMarketName,
   localizeState,
-  localizeUnit,
   localizeUnitShort,
-  localizeVariety,
 } from "@/lib/market-locale";
 import {
   Building2,
+  ChevronDown,
   ChevronRight,
-  Filter,
   Info,
   MapPin,
-  Package,
   RefreshCw,
   Search,
-  SlidersHorizontal,
+  X,
 } from "lucide-react";
 
 const searchSchema = z.object({
@@ -92,14 +85,19 @@ export const Route = createFileRoute("/_authenticated/markets")({
   component: MarketsPage,
 });
 
-/** How many mandis we quietly pre-warm OSRM road routes for (for Market Detail). */
 const GEO_LIMIT = 10;
-/** Radius (km) for classifying neighboring-district markets. */
 const NEARBY_RADIUS_KM = 220;
-/** Chunk size for smooth rendering on mobile `.cap-native` when State/All India returns 50+ mandis. */
 const PAGE_CHUNK = 30;
-/** Records aged 0–3 days count as fresh active auctions; 4–14 days render cleanly in "Earlier reports". */
 const FRESH_WINDOW_DAYS = 3;
+
+type SortMode = "profit" | "distance" | "price" | "trend";
+
+const SORT_OPTIONS: readonly { id: SortMode; label: Record<Lang, string> }[] = [
+  { id: "profit", label: { en: "Best Net", mr: "सर्वोत्तम", hi: "बेस्ट नेट" } },
+  { id: "distance", label: { en: "Nearest", mr: "जवळचा", hi: "नज़दीकी" } },
+  { id: "price", label: { en: "Highest", mr: "सर्वाधिक", hi: "उच्चतम" } },
+  { id: "trend", label: { en: "Trend", mr: "कल", hi: "रुझान" } },
+];
 
 function isFreshAuctionDate(isoDate: string): boolean {
   const age = marketRecordAgeDays(isoDate);
@@ -123,13 +121,19 @@ function sameState(a: string, b: string): boolean {
   return Boolean(left && right && left === right);
 }
 
-const SCOPE_COPY: Record<
+const UI_COPY: Record<
   Lang,
   {
+    back: string;
+    todaysBestProfit: string;
+    vsAvg: string;
+    bestBadge: string;
+    netShort: string;
+    modalShort: string;
     nearby: string;
+    stateShort: string;
+    allShort: string;
     nearbyDistricts: string;
-    allIndia: string;
-    indiaShort: string;
     moreIn: (state: string) => string;
     acrossIndia: string;
     earlierReports: string;
@@ -139,13 +143,19 @@ const SCOPE_COPY: Record<
   }
 > = {
   en: {
+    back: "Crops",
+    todaysBestProfit: "BEST NET RETURN",
+    vsAvg: "vs avg",
+    bestBadge: "#1 Best",
+    netShort: "Net",
+    modalShort: "Modal",
     nearby: "Nearby",
+    stateShort: "State",
+    allShort: "All",
     nearbyDistricts: "Nearby districts",
-    allIndia: "All India",
-    indiaShort: "India",
     moreIn: (st) => `More in ${st}`,
     acrossIndia: "Across India",
-    earlierReports: "More markets",
+    earlierReports: "Earlier reports",
     noDistrictExpanded: (dist) =>
       `No active APMC listings in ${dist} — showing verified markets nearby.`,
     showMore: (rem) => `Show more (${rem} more)`,
@@ -153,13 +163,19 @@ const SCOPE_COPY: Record<
       "Sugarcane is mostly sold directly to sugar mills on government FRP rates rather than daily APMC auctions.",
   },
   mr: {
+    back: "पिके",
+    todaysBestProfit: "सर्वोत्तम निव्वळ नफा",
+    vsAvg: "सरासरीपेक्षा",
+    bestBadge: "सर्वोत्तम",
+    netShort: "निव्वळ",
+    modalShort: "भाव",
     nearby: "जवळपास",
+    stateShort: "राज्य",
+    allShort: "सर्व",
     nearbyDistricts: "जवळचे जिल्हे",
-    allIndia: "संपूर्ण भारत",
-    indiaShort: "भारत",
     moreIn: (st) => `${st} मधील इतर बाजार`,
     acrossIndia: "भारतातील इतर बाजार",
-    earlierReports: "इतर बाजार",
+    earlierReports: "पूर्वीच्या नोंदी",
     noDistrictExpanded: (dist) =>
       `${dist} जिल्ह्यात बाजारभाव उपलब्ध नाहीत — जवळपासचे अधिकृत बाजारभाव दाखवत आहोत.`,
     showMore: (rem) => `आणखी दाखवा (${rem} शिल्लक)`,
@@ -167,13 +183,19 @@ const SCOPE_COPY: Record<
       "ऊस बहुतांश साखर कारखान्यांना सरकारी FRP दराने थेट विकला जातो, त्यामुळे APMC लिलाव नोंदी कमी असतात.",
   },
   hi: {
+    back: "फसलें",
+    todaysBestProfit: "सर्वश्रेष्ठ शुद्ध नफा",
+    vsAvg: "औसत से",
+    bestBadge: "बेस्ट",
+    netShort: "शुद्ध",
+    modalShort: "भाव",
     nearby: "आस-पास",
+    stateShort: "राज्य",
+    allShort: "सभी",
     nearbyDistricts: "नज़दीकी ज़िले",
-    allIndia: "पूरा भारत",
-    indiaShort: "भारत",
     moreIn: (st) => `${st} के अन्य मार्केट`,
     acrossIndia: "भारत के अन्य मार्केट",
-    earlierReports: "अन्य मार्केट",
+    earlierReports: "पुरानी रिपोर्ट",
     noDistrictExpanded: (dist) =>
       `${dist} ज़िले में बाजारभाव उपलब्ध नहीं हैं — आस-पास के प्रमाणित मार्केट दिखाए जा रहे हैं।`,
     showMore: (rem) => `और दिखाएं (${rem} बाकी)`,
@@ -192,54 +214,41 @@ function MarketsPage() {
   const currentState = searchState || location?.state || "Maharashtra";
 
   const crop = findCrop(cropId) ?? crops[0]!;
-  const copy = SCOPE_COPY[lang];
+  const copy = UI_COPY[lang];
+  const unitShort = localizeUnitShort(lang);
 
   const loadRoadRoutes = useServerFn(getRoadRoutes);
   const loadFuelRates = useServerFn(getLiveFuelRates);
 
-  const { quintals: syncedQty, updateMemory: updateFarmMemory } = useSyncedFarmMemory();
+  const { quintals: syncedQty } = useSyncedFarmMemory();
   const [query, setQuery] = useState("");
   const [batchQty, setBatchQty] = useState(qty ?? syncedQty);
-  const [commission, setCommission] = useState(DEFAULT_MARKET_FEE_PERCENT);
-  const [showFilters, setShowFilters] = useState(false);
-  const [sortBy, setSortBy] = useState<"profit" | "price" | "distance" | "name">("profit");
+  const [commission] = useState(DEFAULT_MARKET_FEE_PERCENT);
+  const [sortBy, setSortBy] = useState<SortMode>("profit");
   const [scope, setScope] = useState<MarketScope>("district");
-  const [varietyFilter, setVarietyFilter] = useState<string>("all");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_CHUNK);
+  const [showEarlierReports, setShowEarlierReports] = useState(false);
 
   useEffect(() => {
-    if (qty != null) {
-      setBatchQty(qty);
-    } else {
-      setBatchQty(syncedQty);
-    }
+    setBatchQty(qty ?? syncedQty);
   }, [qty, syncedQty]);
 
-  const handleSetBatchQty = useCallback(
-    (nextQty: number) => {
-      const clamped = Math.max(1, Math.min(500, Math.round(nextQty)));
-      setBatchQty(clamped);
-      updateFarmMemory({ quintals: clamped });
-    },
-    [updateFarmMemory],
-  );
-
-  // Reset scope, variety filter & chunk limit when user switches crop or location
   useEffect(() => {
     setScope("district");
-    setVarietyFilter("all");
     setVisibleLimit(PAGE_CHUNK);
+    setShowEarlierReports(false);
     recordMitraActivity({
       kind: "market",
       key: `market-compare:${crop.name.en}:${currentDistrict}`,
       crop: crop.name.en,
       place: currentDistrict,
     });
-  }, [crop.id, currentDistrict, currentState]);
+  }, [crop.id, crop.name.en, currentDistrict, currentState]);
 
   useEffect(() => {
     setVisibleLimit(PAGE_CHUNK);
-  }, [scope, sortBy, query, varietyFilter]);
+    setShowEarlierReports(false);
+  }, [scope, sortBy, query]);
 
   const activeVehicleId = autoSelectVehicleForLoad(batchQty);
   const defaultVehicle = useMemo(() => getTransportVehicle(activeVehicleId), [activeVehicleId]);
@@ -281,7 +290,6 @@ function MarketsPage() {
     });
   }, [crop.commodity, currentDistrict, currentState]);
 
-  // Pre-warm all common crops for the active district so switching crops renders in 0ms.
   useEffect(() => {
     return prefetchCommonCrops(queryClient, {
       state: currentState,
@@ -303,30 +311,32 @@ function MarketsPage() {
   const result = priceQuery.data ?? null;
   const isInitialLoading = priceQuery.isPending && !result;
 
-  // Deduplicated rolling 14-day verified APMC records across India (never synthetic benchmarks)
-  // Extra display-level dedup removes identical market + localized variety + date + modalPrice rows
-  // (e.g. duplicate "Nashik · Pole · ₹1,650" entries caused by raw whitespace/spelling aliases).
   const allNationalRecords = useMemo<PriceRecord[]>(() => {
     if (!result?.records?.length) return [];
     const rolling = latestRollingPerMarket(result.records);
-    const seenDisplay = new Set<string>();
-    const out: PriceRecord[] = [];
+    // Deduplicate same mandi + price (e.g. duplicate Lasalgaon ₹1,850 rows) keeping latest date / highest arrival
+    const bestBySig = new Map<string, PriceRecord>();
     for (const r of rolling) {
-      const mKey = localizeMarketName(r.market, "en")
-        .replace(/\b(APMC|Market Committee|Agricultural Produce Market Committee)\b/gi, "")
+      const mKey = formatCompactMandiName(r.market, "en")
         .replace(/[^a-z0-9]+/gi, " ")
         .trim()
         .toLowerCase();
-      const vKey = r.variety ? localizeVariety(r.variety, "en").trim().toLowerCase() : "";
-      const sig = `${mKey}|${vKey}|${r.date}|${Math.round(r.modalPrice)}`;
-      if (seenDisplay.has(sig)) continue;
-      seenDisplay.add(sig);
-      out.push(r);
+      const sig = `${mKey}|${Math.round(r.modalPrice)}`;
+      const existing = bestBySig.get(sig);
+      if (!existing) {
+        bestBySig.set(sig, r);
+      } else {
+        const isNewer = r.date > existing.date;
+        const isSameDateHigherArrival =
+          r.date === existing.date && (r.arrival ?? -1) > (existing.arrival ?? -1);
+        if (isNewer || isSameDateHigherArrival) {
+          bestBySig.set(sig, r);
+        }
+      }
     }
-    return out;
+    return [...bestBySig.values()];
   }, [result]);
 
-  /* Resolve user origin (live GPS or district centroid fallback for accurate Nearby sorting). */
   const origin = useMemo<Coords | null>(
     () =>
       location?.latitude != null && location?.longitude != null
@@ -338,7 +348,6 @@ function MarketsPage() {
     [location?.latitude, location?.longitude, currentDistrict],
   );
 
-  // Partition all verified records into honest geographic tiers
   const buckets = useMemo(() => {
     const districtList: PriceRecord[] = [];
     const nearbyList: Array<{ record: PriceRecord; km: number }> = [];
@@ -393,8 +402,7 @@ function MarketsPage() {
 
   const autoExpanded = scope === "district" && !query.trim() && buckets.district.length < 5;
 
-  // Determine the active pool of records for search, geo resolution, and highlight stats
-  const activePool = useMemo(() => {
+  const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matchQuery = (r: PriceRecord) =>
       !q ||
@@ -406,55 +414,21 @@ function MarketsPage() {
       localizeDistrict(r.district, lang).toLowerCase().includes(q) ||
       localizeState(r.state, lang).toLowerCase().includes(q);
 
-    if (q) {
-      // Searching searches across the entire All-India pool so farmers can find ANY mandi instantly
-      return buckets.india.filter(matchQuery);
-    }
+    if (q) return buckets.india.filter(matchQuery);
     if (scope === "nearby") return buckets.nearby;
     if (scope === "state") return buckets.state;
     if (scope === "india") return buckets.india;
 
-    // Default `district` scope: if sparse (< 5), include auto-expanded nearby/state/(india) records
     if (buckets.district.length >= 5) return buckets.district;
     const expanded: PriceRecord[] = [
       ...buckets.district,
       ...buckets.nearby,
       ...buckets.moreInState,
     ];
-    if (buckets.state.length <= 2) {
-      expanded.push(...buckets.outOfState);
-    }
+    if (buckets.state.length <= 2) expanded.push(...buckets.outOfState);
     return expanded;
   }, [buckets, scope, query, lang]);
 
-  // Available distinct varieties inside the active geographic pool (for 1-tap Variety Switcher)
-  const availableVarieties = useMemo(() => {
-    const map = new Map<string, { key: string; label: string; count: number }>();
-    for (const r of activePool) {
-      const vKey = canonicalVarietyKey(r.variety);
-      if (!vKey || !r.variety) continue;
-      const existing = map.get(vKey);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        map.set(vKey, {
-          key: vKey,
-          label: localizeVariety(r.variety, lang),
-          count: 1,
-        });
-      }
-    }
-    return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 6);
-  }, [activePool, lang]);
-
-  const visible = useMemo(() => {
-    if (varietyFilter === "all") return activePool;
-    return activePool.filter((r) => canonicalVarietyKey(r.variety) === varietyFilter);
-  }, [activePool, varietyFilter]);
-
-  // Synchronous 0ms mandi coordinates + precision metadata (exact town vs district centroid fallback).
-  // Locking comparison-card distances to this deterministic synchronous path prevents mid-read jumps
-  // (e.g. 176.8 km -> 159.8 km 1s after opening) while Market Detail still uses exact OSRM road routes.
   const syncCoordMeta = useMemo(() => {
     const out: Record<string, MarketCoordMatch> = {};
     for (const record of visible) {
@@ -471,7 +445,6 @@ function MarketsPage() {
     return out;
   }, [visible]);
 
-  // Synchronously read any previously cached exact OSRM road routes for this origin (0ms, zero mid-read jump)
   const cachedRoutesByMarket = useMemo(() => {
     const map: Record<string, CachedRoadRoute> = {};
     if (!origin) return map;
@@ -482,8 +455,6 @@ function MarketsPage() {
     return map;
   }, [origin, visible]);
 
-  // Silently warm OSRM routes into localStorage cache in the background for Market Detail
-  // WITHOUT mutating already-rendered comparison cards mid-read.
   const geoTargets = visible.slice(0, GEO_LIMIT);
   const uncachedExactDestinations = useMemo(() => {
     if (!origin) return [];
@@ -526,13 +497,12 @@ function MarketsPage() {
       .catch(() => undefined);
   }, [origin, uncachedExactDestinations, routeSignature, loadRoadRoutes]);
 
-  const rows = useMemo(
+  const rawRows = useMemo(
     () =>
       visible.map((record) => {
         const cachedExactRoute = cachedRoutesByMarket[record.market];
         const coordMatch = syncCoordMeta[record.market];
         const fallbackKm = origin && coordMatch ? roadDistanceKm(origin, coordMatch.coords) : null;
-        // Same sanity guard as /home: reject stale/corrupt road-route cache entries (e.g. "2 km" for a 60 km town).
         const isExactRoute = Boolean(
           cachedExactRoute?.exact &&
           coordMatch?.precision === "exact" &&
@@ -549,7 +519,6 @@ function MarketsPage() {
           quintals: batchQty,
           distanceKm: roundedKm,
           vehicleId: defaultVehicle.id,
-          trips: 1,
           fuelPricePerLitre: effectiveFuelPrice,
           mileageKmPerLitre: effectiveMileage,
           feePercent: commission,
@@ -557,15 +526,8 @@ function MarketsPage() {
           isExactRoute,
         });
 
-        const ageDays = marketRecordAgeDays(record.date);
         const isFresh = isFreshAuctionDate(record.date);
-        const shortDate = formatShortChartDate(record.date, lang);
-        const varietyText = record.variety ? localizeVariety(record.variety, lang) : "";
-        const moreReasonLabel = !isFresh
-          ? [varietyText || null, shortDate || (ageDays != null ? `${ageDays}d ago` : "Earlier")]
-              .filter(Boolean)
-              .join(" · ")
-          : null;
+        const shortDateLabel = !isFresh ? formatShortChartDate(record.date, lang) : null;
 
         return {
           record,
@@ -573,8 +535,10 @@ function MarketsPage() {
           transport: netCalc.transport,
           commissionCost: netCalc.marketFee,
           net: netCalc.netInHand,
+          netPerQuintal: netCalc.netPerQuintal,
+          distanceKm: roundedKm,
           isFresh,
-          moreReasonLabel,
+          shortDateLabel,
           distanceLabel: roundedKm != null ? `${isExactRoute ? "" : "~"}${roundedKm} km` : null,
         };
       }),
@@ -592,33 +556,64 @@ function MarketsPage() {
     ],
   );
 
+  const { avgModalPrice, avgNetPerQuintal, maxNetPerQuintal } = useMemo(() => {
+    if (rawRows.length === 0) {
+      return { avgModalPrice: 0, avgNetPerQuintal: 0, maxNetPerQuintal: 1 };
+    }
+    let modalSum = 0;
+    let netQSum = 0;
+    let maxNetQ = 1;
+    for (const r of rawRows) {
+      modalSum += r.record.modalPrice;
+      netQSum += r.netPerQuintal;
+      if (r.netPerQuintal > maxNetQ) maxNetQ = r.netPerQuintal;
+    }
+    return {
+      avgModalPrice: modalSum / rawRows.length,
+      avgNetPerQuintal: netQSum / rawRows.length,
+      maxNetPerQuintal: maxNetQ,
+    };
+  }, [rawRows]);
+
+  const rows: MarketRow[] = useMemo(
+    () =>
+      rawRows.map((r) => {
+        const pctVsAvg =
+          avgModalPrice > 0
+            ? Number((((r.record.modalPrice - avgModalPrice) / avgModalPrice) * 100).toFixed(1))
+            : 0;
+        const profitRatio =
+          maxNetPerQuintal > 0
+            ? Math.max(0.14, Math.min(1, r.netPerQuintal / maxNetPerQuintal))
+            : 0.5;
+        return {
+          ...r,
+          pctVsAvg,
+          profitRatio,
+        };
+      }),
+    [rawRows, avgModalPrice, maxNetPerQuintal],
+  );
+
   const sortMarketRows = useCallback(
     (inputRows: MarketRow[]) => {
       const list = [...inputRows];
       if (sortBy === "profit") {
-        return list.sort((a, b) => {
-          const netDiff = b.net - a.net;
-          if (netDiff !== 0) return netDiff;
-          return b.record.modalPrice - a.record.modalPrice;
-        });
+        return list.sort((a, b) => b.net - a.net || b.record.modalPrice - a.record.modalPrice);
       }
       if (sortBy === "price") {
         return list.sort((a, b) => b.record.modalPrice - a.record.modalPrice);
       }
       if (sortBy === "distance") {
-        return list.sort((a, b) => {
-          const distA = a.transport?.distanceKm ?? 9999;
-          const distB = b.transport?.distanceKm ?? 9999;
-          return distA - distB;
-        });
+        return list.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
       }
-      return list.sort((a, b) => a.record.market.localeCompare(b.record.market));
+      return list.sort(
+        (a, b) => b.pctVsAvg - a.pctVsAvg || b.record.modalPrice - a.record.modalPrice,
+      );
     },
     [sortBy],
   );
 
-  // Separate fresh auctions (<= 3 days) from earlier reports (4–14 days) so stale 12-day-old
-  // prices never hijack #1 over fresh today/yesterday auctions while staying visible below.
   const { freshSortedRows, earlierSortedRows } = useMemo(() => {
     const fresh: MarketRow[] = [];
     const earlier: MarketRow[] = [];
@@ -632,18 +627,16 @@ function MarketsPage() {
     };
   }, [rows, sortMarketRows]);
 
-  // Flat sorted order always places fresh auctions first, then earlier reports below.
   const sortedRows = useMemo(
     () => [...freshSortedRows, ...earlierSortedRows],
     [freshSortedRows, earlierSortedRows],
   );
 
   const sortFreshFirst = useCallback(
-    (inputRows: MarketRow[]) => {
-      const fresh = inputRows.filter((r) => r.isFresh);
-      const earlier = inputRows.filter((r) => !r.isFresh);
-      return [...sortMarketRows(fresh), ...sortMarketRows(earlier)];
-    },
+    (inputRows: MarketRow[]) => [
+      ...sortMarketRows(inputRows.filter((r) => r.isFresh)),
+      ...sortMarketRows(inputRows.filter((r) => !r.isFresh)),
+    ],
     [sortMarketRows],
   );
 
@@ -658,7 +651,6 @@ function MarketsPage() {
     return map;
   }, [rows]);
 
-  // Grouped sections for automatic universal expansion when the selected district has < 5 mandis
   const groupedSections = useMemo(() => {
     if (!autoExpanded) return null;
     const toRows = (list: PriceRecord[]) =>
@@ -669,22 +661,17 @@ function MarketsPage() {
         .filter((r): r is MarketRow => Boolean(r));
 
     const districtRows = sortFreshFirst(toRows(buckets.district));
-    // Nearby districts respect active sort (with fresh rows prioritized) or distance-sorted by default
     const nearbyRows =
-      sortBy === "price" || sortBy === "profit"
-        ? sortFreshFirst(toRows(buckets.nearby))
-        : [
+      sortBy === "distance"
+        ? [
             ...toRows(buckets.nearby)
               .filter((r) => r.isFresh)
-              .sort(
-                (a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999),
-              ),
+              .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999)),
             ...toRows(buckets.nearby)
               .filter((r) => !r.isFresh)
-              .sort(
-                (a, b) => (a.transport?.distanceKm ?? 9999) - (b.transport?.distanceKm ?? 9999),
-              ),
-          ];
+              .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999)),
+          ]
+        : sortFreshFirst(toRows(buckets.nearby));
     const moreInStateRows = sortFreshFirst(toRows(buckets.moreInState));
     const acrossIndiaRows =
       buckets.state.length <= 2 ? sortFreshFirst(toRows(buckets.outOfState)) : [];
@@ -693,7 +680,6 @@ function MarketsPage() {
       id: string;
       title: string;
       rows: MarketRow[];
-      inUserDistrict: boolean;
     }> = [];
 
     if (districtRows.length > 0) {
@@ -701,32 +687,20 @@ function MarketsPage() {
         id: "district",
         title: localizeDistrict(currentDistrict, lang),
         rows: districtRows,
-        inUserDistrict: true,
       });
     }
     if (nearbyRows.length > 0) {
-      sections.push({
-        id: "nearby",
-        title: copy.nearbyDistricts,
-        rows: nearbyRows,
-        inUserDistrict: false,
-      });
+      sections.push({ id: "nearby", title: copy.nearbyDistricts, rows: nearbyRows });
     }
     if (moreInStateRows.length > 0) {
       sections.push({
         id: "state",
         title: copy.moreIn(localizeState(currentState, lang)),
         rows: moreInStateRows,
-        inUserDistrict: false,
       });
     }
     if (acrossIndiaRows.length > 0) {
-      sections.push({
-        id: "india",
-        title: copy.acrossIndia,
-        rows: acrossIndiaRows,
-        inUserDistrict: false,
-      });
+      sections.push({ id: "india", title: copy.acrossIndia, rows: acrossIndiaRows });
     }
 
     return sections;
@@ -742,8 +716,6 @@ function MarketsPage() {
     copy,
   ]);
 
-  // Compute Best Rate, Top Net, and Best badge strictly from the primary active displayed pool
-  // (preferring fresh <= 3 day auctions when available) so header metrics NEVER contradict Card #1.
   const primaryDisplayPool = useMemo(() => {
     const base =
       groupedSections && groupedSections.length > 0 ? groupedSections[0]!.rows : sortedRows;
@@ -751,24 +723,21 @@ function MarketsPage() {
     return freshInBase.length > 0 ? freshInBase : base;
   }, [groupedSections, sortedRows]);
 
-  const bestPrice = useMemo(
-    () => [...primaryDisplayPool].sort((a, b) => b.record.modalPrice - a.record.modalPrice)[0],
+  const topNetRow = useMemo(
+    () => [...primaryDisplayPool].sort((a, b) => b.net - a.net)[0],
     [primaryDisplayPool],
   );
 
-  const topNetRow = useMemo(
-    () => [...primaryDisplayPool].sort((a, b) => b.net - a.net)[0] ?? bestPrice,
-    [primaryDisplayPool, bestPrice],
-  );
+  const makeRowKey = (r: MarketRow) =>
+    `${r.record.state}|${r.record.district}|${r.record.market}|${r.record.variety ?? ""}|${r.record.date}`;
 
-  const topRowKey = topNetRow
-    ? `${topNetRow.record.state}|${topNetRow.record.district}|${topNetRow.record.market}|${topNetRow.record.variety ?? ""}|${topNetRow.record.date}`
-    : "";
+  const topRowKey = topNetRow ? makeRowKey(topNetRow) : "";
+
+  const spotlightDiffPerQ =
+    topNetRow && avgNetPerQuintal > 0 ? Math.round(topNetRow.netPerQuintal - avgNetPerQuintal) : 0;
 
   const prefetchMarketHistory = useCallback(
     (record: PriceRecord) => {
-      // Pre-seed Market Detail's exact single-market query cache synchronously so opening
-      // Market Detail renders Net in Hand & Transport instantaneously with zero skeleton flash.
       const detailKey = [
         "market-prices",
         istToday(),
@@ -818,7 +787,6 @@ function MarketsPage() {
     [queryClient, crop.commodity],
   );
 
-  // Quietly warm the top market's history cache so tapping into Market Detail renders instantly
   const topRecord = topNetRow?.record ?? sortedRows[0]?.record;
   useEffect(() => {
     if (!topRecord) return;
@@ -828,13 +796,12 @@ function MarketsPage() {
     return () => window.clearTimeout(timer);
   }, [topRecord, prefetchMarketHistory]);
 
-  // Wire Compare Markets refresh button directly into FloatingTopBar's right circular glass slot
   const refetchPricesRef = useRef(priceQuery.refetch);
   refetchPricesRef.current = priceQuery.refetch;
   useEffect(() => {
     navBridge.setDetailNav({
       pathname: "/markets",
-      title: t("compareMarkets"),
+      title: crop.name[lang],
       onRefresh: () => void refetchPricesRef.current(),
     });
     return () => {
@@ -843,382 +810,208 @@ function MarketsPage() {
         navBridge.setDetailNav(null);
       }
     };
-  }, [t]);
+  }, [crop.name, lang]);
+
+  const activeSortIndex = Math.max(
+    0,
+    SORT_OPTIONS.findIndex((o) => o.id === sortBy),
+  );
 
   return (
     <Screen>
-      <div className="mm-market-page relative isolate min-h-full">
-        {/* Ambient atmospheric lighting layer (desktop only to keep mobile scrolling light) */}
-        <div
-          className="mm-market-world pointer-events-none absolute inset-x-0 top-0 -z-10 hidden overflow-hidden md:block"
-          aria-hidden="true"
-        >
-          <div className="mm-market-world-grid opacity-30 dark:opacity-15" />
-          <div className="mm-market-orb mm-market-orb-one opacity-40 dark:opacity-20" />
-          <div className="mm-market-orb mm-market-orb-two opacity-40 dark:opacity-20" />
-          <div className="mm-market-orb mm-market-orb-three opacity-30 dark:opacity-10" />
-        </div>
-
-        <TopBar
-          title={t("compareMarkets")}
-          subtitle={`${crop.name[lang]} · ${batchQty} ${localizeUnit(crop.unit, lang)} · ${localizeDistrict(currentDistrict, lang)}`}
-          back="/crops"
-          action={
-            <button
-              onClick={() => void priceQuery.refetch()}
-              className="press grid size-9 place-items-center rounded-full bg-muted/80 backdrop-blur-md transition-all hover:bg-muted"
-              aria-label={t("retry")}
-            >
-              <RefreshCw className={`size-4 ${priceQuery.isFetching ? "animate-spin" : ""}`} />
-            </button>
-          }
-        />
-
-        {/* Desktop-only breadcrumb header row (>= 1024px) */}
-        <header className="mb-5 hidden items-center justify-between gap-4 border-b border-border/60 pb-4 dark:border-white/[0.08] lg:flex">
-          <div className="min-w-0">
-            <nav
-              aria-label="Breadcrumb"
-              className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
-            >
-              <Link
-                to="/crops"
-                className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
-              >
-                <span>← {t("markets")}</span>
-              </Link>
-              <span aria-hidden="true">/</span>
-              <span className="truncate font-semibold text-foreground">{t("compareMarkets")}</span>
-            </nav>
-            <h1 className="mt-1 truncate font-display text-2xl font-extrabold tracking-tight text-foreground">
-              {t("compareMarkets")}
-            </h1>
-            <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
-              {crop.name[lang]} · {batchQty} {localizeUnit(crop.unit, lang)} ·{" "}
-              {localizeDistrict(currentDistrict, lang)}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void priceQuery.refetch()}
-            className="press inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 text-xs font-semibold text-foreground shadow-2xs transition-all hover:border-emerald-500/35 hover:bg-emerald-50/50 dark:border-white/10 dark:bg-[#141A17] dark:hover:bg-[#1C2420]"
-            aria-label={t("retry")}
-          >
-            <RefreshCw className={`size-3.5 ${priceQuery.isFetching ? "animate-spin" : ""}`} />
-            <span>{t("retry")}</span>
-          </button>
-        </header>
-
-        <div className="relative px-0 pt-0 pb-10">
-          {/* Compact 1-Row Highlight Strip */}
-          <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:px-3.5 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-xs font-medium text-muted-foreground sm:text-sm">
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span>{t("bestRateLabel")}</span>
-                {isInitialLoading ? (
-                  <span
-                    className="inline-block h-4 w-14 animate-pulse rounded-md bg-muted align-middle dark:bg-[#1C2420]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <strong className="font-semibold text-foreground tabular-nums">
-                    {bestPrice
-                      ? `${inr(bestPrice.record.modalPrice)}/${localizeUnitShort(lang)}`
-                      : "—"}
-                  </strong>
-                )}
-              </span>
-              <span aria-hidden="true" className="text-muted-foreground/60">
-                ·
-              </span>
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span>{t("topNetLabel")}</span>
-                {isInitialLoading ? (
-                  <span
-                    className="inline-block h-4 w-16 animate-pulse rounded-md bg-muted align-middle dark:bg-[#1C2420]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <strong className="font-semibold text-emerald-700 dark:text-[#34D399] tabular-nums">
-                    {topNetRow ? inr(topNetRow.net) : "—"}
-                  </strong>
-                )}
-              </span>
-            </div>
-
-            {!isInitialLoading && visible.length > 0 && (
-              <div className="flex shrink-0 items-center gap-1.5">
-                {result?.latestDate && (
-                  <span className="hidden whitespace-nowrap font-sans text-[11px] font-medium text-muted-foreground sm:inline dark:text-[#9AA8A0]">
-                    {lang === "mr" ? "अपडेट" : lang === "hi" ? "अपडेट" : "Updated"}{" "}
-                    {formatShortChartDate(result.latestDate, lang)}
-                  </span>
-                )}
-                <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:border-white/10 dark:bg-[#1C2420] dark:text-[#9AA8A0]">
-                  {formatApmcCount(visible.length, lang, true)}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Scope Switcher Chips: District | Nearby | State | All India */}
-          <div
-            data-no-tab-swipe
-            className="no-scrollbar mb-3 flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          >
-            {(
-              [
-                {
-                  id: "district" as const,
-                  label: localizeDistrict(currentDistrict, lang),
-                  shortLabel: localizeDistrict(currentDistrict, lang),
-                  count: buckets.district.length,
-                },
-                {
-                  id: "nearby" as const,
-                  label: copy.nearby,
-                  shortLabel: copy.nearby,
-                  count: buckets.nearby.length,
-                },
-                {
-                  id: "state" as const,
-                  label: localizeState(currentState, lang),
-                  shortLabel: localizeState(currentState, lang),
-                  count: buckets.state.length,
-                },
-                {
-                  id: "india" as const,
-                  label: copy.allIndia,
-                  shortLabel: copy.indiaShort,
-                  count: buckets.india.length,
-                },
-              ] as const
-            ).map((item) => {
-              const active = !query.trim() && scope === item.id;
-              return (
+      <div className="mm-markets-scope mm-markets-page-top relative isolate min-h-full">
+        <div className="space-y-3 pb-28 md:pb-12">
+          {/* 2 Clean iOS Controls: Search Bar + True Sliding Segmented Sort */}
+          <div className="space-y-2.5">
+            <label className="mm-markets-glass relative flex h-[38px] w-full items-center gap-2 rounded-[12px] px-3 transition-colors focus-within:border-[#0B6E46]/45 dark:focus-within:border-[#30D158]/45">
+              <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.85} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("searchMarket")}
+                maxLength={60}
+                className="w-full bg-transparent font-sans text-[13px] font-medium text-foreground outline-none placeholder:text-muted-foreground/75"
+              />
+              {query && (
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => {
-                    if (query.trim()) setQuery("");
-                    setScope(item.id);
-                  }}
-                  className={`press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-sans text-[11.5px] font-semibold transition-colors sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs ${
-                    active
-                      ? "border-primary bg-primary text-primary-foreground shadow-2xs dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
-                      : "border-slate-200/90 bg-white text-muted-foreground hover:text-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
-                  }`}
+                  onClick={() => setQuery("")}
+                  className="grid size-5 shrink-0 place-items-center rounded-full bg-muted/80 text-muted-foreground hover:text-foreground"
+                  aria-label="Clear search"
                 >
-                  <span className="sm:hidden">{item.shortLabel}</span>
-                  <span className="hidden sm:inline">{item.label}</span>
-                  {isInitialLoading ? (
-                    <span
-                      className={`inline-block h-3 w-4 animate-pulse rounded-full ${
-                        active
-                          ? "bg-primary-foreground/35 dark:bg-[#051A11]/30"
-                          : "bg-muted-foreground/25 dark:bg-white/15"
-                      }`}
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <span
-                      className={`tabular-nums text-[10.5px] sm:text-[11px] ${
-                        active
-                          ? "text-primary-foreground/85 dark:text-[#051A11]/80"
-                          : "text-muted-foreground/80 dark:text-[#9AA8A0]/80"
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
+                  <X className="size-3" strokeWidth={1.85} />
                 </button>
-              );
-            })}
-          </div>
+              )}
+            </label>
 
-          {/* 1-Tap Variety Filter Pills (only when multiple varieties exist) */}
-          {!isInitialLoading && availableVarieties.length >= 2 && (
+            {/* True iOS Sliding Segmented Control: Best Net | Nearest | Highest | Trend */}
             <div
-              data-no-tab-swipe
-              className="no-scrollbar mb-3 flex items-center gap-1.5 overflow-x-auto pb-0.5"
+              role="tablist"
+              aria-label="Sort markets"
+              className="mm-markets-segmented grid-cols-4"
             >
-              <button
-                type="button"
-                onClick={() => setVarietyFilter("all")}
-                className={`press shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 font-sans text-[11px] font-semibold transition-colors ${
-                  varietyFilter === "all"
-                    ? "border-emerald-700 bg-emerald-700 text-white dark:border-[#10B981] dark:bg-[#10B981] dark:text-[#051A11]"
-                    : "border-slate-200/90 bg-white text-muted-foreground hover:text-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]"
-                }`}
-              >
-                {lang === "mr" ? "सर्व वाण" : lang === "hi" ? "सभी किस्में" : "All varieties"}
-              </button>
-              {availableVarieties.map((v) => {
-                const active = varietyFilter === v.key;
+              <span
+                aria-hidden="true"
+                className="mm-markets-segmented-thumb"
+                style={{
+                  width: "calc((100% - 6px) / 4)",
+                  transform: `translate3d(${activeSortIndex * 100}%, 0, 0)`,
+                }}
+              />
+              {SORT_OPTIONS.map((opt) => {
+                const active = sortBy === opt.id;
                 return (
                   <button
-                    key={v.key}
+                    key={opt.id}
                     type="button"
-                    onClick={() => setVarietyFilter(v.key)}
-                    className={`press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-sans text-[11px] font-semibold transition-colors ${
-                      active
-                        ? "border-amber-600 bg-amber-600 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-black"
-                        : "border-slate-200/90 bg-white text-muted-foreground hover:text-foreground dark:border-white/10 dark:bg-[#141A17] dark:text-[#9AA8A0]"
-                    }`}
+                    role="tab"
+                    aria-selected={active}
+                    data-active={active}
+                    onClick={() => setSortBy(opt.id)}
+                    className="mm-markets-segmented-btn h-8 px-1 font-sans text-[11.5px] font-semibold sm:text-xs"
                   >
-                    <span>{v.label}</span>
-                    <span className="tabular-nums opacity-75">{v.count}</span>
+                    <span className="truncate">{opt.label[lang]}</span>
                   </button>
                 );
               })}
             </div>
-          )}
-
-          {/* Search, Sort & Filters Bar */}
-          <div className="mb-3.5 flex flex-col sm:flex-row gap-2 sm:gap-2.5 items-stretch sm:items-center justify-between">
-            <div className="relative flex-1 min-w-0">
-              <label className="relative flex h-10 sm:h-11 w-full items-center gap-2 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#1C2420] px-3 shadow-2xs dark:shadow-none transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#1C2420]">
-                <Search className="size-4 shrink-0 text-muted-foreground" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("searchMarket")}
-                  maxLength={60}
-                  className="w-full bg-transparent font-sans text-xs sm:text-sm font-medium text-foreground outline-none placeholder:text-muted-foreground/75"
-                />
-              </label>
-            </div>
-
-            <div className="flex min-w-0 items-center gap-2 justify-between sm:shrink-0 sm:justify-start">
-              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-2xl border border-border/60 bg-muted/50 p-1 font-sans text-xs font-medium dark:border-white/[0.08] dark:bg-[#141A17] md:bg-muted/40 md:backdrop-blur-md dark:md:bg-[#141A17] sm:flex-none">
-                <button
-                  type="button"
-                  onClick={() => setSortBy("profit")}
-                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
-                    sortBy === "profit"
-                      ? "bg-primary text-primary-foreground shadow-2xs dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
-                      : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
-                  }`}
-                >
-                  {t("maxProfit")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSortBy("price")}
-                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
-                    sortBy === "price"
-                      ? "bg-primary text-primary-foreground shadow-2xs dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
-                      : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
-                  }`}
-                >
-                  {t("topPrice")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSortBy("distance")}
-                  className={`press shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-center font-sans font-medium transition-all sm:px-3 ${
-                    sortBy === "distance"
-                      ? "bg-primary text-primary-foreground shadow-2xs dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
-                      : "text-muted-foreground hover:text-foreground dark:text-[#9AA8A0] dark:hover:text-[#F2F5F3]"
-                  }`}
-                >
-                  {t("nearest")}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowFilters((s) => !s)}
-                className={`press flex h-10 sm:h-11 items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 font-sans text-xs font-medium transition-all shrink-0 ${
-                  showFilters
-                    ? "bg-primary text-primary-foreground shadow-sm dark:bg-[#10B981] dark:text-[#051A11] dark:shadow-none"
-                    : "border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#1C2420] text-muted-foreground dark:text-[#F2F5F3] hover:text-foreground shadow-2xs dark:shadow-none md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#1C2420]"
-                }`}
-                aria-label={t("filters")}
-              >
-                <SlidersHorizontal className="size-3.5 shrink-0" />
-                <span>{t("filters")}</span>
-              </button>
-            </div>
           </div>
 
-          {/* Collapsible Filter Drawer */}
-          <AnimatePresence>
-            {showFilters && (
-              <motion.div
-                className="mb-3.5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none sm:rounded-3xl sm:p-5 md:bg-white/85 md:backdrop-blur-xl dark:md:bg-[#141A17]"
-                initial={{ opacity: 0, height: 0, y: -6 }}
-                animate={{ opacity: 1, height: "auto", y: 0 }}
-                exit={{ opacity: 0, height: 0, y: -6 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          {/* True iOS Sliding Segmented Control for Scope (Nearby | State | All) */}
+          {(() => {
+            const scopeItems = [
+              { id: "district" as const, label: copy.nearby },
+              { id: "state" as const, label: copy.stateShort },
+              { id: "india" as const, label: copy.allShort },
+            ] as const;
+            const activeScopeIdx = scope === "state" ? 1 : scope === "india" ? 2 : 0;
+            return (
+              <div
+                role="tablist"
+                aria-label="Market scope"
+                className="mm-markets-segmented grid-cols-3"
               >
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <div className="flex items-center justify-between font-sans text-xs font-medium">
-                      <span className="flex items-center gap-1.5 text-foreground">
-                        <Package className="size-3.5 text-primary" /> {t("batchLabel")}
-                      </span>
-                      <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-sans font-semibold text-primary tabular-nums">
-                        {batchQty} {localizeUnit(crop.unit, lang)}
-                      </span>
-                    </div>
+                <span
+                  aria-hidden="true"
+                  className="mm-markets-segmented-thumb"
+                  style={{
+                    width: "calc((100% - 6px) / 3)",
+                    transform: `translate3d(${activeScopeIdx * 100}%, 0, 0)`,
+                  }}
+                />
+                {scopeItems.map((item, idx) => {
+                  const active = !query.trim() && activeScopeIdx === idx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      data-active={active}
+                      onClick={() => {
+                        if (query.trim()) setQuery("");
+                        setScope(item.id);
+                      }}
+                      className="mm-markets-segmented-btn h-7.5 px-2 font-sans text-[11.5px] font-semibold"
+                    >
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
-                    <SafeRangeSlider
-                      min={1}
-                      max={200}
-                      step={1}
-                      value={Math.min(batchQty, 200)}
-                      onChange={handleSetBatchQty}
-                      ariaLabel={t("batchLabel")}
-                      className="mt-1.5"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between font-sans text-xs font-medium">
-                      <span className="flex items-center gap-1.5 text-foreground">
-                        <Filter className="size-3.5 text-primary" /> {t("commissionRate")}
-                      </span>
-                      <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-sans font-semibold text-primary tabular-nums">
-                        {commission}%
-                      </span>
-                    </div>
-
-                    <SafeRangeSlider
-                      min={0}
-                      max={10}
-                      step={0.5}
-                      value={commission}
-                      onChange={setCommission}
-                      ariaLabel={t("commissionRate")}
-                      className="mt-1.5"
-                    />
-                  </div>
+          {/* Hero Spotlight Card: Today's Best Profit */}
+          {isInitialLoading ? (
+            <div className="mm-markets-card animate-pulse p-4">
+              <div className="h-3.5 w-32 rounded-full bg-muted/70" />
+              <div className="mt-3 flex items-end justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="h-6 w-40 rounded-lg bg-muted/80" />
+                  <div className="h-3.5 w-28 rounded-md bg-muted/60" />
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                <div className="space-y-1.5 text-right">
+                  <div className="h-7 w-24 rounded-lg bg-muted/80" />
+                  <div className="ml-auto h-3.5 w-20 rounded-full bg-muted/60" />
+                </div>
+              </div>
+            </div>
+          ) : topNetRow ? (
+            <Link
+              to="/market/$marketId"
+              onPointerDown={() => prefetchMarketHistory(topNetRow.record)}
+              onMouseEnter={() => prefetchMarketHistory(topNetRow.record)}
+              params={{ marketId: topNetRow.record.market }}
+              search={{
+                crop: crop.id,
+                state: topNetRow.record.state,
+                district: topNetRow.record.district,
+                qty: batchQty,
+                commission,
+                ...(topNetRow.record.variety ? { variety: topNetRow.record.variety } : {}),
+              }}
+              className="mm-markets-spotlight group block p-4 sm:p-5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-sans text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {copy.todaysBestProfit}
+                </span>
 
-          {/* Honest FRP Mill-Sale Context for Sugarcane when national APMC rows are sparse */}
+                {spotlightDiffPerQ > 0 ? (
+                  <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-[#0B6E46]/10 px-2 py-0.5 font-sans text-[11px] font-semibold text-[#0B6E46] tabular-nums dark:bg-[#30D158]/16 dark:text-[#30D158]">
+                    +{inr(spotlightDiffPerQ)}/{unitShort} {copy.vsAvg}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-2 flex items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-[18px] font-semibold tracking-tight text-foreground sm:text-xl">
+                    {formatCompactMandiName(topNetRow.record.market, lang)}
+                  </h2>
+                  <p className="mt-0.5 truncate font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                    {topNetRow.distanceLabel ? `${topNetRow.distanceLabel} · ` : ""}
+                    {copy.modalShort} {inr(topNetRow.record.modalPrice)}/{unitShort}
+                  </p>
+                </div>
+
+                <div className="shrink-0 text-right">
+                  <p className="font-display text-[22px] font-bold leading-tight tracking-tight text-[#0B6E46] tabular-nums dark:text-[#30D158]">
+                    {inr(topNetRow.netPerQuintal)}
+                    <span className="ml-0.5 font-sans text-xs font-medium text-muted-foreground">
+                      /{unitShort}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 font-sans text-xs font-medium text-muted-foreground tabular-nums">
+                    {copy.netShort} {inr(topNetRow.net)}
+                  </p>
+                </div>
+              </div>
+            </Link>
+          ) : null}
+
           {crop.id === "sugarcane" && !priceQuery.isPending && buckets.india.length <= 5 && (
-            <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
-              <Info className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
+              <Info
+                className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300"
+                strokeWidth={1.85}
+              />
               <p>{copy.sugarcaneNote}</p>
             </div>
           )}
 
-          {/* Market Comparison List */}
+          {/* Inset-Grouped Mandi List */}
           {priceQuery.isPending && rows.length === 0 ? (
-            <MarketCardSkeleton count={3} />
+            <MarketListSkeleton count={5} />
           ) : rows.length === 0 ? (
-            <Reveal className="mt-5" y={18}>
-              <div className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#141A17] p-8 text-center shadow-xs dark:shadow-none md:bg-white/80 md:backdrop-blur-xl dark:md:bg-[#141A17]">
-                <Building2 className="mx-auto size-10 text-muted-foreground/60" />
-                <h3 className="mt-3 font-display text-lg font-bold text-foreground">
+            <Reveal className="mt-4" y={14}>
+              <div className="mm-markets-card p-8 text-center">
+                <Building2 className="mx-auto size-9 text-muted-foreground/60" strokeWidth={1.85} />
+                <h3 className="mt-3 font-display text-base font-bold text-foreground">
                   {t("noActiveMandis")}
                 </h3>
-                <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
+                <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
                   {t("noPrices")}
                 </p>
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -1229,9 +1022,10 @@ function MarketsPage() {
                         setQuery("");
                         setScope("india");
                       }}
-                      className="press inline-flex items-center gap-1.5 rounded-2xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm dark:bg-[#10B981] dark:text-[#051A11]"
+                      className="press inline-flex items-center gap-1.5 rounded-full bg-[#0B6E46] px-4 py-2 font-sans text-xs font-semibold text-white dark:bg-[#30D158] dark:text-[#04130C]"
                     >
-                      <MapPin className="size-3.5" /> {copy.allIndia} ({buckets.india.length})
+                      <MapPin className="size-3.5" strokeWidth={1.85} /> {copy.allShort} (
+                      {buckets.india.length})
                     </button>
                   )}
                   <button
@@ -1240,9 +1034,9 @@ function MarketsPage() {
                       setQuery("");
                       void priceQuery.refetch();
                     }}
-                    className="press inline-flex items-center gap-2 rounded-2xl border border-border/70 bg-muted/60 px-4 py-2 font-sans text-xs font-semibold text-foreground dark:border-white/10 dark:bg-[#1C2420]"
+                    className="press mm-markets-glass inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-sans text-xs font-semibold text-foreground"
                   >
-                    <RefreshCw className="size-3.5" /> {t("resetFilters")}
+                    <RefreshCw className="size-3.5" strokeWidth={1.85} /> {t("resetFilters")}
                   </button>
                 </div>
               </div>
@@ -1250,7 +1044,7 @@ function MarketsPage() {
           ) : groupedSections && groupedSections.length > 0 ? (
             <div className="space-y-4">
               {buckets.district.length === 0 && (
-                <p className="rounded-2xl border border-border/60 bg-muted/40 px-3.5 py-2 font-sans text-xs font-medium text-muted-foreground dark:border-white/[0.08] dark:bg-[#141A17] dark:text-[#9AA8A0]">
+                <p className="rounded-2xl border border-border/60 bg-muted/40 px-3.5 py-2 font-sans text-xs font-medium text-muted-foreground dark:border-white/[0.08] dark:bg-[#1C1C1E]">
                   {copy.noDistrictExpanded(localizeDistrict(currentDistrict, lang))}
                 </p>
               )}
@@ -1261,30 +1055,30 @@ function MarketsPage() {
                   const slice = section.rows.slice(0, remainingBudget);
                   remainingBudget -= slice.length;
                   return (
-                    <section key={section.id} className="space-y-2.5">
+                    <section key={section.id} className="space-y-1.5">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="font-sans text-xs font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
+                        <h2 className="font-sans text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                           {section.title}
                         </h2>
-                        <span className="font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:text-[#9AA8A0]">
+                        <span className="font-sans text-[11px] font-medium text-muted-foreground tabular-nums">
                           {section.rows.length}
                         </span>
                       </div>
-                      <div className="space-y-3">
+                      <div className="space-y-2.5">
                         {slice.map((row) => {
-                          const rowKey = `${row.record.state}|${row.record.district}|${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
+                          const rowKey = makeRowKey(row);
+                          const isBest = primaryDisplayPool.length > 1 && rowKey === topRowKey;
                           return (
-                            <MarketComparisonCard
+                            <MandiGroupedRow
                               key={rowKey}
                               row={row}
                               crop={crop}
                               qty={batchQty}
                               commission={commission}
-                              isBest={primaryDisplayPool.length > 1 && rowKey === topRowKey}
-                              showLocationSub={!section.inUserDistrict}
-                              showStateSub={!sameState(row.record.state, currentState)}
+                              bestLabel={isBest ? copy.bestBadge : null}
+                              netShort={copy.netShort}
+                              unitShort={unitShort}
                               lang={lang}
-                              t={t}
                               onPrefetch={prefetchMarketHistory}
                             />
                           );
@@ -1298,14 +1092,14 @@ function MarketsPage() {
                 <button
                   type="button"
                   onClick={() => setVisibleLimit((n) => n + PAGE_CHUNK)}
-                  className="press mt-2 w-full rounded-2xl border border-slate-200/90 bg-white py-3 font-sans text-xs font-semibold text-foreground shadow-2xs transition-colors hover:bg-muted/40 dark:border-white/10 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:shadow-none"
+                  className="press mm-markets-card w-full py-3 font-sans text-xs font-semibold text-foreground"
                 >
                   {copy.showMore(rows.length - visibleLimit)}
                 </button>
               )}
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               {(() => {
                 const showEarlierDivider =
                   freshSortedRows.length > 0 && earlierSortedRows.length > 0;
@@ -1313,23 +1107,20 @@ function MarketsPage() {
                 const remainingForEarlier = Math.max(0, visibleLimit - freshSlice.length);
                 const earlierSlice = earlierSortedRows.slice(0, remainingForEarlier);
 
-                const renderCard = (row: MarketRow) => {
-                  const rowKey = `${row.record.state}|${row.record.district}|${row.record.market}|${row.record.variety ?? ""}|${row.record.date}`;
-                  const inUserDistrict =
-                    sameState(row.record.state, currentState) &&
-                    marketDistrictMatches(row.record.district, currentDistrict);
+                const renderRow = (row: MarketRow) => {
+                  const rowKey = makeRowKey(row);
+                  const isBest = primaryDisplayPool.length > 1 && rowKey === topRowKey;
                   return (
-                    <MarketComparisonCard
+                    <MandiGroupedRow
                       key={rowKey}
                       row={row}
                       crop={crop}
                       qty={batchQty}
                       commission={commission}
-                      isBest={primaryDisplayPool.length > 1 && rowKey === topRowKey}
-                      showLocationSub={!inUserDistrict}
-                      showStateSub={!sameState(row.record.state, currentState)}
+                      bestLabel={isBest ? copy.bestBadge : null}
+                      netShort={copy.netShort}
+                      unitShort={unitShort}
                       lang={lang}
-                      t={t}
                       onPrefetch={prefetchMarketHistory}
                     />
                   );
@@ -1338,28 +1129,40 @@ function MarketsPage() {
                 return (
                   <>
                     {freshSlice.length > 0 && (
-                      <div className="space-y-3">{freshSlice.map(renderCard)}</div>
+                      <div className="space-y-2.5">{freshSlice.map(renderRow)}</div>
                     )}
                     {earlierSlice.length > 0 && (
                       <section className="space-y-2.5">
-                        {showEarlierDivider && (
-                          <div className="flex items-center justify-between px-1 pt-1">
-                            <h2 className="font-sans text-xs font-bold uppercase tracking-wider text-muted-foreground dark:text-[#9AA8A0]">
-                              {copy.earlierReports} ·{" "}
-                              <span className="font-medium normal-case tracking-normal opacity-80">
-                                {lang === "mr"
-                                  ? "पूर्वीच्या नोंदी"
-                                  : lang === "hi"
-                                    ? "पुरानी रिपोर्ट"
-                                    : "older dates (>3d)"}
-                              </span>
-                            </h2>
-                            <span className="font-sans text-[11px] font-medium text-muted-foreground tabular-nums dark:text-[#9AA8A0]">
-                              {earlierSortedRows.length}
-                            </span>
-                          </div>
+                        {showEarlierDivider ? (
+                          <>
+                            <button
+                              type="button"
+                              aria-expanded={showEarlierReports}
+                              onClick={() => setShowEarlierReports((open) => !open)}
+                              className="mm-markets-card flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span className="truncate font-sans text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                  {copy.earlierReports}
+                                </span>
+                                <span className="rounded-full bg-muted/80 px-2 py-0.5 font-sans text-[10.5px] font-semibold text-muted-foreground tabular-nums dark:bg-white/[0.08]">
+                                  {earlierSortedRows.length}
+                                </span>
+                              </div>
+                              <ChevronDown
+                                className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                                  showEarlierReports ? "rotate-180" : ""
+                                }`}
+                                strokeWidth={1.85}
+                              />
+                            </button>
+                            {showEarlierReports && (
+                              <div className="space-y-2.5">{earlierSlice.map(renderRow)}</div>
+                            )}
+                          </>
+                        ) : (
+                          <div className="space-y-2.5">{earlierSlice.map(renderRow)}</div>
                         )}
-                        <div className="space-y-3">{earlierSlice.map(renderCard)}</div>
                       </section>
                     )}
                   </>
@@ -1369,7 +1172,7 @@ function MarketsPage() {
                 <button
                   type="button"
                   onClick={() => setVisibleLimit((n) => n + PAGE_CHUNK)}
-                  className="press mt-2 w-full rounded-2xl border border-slate-200/90 bg-white py-3 font-sans text-xs font-semibold text-foreground shadow-2xs transition-colors hover:bg-muted/40 dark:border-white/10 dark:bg-[#141A17] dark:text-[#F2F5F3] dark:shadow-none"
+                  className="press mm-markets-card w-full py-3 font-sans text-xs font-semibold text-foreground"
                 >
                   {copy.showMore(sortedRows.length - visibleLimit)}
                 </button>
@@ -1388,50 +1191,52 @@ type MarketRow = {
   transport: TransportEstimate | null;
   commissionCost: number;
   net: number;
+  netPerQuintal: number;
+  distanceKm: number | null;
   isFresh: boolean;
-  moreReasonLabel: string | null;
+  shortDateLabel: string | null;
   distanceLabel: string | null;
+  pctVsAvg: number;
+  profitRatio: number;
 };
 
-const MarketComparisonCard = memo(function MarketComparisonCard({
+const MandiGroupedRow = memo(function MandiGroupedRow({
   row,
   crop,
   qty,
   commission,
-  isBest,
-  showLocationSub,
-  showStateSub,
+  bestLabel,
+  netShort,
+  unitShort,
   lang,
-  t,
   onPrefetch,
 }: {
   row: MarketRow;
   crop: Crop;
   qty: number;
   commission: number;
-  isBest: boolean;
-  showLocationSub: boolean;
-  showStateSub: boolean;
-  lang: "en" | "mr" | "hi";
-  t: (key: DictKey) => string;
+  bestLabel: string | null;
+  netShort: string;
+  unitShort: string;
+  lang: Lang;
   onPrefetch: (record: PriceRecord) => void;
 }) {
   const displayMarket = formatCompactMandiName(row.record.market, lang);
-  const displayVariety = row.record.variety ? localizeVariety(row.record.variety, lang) : "";
-  const locationSubtitle = showLocationSub
-    ? showStateSub
-      ? `${localizeDistrict(row.record.district, lang)}, ${localizeState(row.record.state, lang)}`
-      : localizeDistrict(row.record.district, lang)
-    : "";
+  const pctFormatted =
+    row.pctVsAvg > 0 ? `+${row.pctVsAvg}%` : row.pctVsAvg < 0 ? `${row.pctVsAvg}%` : "0.0%";
+  const pctBadgeClass =
+    row.pctVsAvg > 0
+      ? "bg-[#34C759]/16 text-[#0B6E46] dark:bg-[#30D158]/22 dark:text-[#30D158]"
+      : row.pctVsAvg < 0
+        ? "bg-rose-500/14 text-rose-600 dark:bg-rose-500/22 dark:text-rose-400"
+        : "bg-black/[0.05] text-muted-foreground dark:bg-white/[0.08]";
 
   return (
     <Link
       to="/market/$marketId"
       onPointerDown={() => onPrefetch(row.record)}
       onMouseEnter={() => onPrefetch(row.record)}
-      params={{
-        marketId: row.record.market,
-      }}
+      params={{ marketId: row.record.market }}
       search={{
         crop: crop.id,
         state: row.record.state,
@@ -1440,128 +1245,67 @@ const MarketComparisonCard = memo(function MarketComparisonCard({
         commission,
         ...(row.record.variety ? { variety: row.record.variety } : {}),
       }}
-      className={`group relative block min-w-0 overflow-hidden rounded-2xl border transition-colors duration-150 active:scale-[0.99] md:rounded-3xl md:transition-all md:duration-200 md:hover:-translate-y-0.5 md:hover:shadow-md dark:hover:shadow-none ${
-        isBest
-          ? "border-emerald-500/35 bg-white shadow-xs dark:border-[#22C55E]/50 dark:bg-[#141A17] dark:shadow-none md:bg-white/85 dark:md:bg-[#141A17]"
-          : "border-slate-200/80 bg-white shadow-2xs dark:border-white/[0.08] dark:bg-[#141A17] dark:shadow-none md:bg-white/80 dark:md:bg-[#141A17]"
-      } p-4 sm:p-5 md:backdrop-blur-xl`}
+      className="mm-markets-item-card group p-4"
     >
-      {/* Card Header: Compact Market Name + Variety Tag + Best Pill */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <h3 className="font-display text-[15px] font-bold leading-snug text-foreground break-words transition-colors group-hover:text-primary sm:text-lg">
-              {displayMarket}
-            </h3>
-
-            {displayVariety && (
-              <span className="inline-flex max-w-full items-center truncate rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 font-sans text-[11px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/12 dark:text-amber-300">
-                {displayVariety}
-              </span>
-            )}
-
-            {row.moreReasonLabel && (
-              <span className="inline-flex max-w-full items-center truncate rounded-full border border-slate-300/70 bg-slate-100 px-2 py-0.5 font-sans text-[10.5px] font-medium text-slate-600 dark:border-white/10 dark:bg-white/[0.06] dark:text-[#9AA8A0]">
-                {row.moreReasonLabel}
-              </span>
-            )}
-          </div>
-
-          {locationSubtitle && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-[11px] font-medium text-muted-foreground dark:text-[#9AA8A0]">
-              <span className="inline-flex items-center gap-1 truncate">
-                <MapPin className="size-3 shrink-0 opacity-75" />
-                <span className="truncate">{locationSubtitle}</span>
-                {row.distanceLabel && (
-                  <span className="shrink-0 tabular-nums">· {row.distanceLabel}</span>
-                )}
-              </span>
-            </div>
+      {/* Top Row: Mandi Name + #1 Best pill (only #1) | Modal Price + % badge + chevron */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h3 className="truncate font-display text-[16px] font-semibold tracking-[-0.01em] text-black dark:text-white">
+            {displayMarket}
+          </h3>
+          {bestLabel && (
+            <span className="inline-flex shrink-0 items-center rounded-full bg-[#0B6E46]/12 px-2 py-0.5 font-sans text-[10.5px] font-semibold leading-none text-[#0B6E46] dark:bg-[#30D158]/18 dark:text-[#30D158]">
+              {bestLabel}
+            </span>
           )}
         </div>
 
-        {isBest && (
-          <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-600 px-2.5 py-0.5 font-sans text-[11px] font-medium text-white dark:bg-[#16A34A]">
-            {t("bestBadge")}
-          </span>
-        )}
-      </div>
-
-      {/* Crisp 1-Row MIN / MODAL / MAX */}
-      <div className="mt-3 grid grid-cols-3 divide-x divide-border/50 rounded-xl border border-border/50 bg-muted/30 py-2.5 text-center dark:border-white/[0.08] dark:bg-[#1C2420]">
-        <div className="min-w-0 px-2">
-          <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            {t("minPrice")}
-          </p>
-          <p className="mt-0.5 font-display text-sm font-bold text-foreground tabular-nums sm:text-base">
-            {inr(row.record.minPrice)}
-          </p>
-        </div>
-
-        <div className="min-w-0 px-2">
-          <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-primary dark:text-[#34D399]">
-            {t("modalPrice")}
-          </p>
-          <p className="mt-0.5 font-display text-base font-black text-primary dark:text-[#34D399] tabular-nums sm:text-lg">
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="font-display text-[16px] font-bold text-black tabular-nums dark:text-white">
             {inr(row.record.modalPrice)}
-          </p>
-        </div>
-
-        <div className="min-w-0 px-2">
-          <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            {t("maxPrice")}
-          </p>
-          <p className="mt-0.5 font-display text-sm font-bold text-foreground tabular-nums sm:text-base">
-            {inr(row.record.maxPrice)}
-          </p>
+          </span>
+          <span
+            className={`inline-block rounded-[6px] px-1.5 py-0.5 font-sans text-[11px] font-bold leading-none tabular-nums ${pctBadgeClass}`}
+          >
+            {pctFormatted}
+          </span>
+          <ChevronRight
+            className="size-4 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5"
+            strokeWidth={1.85}
+          />
         </div>
       </div>
 
-      {/* Clean Bottom Row: Net in Hand on left, Details > on right */}
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-3">
-        <p className="flex min-w-0 items-center gap-1.5 truncate font-sans text-xs font-medium text-muted-foreground sm:text-sm">
-          <span>{t("netInHand")}</span>
-          <strong className="font-display text-sm font-black text-emerald-700 tabular-nums dark:text-[#34D399] sm:text-base">
-            {inr(row.net)}
-          </strong>
-        </p>
-
-        <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-sans text-xs font-semibold text-primary dark:text-[#34D399] transition-transform group-hover:translate-x-0.5 sm:text-sm">
-          <span>{t("detailsShort")}</span>
-          <ChevronRight className="size-4 shrink-0" />
+      {/* Bottom Metadata Row: Distance · Date (if earlier) · Net in hand */}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-sans text-[12.5px] font-medium text-muted-foreground tabular-nums">
+        {row.distanceLabel && <span>{row.distanceLabel}</span>}
+        {row.distanceLabel && row.shortDateLabel && <span aria-hidden="true">·</span>}
+        {row.shortDateLabel && <span>{row.shortDateLabel}</span>}
+        {(row.distanceLabel || row.shortDateLabel) && <span aria-hidden="true">·</span>}
+        <span className="font-semibold text-[#0B6E46] dark:text-[#30D158]">
+          {netShort} {inr(row.netPerQuintal)}/{unitShort}
         </span>
       </div>
     </Link>
   );
 });
 
-/** Elegant Liquid Frosted Loading Skeletons */
-function MarketCardSkeleton({ count = 3 }: { count?: number }) {
+function MarketListSkeleton({ count = 5 }: { count?: number }) {
   return (
-    <div className="space-y-3">
+    <div className="mm-markets-card overflow-hidden">
       {Array.from({ length: count }).map((_, i) => (
-        <div
-          key={i}
-          className="relative overflow-hidden rounded-2xl border border-white/60 bg-white/60 p-4 shadow-md backdrop-blur-xl animate-pulse dark:border-white/10 dark:bg-card/60 sm:rounded-3xl sm:p-5"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-2">
-              <div className="h-5 w-44 rounded-xl bg-muted/70" />
-              <div className="h-3.5 w-24 rounded-lg bg-muted/50" />
+        <div key={i} className="mm-markets-row animate-pulse px-4 py-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-1.5">
+              <div className="h-4 w-36 rounded-md bg-muted/80" />
+              <div className="h-3 w-28 rounded-md bg-muted/60" />
             </div>
-            <div className="h-6 w-24 rounded-full bg-muted/60" />
+            <div className="space-y-1.5 text-right">
+              <div className="ml-auto h-4 w-16 rounded-md bg-muted/80" />
+              <div className="ml-auto h-3 w-10 rounded-md bg-muted/60" />
+            </div>
           </div>
-
-          <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-muted/30 p-2.5 sm:rounded-2xl sm:p-3">
-            <div className="h-9 rounded-xl bg-muted/50" />
-            <div className="h-9 rounded-xl bg-muted/70" />
-            <div className="h-9 rounded-xl bg-muted/50" />
-          </div>
-
-          <div className="mt-3 flex items-center justify-between border-t border-border/40 pt-2.5">
-            <div className="h-8 w-32 rounded-xl bg-muted/70" />
-            <div className="h-5 w-24 rounded-lg bg-muted/50" />
-          </div>
+          <div className="mt-2.5 h-[3px] w-full rounded-full bg-muted/50" />
         </div>
       ))}
     </div>
