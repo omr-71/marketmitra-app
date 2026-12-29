@@ -34,6 +34,7 @@ import { Route as AuthenticatedSchemesRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedWeatherRouteImport } from './routes/_authenticated/weather'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiKeepAliveRouteImport } from './routes/api/keep-alive'
 import { Route as ApiLinkDetectRouteImport } from './routes/api/link-detect'
 import { Route as ApiMarketAdviceRouteImport } from './routes/api/market-advice'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
@@ -172,6 +173,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiKeepAliveRoute = ApiKeepAliveRouteImport.update({
+  id: '/api/keep-alive',
+  path: '/api/keep-alive',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiLinkDetectRoute = ApiLinkDetectRouteImport.update({
   id: '/api/link-detect',
   path: '/api/link-detect',
@@ -257,6 +263,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthenticatedSettingsRoute
   '/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/keep-alive': typeof ApiKeepAliveRoute
   '/api/link-detect': typeof ApiLinkDetectRoute
   '/api/market-advice': typeof ApiMarketAdviceRoute
   '/api/tts': typeof ApiTtsRoute
@@ -293,6 +300,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsRoute
   '/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/keep-alive': typeof ApiKeepAliveRoute
   '/api/link-detect': typeof ApiLinkDetectRoute
   '/api/market-advice': typeof ApiMarketAdviceRoute
   '/api/tts': typeof ApiTtsRoute
@@ -332,6 +340,7 @@ export interface FileRoutesById {
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/weather': typeof AuthenticatedWeatherRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/keep-alive': typeof ApiKeepAliveRoute
   '/api/link-detect': typeof ApiLinkDetectRoute
   '/api/market-advice': typeof ApiMarketAdviceRoute
   '/api/tts': typeof ApiTtsRoute
@@ -371,6 +380,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/weather'
     | '/api/chat'
+    | '/api/keep-alive'
     | '/api/link-detect'
     | '/api/market-advice'
     | '/api/tts'
@@ -407,6 +417,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/weather'
     | '/api/chat'
+    | '/api/keep-alive'
     | '/api/link-detect'
     | '/api/market-advice'
     | '/api/tts'
@@ -445,6 +456,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings'
     | '/_authenticated/weather'
     | '/api/chat'
+    | '/api/keep-alive'
     | '/api/link-detect'
     | '/api/market-advice'
     | '/api/tts'
@@ -472,6 +484,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiKeepAliveRoute: typeof ApiKeepAliveRoute
   ApiLinkDetectRoute: typeof ApiLinkDetectRoute
   ApiMarketAdviceRoute: typeof ApiMarketAdviceRoute
   ApiTtsRoute: typeof ApiTtsRoute
@@ -659,6 +672,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/keep-alive': {
+      id: '/api/keep-alive'
+      path: '/api/keep-alive'
+      fullPath: '/api/keep-alive'
+      preLoaderRoute: typeof ApiKeepAliveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/link-detect': {
       id: '/api/link-detect'
       path: '/api/link-detect'
@@ -801,6 +821,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiKeepAliveRoute: ApiKeepAliveRoute,
   ApiLinkDetectRoute: ApiLinkDetectRoute,
   ApiMarketAdviceRoute: ApiMarketAdviceRoute,
   ApiTtsRoute: ApiTtsRoute,

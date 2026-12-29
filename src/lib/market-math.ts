@@ -32,16 +32,64 @@ export const VEHICLE_CAPACITY_QUINTALS: Record<VehicleTypeId, number> = {
 };
 
 /**
- * Auto-selects the realistic vehicle tier for a given load size (5q–100q+):
- *   - `<= 20q`: Pickup / Tempo
- *   - `21–50q`: Tractor Trolley
- *   - `> 50q`: Truck
+ * Canonical weight-based vehicle recommendation shared across Home, `/markets`, and `/market/$marketId`:
+ *   - `<= 12q`: Pickup / Tempo
+ *   - `13q–35q`: Tractor Trolley
+ *   - `>= 36q`: Truck
  */
-export function autoSelectVehicleForLoad(quintals: number): VehicleTypeId {
+export function recommendVehicleForQuintals(quintals: number): VehicleTypeId {
   const safeQty = Math.max(1, Number.isFinite(quintals) ? quintals : 20);
-  if (safeQty <= 20) return "pickup";
-  if (safeQty <= 50) return "tractor";
+  if (safeQty <= 12) return "pickup";
+  if (safeQty <= 35) return "tractor";
   return "truck";
+}
+
+/** Alias preserving existing imports while guaranteeing 100% identical tier math everywhere. */
+export function autoSelectVehicleForLoad(quintals: number): VehicleTypeId {
+  return recommendVehicleForQuintals(quintals);
+}
+
+/** Compute statistical median of positive finite prices (returns null if empty). */
+export function computeMedianPrice(prices: readonly number[]): number | null {
+  const valid = prices.filter((p) => Number.isFinite(p) && p > 0).sort((a, b) => a - b);
+  if (valid.length === 0) return null;
+  const mid = Math.floor(valid.length / 2);
+  return valid.length % 2 === 1 ? valid[mid]! : (valid[mid - 1]! + valid[mid]!) / 2;
+}
+
+/**
+ * Price sanity & outlier guard:
+ * Rejects any mandi row where `modalPrice <= 0` or (when a valid reference median exists)
+ * `modalPrice > medianPrice * 2.5` or `modalPrice < medianPrice * 0.3`.
+ */
+export function isPlausibleMandiPrice(modalPrice: number, medianPrice: number | null): boolean {
+  if (!Number.isFinite(modalPrice) || modalPrice <= 0) return false;
+  if (medianPrice !== null && Number.isFinite(medianPrice) && medianPrice > 0) {
+    if (modalPrice > medianPrice * 2.5) return false;
+    if (modalPrice < medianPrice * 0.3) return false;
+  }
+  return true;
+}
+
+/**
+ * Quarantines corrupt/outlier mandi records using the state or crop reference median.
+ * Falls back to positive-price filtering if fewer than 3 reference records exist.
+ */
+export function filterPlausibleMandiRecords<T extends { modalPrice: number }>(
+  records: readonly T[],
+  referenceRecords?: readonly T[],
+): T[] {
+  const positive = records.filter((r) => Number.isFinite(r.modalPrice) && r.modalPrice > 0);
+  const refPool =
+    referenceRecords && referenceRecords.length >= 3
+      ? referenceRecords
+      : positive.length >= 3
+        ? positive
+        : null;
+  const median = refPool ? computeMedianPrice(refPool.map((r) => r.modalPrice)) : null;
+  if (median === null) return positive;
+  const filtered = positive.filter((r) => isPlausibleMandiPrice(r.modalPrice, median));
+  return filtered.length > 0 ? filtered : positive;
 }
 
 /**
@@ -182,6 +230,9 @@ export function calculateMarketNet(input: MarketNetInput): MarketNetResult {
     netPerQuintal,
   };
 }
+
+/** Canonical alias for single-source-of-truth net return calculation across Home, /markets, and /market/$marketId. */
+export const calculateNetReturn = calculateMarketNet;
 
 /**
  * Sanity guard preventing total load payouts (e.g., ₹32,389 net for 20q)

@@ -15,13 +15,14 @@ import { useLocationContext } from "@/lib/location";
 import { useSyncedFarmMemory } from "@/lib/farm-memory";
 import { recordMitraActivity } from "@/lib/mitraActivity";
 import { noRecentMarketPricesMessage } from "@/lib/market-district";
-import { locateMarket, locateMarketSync } from "@/lib/market-geo";
+import { locateMarket, locateMarketSync, resolveUserOriginCoords } from "@/lib/market-geo";
 import {
   DEFAULT_DIESEL_PRICE_PER_LITRE,
   DEFAULT_MARKET_FEE_PERCENT,
   DEFAULT_PETROL_PRICE_PER_LITRE,
   calculateMarketNet,
   normalizeRouteDistanceKm,
+  recommendVehicleForQuintals,
 } from "@/lib/market-math";
 import { fetchPriceHistory } from "@/lib/market.functions";
 import {
@@ -37,12 +38,7 @@ import {
   writeCachedFuelRates,
   writeCachedRoadRoutes,
 } from "@/lib/market-queries";
-import {
-  getTransportVehicle,
-  roadDistanceKm,
-  type Coords,
-  type VehicleTypeId,
-} from "@/lib/transport";
+import { getTransportVehicle, roadDistanceKm, type Coords } from "@/lib/transport";
 import { getLiveFuelRates, getRoadRoutes } from "@/lib/transport.functions";
 import { inr } from "@/lib/format";
 import {
@@ -57,13 +53,6 @@ import {
 import { ArrowRight, BarChart3, Check, TrendingUp, X } from "lucide-react";
 
 const QTY_PRESETS = [5, 10, 20, 50, 100] as const;
-
-function recommendVehicleForQuintals(quintals: number): VehicleTypeId {
-  const safeQty = Math.max(1, Number.isFinite(quintals) ? quintals : 20);
-  if (safeQty <= 12) return "pickup";
-  if (safeQty <= 35) return "tractor";
-  return "truck";
-}
 
 const DETAIL_COPY: Record<
   Lang,
@@ -574,14 +563,8 @@ function MarketDetailPage() {
   const effectiveMileage = customMileage ?? activeVehicle.defaultMileageKmL;
 
   const origin = useMemo<Coords | null>(
-    () =>
-      location?.latitude != null && location?.longitude != null
-        ? {
-            latitude: location.latitude,
-            longitude: location.longitude,
-          }
-        : null,
-    [location?.latitude, location?.longitude],
+    () => resolveUserOriginCoords(location, effectiveDistrict),
+    [location, effectiveDistrict],
   );
 
   const syncMarketCoords = useMemo(
@@ -640,14 +623,18 @@ function MarketDetailPage() {
     retry: false,
   });
 
-  const todayQuery = useQuery(
-    marketPricesQuery({
+  const todayQuery = useQuery({
+    ...marketPricesQuery({
       commodity: crop.commodity,
       state: effectiveState,
       district: effectiveDistrict,
       market: marketId,
     }),
-  );
+    staleTime: 60 * 1000,
+    refetchInterval: 2 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
 
   const historyQuery = useQuery({
     queryKey: ["history", crop.commodity, effectiveState, effectiveDistrict, marketId],

@@ -65,6 +65,7 @@ import { istToday, marketRecordAgeDays } from "@/lib/market-freshness";
 import {
   locateMarketSyncWithMeta,
   lookupDistrictCoords,
+  resolveUserOriginCoords,
   type MarketCoordMatch,
 } from "@/lib/market-geo";
 import {
@@ -79,6 +80,7 @@ import {
   DEFAULT_MARKET_FEE_PERCENT,
   autoSelectVehicleForLoad,
   calculateMarketNet,
+  filterPlausibleMandiRecords,
   normalizeRouteDistanceKm,
 } from "@/lib/market-math";
 import {
@@ -824,7 +826,10 @@ export function HomePage() {
       userLon: location?.longitude ?? null,
     }),
     enabled: Boolean(currentState && currentDistrict),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 60 * 1000,
+    refetchInterval: 2 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
     ...(cachedPricesSnap?.data
       ? {
           initialData: cachedPricesSnap.data,
@@ -832,7 +837,6 @@ export function HomePage() {
         }
       : {}),
     placeholderData: keepPreviousData,
-    refetchOnWindowFocus: false,
   });
 
   useEffect(() => {
@@ -847,24 +851,44 @@ export function HomePage() {
     const scopedRaw = liveRaw?.length ? liveRaw : fallbackRaw;
     if (!scopedRaw?.length || !currentDistrict) return [];
     const deduped = latestRollingPerMarket(scopedRaw);
-    const districtScoped = deduped.filter((r) =>
+
+    const normState = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const targetStateKey = currentState ? normState(currentState) : "";
+    const stateScopedRaw = targetStateKey
+      ? deduped.filter((r) => normState(r.state) === targetStateKey)
+      : deduped;
+
+    // Quarantine corrupt/outlier rows (e.g., ₹18,500/q Pala Market) using state/crop median
+    const plausibleAll = filterPlausibleMandiRecords(
+      deduped,
+      stateScopedRaw.length >= 3 ? stateScopedRaw : deduped,
+    );
+    const plausibleState = targetStateKey
+      ? plausibleAll.filter((r) => normState(r.state) === targetStateKey)
+      : plausibleAll;
+
+    // Priority: 1) User's district -> 2) Same state verified APMCs -> 3) Plausible national fallback
+    const districtScoped = plausibleState.filter((r) =>
       marketDistrictMatches(r.district, currentDistrict),
     );
-    const pool = districtScoped.length > 0 ? districtScoped : deduped;
+    const pool =
+      districtScoped.length > 0
+        ? districtScoped
+        : plausibleState.length > 0
+          ? plausibleState
+          : plausibleAll;
     const fresh = pool.filter((r) => isFreshAuctionDate(r.date));
     return fresh.length > 0 ? fresh : pool;
-  }, [scopedQuery.data?.records, cachedPricesSnap?.data?.records, currentDistrict]);
+  }, [scopedQuery.data?.records, cachedPricesSnap?.data?.records, currentDistrict, currentState]);
 
   const pricesLoading =
     Boolean(currentDistrict) && scopedQuery.isPending && poolRecords.length === 0;
 
   /* ----- Exact Shared Net-in-Hand Ranking ----- */
-  const origin = useMemo<Coords | null>(() => {
-    if (location?.latitude != null && location?.longitude != null) {
-      return { latitude: location.latitude, longitude: location.longitude };
-    }
-    return currentDistrict ? lookupDistrictCoords(currentDistrict) : null;
-  }, [location?.latitude, location?.longitude, currentDistrict]);
+  const origin = useMemo<Coords | null>(
+    () => resolveUserOriginCoords(location, currentDistrict),
+    [location, currentDistrict],
+  );
 
   const cachedFuel = useMemo(
     () =>
@@ -906,7 +930,6 @@ export function HomePage() {
         quintals: syncedQty,
         distanceKm: roundedKm,
         vehicleId,
-        trips: 1,
         fuelPricePerLitre: effectiveFuelPrice,
         feePercent: DEFAULT_MARKET_FEE_PERCENT,
         durationMin: isExactRoute ? (cachedExactRoute?.durationMin ?? null) : null,
@@ -1109,7 +1132,6 @@ export function HomePage() {
   const weatherQuery = useQuery({
     ...weatherQueryOptions(location?.latitude, location?.longitude),
     placeholderData: keepPreviousData,
-    refetchOnWindowFocus: false,
   });
 
   const weather: ActiveWeather | null = weatherQuery.data?.ok ? weatherQuery.data : null;

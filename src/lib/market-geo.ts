@@ -561,3 +561,69 @@ export async function locateMarket(
   writeCache(cache);
   return null;
 }
+
+/**
+ * Resolve the user's true origin coordinates for mandi distance calculations.
+ * Prioritizes explicit taluka/town coordinates (e.g., Yeola inside Nashik district)
+ * over the district headquarters centroid so taluka farmers never see "2 km" to the district HQ.
+ */
+export function resolveUserOriginCoords(
+  location:
+    | {
+        latitude?: number | null;
+        longitude?: number | null;
+        city?: string | null;
+        place?: string | null;
+        district?: string | null;
+        state?: string | null;
+        source?: "gps" | "manual";
+      }
+    | null
+    | undefined,
+  fallbackDistrict?: string | null,
+): Coords | null {
+  const district = location?.district || fallbackDistrict || "";
+  const districtCoords = district ? lookupDistrictCoords(district) : null;
+
+  const subPlace = (location?.city || location?.place || "").split(",")[0]?.trim() ?? "";
+  const subKey = subPlace
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const distKey = district
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const talukaCoords = subKey && subKey !== distKey ? (KNOWN_MANDI_COORDS[subKey] ?? null) : null;
+
+  const hasValidLatLon =
+    typeof location?.latitude === "number" &&
+    typeof location?.longitude === "number" &&
+    Number.isFinite(location.latitude) &&
+    Number.isFinite(location.longitude) &&
+    !(location.latitude === 0 && location.longitude === 0);
+
+  if (talukaCoords) {
+    // If manual selection saved district HQ coords (or no coords), prefer exact taluka coords
+    if (!hasValidLatLon) return talukaCoords;
+    if (location?.source === "manual" && districtCoords) {
+      const distToHq =
+        Math.abs(location.latitude! - districtCoords.latitude) +
+        Math.abs(location.longitude! - districtCoords.longitude);
+      if (distToHq < 0.03) return talukaCoords;
+    }
+  }
+
+  if (hasValidLatLon) {
+    return { latitude: location!.latitude!, longitude: location!.longitude! };
+  }
+
+  if (subPlace) {
+    const matched = locateMarketSync(subPlace, district, location?.state ?? "");
+    if (matched) return matched;
+  }
+
+  return districtCoords;
+}
